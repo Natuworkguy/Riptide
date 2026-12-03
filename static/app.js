@@ -4853,6 +4853,8 @@ const LIVE = (() => {
       drawing: { doodles: Object.keys(Draw.DOODLES), marks: Draw.MARKS.map(m => m[0]), settings: Draw.SETTINGS.map(s => s[0]), palette: Draw.INK },
       components: 'make_component turns a group or frame into a component; add_instance copies it, and each instance follows every change to the component except props changed on that instance (its own text or colour). list_components shows them; reset_instance and detach_instance.',
       transitions: { kinds: TRANSITIONS.map(t => t[0]), note: 'a layer\'s tin and tout: {kind, dur, dir}; dir left, right, up or down for wipe, slide and push' },
+      product_shots: { products: Object.keys(Product.KINDS), plinths: Object.keys(Product.PODIUM), lights: Object.fromEntries(Object.entries(Product.RIGS).map(([k, r]) => [k, r.label])),
+        note: 'product_studio builds a lit set round one product; studio_lights relights a world; parts cyc, softbox, podium and product' },
       captions: { styles: Object.fromEntries(Captions.STYLE_LIST), note: 'make_captions from text, timed lines, or what the characters in a 3D world say; *stars* colour a word' },
       frames: { props: FRAMEP, layout: FRAME_CHOICES.layout.map(c => c[0]), alignItems: FRAME_CHOICES.alignItems.map(c => c[0]),
         note: 'group_layers with frame or a layout makes a frame; change it later with update_layer on the group (gap, pad, ffill, fstroke, fradius, clip, hug, layout, alignItems)' },

@@ -302,7 +302,7 @@ async def export_scene(path: str, layer: str | None = None, at_time: float | str
 
 
 @mcp.tool()
-async def add_world(scene: Literal["wave", "bigsun", "afterglow", "goldfield", "alpine", "rig", "studio", "desert", "night", "mountain", "neon", "golden", "oculus", "blocks", "blockisle", "blockgrave", "blocklava", "blockdungeon", "orbits", "livingroom", "mist", "cavern", "wintersun", "firesky", "drowned", "aboveclouds", "cartoon", "sketch", ""] = "", name: str | None = None,
+async def add_world(scene: Literal["wave", "bigsun", "afterglow", "goldfield", "alpine", "rig", "studio", "desert", "night", "mountain", "neon", "golden", "oculus", "blocks", "blockisle", "blockgrave", "blocklava", "blockdungeon", "orbits", "livingroom", "mist", "cavern", "wintersun", "firesky", "drowned", "aboveclouds", "cartoon", "sketch", "packshot", "luxury", "colorpop", "skincare", ""] = "", name: str | None = None,
                     props: dict | None = None) -> dict:
     """Add a 3D world at the bottom of the layers: a whole place to film, with a sky, a sun that casts shadows,
     the ground, the air, props, and a lens. 3D shapes and models above it stand inside it, lit and shadowed by
@@ -328,7 +328,12 @@ async def add_world(scene: Literal["wave", "bigsun", "afterglow", "goldfield", "
     look; set the project to 10 s; see "Animated films" below), "sketch" (an eleven second deadpan comedy sketch for a
     tall 9:16 frame: two low-poly characters in a concrete room with pipes and a fan in the wall, a boss in a suit and
     red tie and a worker in a tee, cut between a two shot and close-ups, outlined, grainy, everything grey but the tie;
-    set the project to 11 s and 1080 x 1920, then make_captions from "world"); "" is an empty
+    set the project to 11 s and 1080 x 1920, then make_captions from "world"), and four product shots (see
+    "Product shots" below): "packshot" (a perfume bottle turning on a turntable on a white backdrop, soft key, fill and
+    rim light, the camera easing in), "luxury" (a gold-capped bottle on black steps against near-black, strip lights
+    drawing long lines down the glass, a slow orbit), "colorpop" (a drinks can turning on a disc in front of an arch,
+    on coral) and "skincare" (a pump bottle, a dropper, a jar and a tube on plinths in window light, sliding past);
+    "" is an empty
     world. `props` then changes any of its settings (all the numbers and colours animate, with update_layer or
     set_keyframes like any layer's):
 
@@ -380,7 +385,9 @@ async def add_world(scene: Literal["wave", "bigsun", "afterglow", "goldfield", "
     "torus" | "capsule" | "truss" | "label" | "sketch" | "group", "at": [x, y, z] (y up, z towards the camera, from the spot
     on the ground the camera looks at), "turn": [x, y, z] degrees, "size": [w, h, d], "finish": "worn-metal" |
     "leatherette" | "aluminium" | "chrome" | "steel" | "rubber" | "plastic" | "paint" | "glass" | "lens" | "wood" |
-    "concrete" | "rust" | "gold" | "glow" | "holo" (rainbow foil shards, faceted: a glitch skin), "color", "glow" (brightness), "spin": [x, y, z] degrees a second,
+    "concrete" | "rust" | "gold" | "glow" | "holo" (rainbow foil shards, faceted: a glitch skin) | "paper" | "plaster" |
+    "frosted" (frosted glass) | "ceramic" | "soft-touch" (matte rubbery plastic) | "satin" (brushed metal) | "copper" |
+    "rose-gold" | "pearl" | "velvet" | "marble" | "carbon" (carbon fibre) | "liquid", "color", "glow" (brightness), "spin": [x, y, z] degrees a second,
     "bob" (m), "children": [...] placed from it}. A cylinder or cone's size is [diameter, height]; a box takes
     "round" (corner radius, m); a truss (a lattice tower or beam) takes "bays", "rod" (m) and "taper" (0 to 1);
     a label is a flat screen with "text" (lines split by \n), "color" and "background". Space, for explainers set in orbit
@@ -484,6 +491,17 @@ async def add_world(scene: Literal["wave", "bigsun", "afterglow", "goldfield", "
     warm in the light and cool in the shade) | "toon" (cel shaded: a few flat bands of light, ink lines round every
     shape and along its creases, "ink" % for their weight) | "painted" (flat brush strokes on paper, a faint line) |
     "outline" (lit as it is, low-poly facets kept, with ink lines round every shape: the low-poly sketch look).
+    Product shots: a "cyc" is a seamless studio backdrop, floor curving up into a wall ("size" [w, h, d], "curve" m,
+    "color"); with one in the world, glossy things reflect it and the soft lights. A "softbox" is a soft studio light
+    you see in reflections: "shape" "rect" | "strip" | "octa" | "round", "size" [w, h] m, "aim" [x, y, z] (the point it
+    points at), "power" %, "color", "spread" (degrees) and "body" false to hide its black housing. A "podium" is a plinth:
+    "kind" "disc" | "pillar" | "cube" | "steps" | "arch" (a flat arch to stand behind) | "turntable", "size" [w, h, d],
+    "finish", "color"; give it "spin" [0, 40, 0] and what stands on it turns with it. A "product" is a packaged product
+    to shoot, its label printed on it: "kind" "perfume" | "wine" | "dropper" | "jar" | "can" | "tube" | "pump" | "box",
+    "size" (m: [w, h, d] for perfume and box, [diameter, height] for the rest), "finish" and "color" of the body,
+    "liquid" (colour, inside glass) and "fill" (%), "cap" and "capFinish", "text" (the label: the first line big, the
+    rest small, split by \n), "ink", "paper" (the label's colour; "" for none) and "font". product_studio builds a
+    whole lit set round one, and studio_lights puts the lights for a look in a world.
     Cameras and cuts: a "camera" prop films the world when it is cut to: "lens" (mm), "lookAt" (a prop's id: it stays
     turned to it), "aim" ("face" | "body" | "feet" on a character, or metres up; a character's face by default),
     "focusOn" (a prop's id), "dof", "shake" (hand-held, 0 to 100), and "follow" (a prop's id: it rides along "offset"
@@ -491,6 +509,49 @@ async def add_world(scene: Literal["wave", "bigsun", "afterglow", "goldfield", "
     The world's "shots": [{"t": seconds, "cam": a camera's id}] is the edit: from each t on, that camera films.
     See the result with see_frame."""
     return await acall("add_world", {"scene": scene, "name": name, "props": props or {}})
+
+
+@mcp.tool()
+async def product_studio(product: Literal["perfume", "wine", "dropper", "jar", "can", "tube", "pump", "box"] = "perfume",
+                         podium: Literal["turntable", "disc", "pillar", "cube", "steps", "arch", "none"] | None = None,
+                         lights: Literal["soft", "beauty", "strips", "top", "dramatic", "window"] | None = None,
+                         backdrop: str | None = None, plinth: str | None = None, finish: str | None = None,
+                         color: str | None = None, liquid: str | None = None, fill: float | None = None,
+                         cap: str | None = None, capFinish: str | None = None, text: str | None = None,
+                         ink: str | None = None, paper: str | None = None, font: str | None = None,
+                         size: list[float] | None = None, turn: bool = True, turnSeconds: float | None = None,
+                         lens: float = 85, dof: float = 35, move: Literal["push", "orbit", "slide", "still"] = "push",
+                         tint: str | None = None, name: str | None = None) -> dict:
+    """A product shot in one go: a new 3D world with a seamless backdrop, a plinth, the product on it with its label
+    printed on, soft lights for a look aimed at it, and a camera framed on it that moves over the project's length.
+    product is what to shoot. podium is what it stands on ("turntable" by default, which turns it; "arch" stands it on
+    the floor in front of a flat arch; "none" on the floor). lights: "soft" (key, fill and rim), "beauty" (a big
+    top light, a low fill and two rims), "strips" (two tall strips drawing long highlights down glass and metal),
+    "top" (one big soft light from above), "dramatic" (one hard side light and a rim) or "window" (big soft daylight
+    from the side); tint colours them all. backdrop is the backdrop's colour: a dark one (near black) gets a darker,
+    glossier look and the strips. plinth colours the plinth. finish, color, liquid, fill (%), cap, capFinish, text
+    (the label: first line big, the rest small, lines split by \n), ink, paper (the label's colour, "" for none),
+    font and size dress the product (see add_world's "Product shots" for the finishes). turn false stops the
+    turntable (turnSeconds is one turn). lens (mm) and dof set the camera; move is how it moves: "push" in slowly,
+    "orbit" round, "slide" across, or "still". Returns the world's id; change any part afterwards with update_layer
+    (props.objects) or the scene editor, and see it with see_frame."""
+    args = {k: v for k, v in dict(product=product, podium=podium, lights=lights, backdrop=backdrop, plinth=plinth,
+            finish=finish, color=color, liquid=liquid, fill=fill, cap=cap, capFinish=capFinish, text=text, ink=ink,
+            paper=paper, font=font, size=size, turnSeconds=turnSeconds, lens=lens, dof=dof, move=move, tint=tint,
+            name=name).items() if v is not None}
+    if not turn:
+        args["turn"] = False
+    return await acall("product_studio", args)
+
+
+@mcp.tool()
+async def studio_lights(lights: Literal["soft", "beauty", "strips", "top", "dramatic", "window"] = "soft",
+                        tint: str | None = None, layer: str | None = None) -> dict:
+    """Light a 3D world for a product shot in one go: the soft lights for a look, aimed at the world's first product
+    (or the middle of the set), sized to it, in place of the soft lights it had. lights is the look (see
+    product_studio); tint colours them. layer is the world (its id or name; the selected one, else the first, by
+    default). Returns each light's name, place and power; move or dim one with update_layer (props.objects)."""
+    return await acall("studio_lights", {k: v for k, v in dict(lights=lights, tint=tint, layer=layer).items() if v is not None})
 
 
 @mcp.tool()

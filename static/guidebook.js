@@ -89,6 +89,14 @@ const GUIDEBOOK = (() => {
   const pic = async () => { let L = cur(); if (L?.type !== 'image') L = S.layers.find(l => l.type === 'image');
     if (!L) { await samplePhoto({ dust: DUST }); L = cur(); } sel = L.id; tab = 'props'; refresh(); return L; };
   const photoOn = kind => () => PhotoTools.tool?.kind === kind;
+  // a voice to clean up: the selected clip's, or a practice recording on a new track, its clip selected
+  const selTrack = () => selClip ? findClip(selClip)[0] : null;
+  async function voiceClip() {
+    if (selTrack()) return;
+    const T = tracks().find(x => x.clips.length); if (T) { selClip = T.clips[0].id; sel = null; refresh(); return; }
+    if (S.dur < 6) S.dur = 6;
+    await addSound('Interview, take 3.wav', await AudioFX.sampleVoice(6), 0);
+  }
   // a develop value eased in over the demo, so the playback shows before turning into after
   const easeIn = (id, vals, t0 = .6, t1 = 2.8) => { for (const [prop, v] of Object.entries(vals)) keys(id, prop, [[t0, 0, 'easeInOut'], [t1, v]]); };
 
@@ -537,6 +545,34 @@ const GUIDEBOOK = (() => {
       [['Import each stem as its own track.', '#assetUpload'],
        ['When you link a layer to the music, pick which track it listens to.', '#props']]),
 
+    G('clean-voice', 'audio', 'Clean up a voice in one click', 'Noise, hum, EQ, level and esses, chosen from the recording.', 1, 1, 'clean up voice enhance speech podcast dialogue noise removal denoise repair fix audio one click',
+      [['Click the voice\'s clip on its track under the timeline: the inspector shows its sound.', '#tl', () => !!selClip, voiceClip],
+       ['Press <b>Clean up voice</b>. Riptide listens first, then takes out the steady noise and any hum, adds a voice EQ, evens out the level, softens the esses and sets it at −18 LUFS.', sec('Clean up sound'), () => AudioFX.on(selTrack()?.fx), async () => { await voiceClip(); await AudioFX.cleanVoice(selTrack()); refresh(); }],
+       ['Press play to hear it. If the voice sounds thin or watery, turn <b>Noise</b> down a little. A video clip\'s own sound has the same tools, under its Clip settings.', sec('Clean up sound')]],
+      { hl: true, demo: async () => { await voiceClip(); await AudioFX.cleanVoice(selTrack()); refresh(); } }),
+    G('noise-hum', 'audio', 'Take out hiss, hum and rumble', 'Noise reduction, a hum filter and a low cut.', 1, 2, 'noise reduction denoise hiss background noise fan air conditioning room tone hum buzz 50 60 hz ground loop rumble wind low cut high pass',
+      [['Click the clip, then raise <b>Noise</b>: 30 to 50% for a fan or air, 60 to 80% for a loud room. It learns the noise from the quiet moments between words.', sec('Clean up sound'), () => (selTrack()?.fx?.nr || 0) > 0, async () => { await voiceClip(); LIVE.ops.clean_audio({ track: selTrack().id, noise_reduction: 50 }); }],
+       ['Hear a low buzz? Pick <b>60 Hz</b> under Hum in the Americas, <b>50 Hz</b> in most other places. It takes out the hum and the three above it.', sec('Clean up sound'), () => (selTrack()?.fx?.hum || 0) > 0, async () => { await voiceClip(); const a = await AudioFX.analyseOwner(selTrack()); await LIVE.ops.clean_audio({ track: selTrack().id, hum: a?.hum || 60 }); }],
+       ['Set <b>Low cut</b> to 80 to 100 Hz to drop rumble, bumps and wind under a voice.', sec('Clean up sound'), () => (selTrack()?.fx?.lowcut || 0) > 0, async () => { await voiceClip(); LIVE.ops.clean_audio({ track: selTrack().id, low_cut: 90 }); }]],
+      { demo: async () => { await voiceClip(); const a = await AudioFX.analyseOwner(selTrack()); await LIVE.ops.clean_audio({ track: selTrack().id, noise_reduction: 55, hum: a?.hum || 60, low_cut: 90 }); } }),
+    G('eq-voice', 'audio', 'EQ a voice', 'Less box, more presence: from a preset or by ear.', 1, 2, 'eq equalizer equalise voice boxy muddy thin presence clarity air bass treble phone radio effect',
+      [['Click the clip, open the EQ <b>Preset</b> menu and pick <b>Voice: clear and close</b>, or <b>Voice in a small room</b> if it sounds boxy.', sec('EQ'), () => (selTrack()?.fx?.pres || 0) > 0, async () => { await voiceClip(); LIVE.ops.clean_audio({ track: selTrack().id, eq: 'voice' }); }],
+       ['Tune it by ear: <b>Mid</b> down around 300 Hz for boxiness, <b>Presence</b> up for clarity, <b>High</b> up for air. The curve shows what the EQ does.', sec('EQ')],
+       ['For an effect, try <b>On the phone</b> or <b>Old radio</b>.', sec('EQ')]],
+      { demo: async () => { await voiceClip(); await LIVE.ops.clean_audio({ track: selTrack().id, eq: 'boxy' }); } }),
+    G('level-deess', 'audio', 'Even out a voice', 'Level brings loud and quiet words together; De-ess softens the esses.', 1, 2, 'compressor compression level even out dynamics loud quiet words de-esser sibilance harsh s',
+      [['Click the clip and raise <b>Level</b> to 30 to 50%: loud words come down, quiet ones come up, like a compressor.', sec('Level and loudness'), () => (selTrack()?.fx?.level || 0) > 0, async () => { await voiceClip(); LIVE.ops.clean_audio({ track: selTrack().id, level: 40 }); }],
+       ['Harsh s and sh sounds? Raise <b>De-ess</b> to 20 to 40%.', sec('Level and loudness'), () => (selTrack()?.fx?.deess || 0) > 0, async () => { await voiceClip(); LIVE.ops.clean_audio({ track: selTrack().id, de_ess: 30 }); }]],
+      { demo: async () => { await voiceClip(); await LIVE.ops.clean_audio({ track: selTrack().id, level: 45, de_ess: 35, match_loudness: -18 }); } }),
+    G('music-bed', 'audio', 'Make room for a voice under music', 'The music\'s middle scooped out, sat well under the voice.', 1, 2, 'music bed background music under voice over podcast mix balance level',
+      [['Click the music\'s clip and press <b>Music under a voice</b>: the middle, where a voice lives, is scooped out, and the music sits at −28 LUFS.', sec('Clean up sound')],
+       ['Turn on <b>Duck under voices</b> too, so it dips further while someone talks.', sec('Track')]]),
+    G('loudness', 'audio', 'As loud as the platforms want', 'Measure in LUFS, match tracks and set the export\'s loudness.', 1, 2, 'loudness lufs normalize normalise loudness standard ebu r128 podcast broadcast streaming level meter peak limiter true peak',
+      [['Click a clip and press <b>Measure</b>: it reads how loud it is in LUFS, the way broadcasters do.', sec('Level and loudness'), () => !!selClip, voiceClip],
+       ['Use <b>Make it as loud as…</b> to set a voice at −18 LUFS and music under it at −28.', sec('Level and loudness'), () => !!selTrack()?.fx?.gain, async () => { await voiceClip(); await LIVE.ops.clean_audio({ track: selTrack().id, match_loudness: -18 }); }],
+       ['In <b>The whole mix</b> (or the Export window), pick the export\'s loudness: Online video at −14, Podcast at −16, Broadcast at −23. Every export is limited, so it never clips.', sec('The whole mix'), () => S.mix?.loud != null, () => { LIVE.ops.clean_audio({ mix_loudness: -14 }); }]],
+      { hl: true, demo: async () => { await voiceClip(); await AudioFX.cleanVoice(selTrack()); await LIVE.ops.clean_audio({ mix_loudness: -14 }); await AudioFX.measure(null); refresh(); document.querySelector('#props [data-meas="mix"]')?.scrollIntoView({ block: 'center' }); } }),
+
     // ----- 3D and worlds -----
     G('world', 'three', 'A 3D world in one click', 'A whole place to film: sky, sun, ground, fog and a lens.', 1, 1, '3d world environment scene landscape sky render',
       [['Click the cube in the toolbar and pick a scene under <b>World</b>.', '#add3d', has('world'), () => addWorld('golden')],
@@ -866,7 +902,8 @@ const GUIDEBOOK = (() => {
   const PATHS = [
     { id: 'first', t: 'Your first animation', d: 'From a blank canvas to a finished, exported clip.', g: ['tour', 'add-shape', 'keyframes', 'easing', 'presets', 'export'] },
     { id: 'intro', t: 'A YouTube intro', d: 'A title that lands on the music.', g: ['title', 'kinetic', 'presets', 'audio-in', 'beats', 'transitions', 'export-youtube'] },
-    { id: 'talking', t: 'Edit a talking-head video', d: 'Cut the pauses, tidy the sound, add a name strap.', g: ['video-in', 'pauses', 'trim', 'lower-third', 'audio-in', 'duck', 'export-youtube'] },
+    { id: 'talking', t: 'Edit a talking-head video', d: 'Cut the pauses, tidy the sound, add a name strap.', g: ['video-in', 'pauses', 'trim', 'clean-voice', 'lower-third', 'audio-in', 'duck', 'loudness', 'export-youtube'] },
+    { id: 'voice', t: 'Clean up a voice recording', d: 'A podcast or voice-over that sounds finished, in the order audio editors work.', g: ['audio-in', 'clean-voice', 'noise-hum', 'eq-voice', 'level-deess', 'music-bed', 'duck', 'loudness', 'export'] },
     { id: 'grade', t: 'Grade your footage', d: 'From flat to finished, the order colourists use.', g: ['scopes', 'exposure', 'balance', 'curves', 'skin', 'luts', 'looks', 'adjust-layer', 'vignette'] },
     { id: 'product', t: 'A 3D product shot', d: 'Studio, product, label, light, a turn and a camera move.', g: ['studio', 'products3d', 'materials3d', 'softlights', 'plinths', 'productcam', 'luxury3d', 'model', 'pathtrace', 'export'] },
     { id: 'inkline', t: 'An Inkline explainer', d: 'Hand-drawn ideas that draw themselves on.', g: ['ink-tour', 'ink-setting', 'ink-doodle', 'ink-mark', 'ink-network', 'ink-write', 'ink-erase', 'ink-grow'] },

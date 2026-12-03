@@ -648,6 +648,44 @@ async def local_adjust(kind: Literal["radial", "linear", "brush"] = "radial", la
 
 
 @mcp.tool()
+async def clean_audio(track: str | None = None, layer: str | None = None,
+                      preset: Literal["voice", "music_bed"] | None = None,
+                      eq: Literal["flat", "voice", "warm", "boxy", "bright", "bed", "phone", "radio"] | None = None,
+                      noise_reduction: float | None = None, hum: Literal[0, 50, 60] | None = None,
+                      low_cut: float | None = None, low: float | None = None, mid: float | None = None,
+                      mid_hz: float | None = None, presence: float | None = None, high: float | None = None,
+                      level: float | None = None, de_ess: float | None = None, gain: float | None = None,
+                      match_loudness: float | None = None, mix_loudness: float | str | None = None,
+                      reset: bool = False) -> dict:
+    """Clean up and even out sound, the way audio editors do. Works on a whole audio track (track: its id, name or
+    number from get_project) or on a video layer's own sound (layer: its id or name). preset "voice" listens to the
+    recording and sets everything for speech (noise reduction from how noisy it is, mains hum if it finds any, a voice
+    EQ, level, de-essing, then -18 LUFS); "music_bed" makes music sit under a voice (middle scooped, evened out, -28
+    LUFS). Or set each part: noise_reduction 0-100 (steady hiss, fans, room tone), hum 0/50/60 (Hz mains hum and its
+    harmonics), low_cut Hz (rumble, 80 to 100 for a voice), low/mid/presence/high in dB (-18 to 18; mid sits at mid_hz;
+    presence is 4.2 kHz, clarity; high is air), level 0-100 (a compressor: loud words down, quiet ones up), de_ess
+    0-100 (harsh s sounds), gain dB. eq picks a preset curve. match_loudness sets the gain so it measures that many
+    LUFS (voice -18, music alone -16, music under a voice -28, effects -22). mix_loudness sets the whole export's
+    loudness (-14 online video, -16 podcast, -23 broadcast, or "off"); every export is limited to -1.5 dB peaks.
+    reset takes all clean-up off first. Changes play live and go into exports."""
+    args = {k: v for k, v in dict(track=track, layer=layer, preset=preset, eq=eq, noise_reduction=noise_reduction, hum=hum,
+            low_cut=low_cut, low=low, mid=mid, mid_hz=mid_hz, presence=presence, high=high, level=level, de_ess=de_ess,
+            gain=gain, match_loudness=match_loudness, mix_loudness=mix_loudness).items() if v is not None}
+    if reset:
+        args["reset"] = True
+    return await acall("clean_audio", args, timeout=120)
+
+
+@mcp.tool()
+async def measure_loudness(track: str | None = None, layer: str | None = None) -> dict:
+    """Measure how loud something is in LUFS (integrated, gated, as broadcasters measure) with its peak in dB and its
+    loudest 3 seconds. track is an audio track (id, name or number), layer a video layer's own sound; with neither it
+    measures the whole mix and also says how loud the export will be after the mix loudness and limiter."""
+    args = {k: v for k, v in dict(track=track, layer=layer).items() if v is not None}
+    return await acall("measure_loudness", args, timeout=120)
+
+
+@mcp.tool()
 async def update_layer(layer: str, props: dict | None = None, at_time: float | str | None = None, keyframe: bool = False,
                  ease: str | None = None, name: str | None = None, start: float | str | None = None, end: float | str | None = None,
                  hidden: bool | None = None, locked: bool | None = None, blend: str | None = None,

@@ -311,6 +311,8 @@ const Guides = (() => {
     dbar.style.left = Math.round(r.left + r.width / 2) + 'px'; dbar.style.top = Math.round(r.top + 12) + 'px'; }
   addEventListener('resize', placeBar);
   // back to their project; with add, the demo's layers join it as one change that undo takes back
+  const addedOf = m => { const n = m.layers.length, t = m.audioTracks?.length || 0;
+    return [n || !t ? `${n} layer${n === 1 ? '' : 's'}` : '', t ? `${t} sound track${t === 1 ? '' : 's'}` : ''].filter(Boolean).join(' and '); };
   function leave(add = false, quiet = false) {
     const d = box; if (!d) return; box = null;
     if (playing) togglePlay();
@@ -322,12 +324,14 @@ const Guides = (() => {
       if (empty) S.bg = made.bg;
       for (const [k, v] of Object.entries(made)) if (!(k in S) && !['mode'].includes(k)) S[k] = v;
       Object.assign(S.assets ||= {}, made.assets || {});
+      Object.assign(S.sounds ||= {}, made.sounds || {});                      // a sound demo's tracks come too
+      if (made.audioTracks?.length) (S.audioTracks ||= []).push(...made.audioTracks);
       sel = made.layers.at(-1)?.id ?? sel;
     }
     setMode(S.mode || 'video'); refresh(true, add); updateHistoryButtons(); if (!add) setDirty(d.dirty);
     document.body.classList.remove('gdemo'); dbar?.remove(); dbar = null;
     if (typeof Keep !== 'undefined' && Keep.on) { Keep.start(); Keep.later(); }
-    if (!quiet) status(add ? `Added the ${d.g.t} demo to your project (${made.layers.length} layer${made.layers.length === 1 ? '' : 's'}). Undo takes it out.` : 'Back to your project, just as it was');
+    if (!quiet) status(add ? `Added the ${d.g.t} demo to your project (${addedOf(made)}). Undo takes it out.` : 'Back to your project, just as it was');
   }
   // anything that saves or replaces the project first leaves the sandbox, so a demo is never saved over their work
   const _save = save; save = async (...a) => { if (box) leave(false); return _save(...a); };

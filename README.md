@@ -66,6 +66,14 @@ A browser motion-graphics and image editor with a small Flask backend for video 
 - Gradients: linear or radial, through up to five colours (Fill, up to three Via stops, Fill 2), and morphing from one kind to the other with To radial %; colours can be linked to the project's colour constants (Composition, Colours), like CSS's --accent
 - Export: MP4 (H.264/AAC), WebM (VP9/Opus), MOV (ProRes 422 HQ), GIF, PNG sequence (zip), or a still frame; 24/25/30/60 fps; sizes up to 8K; whole timeline or between markers. Presets set it all in one pick: YouTube 1080p and 4K, Shorts, Reels and TikTok (9:16), Instagram square and portrait, transparent ProRes 4444 and WebM, a small web version and GIF, plus your own saved settings. Frame exports to 16:9, 9:16, 1:1 or 4:5 whatever the canvas, filled (cropped to the middle) or fitted with bars; Transparent leaves out the background for WebM, MOV, PNG and still PNG or WebP, to lay over other footage
 
+### Sound clean-up
+Click an audio clip, or a video clip with its own sound, and its inspector cleans up the sound the way an audio editor does. It plays live and goes into every export.
+- **Clean up voice:** one click listens to the recording, then sets noise reduction from how noisy it is, takes out mains hum if it finds any, adds a voice EQ, evens out the level, softens harsh s sounds and brings it to −18 LUFS. **Music under a voice** scoops the middle out of a music track and sets it at −28 LUFS so a voice sits on top.
+- **Noise, Hum and Low cut:** noise reduction learns the steady background (hiss, fans, room tone) from the quietest moments; Hum takes out 50 or 60 Hz mains hum and its harmonics; Low cut removes rumble.
+- **EQ:** Low, Mid (at any frequency), Presence and High, with presets (clear and close, warm, a voice in a small room, bright, music under a voice, on the phone, old radio) and the curve drawn as you change it.
+- **Level and loudness:** Level is a compressor (loud words down, quiet ones up), De-ess tames harsh s and sh sounds, Gain adds or takes away. **Measure** reads how loud it is in LUFS, the way broadcasters do, and **Make it as loud as…** matches a voice, music on its own, music under a voice or sound effects.
+- **The whole mix:** pick the export's loudness (online video −14, podcast −16, broadcast −23 LUFS) here or in the Export window. Every export goes through a limiter, so it never clips.
+
 ## Real footage
 
 Riptide finds real video clips that are free to use in any film, ads included, on Wikimedia Commons and from NASA:
@@ -196,7 +204,7 @@ Work Flash does for the chat goes to that window without asking which (opened fi
 answers end with the link.
 
 ## Guide library
-**Guides** in the header (or **F1**) opens the guide library: 166 short guides in 15 topics (getting started, animation, text, drawing and Inkline, video editing, colour, effects, sound, 3D, characters, photo editing, design, export, agents and shortcuts), and 14 paths that string them together towards one finished thing, such as a video intro, an edited photo, a card or screen design, a graded clip, a 3D product shot or an Inkline explainer.
+**Guides** in the header (or **F1**) opens the guide library: 172 short guides in 15 topics (getting started, animation, text, drawing and Inkline, video editing, colour, effects, sound, 3D, characters, photo editing, design, export, agents and shortcuts), and 15 paths that string them together towards one finished thing, such as a video intro, an edited photo, a clean voice recording, a card or screen design, a graded clip, a 3D product shot or an Inkline explainer.
 
 - **Show me on the editor** lights up each control a step means, beside a card that says what to do. It moves on by itself once the step is done, and **Do it for me** does any step for you.
 - **Watch the demo** builds the guide's result in a sandbox and plays it. **Back to my project** returns your project exactly as it was; **Add to my project** adds the demo's layers as one change that undo takes back.
@@ -241,6 +249,8 @@ Design tools: `group_layers` (group, or make a frame with auto layout, padding, 
 `product_studio` (a lit set round one product, its label printed on, with a camera move) and `studio_lights` (relight a world for a look),
 `develop` (auto tone, light, colour and the colour mixer on a picture), `crop_image` (aspect, straighten, zoom, a quarter turn),
 `heal_spots` (heal or clone spots, list or clear them) and `local_adjust` (brush, radial and linear adjustments),
+`clean_audio` (clean up a voice or a music bed, or set noise reduction, hum, EQ, level, de-essing and loudness, on a track,
+a video clip's sound or the whole export) and `measure_loudness` (LUFS, peak and loudest moment),
 `pen_path` (a shape or line from points, straight or smoothed), `get_path_points` and `set_path_points` (edit a line point by
 point) and `export_svg` (write the frame or chosen layers as an SVG file).
 Hand-drawn tools (the ink pad's own pen, so what an agent draws looks and animates like what you draw): `draw` (strokes

@@ -278,7 +278,7 @@ const Draw = (() => {
     const t0 = Math.min(S.dur, at + sec + .05), color = colorOf(o.node_color) || colorOf(o.color) || opt.color, made = [lines];
     nodes.forEach(([x, y], i) => {
       const N = makeLayer('ellipse', { x: r1(x), y: r1(y), w: r1(nr * 2), h: r1(nr * 2), fill: color, strokeWidth: 0 }, `${o.name || 'Network'} node ${i + 1}`); N.pad = 1;
-      const t = Math.min(S.dur, t0 + i * .06); setKey(N, 'scale', t, 0, 'backOut'); setKey(N, 'scale', Math.min(S.dur, t + .35), 1); made.push(N);
+      const t = Math.min(S.dur, t0 + i * .06); setKey(N, 'scale', t, 0, 'back'); setKey(N, 'scale', Math.min(S.dur, t + .35), 1); made.push(N);
     });
     return made;
   }

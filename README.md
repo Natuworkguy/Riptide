@@ -176,8 +176,16 @@ if it is not running (`riptide --serve`: no window of its own) and gives you tha
 Work Flash does for the chat goes to that window without asking which (opened first if it is not open yet), and its
 answers end with the link.
 
-## Tutorial
-Help in the header (or **F1**) opens a tutorial in 14 sections, from the first layer to 3D, the camera, exporting and working with an agent, with buttons that try each thing on the spot. It is offered once on a first visit.
+## Guide library
+**Guides** in the header (or **F1**) opens the guide library: 141 short guides in 14 topics (getting started, animation, text, drawing and Inkline, video editing, colour, effects, sound, 3D, characters, design, export, agents and shortcuts), and 11 paths that string them together towards one finished thing, such as a YouTube intro, a graded clip, a 3D product reveal or an Inkline explainer.
+
+- **Show me on the editor** lights up each control a step means, beside a card that says what to do. It moves on by itself once the step is done, and **Do it for me** does any step for you.
+- **Watch the demo** builds the guide's result in a sandbox and plays it. **Back to my project** returns your project exactly as it was; **Add to my project** adds the demo's layers as one change that undo takes back.
+- **Search** finds guides by the words people bring from other tools too (chroma key, LUT, rotoscope, packshot, ducking, whiteboard).
+- **Highlights** puts the guides that matter most first, with a path to start on, the guides for the layer you have selected, and short, proven ways to work faster.
+- What you have finished is kept in the browser, so each path shows how far along you are. Every guide is also in the command palette (`Guide: ...`).
+
+The short tour is still under Help, Tutorial. The library is offered once on a first visit.
 
 ## Shortcuts
 Press **?** in the editor for the full list (80 commands), or **Cmd+P** for the command palette, which searches every

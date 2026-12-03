@@ -148,9 +148,9 @@ const Tutorial = (() => {
   function offer() {
     try { if (localStorage.getItem('riptide.tutorial.offered')) return; localStorage.setItem('riptide.tutorial.offered', '1'); } catch { return; }
     const c = document.createElement('div'); c.className = 'tutoffer';
-    c.innerHTML = `<b>New to Riptide?</b><span>A short tutorial covers layers, keyframes, 3D and exporting.</span>
+    c.innerHTML = `<b>New to Riptide?</b><span>Short guides show you each step right on the editor, with demos you can watch. Start with your first animation.</span>
       <div><button class="tb" data-no>Not now</button><button class="tb primary" data-yes>Show me</button></div>`;
-    c.querySelector('[data-yes]').onclick = () => { c.remove(); show('start'); };
+    c.querySelector('[data-yes]').onclick = () => { c.remove(); typeof Guides !== 'undefined' ? Guides.open('path:first') : show('start'); };
     c.querySelector('[data-no]').onclick = () => c.remove();
     document.body.appendChild(c);
   }

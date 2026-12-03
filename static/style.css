@@ -734,3 +734,125 @@ body.drawing .checker{inset:36px 24px calc(var(--padb, 92px) + 24px) 104px}
 #scopes .sc-tabs button{flex:none;padding:3px 9px;border-radius:5px;font-size:11px;color:var(--muted);background:none;border:0;cursor:pointer}
 #scopes .sc-tabs button.on{background:var(--panel-3, #ffffff14);color:var(--text)}
 #scopes .sc-x{margin-left:auto}
+
+/* Guides: the guide library, the coach that shows a guide over the editor, and the demo sandbox's bar.
+   Everything keeps room round it: cards, rows and buttons never touch. */
+.gico{width:16px;height:16px;flex:none}
+.modal.glib{width:min(1120px,calc(100vw - 32px));height:min(740px,calc(100vh - 40px));padding:0;display:grid;grid-template-columns:240px 1fr;overflow:hidden;position:relative}
+.gside{display:flex;flex-direction:column;gap:12px;padding:16px 12px;border-right:1px solid var(--line-2);min-height:0;background:#1f1f1f}
+.gtitle{font-size:11px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--faint);padding:2px 8px 0}
+.gsearch{display:flex;align-items:center;gap:8px;height:34px;padding:0 10px;background:var(--field);border:1px solid var(--line-2);border-radius:8px;color:var(--dim)}
+.gsearch:focus-within{border-color:var(--accent)}
+.gsearch input{flex:1;min-width:0;background:none;border:0;outline:none;color:var(--text);font:inherit;font-size:12.5px}
+.gsearch input::-webkit-search-cancel-button{display:none}
+.gsearch kbd,.gbody kbd,.gcoach kbd{font:11px 'JetBrains Mono',monospace;background:#2c2c2c;border:1px solid #3c3c3c;border-bottom-width:2px;border-radius:4px;padding:0 5px;margin:0 1px;color:var(--text)}
+.gnav{flex:1;min-height:0;overflow:auto;display:flex;flex-direction:column;gap:3px;padding-right:2px}
+.gnav button{display:flex;align-items:center;gap:10px;padding:7px 10px;border-radius:7px;color:var(--dim);font-size:12.5px;text-align:left}
+.gnav button .gico{color:var(--h,var(--dim))}
+.gnav button span{flex:1;min-width:0}
+.gnav button em{font-style:normal;font:10.5px 'JetBrains Mono',monospace;color:var(--faint)}
+.gnav button:hover{background:#2a2a2a;color:var(--text)}
+.gnav button.on{background:var(--accent-soft);color:var(--text)}
+.gnavhead{font-size:10.5px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--faint);padding:12px 10px 4px}
+.gnavfoot{display:grid;gap:8px;padding:12px 10px 2px;border-top:1px solid var(--line-2);font-size:11.5px;color:var(--faint)}
+.gbody{overflow:auto;padding:28px 34px 34px;display:flex;flex-direction:column;gap:14px;min-height:0;color:var(--text);font-size:13px;line-height:1.55}
+.gx{position:absolute;top:12px;right:12px;color:var(--dim)}
+.gbody h2{margin:0;font-size:21px;font-weight:650;line-height:1.25}
+.gbody p{margin:0;color:#c9c9c9}
+.gh{display:flex;align-items:baseline;gap:12px;flex-wrap:wrap;margin:16px 0 0;font-size:13.5px;font-weight:600;color:var(--text)}
+.gh span{font-size:12px;font-weight:400;color:var(--faint)}
+.ggrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:12px}
+.gcard,.gpath{position:relative;display:flex;align-items:flex-start;gap:12px;padding:14px;text-align:left;background:#262626;border:1px solid #333;border-radius:10px;
+  color:var(--text);transition:border-color var(--t),background var(--t),transform var(--t)}
+.gcard:hover,.gpath:hover{border-color:color-mix(in srgb,var(--h) 60%,#333);background:#2a2a2a;transform:translateY(-1px)}
+.gcard.done{background:#232323}
+.gcat{display:grid;place-items:center;flex:none;width:32px;height:32px;border-radius:8px;color:var(--h,#4c8dff);background:color-mix(in srgb,var(--h,#4c8dff) 16%,transparent)}
+.gcat.big{width:46px;height:46px;border-radius:12px}.gcat.big .gico{width:22px;height:22px}
+.gtx{display:flex;flex-direction:column;gap:5px;min-width:0;flex:1}
+.gtx b{font-size:13px;font-weight:600;line-height:1.3;padding-right:20px}
+.gtx>span:not(.gfoot){font-size:12px;color:var(--dim);line-height:1.45}
+.gfoot{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-top:4px}
+.gfoot>em{font-style:normal;font:10.5px 'JetBrains Mono',monospace;color:var(--faint)}
+.gmeta{display:inline-flex;align-items:center;gap:6px;font-size:11px;color:var(--faint)}
+.gmeta .gico{width:12px;height:12px}.gmeta i{width:3px;height:3px;border-radius:50%;background:var(--faint)}
+.gbadge{font-size:10.5px;padding:2px 7px;border-radius:20px;background:#ffffff10;color:var(--dim)}
+.gbadge.demo{background:color-mix(in srgb,var(--h,#4c8dff) 20%,transparent);color:var(--h,#4c8dff)}
+.gdone{position:absolute;top:12px;right:12px;display:grid;place-items:center;width:20px;height:20px;border-radius:50%;background:#3fb95033;color:#57d26a}
+.gdone .gico{width:12px;height:12px}
+.gbar{display:block;flex:1;min-width:60px;height:5px;border-radius:5px;background:#ffffff14;overflow:hidden}
+.gbar i{display:block;height:100%;border-radius:5px;background:var(--accent);transition:width .3s}
+.gprog{display:flex;align-items:center;gap:12px;font-size:11.5px;color:var(--faint)}.gprog em{font-style:normal}
+.gprog.wide{max-width:420px}
+.gacts{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.gacts .tb{height:32px;padding:0 14px;background:#2c2c2c;gap:8px}
+.gacts .tb.primary{margin-left:0;background:var(--accent)}
+.gacts .tb.on{color:#57d26a}
+.gall{color:#57d26a;font-weight:500}
+.ghero{display:grid;grid-template-columns:1.3fr 1fr;gap:20px;padding:22px;border-radius:14px;border:1px solid #333;
+  background:linear-gradient(135deg,color-mix(in srgb,var(--h) 18%,#232323),#232323 70%)}
+.gherotx{display:flex;flex-direction:column;gap:10px;min-width:0}
+.gkick{font-size:11px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--h)}
+.gherolist{margin:0;padding:0;list-style:none;display:flex;flex-direction:column;gap:6px;align-self:center}
+.gherolist li{display:flex;align-items:center;gap:10px;font-size:12.5px;color:var(--dim);padding:6px 10px;border-radius:8px}
+.gherolist li em,.gsteps li>em{display:grid;place-items:center;flex:none;width:22px;height:22px;border-radius:50%;background:#ffffff10;font:11px 'JetBrains Mono',monospace;font-style:normal;color:var(--dim)}
+.gherolist li.on{color:var(--faint)}.gherolist li.on em,.gsteps li.on>em{background:#3fb95033;color:#57d26a}
+.gherolist li.now{background:#ffffff0c;color:var(--text)}.gherolist li.now em{background:var(--accent);color:#fff}
+.gherolist .gico,.gsteps li>em .gico{width:12px;height:12px}
+.ghead{display:flex;align-items:flex-start;gap:16px}
+.ghead>div{display:flex;flex-direction:column;gap:6px;min-width:0}
+.gback{align-self:flex-start;display:inline-flex;align-items:center;gap:4px;padding:4px 8px 4px 4px;border-radius:6px;color:var(--dim);font-size:12px}
+.gback:hover{background:#2a2a2a;color:var(--text)}
+.gsteps{margin:6px 0 0;padding:0;list-style:none;display:flex;flex-direction:column;gap:10px}
+.gsteps li{display:flex;align-items:flex-start;gap:12px;padding:12px 14px;background:#262626;border:1px solid #303030;border-radius:10px}
+.gsteps li>span{padding-top:1px;color:#d2d2d2}
+.gsteps b{color:var(--text)}.gsteps code,.gcoach code{font:12px 'JetBrains Mono',monospace;background:#2c2c2c;padding:1px 5px;border-radius:4px}
+.gsteps.path li{align-items:center}
+.gsteps.path li>em{background:color-mix(in srgb,var(--h) 18%,transparent);color:var(--h)}
+.gsteps.path .gfoot{margin:0;flex:none}
+.glink{flex:1;min-width:0;display:flex;flex-direction:column;gap:3px;text-align:left;color:var(--text)}
+.glink b{font-size:13px;font-weight:600}.glink span{font-size:12px;color:var(--dim)}
+.glink:hover b{color:var(--accent)}
+.gtipbox{display:flex;align-items:flex-start;gap:12px;padding:14px 16px;border-radius:10px;background:#e8b84a14;border:1px solid #e8b84a33;color:#e9d7a8}
+.gtipbox .gico{color:#e8b84a;margin-top:2px}
+.gtips{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:12px}
+.gtip{display:flex;flex-direction:column;gap:6px;padding:12px 14px;background:#232323;border:1px dashed #3a3a3a;border-radius:10px;font-size:12px;color:var(--dim)}
+.gtip b{font:600 12px 'JetBrains Mono',monospace;color:var(--key)}
+@media (max-width:760px){.modal.glib{grid-template-columns:1fr;grid-template-rows:auto 1fr}.gside{border-right:0;border-bottom:1px solid var(--line-2);max-height:40vh}
+  .gbody{padding:18px}.ghero{grid-template-columns:1fr}}
+
+/* the coach: a ring round the control a step means, and a card beside it */
+.gspot{position:fixed;z-index:230;pointer-events:none;border:2px solid var(--accent);border-radius:9px;box-shadow:0 0 0 9999px rgba(0,0,0,.28),0 0 0 6px #4c8dff33;
+  transition:left .22s ease,top .22s ease,width .22s ease,height .22s ease,opacity .2s;animation:gpulse 1.6s ease-in-out infinite}
+.gspot.off{opacity:0}
+@keyframes gpulse{50%{box-shadow:0 0 0 9999px rgba(0,0,0,.28),0 0 0 10px #4c8dff1a}}
+.gcoach{position:fixed;z-index:240;width:min(330px,calc(100vw - 24px));display:flex;flex-direction:column;gap:12px;padding:14px 16px 16px;background:#242424;
+  border:1px solid #3a3a3a;border-radius:12px;box-shadow:0 18px 44px rgba(0,0,0,.55);color:var(--text);font-size:13px;line-height:1.55;animation:tutin .25s ease-out;
+  transition:left .22s ease,top .22s ease}
+.gcoach.met{border-color:#3fb95088}
+.gctop{display:flex;align-items:center;gap:10px}
+.gctop b{flex:1;min-width:0;font-size:12.5px;font-weight:600}
+.gctop .gcat{width:26px;height:26px;border-radius:7px}.gctop .gcat .gico{width:14px;height:14px}
+.gcoach.fin .gctop .gcat{color:#57d26a;background:#3fb95026}
+.gcdots{display:flex;align-items:center;gap:5px}
+.gcdots i{width:18px;height:4px;border-radius:4px;background:#ffffff18}
+.gcdots i.on{background:#57d26a}.gcdots i.now{background:var(--accent)}
+.gcdots em{font-style:normal;margin-left:auto;font-size:11px;color:var(--faint)}
+.gcoach p{margin:0;color:#d6d6d6}.gcoach p b{color:var(--text)}
+.gcok{display:inline-grid;place-items:center;width:18px;height:18px;margin-right:6px;border-radius:50%;background:#3fb950;color:#fff;vertical-align:-3px}
+.gcok .gico{width:11px;height:11px}
+.gcacts{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.gcacts .gcgap{flex:1}
+.gcacts .tb{height:28px;background:#2f2f2f}
+.gcacts .tb.primary{margin-left:0;background:var(--accent)}
+
+/* the demo sandbox: a ring round the viewer and a bar over it */
+body.gdemo #stage{box-shadow:inset 0 0 0 2px var(--accent)}
+.gdemobar{position:fixed;z-index:190;transform:translateX(-50%);display:flex;align-items:center;gap:8px;max-width:calc(100vw - 24px);flex-wrap:wrap;justify-content:center;
+  padding:8px 10px 8px 8px;background:#242424f2;border:1px solid #3a3a3a;border-radius:12px;box-shadow:0 12px 32px rgba(0,0,0,.5);backdrop-filter:blur(8px);animation:tutin .25s ease-out}
+.gdemobar .gcat{width:28px;height:28px}
+.gdtx{display:flex;flex-direction:column;gap:1px;padding-right:6px;min-width:0}
+.gdtx em{font-style:normal;font-size:10px;font-weight:600;letter-spacing:.06em;text-transform:uppercase;color:var(--h)}
+.gdtx b{font-size:12.5px;font-weight:600;white-space:nowrap}
+.gdemobar .tb{height:28px;background:#2f2f2f;gap:6px}
+.gdemobar .tb .gico{width:12px;height:12px}
+.gdemobar .tb.primary{margin-left:0;background:var(--accent)}

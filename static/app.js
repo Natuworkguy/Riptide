@@ -3404,8 +3404,10 @@ $('#aresize').onclick = e => { const b = e.target.closest('[data-v]'); if (!b) r
   status(resizeMode === 'fit' ? 'Resizing scales the content to fit the new frame' : 'Resizing keeps content at its size and re-centres it'); };
 UI.scrub($('#board'), i => i.dispatchEvent(new Event('change')));
 document.querySelectorAll('[data-add]').forEach(b => b.onclick = () => newLayer(b.dataset.add));
-$('#help').onclick = e => UI.menu(e.currentTarget, [{ value: 'tutorial', label: 'Tutorial', hint: 'F1' }, { value: 'keys', label: 'Keyboard shortcuts', hint: '?' },
-  { value: 'palette', label: 'Search commands', hint: isMac ? '⌘P' : 'Ctrl P' }], null, v => v === 'tutorial' ? Tutorial.resume() : v === 'keys' ? cheatSheet() : palette());
+$('#help').onclick = e => UI.menu(e.currentTarget, [{ value: 'guides', label: 'Guide library', hint: 'F1' }, { value: 'tutorial', label: 'Tutorial (the short tour)' },
+  { value: 'keys', label: 'Keyboard shortcuts', hint: '?' }, { value: 'palette', label: 'Search commands', hint: isMac ? '⌘P' : 'Ctrl P' }], null,
+  v => v === 'guides' ? Guides.open() : v === 'tutorial' ? Tutorial.resume() : v === 'keys' ? cheatSheet() : palette());
+$('#guideBtn').onclick = () => Guides.open();
 // 3D: the solid shapes, a model from a file, and the camera that films them
 $('#add3d').onclick = e => UI.menu(e.currentTarget, [...R3D.SHAPES.map(([value, label]) => ({ value, label, group: 'Shapes' })),
   { value: 'model', label: 'Import a model…', hint: '.glb .gltf .obj', group: 'Model' }, { value: 'camera', label: 'Camera', group: 'Camera' },
@@ -3855,7 +3857,8 @@ const COMMANDS = [
   ['Edit', 'Remove pauses from the clip', '', withL(L => L.type === 'video' ? Cutter.menu(L)[0].act() : status('Select a video clip'))],
   ['Edit', 'Split the clip at its scene cuts', '', withL(L => L.type === 'video' ? Cutter.menu(L)[1].act() : status('Select a video clip'))],
   ['Edit', 'Ripple delete (close the gap)', '', () => Cutter.rippleDelete()],
-  ['View', 'Tutorial', 'f1', () => Tutorial.resume()],
+  ['View', 'Guide library', 'f1', () => Guides.open()],
+  ['View', 'Tutorial (the short tour)', '', () => Tutorial.resume()],
   ['View', 'Focus mode (hide panels)', 'f', () => focusMode()],
   ['Layer', 'Lock / unlock aspect ratio', 'shift+l', withL(L => { L.lockAspect = !aspectLocked(L); refresh(); status(L.lockAspect ? 'Aspect ratio locked' : 'Aspect ratio unlocked'); })],
   ['View', 'Safe areas', "'", () => $('#guides').click()],
@@ -3930,6 +3933,7 @@ function palette() {
     ...[...S.layers].reverse().map(L => ({ label: `Select ${L.name}`, group: 'Layer', run: () => { sel = L.id; selKey = null; selKeys = []; refresh(); } })),
     ...Object.entries(PRESETS).flatMap(([g, ps]) => Object.keys(ps).map(n => ({ label: `Animate: ${n}`, group: g, run: withL(L => applyPreset(L, n)) }))),
     ...SIZES.map(([g, l, sw, shh]) => ({ label: `Canvas: ${l}`, group: `${sw}×${shh}`, run: () => resizeComp(sw, shh) })),
+    ...(typeof Guides !== 'undefined' ? Guides.items() : []),
   ];
   const score = (q, s) => { s = s.toLowerCase(); if (s.includes(q)) return 100 - s.indexOf(q);
     let j = 0; for (const ch of s) if (ch === q[j]) j++; return j === q.length ? 10 : -1; };

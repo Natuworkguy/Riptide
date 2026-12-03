@@ -458,6 +458,17 @@ const World = (() => {
     soil: (g, s, r) => { g.fillStyle = '#9a7650'; g.fillRect(0, 0, s, s); blotches(g, 160, r, s, 10, 80, .05, .2, true); blotches(g, 200, r, s, 6, 60, .05, .25, false); speckle(g, s, r, s * s / 2, .4); },
     sand: (g, s, r) => { g.fillStyle = '#c99a62'; g.fillRect(0, 0, s, s); for (let y = 0; y < s; y += 3) { g.strokeStyle = `rgba(80,50,20,${.08 + r() * .08})`; g.beginPath();
       for (let x = 0; x <= s; x += 8) g.lineTo(x, y + Math.sin(x * .05 + y * .2) * 2); g.stroke(); } speckle(g, s, r, s * s / 3, .3); },
+    // white stone with grey veins that wander and split
+    marble: (g, s, r) => { g.fillStyle = '#d8d8d8'; g.fillRect(0, 0, s, s); blotches(g, 70, r, s, 30, 140, .03, .1, false); blotches(g, 50, r, s, 30, 120, .04, .12, true);
+      for (let i = 0; i < 9; i++) { let x = r() * s, y = r() * s, a = r() * 6.3; const w = .6 + r() * 2.2, n = 80 + r() * 160;
+        g.strokeStyle = `rgba(60,60,64,${.18 + r() * .3})`; g.lineWidth = w; g.beginPath(); g.moveTo(x, y);
+        for (let j = 0; j < n; j++) { a += (r() - .5) * .5; x += Math.cos(a) * 3; y += Math.sin(a) * 3; g.lineTo(x, y); }
+        g.stroke(); } },
+    // carbon fibre: a twill of tows, each lit along its length
+    carbon: (g, s, r) => { const n = 16, c = s / n; g.fillStyle = '#101010'; g.fillRect(0, 0, s, s);
+      for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) { const across = ((i + j) >> 1) % 2 === 0, x = i * c, y = j * c;
+        const gr = across ? g.createLinearGradient(x, y, x, y + c) : g.createLinearGradient(x, y, x + c, y);
+        gr.addColorStop(0, '#1a1a1a'); gr.addColorStop(.5, '#5a5a5a'); gr.addColorStop(1, '#1a1a1a'); g.fillStyle = gr; g.fillRect(x + .5, y + .5, c - 1, c - 1); } },
     floor: (g, s, r) => { g.fillStyle = '#7d7d7d'; g.fillRect(0, 0, s, s); blotches(g, 80, r, s, 20, 120, .02, .08, true); blotches(g, 80, r, s, 20, 120, .02, .08, false); speckle(g, s, r, s * s / 8, .15); },
   };
   const tex = (kind, repeat = 1, color = false) => canvasTex(kind + (color ? ':c' : ''), kind === 'brushed' || kind === 'wood' ? 512 : 512, PAINT[kind], repeat, color);
@@ -482,6 +493,20 @@ const World = (() => {
     // shards of rainbow foil on black, faceted, catching every light and faintly lit from within: a glitch skin
     holo: { color: '#ffffff', metalness: .55, roughness: .22, clearcoat: .8, iridescence: 1, iridescenceIOR: 1.9, iridescenceThicknessRange: [120, 900],
       tint: 'holo', glowMap: .55, flat: true },
+    // for product shots: backdrops, plinths and what products are made of
+    paper: { color: '#efede8', metalness: 0, roughness: .96 },
+    plaster: { color: '#e6e1d8', metalness: 0, roughness: .86, bump: 'concrete', bumpScale: .12 },
+    frosted: { color: '#ffffff', metalness: 0, roughness: .38, transmission: 1, thickness: 20, ior: 1.5 },
+    ceramic: { color: '#f3f0ea', metalness: 0, roughness: .22, clearcoat: .7, clearcoatRoughness: .08 },
+    'soft-touch': { color: '#2a2a2d', metalness: 0, roughness: .78 },
+    satin: { color: '#9aa3ad', metalness: 1, roughness: .3 },
+    copper: { color: '#d98b5f', metalness: 1, roughness: .24 },
+    'rose-gold': { color: '#e9b7a2', metalness: 1, roughness: .2 },
+    pearl: { color: '#f2eee8', metalness: .1, roughness: .28, clearcoat: 1, clearcoatRoughness: .06, iridescence: .7, iridescenceIOR: 1.5, iridescenceThicknessRange: [250, 520] },
+    velvet: { color: '#5b2340', metalness: 0, roughness: 1, sheen: 1, sheenRoughness: .45 },
+    marble: { color: '#ffffff', metalness: 0, roughness: .18, clearcoat: .5, clearcoatRoughness: .05, tint: 'marble' },
+    carbon: { color: '#ffffff', metalness: .35, roughness: .32, clearcoat: 1, clearcoatRoughness: .04, tint: 'carbon', map: 'carbon' },
+    liquid: { color: '#c7782f', metalness: 0, roughness: .06, clearcoat: 1, clearcoatRoughness: .02 },
   };
   const matCache = new Map();
   function finish(name, color, emissive, P) {
@@ -498,6 +523,7 @@ const World = (() => {
     if (F.emissive || emissive) { m.emissive = c; m.emissiveIntensity = emissive ?? F.emissive; }
     if (F.glowMap && m.map) { m.emissive = new T.Color(1, 1, 1); m.emissiveMap = m.map; m.emissiveIntensity = F.glowMap; }
     if (F.flat) m.flatShading = true;
+    if (F.sheen) { m.sheen = F.sheen; m.sheenRoughness = F.sheenRoughness ?? .5; m.sheenColor = c.clone().lerp(new T.Color(1, 1, 1), .45); }
     matCache.set(key, m); return m;
   }
 
@@ -963,12 +989,16 @@ const World = (() => {
   const sunDir = o => { const e = deg(clamp(+o.sunEl, -10, 90)), a = deg(o.sunAz); return new T.Vector3(Math.sin(a) * Math.cos(e), Math.sin(e), -Math.cos(a) * Math.cos(e)).normalize(); };
 
   // the sky as light: what metal and glass reflect, made again only when the sky changes
+  // (later modules add to what it reflects: a product studio's backdrop and the panels of its soft lights)
   function environment(B, o) {
-    const key = [o.sky, Math.round(o.sunEl), Math.round(o.sunAz), Math.round(o.clouds / 10)].join('|');
+    const extra = World.envHooks.map(h => h(o)).filter(Boolean);
+    const key = [o.sky, Math.round(o.sunEl), Math.round(o.sunAz), Math.round(o.clouds / 10), ...extra.map(x => x.key)].join('|');
     if (B.envKey === key) return B.env;
     if (!pmrem) return null;     // staged to be drawn elsewhere (the server): no light from the sky needed here
     const s = new T.Scene(), m = skyMesh(B.uniforms); m.scale.setScalar(100); s.add(m);
-    const target = pmrem.fromScene(s, 0, .1, 1000); B.env?.dispose?.(); B.env = target.texture; B.envKey = key; m.geometry.dispose(); m.material.dispose();
+    for (const x of extra) x.add(s, m);
+    const target = pmrem.fromScene(s, 0, .1, 1000); B.env?.dispose?.(); B.env = target.texture; B.envKey = key;
+    s.traverse(n => { if (n.isMesh) { n.geometry.dispose(); n.material.dispose(); } });
     return B.env;
   }
 
@@ -1223,6 +1253,6 @@ const World = (() => {
     shows, draw, stage, shoot, worldOf, camera, gl, ensureIds, findPart, finish, custom, M, lin, deg, partGeometry, keyed, heading, placeOf, rng, rebuild,
     get renderer() { return renderer; }, get available() { return !!T; }, prepareFrame, bars, worldTime, propCamera, shotAt, partMatrix,
     // bumped when something props are built from finishes loading (a model, a texture), so they are built again
-    version: 0, stageHooks: [] };
+    version: 0, stageHooks: [], envHooks: [] };
   return World;
 })();

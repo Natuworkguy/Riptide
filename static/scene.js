@@ -110,7 +110,13 @@ const SceneEd = (() => {
     if (!wrap) build();
     L = layer; World.ensureIds(objs()); selId = null; view = 'free'; orbit.enabled = true; ghost.keys.clear(); ghost.look = null; wrap.hidden = false; hint();
     // start where the film camera stands, looking where it looks
-    const film = World.camera(time, state(L, time)); cam.position.copy(film.position); cam.fov = film.fov; orbit.target.copy(film.userData.target); orbit.update();
+    const o = state(L, time), film = World.camera(time, o); cam.position.copy(film.position); cam.fov = film.fov; orbit.target.copy(film.userData.target);
+    // a camera prop films here: stand in front of it with a wider view of the same framing, so its own guide is
+    // behind the view, not in it
+    if (World.shotAt?.(o, World.worldTime ? World.worldTime(L, time) : time)) {
+      const f1 = Math.max(film.fov, 35), k = Math.min(.7, Math.tan(film.fov * Math.PI / 360) / Math.tan(f1 * Math.PI / 360));
+      cam.fov = f1; cam.updateProjectionMatrix(); cam.position.sub(orbit.target).multiplyScalar(k).add(orbit.target); }
+    orbit.update();
     wrap.querySelector('.nm').textContent = L.name;
     for (const x of extras) x.mount?.(wrap.querySelector('.extras'));
     renderTree(); renderInsp(); footer(); tools(); dirty = true; cancelAnimationFrame(raf); loop();
@@ -392,7 +398,7 @@ const SceneEd = (() => {
     if (!P) { el.innerHTML = `<div class="hd">World</div><p class="note">Pick a prop in the viewport or the outliner to move, turn and change it. The world's sky, ground, air and lens are in its layer's Design panel.</p>
       <div class="acts"><button class="tb small" data-act="add">+ Add a prop</button></div>` + extras.map(x => x.worldInspector?.(L) || '').join(''); return; }
     const at = cur(P, 'at', P.at || [0, 0, 0]), turn = cur(P, 'turn', P.turn || [0, 0, 0]), sc = [].concat(cur(P, 'scale', P.scale ?? 1)), s3 = sc.length === 1 ? [sc[0], sc[0], sc[0]] : sc;
-    const size = P.size || [1, 1, 1], t = P.type || 'group';
+    const t = P.type || 'group', dflt = World.partDefaults?.[t]?.(P) || {}, size = P.size || dflt.size || [1, 1, 1];
     let h = `<div class="hd">${esc(nameOf(P))}</div><label class="f wide"><span>Name</span><input data-k="name" value="${esc(P.name || '')}" placeholder="${esc(nameOf(P))}"></label>`;
     h += vec('at', at, 'Position m', .01) + vec('turn', turn, 'Turn °', 1) + vec('scale', s3, 'Scale', .01);
     if (!['group', 'light', 'model', 'mesh', 'sketch', 'camera', 'car', 'person', 'fx', 'liquid'].includes(t)) {
@@ -405,10 +411,10 @@ const SceneEd = (() => {
       <label class="f"><span>Ink</span><input data-k="color" type="color" value="${P.color || '#f2f2f2'}"></label><label class="f"><span>Back</span><input data-k="background" type="color" value="${P.background || '#050505'}"></label>`;
     if (t === 'light') h += `<label class="f"><span>Kind</span><select data-k="light"><option value="point"${P.light !== 'spot' ? ' selected' : ''}>Point</option><option value="spot"${P.light === 'spot' ? ' selected' : ''}>Spot</option></select></label>
       <label class="f"><span>Colour</span><input data-k="color" type="color" value="${P.color || '#ffffff'}"></label>${num('power', P.power ?? 100, 5, 'Power')}${P.light === 'spot' ? num('angle', P.angle ?? 35, 1, 'Cone °') + num('soft', P.soft ?? 40, 5, 'Soft %') : ''}`;
-    if (!['group', 'light', 'label', 'model', 'camera', 'person', 'fx', 'liquid'].includes(t)) {
+    if (!['group', 'light', 'label', 'model', 'camera', 'person', 'fx', 'liquid', 'softbox'].includes(t)) {
       const fins = [...World.FINISHES, ...(World.extraFinishes?.() || [])];
-      h += `<label class="f wide"><span>Finish</span><select data-k="finish">${fins.map(f => `<option value="${esc(f)}"${(P.finish || 'plastic') === f ? ' selected' : ''}>${esc(World.finishName?.(f) || f)}</option>`).join('')}</select></label>
-        <label class="f"><span>Colour</span><input data-k="color" type="color" value="${P.color || '#' + World.lin(World.FINISH_LOOKS[P.finish || 'plastic']?.color || '#cccccc').getHexString(T.SRGBColorSpace)}"></label>${num('glow', P.glow || 0, .1, 'Glow')}`;
+      h += `<label class="f wide"><span>Finish</span><select data-k="finish">${fins.map(f => `<option value="${esc(f)}"${(P.finish || dflt.finish || 'plastic') === f ? ' selected' : ''}>${esc(World.finishName?.(f) || f)}</option>`).join('')}</select></label>
+        <label class="f"><span>Colour</span><input data-k="color" type="color" value="${P.color || dflt.color || '#' + World.lin(World.FINISH_LOOKS[P.finish || 'plastic']?.color || '#cccccc').getHexString(T.SRGBColorSpace)}"></label>${num('glow', P.glow || 0, .1, 'Glow')}`;
     }
     h += vec('spin', P.spin || [0, 0, 0], 'Spin °/s', 1).replace(/<button class="key[^>]*>◆<\/button>/, '') + num('bob', P.bob || 0, .01, 'Bob m');
     h += `<div class="acts"><button class="tb small" data-act="dup" title="Ctrl D">Duplicate</button><button class="tb small" data-act="wrap">Group it</button>
@@ -423,7 +429,7 @@ const SceneEd = (() => {
     if (!k) { if (extras.some(x => x.input?.(i, P))) { dirty = true; if (record) { refresh(); renderInsp(); } } return; }
     let v = i.type === 'number' ? +i.value : i.value;
     if (i.dataset.i != null) { const idx = +i.dataset.i;
-      const base = k === 'at' ? cur(P, 'at', P.at || [0, 0, 0]) : k === 'turn' ? cur(P, 'turn', P.turn || [0, 0, 0]) : k === 'scale' ? [].concat(cur(P, 'scale', P.scale ?? 1)) : (P[k] || (k === 'offset' ? [0, 1.5, 4] : [0, 0, 0]));
+      const base = k === 'at' ? cur(P, 'at', P.at || [0, 0, 0]) : k === 'turn' ? cur(P, 'turn', P.turn || [0, 0, 0]) : k === 'scale' ? [].concat(cur(P, 'scale', P.scale ?? 1)) : (P[k] || (k === 'offset' ? [0, 1.5, 4] : k === 'size' ? [...(World.partDefaults?.[P.type]?.(P)?.size || [1, 1, 1])] : [0, 0, 0]));
       const arr = (base.length === 1 ? [base[0], base[0], base[0]] : [...base]).map(Number); arr[idx] = v; v = arr; }
     if (['at', 'turn', 'scale'].includes(k)) setVal(P, k, k === 'scale' && v.every(x => x === v[0]) ? v[0] : v);
     else if (k === 'name') { if (v) P.name = v; else delete P.name; renderTree(); }

@@ -2996,6 +2996,8 @@ let selClip = null;                      // selected clip id
 const tracks = () => S.audioTracks || [];
 const allClips = () => tracks().flatMap(T => T.clips.map(c => [T, c]));
 const hasAudio = () => allClips().length > 0;
+// sound to export: audio clips, or a video clip's own sound
+const hasSound = () => hasAudio() || S.layers.some(L => L.type === 'video' && !L.p.mute && !L.hidden);
 const newId = p => p + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
 const soundDur = c => S.sounds?.[c.sound]?.dur ?? c.in + c.len;
 // a clip's loudness `at` seconds into it: linear fade in from its start and fade out into its end
@@ -3014,13 +3016,14 @@ function syncAudio(force) {
     if (!el) { el = new Audio(); el.preload = 'auto'; CLIPEL.set(c.id, el); }
     if (el._src !== src) { el.src = src; el._src = src; }
     const at = time - c.start;
-    el.muted = !!T.muted; el.volume = Math.max(0, Math.min(1, (T.volume ?? 1) * clipGain(c, at) * duckGain(T, time)));
+    const vol = Math.max(0, Math.min(1, (T.volume ?? 1) * clipGain(c, at) * duckGain(T, time)));
+    el.muted = !!T.muted; if (!(typeof AudioFX !== 'undefined' && AudioFX.bind(el, 't:' + T.id, T.fx, vol))) el.volume = vol;
     if (!playing || at < 0 || at >= c.len) { if (!el.paused) el.pause(); continue; }
     const want = c.in + at;
     if (force || Math.abs(el.currentTime - want) > .08) { try { el.currentTime = want; } catch {} }
     if (el.paused) el.play().catch(() => {});
   }
-  for (const [id, el] of CLIPEL) if (!live.has(id)) { el.pause(); el.removeAttribute('src'); el.load(); CLIPEL.delete(id); }
+  for (const [id, el] of CLIPEL) if (!live.has(id)) { el.pause(); if (typeof AudioFX !== 'undefined') AudioFX.unbind(el); el.removeAttribute('src'); el.load(); CLIPEL.delete(id); }
 }
 // projects saved before multi-track audio had one soundtrack, S.audio, with its bytes inline; sounds keep theirs in .src
 function adoptAudio(P) {
@@ -3078,7 +3081,8 @@ function splitAudio(onlyId = null) {
 }
 // fades can never overlap: fade in + fade out <= the clip's length
 function clampFades(c) { c.fadeIn = Math.max(0, Math.min(c.fadeIn || 0, c.len)); c.fadeOut = Math.max(0, Math.min(c.fadeOut || 0, c.len - c.fadeIn)); }
-// export: mix every unmuted clip between t0 and t1 into one 44.1 kHz stereo WAV, fades and track volumes included
+// export: mix every unmuted clip between t0 and t1 into one 44.1 kHz stereo WAV, fades and track volumes included,
+// each track and video clip through its clean-up (audiofx.js), then the mix brought to its loudness and limited
 const DECODED = new Map();
 function decodeSound(sid) {
   if (!DECODED.has(sid)) DECODED.set(sid, (async () => {
@@ -3088,13 +3092,22 @@ function decodeSound(sid) {
   return DECODED.get(sid);
 }
 async function mixAudio(t0, t1) {
+  const buf = await mixBuffer(t0, t1); if (!buf) return null;
+  if (typeof AudioFX !== 'undefined') AudioFX.master(buf);
+  return wavBlob(buf);
+}
+// the mix as an AudioBuffer; `only` ('t:' + a track's id or 'v:' + a video layer's) mixes just that, at no gain of its own
+async function mixBuffer(t0, t1, only = null) {
   const SR = 44100, ctx = new OfflineAudioContext(2, Math.max(1, Math.ceil((t1 - t0) * SR)), SR); let any = false;
+  const FX = typeof AudioFX !== 'undefined' ? AudioFX : null;
   await duckReady();
   for (const [T, c] of allClips()) {
-    if (T.muted || !SND[c.sound]) continue;
+    if (only && only !== 't:' + T.id) continue;
+    if ((T.muted && !only) || !SND[c.sound]) continue;
     const a = Math.max(c.start, t0), b = Math.min(c.start + c.len, t1); if (b - a < 1e-3) continue;
-    const src = ctx.createBufferSource(), g = ctx.createGain(); src.buffer = await decodeSound(c.sound);
-    src.connect(g).connect(ctx.destination);
+    const src = ctx.createBufferSource(), g = ctx.createGain(), raw = await decodeSound(c.sound);
+    src.buffer = FX ? await FX.sourceBuffer(T, raw) : raw;
+    src.connect(g).connect(FX ? await FX.input(ctx, T, !!only) : ctx.destination);
     const vol = Math.max(0, Math.min(1, T.volume ?? 1)), n = Math.max(2, Math.ceil((b - a) * 200) + 1), curve = new Float32Array(n);
     for (let k = 0; k < n; k++) { const at = a + (b - a) * k / (n - 1); curve[k] = vol * clipGain(c, at - c.start) * duckGain(T, at); }
     g.gain.setValueCurveAtTime(curve, a - t0, b - a);
@@ -3102,11 +3115,13 @@ async function mixAudio(t0, t1) {
   }
   // each video clip's own sound, at its speed (a ramp bends it), backwards when it plays backwards
   for (const L of S.layers) {
-    if (L.type !== 'video' || L.hidden || L.p.mute) continue;
+    if (only && only !== 'v:' + L.id) continue;
+    if (L.type !== 'video' || (!only && (L.hidden || L.p.mute))) continue;
     const a = Math.max(lin(L), t0), b = Math.min(lout(L), t1); if (b - a < 1e-3) continue;
-    const buf = await clipSound(L.p.asset, L.p.reverse); if (!buf) continue;
+    const raw = await clipSound(L.p.asset, L.p.reverse); if (!raw) continue;
+    const buf = FX ? await FX.sourceBuffer(L, raw) : raw;
     const src = ctx.createBufferSource(), g = ctx.createGain(); src.buffer = buf;
-    src.connect(g).connect(ctx.destination);
+    src.connect(g).connect(FX ? await FX.input(ctx, L, !!only) : ctx.destination);
     const n = Math.max(2, Math.ceil((b - a) * 200) + 1), gain = new Float32Array(n), rate = new Float32Array(n);
     for (let k = 0; k < n; k++) {
       const at = a + (b - a) * k / (n - 1), sp = Math.max(0, state(L, at).speed ?? 100) / 100;
@@ -3118,7 +3133,7 @@ async function mixAudio(t0, t1) {
     if (from >= buf.duration || from < 0) continue;
     src.start(a - t0, Math.max(0, from)); src.stop(b - t0); any = true;
   }
-  return any ? wavBlob(await ctx.startRendering()) : null;
+  return any ? ctx.startRendering() : null;
 }
 // A video file's sound, decoded once (null for a clip with none), and the same backwards for one that plays so.
 const CLIPSOUND = new Map();
@@ -3745,13 +3760,15 @@ function exportDialog() {
       o.scale = resScale(o.res);
       const F = exportFrame(o), s = F.W + '×' + F.H, big = F.W * F.H > 9e6;
       const [a, b] = o.range === 'markers' && mk.length >= 2 ? [mk[0].t, mk.at(-1).t] : [0, S.dur];
-      const canAudio = !still() && hasAudio() && ['mp4', 'webm', 'mov'].includes(o.format), nt = tracks().filter(T => T.clips.length).length;
+      const canAudio = !still() && hasSound() && ['mp4', 'webm', 'mov'].includes(o.format), nt = tracks().filter(T => T.clips.length).length;
+      const loudName = (typeof AudioFX !== 'undefined' && AudioFX.MIX.find(x => x[0] === (S.mix?.loud ?? null))?.[1]) || 'Off: as mixed';
       wrap.innerHTML = `<div class="modal"><h3>${still() ? 'Export image' : 'Export'}</h3><div class="form">
         ${still() ? '' : `<div class="ff"><label>Preset</label><button class="selectbtn" data-presets><span>${esc(presetName())}</span>${ICON.chev}</button></div>`}
         ${fields().map(([k, l, opts]) => `<div class="ff"><label>${l}</label><div class="seg">${opts.map(([v, t]) =>
         `<button data-k="${k}" data-v="${v}" class="${o[k] == v ? 'on' : ''}" ${k === 'range' && v === 'markers' && mk.length < 2 ? 'disabled title="Add two markers first"' : ''}>${t}</button>`).join('')}</div></div>`).join('')}
         <div class="ff"><label>Background</label><button class="check ${alphaOK(o, still()) && o.alpha ? 'on' : ''}" data-alpha ${alphaOK(o, still()) ? '' : 'disabled title="MP4, GIF and JPEG cannot be transparent"'}><i></i>Transparent</button></div>
-        ${still() ? '' : `<div class="ff"><label>Audio</label><button class="check ${canAudio && o.audio ? 'on' : ''}" data-audio ${canAudio ? '' : 'disabled'}><i></i>${hasAudio() ? `Include audio (${nt} track${nt > 1 ? 's' : ''})` : 'No audio'}</button></div>`}</div>
+        ${still() ? '' : `<div class="ff"><label>Audio</label><button class="check ${canAudio && o.audio ? 'on' : ''}" data-audio ${canAudio ? '' : 'disabled'}><i></i>${hasAudio() ? `Include audio (${nt} track${nt > 1 ? 's' : ''})` : hasSound() ? 'Include the clips\' sound' : 'No audio'}</button></div>`}
+        ${canAudio && o.audio && typeof AudioFX !== 'undefined' ? `<div class="ff"><label>Loudness</label><button class="selectbtn" data-loud title="Bring the whole mix to the loudness a platform plays at. Every export is limited so it never clips."><span>${loudName}</span>${ICON.chev}</button></div>` : ''}</div>
         <p class="formnote">${still() ? `${s} px · frame at ${fmtTime(time)}` : `${s} px · ${fmtTime(a)} to ${fmtTime(b)} · ${Math.round((b - a) * o.fps)} frames${o.format === 'png' ? ' · zipped' : ''}`}${big ? '<br>Large frames: rendering and uploading will take a while.' : ''}</p>
         <div class="mbtns"><button class="btn" data-c>Cancel</button><button class="btn primary" data-ok>Export</button></div></div>`;
     };
@@ -3761,6 +3778,8 @@ function exportDialog() {
       const b = e.target.closest('button'); if (e.target === wrap) return close(null); if (!b) return;
       if (b.dataset.k) { const v = b.dataset.v; o[b.dataset.k] = isNaN(+v) || b.dataset.k === 'aspect' ? v : +v; o.preset = 'custom'; draw(); }
       else if (b.dataset.audio !== undefined) { o.audio = !o.audio; draw(); }
+      else if (b.dataset.loud !== undefined) UI.menu(b, AudioFX.MIX.map(([v, l]) => ({ value: String(v), label: l })), String(S.mix?.loud ?? null), v => {
+        if (v === 'null') delete S.mix; else S.mix = { ...(S.mix || {}), loud: +v }; draw(); });
       else if (b.dataset.alpha !== undefined) { o.alpha = !o.alpha; o.preset = 'custom'; draw(); }
       else if (b.dataset.presets !== undefined) {
         const mine = savedPresets();
@@ -3802,7 +3821,7 @@ $('#export').onclick = async () => {
       const p = (f + 1) / frames; btn.style.setProperty('--p', p * 100 + '%'); lab.textContent = `Rendering ${Math.round(p * 100)}%`;
       if (f % 10 === 0) { render(); placeHead(); }
     }
-    if (o.audio && hasAudio() && ['mp4', 'webm', 'mov'].includes(o.format)) {
+    if (o.audio && hasSound() && ['mp4', 'webm', 'mov'].includes(o.format)) {
       lab.textContent = 'Mixing audio…';
       const wav = await mixAudio(o.start, o.end);               // every track, fades and volumes, mixed in the browser
       if (wav) await api(`/api/export/${id}/audio?offset=0&volume=1`, { method: 'POST', body: wav });
@@ -4275,7 +4294,8 @@ function syncVideos() {
     }
     // as the export plays it: faster is higher, slower is lower
     v.preservesPitch = false; v.playbackRate = sp;
-    v.muted = !!o.mute; v.volume = Math.min(1, clipVolume(L, time));
+    const vv = Math.min(1, clipVolume(L, time));
+    v.muted = !!o.mute; if (!(typeof AudioFX !== 'undefined' && AudioFX.bind(v, 'v:' + L.id, L.afx, vv))) v.volume = vv;
     if (v.paused) { v.currentTime = ct; v.play().catch(() => {}); }
     else if (Math.abs(v.currentTime - ct) > .25) v.currentTime = ct;
   }
@@ -4822,7 +4842,8 @@ const LIVE = (() => {
     name: projectName, mode: S.mode || 'video', canvas: { width: S.w, height: S.h, background: S.bg }, duration: S.dur, fps: FPS,
     tempo: S.bpm > 0 ? { bpm: S.bpm, downbeat: S.downbeat || 0, beats_per_bar: S.beatsPerBar || 4 } : null,
     playhead: round(time), selected: sel, markers: (S.markers || []).map(m => ({ t: round(m.t), label: m.label || '' })),
-    audio_tracks: tracks().map(T => ({ id: T.id, name: T.name, volume: T.volume ?? 1, muted: !!T.muted,
+    ...(S.mix?.loud != null ? { mix_loudness: S.mix.loud } : {}),
+    audio_tracks: tracks().map(T => ({ id: T.id, name: T.name, volume: T.volume ?? 1, muted: !!T.muted, ...(T.fx && typeof AudioFX !== 'undefined' ? { clean_up: AudioFX.fxOut(T.fx) } : {}),
       clips: T.clips.map(c => ({ id: c.id, file: S.sounds?.[c.sound]?.name, start: round(c.start), end: round(c.start + c.len), source_start: round(c.in), fade_in: round(c.fadeIn || 0), fade_out: round(c.fadeOut || 0) })) })),
     layers: [...S.layers].reverse().map(L => layerInfo(L, false)),
     note: 'layers are listed top (front) first; coordinates are canvas pixels with x,y at the layer centre; times are seconds',
@@ -4872,6 +4893,8 @@ const LIVE = (() => {
         note: 'product_studio builds a lit set round one product; studio_lights relights a world; parts cyc, softbox, podium and product' },
       photo: { develop: Photo.DEV, mixer_colours: Photo.BANDS.map(b => b[0]), local_fields: Photo.LOCAL_FIELDS, local_kinds: ['brush', 'radial', 'linear'],
         note: 'image and video layers: develop (auto, highlights, shadows, whites, blacks, clarity, texture, dehaze, vibrance, denoise, mixer); crop_image (aspect, straighten, turn, rect); heal_spots; local_adjust (brush, radial or linear masks with their own exposure, contrast, warmth and more)' },
+      sound: typeof AudioFX === 'undefined' ? undefined : { settings: AudioFX.fxOut({}), eq_presets: AudioFX.EQS.map(e => e[0]), loudness_targets: Object.fromEntries(AudioFX.TARGETS.map(t => [t[1], t[0]])), mix_loudness: Object.fromEntries(AudioFX.MIX.filter(m => m[0] != null).map(m => [m[1].replace(/ \(.*\)$/, ''), m[0]])),
+        note: 'clean_audio on an audio track or a video layer\'s own sound: preset voice or music_bed, or noise reduction, hum, EQ, level (compression), de-essing, gain, match_loudness; mix_loudness sets the export; measure_loudness reads LUFS' },
       captions: { styles: Object.fromEntries(Captions.STYLE_LIST), note: 'make_captions from text, timed lines, or what the characters in a 3D world say; *stars* colour a word' },
       frames: { props: FRAMEP, layout: FRAME_CHOICES.layout.map(c => c[0]), alignItems: FRAME_CHOICES.alignItems.map(c => c[0]),
         note: 'group_layers with frame or a layout makes a frame; change it later with update_layer on the group (gap, pad, ffill, fstroke, fradius, clip, hug, layout, alignItems)' },

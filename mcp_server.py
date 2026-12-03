@@ -823,6 +823,127 @@ async def insert_time(at: float, seconds: float) -> dict:
     return await acall("insert_time", {"at": at, "seconds": seconds})
 
 
+# ---------- the ink pad: hand-drawn lines, marks, blobs, networks and handwriting ----------
+# Inkline is the default look: Ink lines on a paper or clay setting, widths given at 1080 and scaled to the canvas,
+# every line drawn on calmly (sineInOut), lines never boil, blobs breathe, and lines leave by being erased along
+# their own path, never undrawn. Colours take the palette's names (Ink, Paper, Chalk, Clay, Oat, Ember, Volt, Tide,
+# Lilac, Night) or any CSS colour.
+@mcp.tool()
+async def draw(strokes: list | None = None, doodle: str | None = None, box: list[float] | None = None,
+               color: str = "Ink", width: float | None = None, style: Literal["inkline", "free"] = "inkline",
+               closed: bool = False, fill: str | None = None, ink: float | None = None, boil: bool | None = None,
+               uneven: float = 0.6, smooth: float | None = None, at_time: float | str | None = None,
+               seconds: float | None = None, ease: str | None = None, draw_on: bool = True,
+               join: str | None = None, erase_at: float | str | None = None, erase_seconds: float = 0.6,
+               name: str | None = None, seed: int | None = None) -> dict:
+    """Draw a hand-drawn line drawing that draws itself on. Either give `strokes` (a list of strokes, each a list
+    of [x, y] points, or {"points": [...], "closed": true, "corners": [indices] | true}) or a ready `doodle` (call
+    drawing_pad for the names: bulb, face, heart, star, sparkle, arrow, check, cross, cloud, bubble, eye, sprout,
+    sun, house, search, envelope, pencil, peaks, waves, leaf, infinity, question, smile, spiral, clock).
+    With `box` [centre x, centre y, width, height] in canvas pixels, stroke points are 0 to 100 inside that box;
+    without it they are canvas pixels. Points are joined by smooth curves; a point listed in corners stays sharp.
+    `uneven` (0 to 2) nudges each point a little so the line never looks geometric. `width` is at 1080 and scaled to
+    the canvas (Inkline drawings: 9 to 12); with style "free" it is in canvas pixels. `ink` (0 to 100) makes it a
+    brush pen, fine where it lands and lifts. The drawing draws on from at_time (seconds or "bar:beat", default the
+    playhead) over `seconds` (default 1.4). `join` adds the strokes to an existing drawing layer. `erase_at` erases
+    it along its own path from that time."""
+    return await acall("draw", {"strokes": strokes, "doodle": doodle, "box": box, "color": color, "width": width,
+                                "style": style, "closed": closed, "fill": fill, "ink": ink, "boil": boil,
+                                "uneven": uneven, "smooth": smooth, "at_time": at_time, "seconds": seconds,
+                                "ease": ease, "draw_on": draw_on, "join": join, "erase_at": erase_at,
+                                "erase_seconds": erase_seconds, "name": name, "seed": seed})
+
+
+@mcp.tool()
+async def draw_mark(kind: Literal["loop", "underline", "arrow", "check", "cross"] = "loop", around: str | None = None,
+                    box: list[float] | None = None, start: list[float] | None = None, end: list[float] | None = None,
+                    color: str = "Ink", width: float | None = None, at_time: float | str | None = None,
+                    seconds: float | None = None, erase_at: float | str | None = None, erase_seconds: float = 0.6,
+                    name: str | None = None, seed: int | None = None) -> dict:
+    """A pen mark that draws itself on: a loose loop round something (running 15 to 35 degrees past where it
+    started, never a true ellipse), an underline with a slight sag, an arrow, a tick or a cross. Say where with
+    `around` (a layer id or name: the mark fits its bounds), `box` [centre x, centre y, width, height], or for an
+    underline or arrow `start` and `end` points [x, y]. Calm timings: loop 0.85 s, underline 0.6 s, arrow 0.7 s.
+    `erase_at` erases it along its own path from that time."""
+    return await acall("draw_mark", {"kind": kind, "around": around, "box": box, "from": start, "to": end,
+                                     "color": color, "width": width, "at_time": at_time, "seconds": seconds,
+                                     "erase_at": erase_at, "erase_seconds": erase_seconds, "name": name, "seed": seed})
+
+
+@mcp.tool()
+async def draw_blob(box: list[float] | None = None, color: str = "Clay", wobble: float | None = None,
+                    points: int | None = None, breathe: bool = True, boil: float | None = None,
+                    at_time: float | str | None = None, iris: bool = False, grow_at: float | str | None = None,
+                    behind: bool = False, name: str | None = None, seed: int | None = None) -> dict:
+    """A soft hand-cut blob that breathes (its outline morphs slowly across the scene). `box` is [centre x,
+    centre y, width, height] (default: centred, about 60% of the short side). `wobble` 25 to 40 suits Inkline.
+    `iris` opens it from nothing (height keyed from 0 over 1.2 s, expoInOut), as in the lens setting. `grow_at`
+    makes it grow to fill the frame from that time (scale 1 to 4 over 0.8 s, expoInOut): the hand-drawn transition.
+    `behind` puts it at the back of the scene."""
+    return await acall("draw_blob", {"box": box, "color": color, "wobble": wobble, "points": points,
+                                     "breathe": breathe, "boil": boil, "at_time": at_time, "iris": iris,
+                                     "grow_at": grow_at, "behind": behind, "name": name, "seed": seed})
+
+
+@mcp.tool()
+async def draw_network(nodes: list[list[float]], links: list[list[int]] | None = None, color: str = "Ink",
+                       node_color: str | None = None, node_size: float | None = None, width: float | None = None,
+                       ink: float | None = None, at_time: float | str | None = None, seconds: float | None = None,
+                       name: str | None = None, seed: int | None = None) -> dict:
+    """A hand-drawn network: the lines draw on first, then the nodes pop in one after another, 60 ms apart.
+    `nodes` are [x, y] canvas points; `links` are [a, b] pairs of node indices (default: each node joined to the
+    one before it). `node_size` is at 1080 (default 12)."""
+    return await acall("draw_network", {"nodes": nodes, "links": links, "color": color, "node_color": node_color,
+                                        "node_size": node_size, "width": width, "ink": ink, "at_time": at_time,
+                                        "seconds": seconds, "name": name, "seed": seed})
+
+
+@mcp.tool()
+async def write_by_hand(text: str, x: float | None = None, y: float | None = None, size: float | None = None,
+                        color: str = "Ink", at_time: float | str | None = None, seconds: float | None = None,
+                        rotate: float | None = None, font: str | None = None, name: str | None = None) -> dict:
+    """Handwriting that writes itself on, letter by letter: Caveat 700 by default, tilted a few degrees
+    (-4 to 4, or give `rotate`), at least 70 px at 1080 (`size` is at 1080 and scaled). x, y is its centre."""
+    return await acall("write_by_hand", {"text": text, "x": x, "y": y, "size": size, "color": color,
+                                         "at_time": at_time, "seconds": seconds, "rotate": rotate, "font": font,
+                                         "name": name})
+
+
+@mcp.tool()
+async def inkline_setting(kind: Literal["clay", "paper", "chalk", "lilac", "lens"] = "clay",
+                          at_time: float | str | None = None, seed: int | None = None) -> dict:
+    """Put the scene on a hand-drawn setting, replacing any earlier one: clay (a Clay blob on Oat), paper (a Clay
+    blob on Paper), chalk (a Chalk blob on Tide), lilac (a Chalk blob on Lilac), or lens (Night with Chalk specks,
+    an Oat blob irising open with Clay inside). The setting's layers go to the back."""
+    return await acall("inkline_setting", {"kind": kind, "at_time": at_time, "seed": seed})
+
+
+@mcp.tool()
+async def erase_drawing(layer: str, at_time: float | str | None = None, seconds: float = 0.6) -> dict:
+    """Erase a drawn line or mark along its own pen path, from at_time (default the playhead) over `seconds`
+    (0.5 to 0.7 suits Inkline). Lines leave this way rather than being undrawn."""
+    return await acall("erase_drawing", {"id": layer, "at_time": at_time, "seconds": seconds})
+
+
+@mcp.tool()
+async def drawing_pad(open: bool | None = None,
+                      tool: Literal["pen", "shape", "blob", "mark", "net", "write", "doodle", "erase"] | None = None,
+                      style: Literal["inkline", "free"] | None = None, color: str | None = None,
+                      width: float | None = None, smooth: float | None = None,
+                      pace: Literal["calm", "hand"] | None = None, mark: str | None = None, doodle: str | None = None,
+                      size: float | None = None, wobble: float | None = None, node: float | None = None,
+                      join: bool | None = None, ink: bool | None = None, boil: bool | None = None,
+                      breathe: bool | None = None) -> dict:
+    """Open or close the ink pad in the window, pick its tool and set the pen, so the person can carry on drawing
+    from where you leave it. With no arguments it changes nothing and returns the pen's settings, the tools, the
+    marks, the doodles, the settings and the palette."""
+    args = {k: v for k, v in {"open": open, "tool": tool, "style": style, "color": color, "width": width,
+                               "smooth": smooth, "pace": pace, "mark": mark, "doodle": doodle, "size": size,
+                               "wobble": wobble, "node": node, "join": join, "ink": ink, "boil": boil,
+                               "breathe": breathe}.items() if v is not None}
+    return await acall("drawing_pad", args)
+
+
 @mcp.tool()
 async def undo() -> dict:
     """Undo the last change in the editor."""

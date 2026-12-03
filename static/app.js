@@ -3777,7 +3777,7 @@ const COMMANDS = [
   ['Add', 'Rectangle', 'r', () => newLayer('rect')],
   ['Add', 'Ellipse', 'o', () => newLayer('ellipse')],
   ['Add', 'Polygon', 'p', () => newLayer('polygon')],
-  ['Add', 'Draw by hand (lines and shapes on the canvas)', 'd', () => Draw.toggle()],
+  ['Add', 'Draw: the ink pad (pen, marks, blobs, networks, handwriting, doodles)', 'd', () => Draw.toggle()],
   ['Add', 'Hand-drawn line', '', () => newLayer('path')],
   ['Add', 'Blob', '', () => newLayer('blob')],
   ['Add', 'Speed lines', '', () => newLayer('speedlines')],
@@ -4699,6 +4699,7 @@ const LIVE = (() => {
         prop_shape: '{type, at:[x,y,z] m (y up, z towards the camera, from the spot on the ground it looks at), turn:[x,y,z]°, size:[w,h,d] m, finish, color, glow, spin:[x,y,z]°/s, bob m, children:[...]}; cylinder/cone size [diameter, height]; truss: bays, rod, taper; label: text, color, background; box: round' },
       easings: EASE_ITEMS.map(i => i.value), presets: Object.fromEntries(Object.entries(PRESETS).map(([g, it]) => [g, Object.keys(it)])),
       blend_modes: BLENDS.map(b => b[0] === 'source-over' ? 'normal' : b[0]), looks: Object.keys(LOOKS),
+      drawing: { doodles: Object.keys(Draw.DOODLES), marks: Draw.MARKS.map(m => m[0]), settings: Draw.SETTINGS.map(s => s[0]), palette: Draw.INK },
     }),
     render_frame: async a => { const t = Math.max(0, Math.min(S.dur, beatTime(a.time ?? time))); await Reactive.ready(); await Fonts.ready(S.layers); await seekVideos(t);
       return { ok: true, time: t, png: frameURL(t, +a.width || 540) }; },

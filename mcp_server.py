@@ -555,6 +555,99 @@ async def studio_lights(lights: Literal["soft", "beauty", "strips", "top", "dram
 
 
 @mcp.tool()
+async def develop(layer: str | None = None, auto: bool = False, hl: float | None = None, sh: float | None = None,
+                  whites: float | None = None, blacks: float | None = None, clarity: float | None = None,
+                  texture: float | None = None, dehaze: float | None = None, vibrance: float | None = None,
+                  denoise: float | None = None, expo: float | None = None, temp: float | None = None, tint: float | None = None,
+                  mixer: dict | None = None, replace_mixer: bool = False, reset: bool = False) -> dict:
+    """Develop a photo, a video, an adjustment layer or a 3D world, as a photo editor does. auto reads a picture and
+    sets exposure, highlights, shadows, whites, blacks and vibrance for it (image layers). hl (highlights) and sh
+    (shadows) hold back or lift the bright and dark parts against their surroundings; whites and blacks move the ends;
+    clarity is contrast at the scale of shapes, texture at the scale of fine detail; dehaze cuts haze (negative adds
+    it); vibrance lifts dull colours more than strong ones and spares skin; denoise (0 to 100) smooths noise. All are
+    -100 to 100. expo is exposure in stops; temp and tint the white balance. mixer is the colour mixer:
+    {colour: [hue, saturation, luminance]} each -100 to 100, colours red, orange, yellow, green, aqua, blue, purple
+    and magenta (e.g. {"blue": [0, 30, -25]} for a deeper sky); it adds to what is set unless replace_mixer. reset
+    puts Develop and the mixer back to neutral (exposure and white balance stay). layer is its id or name (the
+    selected one by default). See the result with see_frame."""
+    args = {k: v for k, v in dict(id=layer, hl=hl, sh=sh, whites=whites, blacks=blacks, clarity=clarity, texture=texture,
+            dehaze=dehaze, vibrance=vibrance, denoise=denoise, expo=expo, temp=temp, tint=tint, mixer=mixer).items() if v is not None}
+    for k, v in dict(auto=auto, replace_mixer=replace_mixer, reset=reset).items():
+        if v:
+            args[k] = True
+    return await acall("develop", args)
+
+
+@mcp.tool()
+async def crop_image(layer: str | None = None, aspect: str | float | None = None, straighten: float | None = None,
+                     turn: int | None = None, rect: list[float] | None = None, center: list[float] | None = None,
+                     zoom: float | None = None, reset: bool = False, canvas: bool = True) -> dict:
+    """Crop, straighten or turn a photo or a video layer. aspect is "16:9", "4:5", "1:1", "square", "original", "free"
+    or a number (width over height): the biggest crop of that shape the picture fills, round center ([x, y] as
+    fractions of the picture, 0 to 1; the crop's middle by default), zoom > 1 to crop tighter. straighten is degrees
+    (-45 to 45, positive turns it clockwise), and the crop shrinks so no corner shows. turn is 90, -90 or 180, a quarter
+    turn at a time. rect is the crop exactly: [x, y, width, height] as fractions of the picture. reset shows the whole
+    picture again. In image mode, when the picture fills the canvas, the canvas follows the crop (canvas false keeps the
+    canvas). Returns the crop and the layer's new box."""
+    args = {k: v for k, v in dict(id=layer, aspect=aspect, straighten=straighten, turn=turn, rect=rect, center=center,
+            zoom=zoom).items() if v is not None}
+    if reset:
+        args["reset"] = True
+    if not canvas:
+        args["canvas"] = False
+    return await acall("crop_image", args)
+
+
+@mcp.tool()
+async def heal_spots(spots: list[dict] | None = None, layer: str | None = None, clear: bool = False) -> dict:
+    """Take spots, dust, blemishes or small things out of a photo with the healing brush. spots is a list of
+    {"at": [x, y], "radius": r} in canvas pixels (the radius a little bigger than the spot); each is patched from a
+    clean place nearby that matches it, or from "source": [x, y] if you give one. "mode": "clone" copies the source
+    exactly instead of blending it in (for edges and patterns). clear takes every healed spot off first. Look with
+    see_frame to find the spots, and again to check. layer is the image layer's id or name (the selected one by
+    default)."""
+    args: dict = {"spots": spots or []}
+    if layer is not None:
+        args["id"] = layer
+    if clear:
+        args["clear"] = True
+    return await acall("heal_spots", args)
+
+
+@mcp.tool()
+async def local_adjust(kind: Literal["radial", "linear", "brush"] = "radial", layer: str | None = None,
+                       expo: float | None = None, contrast: float | None = None, hl: float | None = None,
+                       sh: float | None = None, temp: float | None = None, tint: float | None = None,
+                       sat: float | None = None, clarity: float | None = None, dehaze: float | None = None,
+                       amount: float | None = None, feather: float | None = None, invert: bool | None = None,
+                       center: list[float] | None = None, radius: float | None = None, radius_x: float | None = None,
+                       radius_y: float | None = None, angle: float | None = None, start: list[float] | None = None,
+                       end: list[float] | None = None, strokes: list[dict] | None = None, name: str | None = None,
+                       list_them: bool = False, remove: int | None = None) -> dict:
+    """Change part of a photo or a video: brighten a face, darken a sky, warm a corner. kind "radial" is an oval round
+    center ([x, y] canvas pixels) with radius (or radius_x and radius_y) and angle; feather (0 to 100) softens its
+    edge; invert works outside it instead (a vignette). kind "linear" is a gradient, full at start and none past end
+    ([x, y] canvas pixels; for a sky, start at the top and end at the horizon). kind "brush" is painted strokes:
+    [{"points": [[x, y], ...], "size": px, "softness": 0-100, "flow": 1-100, "erase": false}]. What it does: expo
+    (stops), and contrast, hl, sh, temp (warmth), tint, sat, clarity and dehaze, each -100 to 100; amount (%) scales
+    it all. list_them lists the layer's adjustments with their index; remove takes one off by index. layer is its id
+    or name (the selected one by default)."""
+    args = {k: v for k, v in dict(id=layer, kind=kind, expo=expo, contrast=contrast, hl=hl, sh=sh, temp=temp, tint=tint,
+            sat=sat, clarity=clarity, dehaze=dehaze, amount=amount, feather=feather, invert=invert, center=center,
+            radius=radius, radius_x=radius_x, radius_y=radius_y, angle=angle, strokes=strokes, name=name).items()
+            if v is not None}
+    if start is not None:
+        args["from"] = start
+    if end is not None:
+        args["to"] = end
+    if list_them:
+        args = {"id": layer, "list": True} if layer is not None else {"list": True}
+    if remove is not None:
+        args = {"remove": remove, **({"id": layer} if layer is not None else {})}
+    return await acall("local_adjust", args)
+
+
+@mcp.tool()
 async def update_layer(layer: str, props: dict | None = None, at_time: float | str | None = None, keyframe: bool = False,
                  ease: str | None = None, name: str | None = None, start: float | str | None = None, end: float | str | None = None,
                  hidden: bool | None = None, locked: bool | None = None, blend: str | None = None,

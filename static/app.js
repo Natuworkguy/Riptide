@@ -75,7 +75,7 @@ function curveSVG(name, w = 34, h = 22, fn = null) {
 const ANIM = ['x', 'y', 'w', 'h', 'rotation', 'scale', 'sx', 'sy', 'opacity', 'radius', 'fill', 'fill2', 'mid1', 'mid2', 'mid3', 'gradAngle', 'gradMorph', 'stroke', 'strokeWidth',
   'blur', 'shadow', 'rgb', 'size', 'reveal', 'erase', 'sweep', 'spacing', 'bright', 'contrast', 'sat', 'hue', 'gray', 'sepia', 'invert',
   'boil', 'vapor', 'echo', 'echoGap', 'echoFade', 'echoScale', 'zblur', 'film', 'filmGrain', 'filmHalo', 'filmWeave', 'filmFade', 'smear', 'smearAt', 'flute', 'fluteBend', 'fluteStreak', 'fluteLines', 'fluteShine', 'fluteChroma', 'fluteShift', 'cutEdge', 'cutGrow', 'count', 'lineLen', 'thick', 'hole', 'rush', 'cover', 'holeX', 'holeY', 'soft', 'drift', 'glints', 'morph', 'wobble', 'rotX', 'rotY', 'z', 'd', 'lightAngle', 'orbit', 'tilt', 'dolly', 'zoom', ...Figure.JOINTS, 'side', 'limb', 'caps', 'lineh', 'speed', 'vol',
-  'mx', 'my', 'mw', 'mh', 'mround', 'feather', 'keyTol', 'keySoft', 'spill', ...Grade.GRADE, ...Grade.KEEP, 'vig', 'vigSize', 'lutMix'];
+  'mx', 'my', 'mw', 'mh', 'mround', 'feather', 'keyTol', 'keySoft', 'spill', ...Grade.GRADE, ...Grade.KEEP, 'vig', 'vigSize', 'lutMix', ...Photo.DEV];
 const ADJUST = ['bright', 'contrast', 'sat', 'hue', 'gray', 'sepia', 'invert'];
 // a video clip's own time and sound: its speed (keyframed, a ramp), playing backwards, and its volume and fades
 const CLIP = ['speed', 'reverse', 'vol', 'mute', 'afadeIn', 'afadeOut'];
@@ -84,6 +84,10 @@ const CLIP = ['speed', 'reverse', 'vol', 'mute', 'afadeIn', 'afadeOut'];
 const MASK = ['mask', 'matte', 'mx', 'my', 'mw', 'mh', 'mround', 'feather', 'minv'];
 const LOOKP = ['vig', 'vigSize', 'lut', 'lutMix'];
 const FINISH = [...MASK, 'mpts', ...Grade.GRADE, 'curves', ...Grade.KEEP, ...LOOKP];
+// Developing a photo (photo.js): highlights, shadows, whites, blacks, clarity, texture, dehaze, vibrance, noise
+// reduction and the colour mixer; on pictures, video, adjustment layers and 3D worlds. Pictures and video can be
+// cropped and straightened and take local adjustments (brush, radial, linear); pictures can have spots healed.
+const DEVP = [...Photo.DEV, 'hsl'], CROPP = ['crop', 'straighten'];
 // keying out a green screen: pictures and video only
 const KEYP = ['chroma', 'keyColor', 'keyTol', 'keySoft', 'spill'];
 // Echo: copies of the layer from a moment before, fading, each a little bigger if Echo grow is on: the trail a fast
@@ -125,31 +129,31 @@ const PROPS = {
   // an organic shape: a soft polygon of points sides, pushed out of true by wobble, its outline changing as morph moves
   blob:    [...FLAT, 'w', 'h', 'points', 'wobble', 'morph', 'seed', 'fill', 'grad', 'mid1', 'mid2', 'mid3', 'fill2', 'gradAngle', 'gradMorph', 'stroke', 'strokeWidth', ...PHYS],
   text:    [...FLAT, 'text', 'font', 'size', 'weight', 'italic', 'align', 'tcase', 'lineh', 'spacing', 'wordGap', 'reveal', 'retype', 'words', 'wordTimes', 'wordStart', 'wordEvery', 'wordMove', 'wordFill', 'fill', 'grad', 'mid1', 'mid2', 'mid3', 'fill2', 'gradAngle', 'gradMorph', 'stroke', 'strokeWidth', ...PHYS],
-  image:   [...FLAT, 'w', 'h', 'radius', 'stroke', 'strokeWidth', ...FILLP, ...CUTP, ...KEYP, ...PHYS],
-  video:   [...FLAT, 'w', 'h', 'radius', 'stroke', 'strokeWidth', ...CLIP, ...FILLP, ...CUTP, ...KEYP, ...PHYS],
+  image:   [...FLAT, 'w', 'h', ...CROPP, 'radius', 'stroke', 'strokeWidth', ...FILLP, ...CUTP, ...KEYP, ...DEVP, 'heal', 'local', ...PHYS],
+  video:   [...FLAT, 'w', 'h', ...CROPP, 'radius', 'stroke', 'strokeWidth', ...CLIP, ...FILLP, ...CUTP, ...KEYP, ...DEVP, 'local', ...PHYS],
   // speed lines: streaks rushing out from the middle of the box to its edge, as a dash forward or a hit
   speedlines: [...FLAT, 'w', 'h', 'count', 'lineLen', 'thick', 'hole', 'rush', 'seed', 'fill'],
   // shoot through: something out of focus right in front of the lens (fabric, leaves, a light leak), a clear spot to
   // see the subject through, and glints of light blurred into soft discs
   through: [...FLAT, 'w', 'h', 'thing', 'fill', 'fill2', 'cover', 'hole', 'holeX', 'holeY', 'soft', 'drift', 'glints', 'seed'],
   // an adjustment layer: draws nothing itself, and grades, blurs and adjusts everything under it, within its box
-  adjust:  ['x', 'y', 'w', 'h', 'rotation', 'opacity', 'blur', 'zblur', 'rgb', ...FILM, ...SMEAR, ...FLUTE, ...ADJUST, ...FINISH.filter(k => k !== 'matte')],
+  adjust:  ['x', 'y', 'w', 'h', 'rotation', 'opacity', 'blur', 'zblur', 'rgb', ...FILM, ...SMEAR, ...FLUTE, ...ADJUST, ...FINISH.filter(k => k !== 'matte'), ...DEVP],
   shape3d: [...COMMON, ...DEPTH, 'w', 'h', 'd', 'shape', 'text', 'radius', 'fill', 'material', 'lightAngle'],
   model:   [...COMMON, ...DEPTH, 'w', 'h', 'lightAngle'],
   figure:  [...COMMON, 'w', 'h', 'fill', 'stroke', 'strokeWidth', 'side', 'limb', 'caps', ...Figure.JOINTS, ...PHYS],
   camera:  ['follow', 'followMix', 'x', 'y', 'orbit', 'tilt', 'dolly', 'zoom', 'rotation'],
   // a whole place to film (world3d.js): the 3D shapes and models above it stand in it
-  world:   ['opacity', ...FILLP, ...ADJUST, ...FINISH, ...World.FIELDS],
+  world:   ['opacity', ...FILLP, ...ADJUST, ...FINISH, ...DEVP, ...World.FIELDS],
   // a group (see groupOf): draws nothing itself, and moves, turns, scales and fades its layers with its box
   group:   ['x', 'y', 'w', 'h', 'rotation', 'scale', 'sx', 'sy', 'opacity', ...FRAMEP],
 };
 ANIM.push(...World.NUMBERS, ...World.COLORS, 'fitPad', 'followMix', 'wordGap', 'fillBlur', 'fillDim', 'ffill', 'fstroke', 'fradius', 'gap', 'pad');
-const GROUPS = [['Transform', ['x', 'y', 'w', 'h', 'd', 'rotation', 'scale', 'sx', 'sy']], ['Frame', FRAMEP],
+const GROUPS = [['Transform', ['x', 'y', 'w', 'h', 'd', 'rotation', 'scale', 'sx', 'sy']], ['Crop', CROPP], ['Frame', FRAMEP],
   ['3D', ['three', 'shape', 'rotX', 'rotY', 'z', 'material', 'lightAngle']], ['Camera', ['follow', 'followMix', 'orbit', 'tilt', 'dolly', 'zoom']], ['Fit around', ['fit', 'fitPad']],
   ['Drawing', ['pathd', 'vb', 'ink', 'pfill']], ['Style', ['fill', 'grad', 'mid1', 'mid2', 'mid3', 'fill2', 'gradAngle', 'gradMorph', 'stroke', 'strokeWidth', 'radius', 'points', 'wobble', 'morph', 'seed', 'sweep', 'opacity']],
   ['Text', ['text', 'font', 'weight', 'size', 'lineh', 'italic', 'align', 'tcase', 'spacing', 'wordGap', 'reveal', 'retype']], ['Changing words', ['words', 'wordTimes', 'wordStart', 'wordEvery', 'wordMove', 'wordFill']], ['Pose', ['side', 'limb', 'caps', ...Figure.JOINTS]], ['Physics', PHYS],
   ['Clip', CLIP], ['Vertical short', FILLP], ['Speed lines', ['count', 'lineLen', 'thick', 'hole', 'rush']], ['Shoot through', ['thing', 'cover', 'holeX', 'holeY', 'soft', 'drift', 'glints']], ['Effects', ['blur', 'zblur', 'shadow', 'rgb', 'boil', 'vapor']], ['Echo', ECHO], ['16 mm film', FILM], ['Pixel smear', SMEAR], ['Fluted glass', FLUTE], ['Cut out', CUTP], ['Adjust', ADJUST], ['Green screen', KEYP], ['Mask', MASK],
-  ['Grade', Grade.GRADE], ['Curves', ['curves']], ['Keep one colour', Grade.KEEP], ['Vignette and LUT', LOOKP]];
+  ['Grade', Grade.GRADE], ['Develop', Photo.DEV], ['Curves', ['curves']], ['Colour mixer', ['hsl']], ['Healing', ['heal']], ['Local adjustments', ['local']], ['Keep one colour', Grade.KEEP], ['Vignette and LUT', LOOKP]];
 GROUPS.splice(1, 0, ...World.GROUPS);
 const LABEL = { w: 'Width', h: 'Height', x: 'X', y: 'Y', rotation: 'Rotate', scale: 'Scale', sx: 'Stretch X', sy: 'Stretch Y',
   opacity: 'Opacity', radius: 'Corners', fill: 'Fill', grad: 'Gradient', fill2: 'Fill 2', mid1: 'Via', mid2: 'Via 2', mid3: 'Via 3', gradAngle: 'Angle°', gradMorph: 'To radial %', stroke: 'Stroke', strokeWidth: 'Stroke W', blur: 'Blur', shadow: 'Shadow', rgb: 'RGB split',
@@ -175,8 +179,8 @@ const LABEL = { w: 'Width', h: 'Height', x: 'X', y: 'Y', rotation: 'Rotate', sca
   frame: 'Frame', ffill: 'Fill', fstroke: 'Border', fradius: 'Corners', clip: 'Clip content', layout: 'Auto layout', gap: 'Gap', pad: 'Padding', alignItems: 'Align', hug: 'Hug contents' };
 // a camera's position is the point it looks at, and its rotation turns the whole view
 const CAMERA_LABEL = { x: 'Look at X', y: 'Look at Y', rotation: 'Roll°' };
-Object.assign(LABEL, World.LABELS);
-const STEP = { echoGap: .01, gradMorph: 1, opacity: .05, scale: .05, sx: .05, sy: .05, reveal: .05, erase: .05, zoom: .05, expo: .05, gamma: .05, ...World.STEP };
+Object.assign(LABEL, World.LABELS, Photo.LABELS);
+const STEP = { echoGap: .01, gradMorph: 1, opacity: .05, scale: .05, sx: .05, sy: .05, reveal: .05, erase: .05, zoom: .05, expo: .05, gamma: .05, straighten: .1, ...World.STEP };
 const PALETTE = ['#7c5cff', '#ff5c8a', '#20c997', '#ffb020', '#3fa9ff', '#ff7a45'];
 const DEFAULTS = { film: 0, filmGrain: 60, filmHalo: 50, filmWeave: 1.5, filmFade: 40, fillBehind: false, fillBlur: 40, fillDim: 55, smear: 0, smearDir: 0, smearAt: 55, flute: 0, fluteDir: 'down', fluteBend: 40, fluteStreak: 30, fluteLines: 55, fluteShine: 40, fluteChroma: 3, fluteShift: 0, echo: 0, echoGap: .05, echoFade: 80, echoScale: 0, zblur: 0, cutout: false, cutEdge: 2, cutGrow: 0,
   count: 90, lineLen: 30, thick: 3, hole: 35, rush: 100, thing: 'ribbon', cover: 60, holeX: 56, holeY: 55, soft: 60, drift: 25, glints: 5, pathd: '', vb: '0 0 100 100', pfill: false, ink: 0, boil: 0, vapor: 0, morph: 0, wobble: 40, seed: 1, rotation: 0, scale: 1, sx: 1, sy: 1, opacity: 1, radius: 24, stroke: '#111111', strokeWidth: 0, blur: 0, shadow: 0, rgb: 0,
@@ -188,7 +192,7 @@ const DEFAULTS = { film: 0, filmGrain: 60, filmHalo: 50, filmWeave: 1.5, filmFad
   bright: 100, contrast: 100, sat: 100, hue: 0, gray: 0, sepia: 0, invert: 0, grad: 'none', gradAngle: 90, gradMorph: 0, mid1: '', mid2: '', mid3: '',
   three: false, rotX: 0, rotY: 0, z: 0, d: 300, shape: 'cube', material: 'glossy', lightAngle: -45, orbit: 0, tilt: 0, dolly: 0, zoom: 1,
   phys: 'none', bounce: 40, friction: 30, mass: 1, vx: 0, vy: 0, spin: 0, physAt: 0, side: 0, limb: 100, caps: 100,
-  frame: false, ffill: '#ffffff', fstroke: '', fradius: 0, clip: true, layout: 'none', gap: 24, pad: 32, alignItems: 'center', hug: true,
+  frame: false, ffill: '#ffffff', fstroke: '', fradius: 0, clip: true, layout: 'none', gap: 24, pad: 32, alignItems: 'center', hug: true, ...Photo.DEV_NEUTRAL, straighten: 0,
   ...Object.fromEntries(Figure.JOINTS.map(j => [j, 0])) };
 // the scene's own physics settings, kept on S
 const SCENE_DEFAULTS = { gravity: 1800, walls: 'floor', drag: 1 };
@@ -771,12 +775,14 @@ function drawContent(c, L, o, t) {
     shapePath(c, L, o);
     if (L.type === 'image' || L.type === 'video') {
       const img = L.type === 'video' ? videoFrame(L, t) : imageFor(L.p.asset);
-      c.save(); c.clip();
       const have = L.type === 'video' ? img?.readyState >= 2 : img?.complete && img.naturalWidth;
+      // cropped, straightened or healed: photo.js draws it
+      if (have && Photo.draw(c, L, o, img)) { /* drawn */ } else {
+      c.save(); c.clip();
       if (have && o.cutout) { const cut = Cutout.frame(L, img, o); if (cut) c.drawImage(cut, -o.w / 2, -o.h / 2, o.w, o.h); }
       else if (have) c.drawImage(img, -o.w / 2, -o.h / 2, o.w, o.h);
       else { c.fillStyle = '#2a2a2a'; c.fill(); }
-      c.restore();
+      c.restore(); }
     } else if (L.type !== 'arc' && L.type !== 'wave') c.fill();
     let gone = false;
     if (L.type === 'wave') { const len = Math.abs(o.w) * 1.35 + Math.abs(o.h) * 1.2, r = Math.max(0, Math.min(1, o.reveal)), e = Math.max(0, Math.min(r, +o.erase || 0));
@@ -1077,7 +1083,7 @@ const maskOn = L => L.p.mask === 'rect' || L.p.mask === 'ellipse' || (L.p.mask =
 function finishes(L) {
   const p = L.p;
   return L.type === 'adjust' || maskOn(L) || (p.matte || 'none') !== 'none' || p.chroma || +p.zblur > 0 || !!L.keys.zblur?.length || +p.smear > 0 || !!L.keys.smear?.length || +p.flute > 0 || !!L.keys.flute?.length || !!(p.lut && S.luts?.[p.lut])
-    || Grade.graded(p, p.curves) || +p.vig > 0 || keyedAny(L, [...Grade.GRADE, 'keep', 'vig']);
+    || Grade.graded(p, p.curves) || +p.vig > 0 || keyedAny(L, [...Grade.GRADE, 'keep', 'vig']) || Photo.needs(L);
 }
 // scratch sheets the size of the canvas being drawn, reused frame to frame
 const SHEETS = [];
@@ -1100,7 +1106,7 @@ function maskPath(c, L, o) {
 // where on the canvas (in its pixels) the layer can have drawn anything: its box with room for blur and shadow;
 // the whole canvas while a transition might have pushed it further
 function pixelRegion(L, t, o, M, W, H) {
-  if (transitionAt(L, t) || o.zblur > 0 || o.echo >= 1) return { x: 0, y: 0, w: W, h: H };
+  if (transitionAt(L, t) || o.zblur > 0 || o.echo >= 1 || Photo.wide === L.id) return { x: 0, y: 0, w: W, h: H };
   const b = box(L, t), k = Math.hypot(M.a, M.b), pad = (o.blur * 3 + o.shadow * 2 + o.rgb + 4 + (+o.smear || 0) + (o.flute > 0 ? +o.flute + (+o.fluteStreak || 0) : 0)) * k;
   const x0 = Math.max(0, Math.floor((b.x - b.ex) * k + M.e - pad)), y0 = Math.max(0, Math.floor((b.y - b.ey) * k + M.f - pad));
   const x1 = Math.min(W, Math.ceil((b.x + b.ex) * k + M.e + pad)), y1 = Math.min(H, Math.ceil((b.y + b.ey) * k + M.f + pad));
@@ -1124,9 +1130,13 @@ function finishLayer(c, L, t, i, depth = 0) {
   const rg = L.type === 'adjust' ? { x: 0, y: 0, w: W, h: H } : pixelRegion(L, t, o, M, W, H);
   if (!rg) return;
   const lut = o.lut && S.luts?.[o.lut];
-  if (o.chroma && PROPS[L.type].includes('chroma') || Grade.graded(o, L.p.curves) || lut) {
+  // the grade, then developing and local adjustments, then the LUT, which is the last word on colour
+  const photo = Photo.active(L, o);
+  if (o.chroma && PROPS[L.type].includes('chroma') || Grade.graded(o, L.p.curves) || lut || photo) {
     const img = a.getImageData(rg.x, rg.y, rg.w, rg.h);
-    Grade.apply(img.data, PROPS[L.type].includes('chroma') ? o : { ...o, chroma: false }, L.p.curves, lut);
+    Grade.apply(img.data, PROPS[L.type].includes('chroma') ? o : { ...o, chroma: false }, L.p.curves, photo ? null : lut);
+    if (photo) { Photo.finish(img, rg, o, L, M, L.type === 'image' ? imageFor(L.p.asset) : L.type === 'video' ? videoFrame(L, t) : null);
+      if (lut) Grade.apply(img.data, { lutMix: o.lutMix }, null, lut); }
     a.putImageData(img, rg.x, rg.y);
   }
   if (o.flute > 0) {
@@ -1222,7 +1232,8 @@ function render(showUI = true) {
   const hl = showUI && SL.length === 1 && L && visibleAt(L, time) ? hull3d(L, time) : null;
   if (hl) { ctx.save(); ctx.strokeStyle = '#4c8dff'; ctx.lineWidth = k; outline3d(ctx, hl); ctx.restore(); }
   else if (showUI && SL.length === 1 && L && L.type === 'camera' && visibleAt(L, time)) cameraMark(ctx, L, k);
-  else if (showUI && SL.length === 1 && L && visibleAt(L, time)) {
+  // a picture being cropped, healed or brushed shows that tool's own marks, not its box
+  else if (showUI && SL.length === 1 && L && visibleAt(L, time) && !(typeof PhotoTools !== 'undefined' && PhotoTools.tool?.id === L.id)) {
     const { o, w, h } = bounds(L, time);
     const sx = o.scale * o.sx, sy = o.scale * o.sy;
     ctx.save(); if (groupOf(L)) groupTransform(ctx, groupOf(L), time); ctx.translate(o.x, o.y); ctx.rotate(o.rotation * PI / 180);
@@ -1912,6 +1923,7 @@ function renderProps() {
         if (k === 'vigSize' && !(o.vig > 0) && !L.keys.vig?.length) continue;
         if (Grade.KEEP.includes(k) && k !== 'keep' && !(+o.keep > 0) && !L.keys.keep?.length) continue;
         if (k === 'curves') { h += curvesHTML(L); continue; }
+        if (Photo.CUSTOM.includes(k)) { h += Photo.html?.(k, L, o) || ''; continue; }
         if (k === 'mpts' || k === 'objects') continue;
         if (['wordTimes', 'wordStart', 'wordEvery', 'wordMove', 'wordFill'].includes(k) && !o.words) continue;
         if ((k === 'wordStart' || k === 'wordEvery') && String(o.wordTimes || '').trim()) continue;
@@ -1960,6 +1972,7 @@ function renderProps() {
       }
       if (g === 'Mask' && (o.mask || 'none') !== 'none') h += `<div class="btnrow wide"><button class="tb small${maskEditing === L.id ? ' on' : ''}" data-cmd="maskedit">${maskEditing === L.id ? 'Done editing' : 'Edit on canvas'}</button>${o.mask === 'pen' ? '<button class="tb small" data-cmd="maskclear">Clear points</button>' : ''}</div>`;
       if (g === 'Green screen' && o.chroma) h += `<div class="btnrow wide"><button class="tb small" data-cmd="keypick" title="Pick the screen's colour from anywhere on screen">Pick the colour from the canvas</button></div>`;
+      h += Photo.groupHTML?.(g, L, o) || '';
       if (g === 'Keep one colour') h += `<div class="btnrow wide"><button class="tb small" data-cmd="keephue" title="Pick the colour to keep from anywhere on screen; the rest goes grey">Pick the colour to keep</button></div>`;
       h += '</div></div>';
     }
@@ -4446,9 +4459,11 @@ function makeShort(L) {
 }
 function fitCanvasToImage(L) {
   const a = S.assets[L.p.asset]; if (!a) return;
-  S.w = a.w; S.h = a.h; Object.assign(L.p, { x: a.w / 2, y: a.h / 2, w: a.w, h: a.h, rotation: 0, scale: 1 });
+  // a cropped picture fits the canvas to its crop
+  const [, , cw, ch] = Photo.cropOf(L.p), W = Math.max(1, Math.round(a.w * cw)), H = Math.max(1, Math.round(a.h * ch));
+  S.w = W; S.h = H; Object.assign(L.p, { x: W / 2, y: H / 2, w: W, h: H, rotation: 0, scale: 1 });
   for (const k of ['x', 'y', 'w', 'h', 'rotation', 'scale']) delete L.keys[k];
-  refresh(); status(`Canvas is now ${a.w}×${a.h}`);
+  refresh(); status(`Canvas is now ${W}×${H}`);
 }
 // image mode hides the timeline and turns export into still-image export
 function setMode(m) {
@@ -4855,6 +4870,8 @@ const LIVE = (() => {
       transitions: { kinds: TRANSITIONS.map(t => t[0]), note: 'a layer\'s tin and tout: {kind, dur, dir}; dir left, right, up or down for wipe, slide and push' },
       product_shots: { products: Object.keys(Product.KINDS), plinths: Object.keys(Product.PODIUM), lights: Object.fromEntries(Object.entries(Product.RIGS).map(([k, r]) => [k, r.label])),
         note: 'product_studio builds a lit set round one product; studio_lights relights a world; parts cyc, softbox, podium and product' },
+      photo: { develop: Photo.DEV, mixer_colours: Photo.BANDS.map(b => b[0]), local_fields: Photo.LOCAL_FIELDS, local_kinds: ['brush', 'radial', 'linear'],
+        note: 'image and video layers: develop (auto, highlights, shadows, whites, blacks, clarity, texture, dehaze, vibrance, denoise, mixer); crop_image (aspect, straighten, turn, rect); heal_spots; local_adjust (brush, radial or linear masks with their own exposure, contrast, warmth and more)' },
       captions: { styles: Object.fromEntries(Captions.STYLE_LIST), note: 'make_captions from text, timed lines, or what the characters in a 3D world say; *stars* colour a word' },
       frames: { props: FRAMEP, layout: FRAME_CHOICES.layout.map(c => c[0]), alignItems: FRAME_CHOICES.alignItems.map(c => c[0]),
         note: 'group_layers with frame or a layout makes a frame; change it later with update_layer on the group (gap, pad, ffill, fstroke, fradius, clip, hug, layout, alignItems)' },

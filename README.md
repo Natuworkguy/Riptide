@@ -91,6 +91,13 @@ beats with `bpm`; see the top of the file. Put the WAV on the timeline as an aud
 Switch with Video / Image in the header. The timeline is hidden; importing an image into an empty canvas opens it at full resolution.
 Adjust colour, apply looks (Vivid, Warm, Cool, Faded, Vintage, Noir, Mono, Punch, Negative), flip, blend layers, add shapes and text, then export PNG, JPEG or WebP.
 
+### Photo editing
+The **Photo** section of a picture's inspector develops it the way a photo editor does, without touching the original.
+- **Crop and straighten** (**Shift+C**): drag the box or its corners, pick an aspect (free, original, 1:1, 4:5, 16:9, 9:16 and more), drag outside the box to straighten, or turn a quarter. Reset shows the whole picture again.
+- **Light and colour:** Auto reads the picture's own histogram; then exposure, contrast, highlights, shadows, whites, blacks, clarity, texture, dehaze, vibrance and denoise, every one keyframeable. The **colour mixer** moves the hue, saturation and brightness of eight colour ranges on their own.
+- **Heal spots** (**Shift+J**): click a spot and Riptide picks a nearby patch that matches what is round it; drag the source to choose another. Clone copies the source exactly.
+- **Local adjustments:** **+ Brush** (**Shift+B**) paints an adjustment on (Alt erases), **+ Radial** lights or darkens an oval (invert it for a vignette) and **+ Linear** fades one across, such as a darker sky. Each has its own exposure, contrast, highlights, shadows, temperature, tint, saturation and clarity, and **O** shows its mask.
+
 ## Design
 Frames, auto layout, components, a pen and SVG export make Riptide a place to lay out cards, screens and icons as well as animate them.
 - **Frames:** select layers and press **Cmd+Alt+G** (or right-click, Frame selection). A frame is a box with its own fill, border and corners that clips what is inside it, and can hug its contents.
@@ -189,7 +196,7 @@ Work Flash does for the chat goes to that window without asking which (opened fi
 answers end with the link.
 
 ## Guide library
-**Guides** in the header (or **F1**) opens the guide library: 157 short guides in 14 topics (getting started, animation, text, drawing and Inkline, video editing, colour, effects, sound, 3D, characters, design, export, agents and shortcuts), and 13 paths that string them together towards one finished thing, such as a YouTube intro, a card or screen design, a graded clip, a 3D product shot or an Inkline explainer.
+**Guides** in the header (or **F1**) opens the guide library: 166 short guides in 15 topics (getting started, animation, text, drawing and Inkline, video editing, colour, effects, sound, 3D, characters, photo editing, design, export, agents and shortcuts), and 14 paths that string them together towards one finished thing, such as a video intro, an edited photo, a card or screen design, a graded clip, a 3D product shot or an Inkline explainer.
 
 - **Show me on the editor** lights up each control a step means, beside a card that says what to do. It moves on by itself once the step is done, and **Do it for me** does any step for you.
 - **Watch the demo** builds the guide's result in a sandbox and plays it. **Back to my project** returns your project exactly as it was; **Add to my project** adds the demo's layers as one change that undo takes back.
@@ -232,6 +239,8 @@ Design tools: `group_layers` (group, or make a frame with auto layout, padding, 
 `make_component`, `add_instance` (with its own text or colours), `list_components`, `reset_instance`, `detach_instance`,
 `make_captions` (from text, timed lines or what the characters say) and `remove_captions`,
 `product_studio` (a lit set round one product, its label printed on, with a camera move) and `studio_lights` (relight a world for a look),
+`develop` (auto tone, light, colour and the colour mixer on a picture), `crop_image` (aspect, straighten, zoom, a quarter turn),
+`heal_spots` (heal or clone spots, list or clear them) and `local_adjust` (brush, radial and linear adjustments),
 `pen_path` (a shape or line from points, straight or smoothed), `get_path_points` and `set_path_points` (edit a line point by
 point) and `export_svg` (write the frame or chosen layers as an SVG file).
 Hand-drawn tools (the ink pad's own pen, so what an agent draws looks and animates like what you draw): `draw` (strokes

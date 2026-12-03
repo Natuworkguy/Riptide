@@ -8,7 +8,7 @@ const Guides = (() => {
   const byId = Object.fromEntries(GUIDES.map(g => [g.id, g]));
   const catOf = Object.fromEntries(CATS.map(([id, label, icon]) => [id, { id, label, icon }]));
   const HUE = { start: '#4c8dff', animate: '#e8b84a', text: '#c678dd', draw: '#d97757', edit: '#4fb3a9', colour: '#e06c75', fx: '#a78bfa',
-    audio: '#56b6c2', three: '#61afef', people: '#98c379', design: '#f0a35e', export: '#7aa2f7', agents: '#b4b4b4', speed: '#e5c07b' };
+    audio: '#56b6c2', three: '#61afef', people: '#98c379', photo: '#ff8fb3', design: '#f0a35e', export: '#7aa2f7', agents: '#b4b4b4', speed: '#e5c07b' };
   const LEVEL = ['', 'Beginner', 'Intermediate', 'Advanced'];
   const svg = (d, cls = '') => `<svg class="gico ${cls}" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
   const I = {

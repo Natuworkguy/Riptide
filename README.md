@@ -88,6 +88,14 @@ beats with `bpm`; see the top of the file. Put the WAV on the timeline as an aud
 Switch with Video / Image in the header. The timeline is hidden; importing an image into an empty canvas opens it at full resolution.
 Adjust colour, apply looks (Vivid, Warm, Cool, Faded, Vintage, Noir, Mono, Punch, Negative), flip, blend layers, add shapes and text, then export PNG, JPEG or WebP.
 
+## Design
+Frames, auto layout, a pen and SVG export make Riptide a place to lay out cards, screens and icons as well as animate them.
+- **Frames:** select layers and press **Cmd+Alt+G** (or right-click, Frame selection). A frame is a box with its own fill, border and corners that clips what is inside it, and can hug its contents.
+- **Auto layout:** **Shift+A** lines a frame's layers up in a row or a column (press again to swap), with gap, padding and alignment in the inspector. Rows can wrap. Keyframe the gap or padding to animate the layout.
+- **Pen:** **Shift+P**. Click for corners, drag for curves, Shift for 45°, click the first point to close the shape, Enter to finish.
+- **Edit points:** double-click a pen shape or a drawn line (or press Enter on it). Drag points and handles, Alt-click to switch a point between corner and curve, click a segment to add a point, Delete to remove one.
+- **SVG export:** **Cmd+Alt+E** saves the frame at the playhead as SVG, with shapes, lines, text and gradients as real vectors (anything that cannot be a vector goes in as a picture). Right-click to export or copy just the selection; **Cmd+Shift+C** copies it as SVG.
+
 ## Install
 
 Linux and macOS:
@@ -177,7 +185,7 @@ Work Flash does for the chat goes to that window without asking which (opened fi
 answers end with the link.
 
 ## Guide library
-**Guides** in the header (or **F1**) opens the guide library: 141 short guides in 14 topics (getting started, animation, text, drawing and Inkline, video editing, colour, effects, sound, 3D, characters, design, export, agents and shortcuts), and 11 paths that string them together towards one finished thing, such as a YouTube intro, a graded clip, a 3D product reveal or an Inkline explainer.
+**Guides** in the header (or **F1**) opens the guide library: 146 short guides in 14 topics (getting started, animation, text, drawing and Inkline, video editing, colour, effects, sound, 3D, characters, design, export, agents and shortcuts), and 12 paths that string them together towards one finished thing, such as a YouTube intro, a card or screen design, a graded clip, a 3D product reveal or an Inkline explainer.
 
 - **Show me on the editor** lights up each control a step means, beside a card that says what to do. It moves on by itself once the step is done, and **Do it for me** does any step for you.
 - **Watch the demo** builds the guide's result in a sandbox and plays it. **Back to my project** returns your project exactly as it was; **Add to my project** adds the demo's layers as one change that undo takes back.
@@ -188,12 +196,13 @@ answers end with the link.
 The short tour is still under Help, Tutorial. The library is offered once on a first visit.
 
 ## Shortcuts
-Press **?** in the editor for the full list (80 commands), or **Cmd+P** for the command palette, which searches every
+Press **?** in the editor for the full list (117 commands), or **Cmd+P** for the command palette, which searches every
 command, layer, animation preset and canvas size, and jumps to a time if you type one (`2.5s`).
 Highlights: R O P S A W T add shapes and text · Tab / Shift+Tab cycle layers · H hide · L lock · 0-9 opacity ·
 Alt+A/D/W/S/H/V/C align · Cmd+[ ] arrange · K key all · Shift+K remove keys · J / ; previous / next keyframe ·
 E cycle easing · [ ] trim · Alt+[ ] slide layer · Cmd+K split · M marker · Shift+M / Alt+M jump markers ·
-I / U layer start / end · Shift+Space play from start · F focus mode · Cmd+Shift+E save frame as PNG.
+I / U layer start / end · Shift+Space play from start · F focus mode · Cmd+Shift+E save frame as PNG ·
+Cmd+Alt+G frame · Shift+A auto layout · Shift+P pen · Cmd+Alt+E export SVG.
 
 ## Live MCP server (let agents see and edit the animation)
 
@@ -215,6 +224,9 @@ until you save. The **Live** badge over the viewer turns green when the tab is l
 Tools: `get_project`, `get_layer`, `list_capabilities`, `see_frame` (image of one moment), `see_frames` (contact sheet over time),
 `add_layer`, `update_layer`, `set_keyframes`, `delete_keyframes`, `apply_preset`, `delete_layer`, `reorder_layer`,
 `set_composition`, `new_project`, `set_playhead`, `select_layer`, `add_marker`, `undo`, `redo`, `get_project_json`.
+Design tools: `group_layers` (group, or make a frame with auto layout, padding, fill, border and corners), `ungroup_layers`,
+`pen_path` (a shape or line from points, straight or smoothed), `get_path_points` and `set_path_points` (edit a line point by
+point) and `export_svg` (write the frame or chosen layers as an SVG file).
 Hand-drawn tools (the ink pad's own pen, so what an agent draws looks and animates like what you draw): `draw` (strokes
 of points, or one of the 25 doodles, drawn on calmly), `draw_mark` (a loop round a layer, an underline, an arrow, a tick
 or a cross), `draw_blob` (a blob that breathes, irises open or grows to fill), `draw_network` (lines draw on, then nodes

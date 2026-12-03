@@ -109,6 +109,10 @@ const DEPTH = ['rotX', 'rotY', 'z'];
 const FLAT = [...COMMON, 'three', ...DEPTH];
 // Physics: what a layer does when it falls, and the scene's gravity, walls and air, set from any layer
 const PHYS = [...Physics.FIELDS, ...Physics.SCENE];
+// A frame is a group with frame on: a box of its own colour and corners behind its layers that can clip them, and
+// can lay them out in a row, a column or wrapping rows with a gap and padding, growing to hug them (auto layout).
+const FRAMEP = ['frame', 'ffill', 'fstroke', 'fradius', 'clip', 'layout', 'gap', 'pad', 'alignItems', 'hug'];
+const FRAME_CHOICES = { layout: [['none', 'None'], ['row', 'Row'], ['col', 'Column'], ['wrap', 'Wrap']], alignItems: [['start', 'Start'], ['center', 'Centre'], ['end', 'End']] };
 const PROPS = {
   rect:    [...FLAT, 'fit', 'fitPad', 'w', 'h', 'radius', 'fill', 'grad', 'mid1', 'mid2', 'mid3', 'fill2', 'gradAngle', 'gradMorph', 'stroke', 'strokeWidth', ...PHYS],
   ellipse: [...FLAT, 'fit', 'fitPad', 'w', 'h', 'fill', 'grad', 'mid1', 'mid2', 'mid3', 'fill2', 'gradAngle', 'gradMorph', 'stroke', 'strokeWidth', ...PHYS],
@@ -137,10 +141,10 @@ const PROPS = {
   // a whole place to film (world3d.js): the 3D shapes and models above it stand in it
   world:   ['opacity', ...FILLP, ...ADJUST, ...FINISH, ...World.FIELDS],
   // a group (see groupOf): draws nothing itself, and moves, turns, scales and fades its layers with its box
-  group:   ['x', 'y', 'w', 'h', 'rotation', 'scale', 'sx', 'sy', 'opacity'],
+  group:   ['x', 'y', 'w', 'h', 'rotation', 'scale', 'sx', 'sy', 'opacity', ...FRAMEP],
 };
-ANIM.push(...World.NUMBERS, ...World.COLORS, 'fitPad', 'followMix', 'wordGap', 'fillBlur', 'fillDim');
-const GROUPS = [['Transform', ['x', 'y', 'w', 'h', 'd', 'rotation', 'scale', 'sx', 'sy']],
+ANIM.push(...World.NUMBERS, ...World.COLORS, 'fitPad', 'followMix', 'wordGap', 'fillBlur', 'fillDim', 'ffill', 'fstroke', 'fradius', 'gap', 'pad');
+const GROUPS = [['Transform', ['x', 'y', 'w', 'h', 'd', 'rotation', 'scale', 'sx', 'sy']], ['Frame', FRAMEP],
   ['3D', ['three', 'shape', 'rotX', 'rotY', 'z', 'material', 'lightAngle']], ['Camera', ['follow', 'followMix', 'orbit', 'tilt', 'dolly', 'zoom']], ['Fit around', ['fit', 'fitPad']],
   ['Drawing', ['pathd', 'vb', 'ink', 'pfill']], ['Style', ['fill', 'grad', 'mid1', 'mid2', 'mid3', 'fill2', 'gradAngle', 'gradMorph', 'stroke', 'strokeWidth', 'radius', 'points', 'wobble', 'morph', 'seed', 'sweep', 'opacity']],
   ['Text', ['text', 'font', 'weight', 'size', 'lineh', 'italic', 'align', 'tcase', 'spacing', 'wordGap', 'reveal', 'retype']], ['Changing words', ['words', 'wordTimes', 'wordStart', 'wordEvery', 'wordMove', 'wordFill']], ['Pose', ['side', 'limb', 'caps', ...Figure.JOINTS]], ['Physics', PHYS],
@@ -167,7 +171,8 @@ const LABEL = { w: 'Width', h: 'Height', x: 'X', y: 'Y', rotation: 'Rotate', sca
   three: '3D layer', shape: 'Shape', rotX: 'Rotate X', rotY: 'Rotate Y', z: 'Depth', d: 'Thickness', material: 'Material', lightAngle: 'Light°',
   orbit: 'Orbit°', tilt: 'Tilt°', dolly: 'Dolly', zoom: 'Zoom', ...Figure.LABELS,
   phys: 'Physics', bounce: 'Bounce %', friction: 'Friction %', mass: 'Weight', vx: 'Push X', vy: 'Push Y', spin: 'Spin°/s', physAt: 'Starts at',
-  gravity: 'Gravity', walls: 'Walls', drag: 'Air drag' };
+  gravity: 'Gravity', walls: 'Walls', drag: 'Air drag',
+  frame: 'Frame', ffill: 'Fill', fstroke: 'Border', fradius: 'Corners', clip: 'Clip content', layout: 'Auto layout', gap: 'Gap', pad: 'Padding', alignItems: 'Align', hug: 'Hug contents' };
 // a camera's position is the point it looks at, and its rotation turns the whole view
 const CAMERA_LABEL = { x: 'Look at X', y: 'Look at Y', rotation: 'Roll°' };
 Object.assign(LABEL, World.LABELS);
@@ -183,6 +188,7 @@ const DEFAULTS = { film: 0, filmGrain: 60, filmHalo: 50, filmWeave: 1.5, filmFad
   bright: 100, contrast: 100, sat: 100, hue: 0, gray: 0, sepia: 0, invert: 0, grad: 'none', gradAngle: 90, gradMorph: 0, mid1: '', mid2: '', mid3: '',
   three: false, rotX: 0, rotY: 0, z: 0, d: 300, shape: 'cube', material: 'glossy', lightAngle: -45, orbit: 0, tilt: 0, dolly: 0, zoom: 1,
   phys: 'none', bounce: 40, friction: 30, mass: 1, vx: 0, vy: 0, spin: 0, physAt: 0, side: 0, limb: 100, caps: 100,
+  frame: false, ffill: '#ffffff', fstroke: '', fradius: 0, clip: true, layout: 'none', gap: 24, pad: 32, alignItems: 'center', hug: true,
   ...Object.fromEntries(Figure.JOINTS.map(j => [j, 0])) };
 // the scene's own physics settings, kept on S
 const SCENE_DEFAULTS = { gravity: 1800, walls: 'floor', drag: 1 };
@@ -197,7 +203,9 @@ const GRADS = [['none', 'None'], ['linear', 'Linear'], ['radial', 'Radial']];
 const MIDS = ['mid1', 'mid2', 'mid3'];
 // properties typed as a line of text in the inspector
 const TEXT_P = ['vb', 'words', 'wordTimes', 'fit', 'follow'];
-const COLORS = ['fill', 'fill2', ...MIDS, 'stroke', 'keyColor', 'wordFill', ...World.COLORS];
+const COLORS = ['fill', 'fill2', ...MIDS, 'stroke', 'keyColor', 'wordFill', 'ffill', 'fstroke', ...World.COLORS];
+// colours that can be left empty: a frame with no fill or no border
+const NOCOLOR = ['ffill', 'fstroke'];
 function fillOf(c, o, w, h) {
   if ((o.grad !== 'linear' && o.grad !== 'radial') || !isColor(o.fill2)) return o.fill;
   const m = Math.max(0, Math.min(1, (+o.gradMorph || 0) / 100)), round = o.grad === 'radial' ? 1 - m : m;
@@ -973,12 +981,23 @@ function renderScene(c, t, scale = 1, opt = {}) {
   if (opt.frame) { c.beginPath(); c.rect(dx, dy, S.w * scale, S.h * scale); c.clip(); }
   c.setTransform(scale, 0, 0, scale, dx, dy);
   if (opt.transparent) c.clearRect(0, 0, S.w, S.h); else { c.fillStyle = resolveColor(S.bg); c.fillRect(0, 0, S.w, S.h); }
+  layoutFrames(t);
+  // a frame's box goes down before its first layer, and its clip holds until the frame itself comes up the stack
+  const firstKid = new Map(); S.layers.forEach((L, i) => { const G = groupOf(L); if (G?.p.frame && !firstKid.has(G.id)) firstKid.set(G.id, i); });
+  const opened = new Set(), base = c.getTransform();
   S.layers.forEach((L, i) => {
+    const G = L.parent != null ? groupOf(L) : null;
+    if (G?.p.frame && firstKid.get(G.id) === i && visibleAt(G, t)) {
+      drawFrame(c, G, t); c.save(); opened.add(G.id);
+      if (G.p.clip !== false) { frameBox(c, G, t); c.setTransform(base); c.clip(); }
+    }
+    if (L.type === 'group' && opened.has(L.id)) { opened.delete(L.id); c.restore(); }
     if (!visibleAt(L, t) || isMatte(i)) return;
     c.save(); c.globalCompositeOperation = L.blend || 'source-over';
     if (finishes(L)) finishLayer(c, L, t, i); else drawLayer(c, L, t);
     c.restore();
   });
+  for (const _ of opened) c.restore();
   c.restore(); c.setTransform(1, 0, 0, 1, 0, 0);
 }
 
@@ -1256,8 +1275,52 @@ function unionBox(ls) {
 // Groups do not nest. 3D layers drawn by the 3D view do not follow their group yet.
 const groupOf = L => L.parent != null ? S.layers.find(g => g.id === L.parent && g.type === 'group') || null : null;
 const groupKids = G => S.layers.filter(l => l.parent === G.id);
-function groupScale(G, t) { const o = state(G, t);
-  return { o, kx: o.scale * o.sx * (o.w / (G.p.w0 || o.w || 1)), ky: o.scale * o.sy * (o.h / (G.p.h0 || o.h || 1)), a: o.rotation * PI / 180 }; }
+function groupScale(G, t) { const o = state(G, t), fr = !!G.p.frame;
+  return { o, kx: o.scale * o.sx * (fr ? 1 : o.w / (G.p.w0 || o.w || 1)), ky: o.scale * o.sy * (fr ? 1 : o.h / (G.p.h0 || o.h || 1)), a: o.rotation * PI / 180 }; }
+// ---------- frames and auto layout ----------
+// Each frame with a layout puts its layers (first in the stack first) in a row, a column or wrapping rows inside its
+// padding, lined up by Align, and hugs them unless its size is keyframed. A layer whose X or Y is keyframed keeps it.
+function layoutFrames(t) {
+  for (const G of S.layers) {
+    if (G.type !== 'group' || !G.p.frame || (G.p.layout || 'none') === 'none') continue;
+    const kids = groupKids(G); if (!kids.length) continue;
+    const gap = Math.max(0, +state(G, t).gap || 0), pad = Math.max(0, +state(G, t).pad || 0), al = G.p.alignItems || 'center', lay = G.p.layout;
+    const box = kids.map(L => { const b = bounds(L, t), r = Math.abs(b.o.rotation || 0) % 180 > 45 && Math.abs(b.o.rotation || 0) % 180 < 135;
+      const w = b.w * Math.abs(b.o.scale * b.o.sx), h = b.h * Math.abs(b.o.scale * b.o.sy); return { L, w: r ? h : w, h: r ? w : h }; });
+    const hugW = G.p.hug !== false && !G.keys.w?.length, hugH = G.p.hug !== false && !G.keys.h?.length;
+    let lines;
+    if (lay === 'wrap') {
+      const room = Math.max(1, (G.p.w || 1) - pad * 2); lines = [[]]; let run = 0;
+      for (const b of box) { if (lines.at(-1).length && run + gap + b.w > room) { lines.push([]); run = 0; } run += (lines.at(-1).length ? gap : 0) + b.w; lines.at(-1).push(b); }
+    } else lines = lay === 'row' ? [box] : box.map(b => [b]);
+    // a column is rows of one; a row is one row
+    const lineW = ln => ln.reduce((a, b) => a + b.w, 0) + gap * (ln.length - 1), lineH = ln => Math.max(...ln.map(b => b.h));
+    let W, H;
+    if (lay === 'col') { W = Math.max(...box.map(b => b.w)); H = box.reduce((a, b) => a + b.h, 0) + gap * (box.length - 1); }
+    else { W = Math.max(...lines.map(lineW)); H = lines.reduce((a, ln) => a + lineH(ln), 0) + gap * (lines.length - 1); }
+    if (hugW && lay !== 'wrap') G.p.w = Math.round(W + pad * 2);
+    if (hugH) G.p.h = Math.round(H + pad * 2);
+    const gw = state(G, t).w, gh = state(G, t).h, x0 = G.p.ax - gw / 2 + pad, y0 = G.p.ay - gh / 2 + pad, iw = gw - pad * 2, ih = gh - pad * 2;
+    const put = (L, x, y) => { if (!L.keys.x?.length) L.p.x = Math.round(x * 100) / 100; if (!L.keys.y?.length) L.p.y = Math.round(y * 100) / 100; };
+    const along = (start, size, room) => al === 'start' ? start + size / 2 : al === 'end' ? start + room - size / 2 : start + room / 2;
+    if (lay === 'col') { let y = y0; for (const b of box) { put(b.L, along(x0, b.w, iw), y + b.h / 2); y += b.h + gap; } }
+    else { let y = y0; for (const ln of lines) { const lh = lineH(ln); let x = x0;
+      for (const b of ln) { put(b.L, x + b.w / 2, along(y, b.h, lay === 'row' ? ih : lh)); x += b.w + gap; } y += lh + gap; } }
+  }
+}
+// a frame's own box: its fill and border under its layers, and the clip round them
+function frameBox(c, G, t) {
+  const o = state(G, t), r = Math.max(0, Math.min(+o.fradius || 0, Math.abs(o.w) / 2, Math.abs(o.h) / 2));
+  c.translate(o.x, o.y); c.rotate(o.rotation * PI / 180); c.scale(o.scale * o.sx, o.scale * o.sy);
+  c.beginPath(); c.roundRect(-o.w / 2, -o.h / 2, o.w, o.h, r);
+  return o;
+}
+function drawFrame(c, G, t) {
+  c.save(); const o = frameBox(c, G, t); c.globalAlpha *= Math.max(0, Math.min(1, o.opacity));
+  if (isColor(o.ffill)) { c.fillStyle = resolveColor(o.ffill); c.fill(); }
+  if (isColor(o.fstroke)) { c.lineWidth = 2; c.strokeStyle = resolveColor(o.fstroke); c.stroke(); }
+  c.restore();
+}
 function groupTransform(c, G, t) { const { o, kx, ky, a } = groupScale(G, t);
   c.translate(o.x, o.y); c.rotate(a); c.scale(kx, ky); c.translate(-G.p.ax, -G.p.ay); }
 // a point inside the group (where its layers think they are) to where it shows on the canvas, and back
@@ -1304,6 +1367,43 @@ function ungroup() {
   S.layers = S.layers.filter(L => !gs.includes(L)); tidyGroups(); setSelection(ids); refresh(); status(gs.length > 1 ? `Ungrouped ${gs.length} groups` : 'Ungrouped ' + gs[0].name);
 }
 
+// Wraps the selected layers in a frame, or makes their group one: a box with its own fill and corners that clips them.
+// o can set any frame setting; a layout lines the layers up in the order they sit across (or down) now, and hugs them.
+function frameSelection(o = {}) {
+  const ls = selLayers(); if (!ls.length) { status('Select the layers to frame first'); return null; }
+  const owners = new Set(ls.map(L => L.type === 'group' ? L.id : L.parent));
+  let G = owners.size === 1 && !owners.has(undefined) && !owners.has(null) ? S.layers.find(l => l.id === [...owners][0] && l.type === 'group') : null;
+  if (!G) {
+    if (ls.some(L => L.type === 'group' || L.parent != null)) { status('Frames cannot go inside groups yet'); return null; }
+    // one step to undo: the grouping is not kept as a step of its own
+    const h0 = hi; groupSelection(); G = cur(); if (G?.type !== 'group') return null; G.name = 'Frame ' + G.id;
+    if (hi > h0) { hist.length = h0 + 1; hi = h0; }
+  }
+  if (!G.p.frame) { const pad = Math.max(0, +(o.pad ?? 32)); G.p.frame = true;
+    G.p.w = Math.round(G.p.w + pad * 2); G.p.h = Math.round(G.p.h + pad * 2); G.p.w0 = G.p.w; G.p.h0 = G.p.h; G.p.pad = pad;
+    { const [r, g, b] = /^#[0-9a-f]{6}$/i.test(resolveColor(S.bg)) ? hex(resolveColor(S.bg)) : [0, 0, 0]; if (o.ffill == null && r * .3 + g * .59 + b * .11 > 230) G.p.ffill = '#f1f1f4'; } }
+  for (const k of FRAMEP) if (o[k] !== undefined && k !== 'frame') G.p[k] = o[k];
+  if (o.layout && o.layout !== 'none') sortKids(G, o.layout === 'col' ? 'y' : 'x');
+  setSelection([G.id]); refresh();
+  status(G.p.layout && G.p.layout !== 'none' ? `${G.name}: auto layout in a ${({ row: 'row', col: 'column', wrap: 'wrapping row' })[G.p.layout]}` : `${G.name}: a frame round ${groupKids(G).length} layer${groupKids(G).length > 1 ? 's' : ''}`);
+  return G;
+}
+// puts a group's layers in the stack in the order they sit across (x) or down (y), so a layout keeps that order
+function sortKids(G, axis) {
+  const kids = groupKids(G), at = kids.map(L => S.layers.indexOf(L)), sorted = [...kids].sort((a, b) => a.p[axis] - b.p[axis]);
+  at.forEach((i, n) => S.layers[i] = sorted[n]);
+}
+// Shift+A: auto layout. Frames the selection (or its frame) in a row if it spreads across, a column if it runs down;
+// on a frame that has one already, swaps row and column.
+function autoLayout() {
+  const ls = selLayers(); if (!ls.length) return status('Select layers or a frame for auto layout');
+  const G0 = ls.length === 1 && ls[0].type === 'group' ? ls[0] : null;
+  if (G0?.p.frame && G0.p.layout && G0.p.layout !== 'none') { G0.p.layout = G0.p.layout === 'row' ? 'col' : 'row'; sortKids(G0, G0.p.layout === 'col' ? 'y' : 'x'); refresh(); return status(`${G0.name}: auto layout in a ${G0.p.layout === 'row' ? 'row' : 'column'}`); }
+  const kids = G0 ? groupKids(G0) : ls, xs = kids.map(L => L.p.x), ys = kids.map(L => L.p.y);
+  const across = Math.max(...xs) - Math.min(...xs) >= Math.max(...ys) - Math.min(...ys);
+  frameSelection({ layout: across ? 'row' : 'col' });
+}
+
 // ---------- canvas interaction ----------
 function toCanvas(e) { const r = cv.getBoundingClientRect(); return [(e.clientX - r.left) * S.w / r.width, (e.clientY - r.top) * S.h / r.height]; }
 function local(L, px, py) {
@@ -1323,8 +1423,16 @@ function jointAt(L, px, py, k) {
 const marqueeEl = Object.assign(document.createElement('div'), { className: 'marquee' });
 function hitLayer(px, py) {
   for (let i = S.layers.length - 1; i >= 0; i--) {
-    const L = S.layers[i]; if (!visibleAt(L, time) || L.locked || L.type === 'camera' || L.type === 'group') continue;
+    const L = S.layers[i]; if (!visibleAt(L, time) || L.locked || L.type === 'camera') continue;
+    // a frame is picked by its box, unless one of its layers is under the point
+    if (L.type === 'group') { if (!L.p.frame) continue;
+      const [lx, ly] = local(L, px, py), o = state(L, time); if (Math.abs(lx) > o.w / 2 || Math.abs(ly) > o.h / 2) continue;
+      for (let j = i - 1; j >= 0 && S.layers[j].parent === L.id; j--) { const K = S.layers[j]; if (!visibleAt(K, time) || K.locked) continue;
+        const b = bounds(K, time), [kx, ky] = local(K, px, py); if (Math.abs(kx) <= b.w / 2 && Math.abs(ky) <= b.h / 2) return pickInGroup(K); }
+      return L; }
     const G = groupOf(L); if (G && (!visibleAt(G, time) || G.locked)) continue;
+    // a frame that clips hides what is outside its box, so that part cannot be picked either
+    if (G?.p.frame && G.p.clip !== false) { const [gx, gy] = local(G, px, py), go = state(G, time); if (Math.abs(gx) > go.w / 2 || Math.abs(gy) > go.h / 2) continue; }
     // an adjustment layer covers what is under it, and a matte is not drawn: picked on the canvas only once selected
     if ((L.type === 'adjust' || isMatte(i)) && L.id !== sel) continue;
     const hull = hull3d(L, time); if (hull) { if (R3D.inside(hull, px, py)) return pickInGroup(L); continue; }
@@ -1800,6 +1908,8 @@ function renderProps() {
         if (['wordTimes', 'wordStart', 'wordEvery', 'wordMove', 'wordFill'].includes(k) && !o.words) continue;
         if ((k === 'wordStart' || k === 'wordEvery') && String(o.wordTimes || '').trim()) continue;
         if ((k === 'fitPad' && !o.fit) || (k === 'followMix' && !o.follow)) continue;
+        if (FRAMEP.includes(k) && k !== 'frame' && !o.frame) continue;
+        if (['gap', 'pad', 'alignItems', 'hug'].includes(k) && (o.layout || 'none') === 'none') continue;
         if (L.type === 'world' && World.FIELDS.includes(k) && !World.shows(k, o, !!L.keys[k]?.length)) continue;
         const anim = ANIM.includes(k), here = L.keys[k]?.some(x => near(x.t, time)), keyed = L.keys[k]?.length,
           v = Physics.SCENE.includes(k) ? S[k] ?? SCENE_DEFAULTS[k] : o[k];
@@ -1808,7 +1918,7 @@ function renderProps() {
         let field;
         if (k === 'grad') field = `<button class="selectbtn" data-menu="grad"><span>${(GRADS.find(g => g[0] === (v || 'none')) || GRADS[0])[1]}</span>${ICON.chev}</button>`;
         else if (COLORS.includes(k)) { const linked = !L.keys[k]?.length && varName(L.p[k]);
-          const cv = v || o.fill; field = `<button class="swatch${linked ? ' linked' : ''}" data-color="${k}"><i style="background:${cv}"></i><span>${linked ? '--' + linked : cv.toUpperCase()}</span></button>`; }
+          const cv = v || (NOCOLOR.includes(k) ? '' : o.fill); field = `<button class="swatch${linked ? ' linked' : ''}" data-color="${k}"><i style="background:${cv || 'transparent'}"></i><span>${linked ? '--' + linked : cv ? cv.toUpperCase() : 'None'}</span></button>`; }
         else if (k === 'text' || k === 'retype' || k === 'pathd') field = `<textarea data-p="${k}" rows="2" spellcheck="false"${k === 'pathd' ? ' class="mono"' : ''}>${esc(v)}</textarea>`;
         else if (TEXT_P.includes(k)) field = `<input type="text" data-p="${k}" value="${esc(v ?? '')}" spellcheck="false"${k === 'words' ? ' placeholder="make it | ask Flash | ship it"' : k === 'wordTimes' ? ' placeholder="1.25, 1.75 or 2:1, 2:3"' : k === 'fit' || k === 'follow' ? ' placeholder="a layer\'s name"' : ''}>`;
         else if (k === 'pfill') field = `<button class="switch ${v ? 'on' : ''}" data-cmd="pfill"><span>${v ? 'On' : 'Off'}</span><i></i></button>`;
@@ -1825,16 +1935,18 @@ function renderProps() {
         else if (k === 'three') field = `<button class="switch ${v ? 'on' : ''}" data-cmd="three" title="${v ? 'Make it flat again' : 'Turn it in 3D, push it back, and let a camera move around it'}"><span>${v ? 'On' : 'Off'}</span><i></i></button>`;
         else if (k === 'hdri' || k === 'floorFinish') { const a = S.assets?.[String(v || '').replace(/^lib:/, '')];
           field = `<button class="selectbtn" data-menu="${k}"><span>${a ? esc(a.name) : k === 'hdri' ? 'None: the sky above' : 'Its own'}</span>${ICON.chev}</button>`; }
-        else if (World.CHOICES[k]) field = `<button class="selectbtn" data-menu="${k}"><span>${(World.CHOICES[k].find(x => x[0] === String(v)) || ['', v])[1]}</span>${ICON.chev}</button>`;
+        else if (World.CHOICES[k] || FRAME_CHOICES[k]) field = `<button class="selectbtn" data-menu="${k}"><span>${((World.CHOICES[k] || FRAME_CHOICES[k]).find(x => x[0] === String(v)) || ['', v])[1]}</span>${ICON.chev}</button>`;
+        else if (k === 'frame' || k === 'clip' || k === 'hug') field = `<button class="switch ${v ? 'on' : ''}" data-cmd="fsw" data-k="${k}"><span>${v ? 'On' : 'Off'}</span><i></i></button>`;
         else if (k === 'shape') field = `<button class="selectbtn" data-menu="shape"><span>${R3D.SHAPES.find(x => x[0] === v)?.[1] || v}</span>${ICON.chev}</button>`;
         else if (k === 'material') field = `<button class="selectbtn" data-menu="material"><span>${R3D.MATERIALS.find(x => x[0] === v)?.[1] || v}</span>${ICON.chev}</button>`;
         else if (k === 'phys') field = `<button class="selectbtn" data-menu="phys"><span>${(Physics.KINDS.find(x => x[0] === (v || 'none')) || Physics.KINDS[0])[1]}</span>${ICON.chev}</button>`;
         else if (k === 'walls') field = `<button class="selectbtn" data-menu="walls"><span>${(Physics.WALLS.find(x => x[0] === v) || Physics.WALLS[0])[1]}</span>${ICON.chev}</button>`;
         else field = `<input data-p="${k}" value="${fmt(v)}" inputmode="decimal" spellcheck="false"${isFixed ? ' disabled' : ''}>`;
-        const wide = ['fill', 'fill2', 'thing', ...MIDS, 'grad', 'stroke', 'text', 'weight', 'font', 'italic', 'three', 'shape', 'material', 'phys', 'walls', 'sky', 'ground', 'render', 'letterbox', 'hdri', 'floorFinish', ...World.COLORS, 'mask', 'matte', 'lut', 'keyColor', 'chroma', 'minv'].includes(k) ? ' wide' : '';
+        const wide = ['frame', 'ffill', 'fstroke', 'clip', 'layout', 'alignItems', 'hug', 'fill', 'fill2', 'thing', ...MIDS, 'grad', 'stroke', 'text', 'weight', 'font', 'italic', 'three', 'shape', 'material', 'phys', 'walls', 'sky', 'ground', 'render', 'letterbox', 'hdri', 'floorFinish', ...World.COLORS, 'mask', 'matte', 'lut', 'keyColor', 'chroma', 'minv'].includes(k) ? ' wide' : '';
         // Keeping the proportions means nothing once either side is locked.
         const lock = k === 'w' && list.includes('h') && !L.fix?.w && !L.fix?.h ? `<button class="ib aspect ${aspectLocked(L) ? 'on' : ''}" data-cmd="aspect" title="${aspectLocked(L) ? 'Aspect ratio locked: click to unlock' : 'Lock aspect ratio'}">${aspectLocked(L) ? ICON.link : ICON.unlink}</button>` : '';
-        const drop = MIDS.includes(k) ? `<button class="ib" data-cmd="delstop" data-k="${k}" title="Take this colour out of the gradient">${ICON.trash}</button>` : '';
+        const drop = MIDS.includes(k) ? `<button class="ib" data-cmd="delstop" data-k="${k}" title="Take this colour out of the gradient">${ICON.trash}</button>`
+          : NOCOLOR.includes(k) && v ? `<button class="ib" data-cmd="nocolor" data-k="${k}" title="${k === 'fstroke' ? 'No border' : 'No fill'}">${ICON.trash}</button>` : '';
         const pin = fx ? `<button class="ib fix ${isFixed ? 'on' : ''}" data-fix="${fx}" title="${isFixed ? `${FIX_NAME[fx]} locked: click to unlock` : `Lock ${FIX_NAME[fx].toLowerCase()}`}">${isFixed ? ICON.lock : ICON.unlock}</button>` : '';
         h += `<div class="row${wide}${isFixed ? ' fixed' : ''}" data-row="${k}">${kb}<label ${field.startsWith('<input') && !isFixed ? `data-scrub="${STEP[k] || 1}"` : ''}>${(L.type === 'camera' && CAMERA_LABEL[k]) || (k === 'gradMorph' && o.grad === 'radial' ? 'To linear %' : LABEL[k])}</label>${field}${drop}${pin}${lock}</div>`;
       }
@@ -1975,8 +2087,8 @@ function renderPropsValues() {
   const L = cur(); if (!L || tab !== 'props') return; const o = state(L, time);
   document.querySelectorAll('#props [data-p]').forEach(i => { const k = i.dataset.p;
     if (i !== document.activeElement && k !== 'text' && !TEXT_P.includes(k)) i.value = fmt(Physics.SCENE.includes(k) ? S[k] ?? SCENE_DEFAULTS[k] : o[k]); });
-  document.querySelectorAll('#props [data-color]').forEach(b => { const k = b.dataset.color, v = o[k] || o.fill, linked = !L.keys[k]?.length && varName(L.p[k]);
-    b.classList.toggle('linked', !!linked); b.querySelector('i').style.background = v; b.querySelector('span').textContent = linked ? '--' + linked : v.toUpperCase(); });
+  document.querySelectorAll('#props [data-color]').forEach(b => { const k = b.dataset.color, v = o[k] || (NOCOLOR.includes(k) ? '' : o.fill), linked = !L.keys[k]?.length && varName(L.p[k]);
+    b.classList.toggle('linked', !!linked); b.querySelector('i').style.background = v || 'transparent'; b.querySelector('span').textContent = linked ? '--' + linked : v ? v.toUpperCase() : 'None'; });
   document.querySelectorAll('#props [data-key]').forEach(b => { const k = b.dataset.key, here = L.keys[k]?.some(x => near(x.t, time));
     b.classList.toggle('here', !!here); b.innerHTML = here ? ICON.key : ICON.keyOff; });
 }
@@ -2048,6 +2160,10 @@ Pn.addEventListener('click', e => {
   else if (t.dataset.cmd === 'three') { L.p.three = !L.p.three; refresh(); status(L.p.three ? `${L.name} is 3D: turn it with Rotate X and Y, push it back with Depth` : `${L.name} is flat again`); }
   else if (t.dataset.menu === 'shape')
     UI.menu(t, R3D.SHAPES.map(([value, label]) => ({ value, label })), L.p.shape, v => { L.p.shape = v; if (v === 'text') R3D.loadFont(); refresh(); });
+  else if (t.dataset.cmd === 'nocolor') { L.p[t.dataset.k] = ''; delete L.keys[t.dataset.k]; refresh(); }
+  else if (t.dataset.cmd === 'fsw') { const k = t.dataset.k; L.p[k] = !L.p[k]; if (k === 'frame' && L.p.frame) { L.p.w0 = L.p.w; L.p.h0 = L.p.h; } refresh(); }
+  else if (FRAME_CHOICES[t.dataset.menu]) { const k = t.dataset.menu;
+    UI.menu(t, FRAME_CHOICES[k].map(([value, label]) => ({ value, label })), String(L.p[k] || FRAME_CHOICES[k][0][0]), v => { L.p[k] = v; if (k === 'layout' && v !== 'none') L.p.frame = true; refresh(); }); }
   else if (World.CHOICES[t.dataset.menu]) { const k = t.dataset.menu;
     UI.menu(t, World.CHOICES[k].map(([value, label]) => ({ value, label })), String(L.p[k]), v => { L.p[k] = v; refresh();
       if (k === 'render' && v === 'path') status('Path traced: exports give every frame all its samples. See it clear up in Edit scene, Path traced view'); }); }
@@ -3769,9 +3885,11 @@ const COMMANDS = [
   ['Edit', 'Duplicate layer', 'mod+d', () => duplicate()],
   ['Edit', 'Group selected layers', 'mod+g', () => groupSelection()],
   ['Edit', 'Ungroup', 'mod+shift+g', () => ungroup()],
+  ['Edit', 'Frame selection (a box that clips its layers)', 'mod+alt+g', () => frameSelection()],
+  ['Edit', 'Auto layout (line them up in a row or column)', 'shift+a', () => autoLayout()],
   ['Edit', 'Delete layer, keyframe or audio clip', 'delete|backspace', () => { if (selKey) $('#delKey').click(); else if (selClip && !cur()) deleteClip(); else removeLayer(); }],
   ['Edit', 'Rename layer', 'f2', withL(renameLayer)],
-  ['Edit', 'Edit text', 'enter', withL(L => L.type === 'text' ? editText(L) : null)],
+  ['Edit', 'Edit text (or the points of a line)', 'enter', withL(L => L.type === 'text' ? editText(L) : L.type === 'path' && typeof Design !== 'undefined' ? Design.editPoints(L) : null)],
   ['Edit', 'Select all layers', 'mod+a', () => selectAll()],
   ['Edit', 'Deselect', 'escape', () => { if (maskEditing) { maskEditing = null; refresh(); return status('Done editing the mask'); } setSelection([]); selClip = null; refresh(); }],
   ['Add', 'Adjustment layer (grades everything under it)', '', () => newLayer('adjust')],
@@ -4475,6 +4593,9 @@ function layerItems(L) {
     { label: 'Duplicate', kbd: '⌘D', act: duplicate },
     { label: 'Group', kbd: '⌘G', disabled: L.type === 'group' || L.parent != null, act: groupSelection },
     ...(L.type === 'group' || L.parent != null ? [{ label: 'Ungroup', kbd: '⇧⌘G', act: ungroup }] : []),
+    { label: L.type === 'group' && L.p.frame ? 'Auto layout' : 'Frame selection', kbd: L.type === 'group' && L.p.frame ? '⇧A' : '⌥⌘G', act: () => L.type === 'group' && L.p.frame ? autoLayout() : frameSelection() },
+    ...(L.type === 'path' && typeof Design !== 'undefined' ? [{ label: 'Edit points', kbd: '↵', act: () => Design.editPoints(L) }] : []),
+    ...(typeof Design !== 'undefined' ? [{ label: 'Copy as SVG', kbd: '⇧⌘C', act: () => Design.copySVG() }, { label: 'Export selection as SVG', act: () => Design.exportSVG(true) }] : []),
     { label: 'Rename…', act: () => renameLayer(L) },
     '-',
     { label: 'Animate', icon: ICON.play2, sub: Object.entries(PRESETS).map(([g, items]) => ({ label: g, sub: Object.keys(items).map(n => ({ label: n, kbd: presetMeta(items[n], L), act: () => applyPreset(L, n) })) })) },
@@ -4704,6 +4825,8 @@ const LIVE = (() => {
       easings: EASE_ITEMS.map(i => i.value), presets: Object.fromEntries(Object.entries(PRESETS).map(([g, it]) => [g, Object.keys(it)])),
       blend_modes: BLENDS.map(b => b[0] === 'source-over' ? 'normal' : b[0]), looks: Object.keys(LOOKS),
       drawing: { doodles: Object.keys(Draw.DOODLES), marks: Draw.MARKS.map(m => m[0]), settings: Draw.SETTINGS.map(s => s[0]), palette: Draw.INK },
+      frames: { props: FRAMEP, layout: FRAME_CHOICES.layout.map(c => c[0]), alignItems: FRAME_CHOICES.alignItems.map(c => c[0]),
+        note: 'group_layers with frame or a layout makes a frame; change it later with update_layer on the group (gap, pad, ffill, fstroke, fradius, clip, hug, layout, alignItems)' },
     }),
     render_frame: async a => { const t = Math.max(0, Math.min(S.dur, beatTime(a.time ?? time))); await Reactive.ready(); await Fonts.ready(S.layers); await seekVideos(t);
       return { ok: true, time: t, png: frameURL(t, +a.width || 540) }; },
@@ -4876,6 +4999,19 @@ const LIVE = (() => {
       return done(`${how}: ${selLayers().map(l => l.name).join(', ')}`);
     },
     select_layer: a => { sel = a.id == null ? null : findL(a).id; refresh(true, false); return { ok: true }; },
+    // groups and frames: a frame is a group with a box of its own that clips its layers and can lay them out
+    group_layers: a => {
+      const ids = (a.layers || []).map(x => findL({ id: x }).id); if (ids.length < (a.frame ? 1 : 2)) throw new Error(a.frame ? 'give at least one layer to frame' : 'give at least two layers to group');
+      setSelection(ids);
+      for (const [k, list] of Object.entries(FRAME_CHOICES)) if (a[k] != null && !list.some(c => c[0] === a[k])) throw new Error(`${k} must be one of ${list.map(c => c[0]).join(', ')}`);
+      const o = {}; for (const k of FRAMEP) if (a[k] != null) o[k] = a[k];
+      let G; if (a.frame || a.layout && a.layout !== 'none') G = frameSelection(o);
+      else { if (selLayers().some(L => L.type === 'group' || L.parent != null)) throw new Error('groups cannot go inside groups yet'); groupSelection(); G = cur(); }
+      if (!G || G.type !== 'group') throw new Error('could not group those layers');
+      if (a.name) G.name = String(a.name); layoutFrames(time);
+      return done(`${G.p.frame ? 'framed' : 'grouped'} ${groupKids(G).length} layers as ${G.name}`, { id: G.id, name: G.name, box: { x: round(G.p.x), y: round(G.p.y), w: round(G.p.w), h: round(G.p.h) } });
+    },
+    ungroup_layers: a => { setSelection([findL(a).id]); const n = selLayers()[0]; if (n.type !== 'group' && n.parent == null) throw new Error(`${n.name} is not in a group`); ungroup(); return done(`ungrouped: ${selLayers().map(l => l.name).join(', ')}`); },
     // beats (beat.js): markers on the kicks of the music, and a hit on every beat marker
     find_beats: async () => { await findBeats(); return { ok: true, beats: beatMarks().map(m => m.t) }; },
     beat_hit: a => { if (!HITS[a.hit] && a.hit !== 'Flash') throw new Error(`unknown hit. Use one of: ${[...Object.keys(HITS), 'Flash'].join(', ')}`);

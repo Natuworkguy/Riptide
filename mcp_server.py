@@ -621,6 +621,29 @@ async def align_layers(how: str = "center", layers: list[str] | None = None, rel
 
 
 @mcp.tool()
+async def group_layers(layers: list[str], frame: bool = False, layout: Literal["none", "row", "col", "wrap"] = "none",
+                       gap: float | None = None, padding: float | None = None,
+                       align: Literal["start", "center", "end"] | None = None, fill: str | None = None,
+                       border: str | None = None, corners: float | None = None, clip: bool | None = None,
+                       hug: bool | None = None, name: str | None = None) -> dict:
+    """Group layers (ids or names) so they move, turn, scale and fade together. With frame=True the group becomes a
+    frame: a box with its own fill, border colour and corner radius behind its layers that clips them (clip) and pads
+    them (padding). A layout makes it auto layout: "row", "col" (a column) or "wrap" (rows that wrap at the frame's
+    width), with `gap` between layers, lined up by `align`, and hugging them unless hug=False. Layers keep the order
+    they sit in across (or down). Change a frame later with update_layer on it: gap, pad, ffill, fstroke, fradius,
+    clip, hug, layout, alignItems. Groups cannot go inside groups."""
+    args = {"layers": layers, "frame": frame, "layout": layout, "gap": gap, "pad": padding, "alignItems": align,
+            "ffill": fill, "fstroke": border, "fradius": corners, "clip": clip, "hug": hug, "name": name}
+    return await acall("group_layers", {k: v for k, v in args.items() if v is not None})
+
+
+@mcp.tool()
+async def ungroup_layers(layer: str) -> dict:
+    """Ungroup a group or frame (or the group a layer is in), leaving each layer where it shows now."""
+    return await acall("ungroup_layers", {"id": layer})
+
+
+@mcp.tool()
 async def select_layers(layers: list[str]) -> dict:
     """Select several layers at once (ids or names), as Shift-click would in the editor."""
     return await acall("select_layers", {"layers": layers})
@@ -942,6 +965,55 @@ async def drawing_pad(open: bool | None = None,
                                "wobble": wobble, "node": node, "join": join, "ink": ink, "boil": boil,
                                "breathe": breathe}.items() if v is not None}
     return await acall("drawing_pad", args)
+
+
+@mcp.tool()
+async def pen_path(points: list | None = None, closed: bool = False, smooth: bool = False,
+                   subpaths: list[dict] | None = None, fill: str | None = None, filled: bool | None = None,
+                   stroke: str | None = None, width: float | None = None, name: str | None = None) -> dict:
+    """Draw a precise shape or line with the pen, point by point, in canvas pixels. POINTS is a list of [x, y], or of
+    {x, y, in: [x, y], out: [x, y]} to give a point its curve handles (a handle on its point, or none, is a corner).
+    SMOOTH=True rounds every point into a curve through its neighbours. CLOSED joins the last point to the first and
+    fills the shape (FILLED overrides). SUBPATHS draws several in one layer: [{points, closed, smooth}]. A closed
+    shape gets FILL and no outline unless WIDTH is set; an open line gets a STROKE of WIDTH px. It is a path layer:
+    update_layer, apply_preset ("Draw on") and the rest work on it."""
+    args = {"points": points, "closed": closed, "smooth": smooth, "subpaths": subpaths, "fill": fill, "filled": filled,
+            "stroke": stroke, "width": width, "name": name}
+    return await acall("pen_path", {k: v for k, v in args.items() if v is not None})
+
+
+@mcp.tool()
+async def get_path_points(layer: str) -> dict:
+    """The points of a pen shape or drawn line (a path layer), as subpaths of {x, y, in, out} in canvas pixels at the
+    playhead: in and out are the curve handles. Edit them and give them back with set_path_points."""
+    return await acall("get_path_points", {"id": layer})
+
+
+@mcp.tool()
+async def set_path_points(layer: str, subpaths: list[dict]) -> dict:
+    """Replace the points of a path layer: SUBPATHS is [{closed, smooth, points: [[x, y] or {x, y, in, out}]}] in
+    canvas pixels, as get_path_points gives them. The layer's box is fitted round the new line."""
+    return await acall("set_path_points", {"id": layer, "subpaths": subpaths})
+
+
+@mcp.tool()
+async def export_svg(path: str, layers: list[str] | None = None, at_time: float | str | None = None,
+                     transparent: bool = False) -> dict:
+    """Export the canvas (or just LAYERS, ids or names, cropped round them) as an SVG file at PATH, at AT_TIME
+    (default: the playhead). Shapes, drawn lines, pen shapes, text, gradients and frames come out as vectors;
+    3D, footage, pictures, effects and grades come out as pictures of those layers. TRANSPARENT leaves out the
+    background. Adjustment layers are left out."""
+    out = await acall("export_svg", {"layers": layers, "time": at_time, "transparent": transparent}, timeout=120)
+    target = os.path.expanduser(path)
+    if os.path.isdir(target) or not target.lower().endswith(".svg"):
+        os.makedirs(target, exist_ok=True)
+        target = os.path.join(target, "riptide.svg")
+    else:
+        os.makedirs(os.path.dirname(os.path.abspath(target)), exist_ok=True)
+    with open(target, "w", encoding="utf-8") as f:
+        f.write(out["svg"])
+    return {"file": os.path.abspath(target), "bytes": len(out["svg"].encode()), "vectors": out["vectors"],
+            "pictures": out["pictures"], "left_out": out["left_out"]}
 
 
 @mcp.tool()

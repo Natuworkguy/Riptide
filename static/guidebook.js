@@ -608,6 +608,45 @@ const GUIDEBOOK = (() => {
     G('shapes', 'design', 'Every shape', 'Rectangles, ellipses, polygons, stars, arcs and waves.', 1, 1, 'shapes polygon star arc wave pie donut',
       [['The toolbar adds each in the middle of the canvas; right-click the canvas to add one where you clicked.', '.tools'],
        ['Points, Sweep and Radius shape them further in Style.', sec('Style'), null, () => { one('star'); designTab(); }]]),
+    G('frames', 'design', 'Frames', 'A box round layers that clips them, like a card or a screen.', 1, 1, 'frame artboard container clip mask box card component board',
+      [['Select two or more layers: Shift-click them, or drag a box round them on the canvas.', '#stage', () => selLayers().length >= 2 || !!cur()?.p.frame, two],
+       ['Press ' + k('mod', 'Alt', 'G') + ' (Frame selection). They get a box of their own, and what goes past its edge is clipped.', '#stage',
+        () => cur()?.type === 'group' && !!cur().p.frame, () => { if (selLayers().length < 2 && !cur()?.p.frame) two(); frameSelection(); }],
+       ['In <b>Frame</b>, set its Fill, Border and Corners. Clip content turns the clipping off and on.', sec('Frame'), null, designTab]],
+      { demo: () => { S.bg = '#ece7dd';
+        const ids = [['#d97757', -230], ['#6a9bcc', 0], ['#788c5d', 230]].map(([fill, dx], i) => add('rect', { x: cx() + u(dx), y: cy(), w: u(190), h: u(260), radius: u(26), fill }, 'Card ' + (i + 1)));
+        const f = LIVE.ops.group_layers({ layers: ids, frame: true, ffill: '#faf9f5', fradius: u(40), pad: u(44) }).id; preset(f, 'Pop in', 0); } }),
+    G('auto-layout', 'design', 'Auto layout', 'Rows and columns that space themselves and grow with what is in them.', 2, 1, 'auto layout flex flexbox stack row column wrap gap padding hug spacing responsive list buttons',
+      [['Select the layers to line up.', '#stage', () => selLayers().length >= 2 || !!cur()?.p.frame, two],
+       ['Press ' + k('Shift', 'A') + ': they line up in a row (a column if they run down) with a gap, inside a frame that hugs them.', '#stage',
+        () => !!cur()?.p.frame && (cur().p.layout || 'none') !== 'none', () => { if (selLayers().length < 2 && cur()?.type !== 'group') two(); if (!cur()?.p.frame || (cur().p.layout || 'none') === 'none') autoLayout(); }],
+       ['In <b>Frame</b>, change Auto layout (Row, Column, Wrap), Gap, Padding and Align. Make a layer bigger and the frame grows with it.', sec('Frame'), null, designTab],
+       ['Gap and Padding have keyframes like anything else: animate the gap and the row opens out.', sec('Frame')]],
+      { hl: true, demo: () => { S.bg = '#141413';
+        const ids = ['Brief', 'Draft', 'Ship'].map(w => write(w, cx(), cy(), { size: u(84), font: 'Inter', weight: 700, fill: '#faf9f5' }));
+        const f = LIVE.ops.group_layers({ layers: ids, layout: 'row', gap: u(12), pad: u(44), ffill: '#d97757', fradius: u(48) }).id;
+        keys(f, 'gap', [[0, u(12), 'back'], [1.2, u(90)]]); preset(f, 'Pop in', 0); } }),
+    G('pen', 'design', 'The pen', 'Shapes and curves, point by point.', 2, 2, 'pen tool bezier vector path curve anchor node shape illustration logo icon',
+      [['Click the <b>pen</b> in the toolbar (' + k('Shift', 'P') + ').', q('#penTool'), () => Design.pen || S.layers.some(l => l.type === 'path' && /^Pen/.test(l.name)), () => Design.togglePen(true)],
+       ['Click to put down corners; press and drag to pull out a curve (Shift keeps lines at 45°). Click the first point to close a shape, or press ' + k('Enter') + ' to leave a line open.', '#stage',
+        () => !Design.pen && S.layers.some(l => l.type === 'path' && /^Pen/.test(l.name)), () => { Design.togglePen(false); const P = (x, y) => [cx() + u(x), cy() + u(y)];
+          LIVE.ops.pen_path({ points: [P(-300, 80), P(-120, -120), P(60, 60), P(300, -100)], smooth: true, stroke: '#141413', width: u(12) }); }],
+       ['In Animate, give it <b>Draw on</b> and it draws itself.', chip('Draw on'), () => S.layers.some(l => l.type === 'path' && l.keys.reveal?.length),
+        () => { const L = S.layers.filter(l => l.type === 'path').at(-1); if (!L) return; setSelection([L.id]); applyPreset(L, 'Draw on'); tab = 'anim'; refresh(); }]],
+      { demo: () => { S.bg = '#faf9f5'; const P = (x, y) => [cx() + u(x), cy() + u(y)];
+        const r = LIVE.ops.pen_path({ points: [P(-380, 60), P(-190, -170), P(0, 20), P(190, -190), P(380, 40)], smooth: true, stroke: '#141413', width: u(14), name: 'Line' });
+        preset(r.id, 'Draw on', 0);
+        const d = LIVE.ops.pen_path({ points: [P(-90, 230), P(0, 130), P(90, 230), P(0, 330)], closed: true, smooth: true, fill: '#d97757', name: 'Drop' }); preset(d.id, 'Pop in', 1); } }),
+    G('edit-points', 'design', 'Edit points', 'Reshape any pen shape or drawn line.', 2, 2, 'edit points nodes anchors handles bezier direct selection reshape vector path',
+      [['Double-click a pen shape or a drawn line (or select it and press ' + k('Enter') + ').', '#stage', () => Design.editing != null,
+        () => { let L = S.layers.filter(l => l.type === 'path').at(-1); if (!L) { const P = (x, y) => [cx() + u(x), cy() + u(y)];
+          LIVE.ops.pen_path({ points: [P(-200, 120), P(0, -160), P(200, 120)], closed: true, fill: '#6a9bcc' }); L = cur(); } Design.editPoints(L); }],
+       ['Drag points and handles. Click the line to add a point, ' + k('Alt') + '-click a point to turn a corner into a curve, ' + k('⌫') + ' deletes one, arrows nudge it.', '#stage'],
+       ['Press ' + k('Esc') + ' when you are done: the layer\'s box fits round the new line.', '#stage', () => Design.editing == null, () => Design.leaveEdit()]]),
+    G('svg-export', 'design', 'SVG export', 'Vectors out, for the web, print or another design tool.', 1, 1, 'svg vector export copy paste web icon logo print',
+      [['<b>Export as SVG</b> (' + k('mod', 'Alt', 'E') + ', or search for it with ' + k('mod', 'P') + ') saves the whole canvas.', '#export'],
+       ['For a few layers, select them, right-click and choose <b>Export selection as SVG</b>. <b>Copy as SVG</b> (' + k('mod', 'Shift', 'C') + ') puts it on the clipboard to paste elsewhere.', '#stage'],
+       ['Shapes, lines, pen shapes, text, gradients and frames stay vectors. Footage, 3D and effects come out as pictures of those layers.', '#stage']]),
 
     // ----- export -----
     G('export', 'export', 'Export a video', 'MP4, WebM, MOV, GIF or a PNG sequence.', 1, 1, 'export render output mp4 save video download',
@@ -666,6 +705,7 @@ const GUIDEBOOK = (() => {
     { id: 'cartoon', t: 'A cartoon short', d: 'Characters acting in a world, cut between cameras.', g: ['character', 'scene-editor', 'shots', 'filmlook', 'follow-cam', 'export'] },
     { id: 'music', t: 'A music video on the beat', d: 'Everything moving with the song.', g: ['audio-in', 'beats', 'beat-hits', 'follow', 'stems', 'export'] },
     { id: 'design', t: 'Design a thumbnail or poster', d: 'A still that reads at a glance.', g: ['image-mode', 'canvas', 'align', 'gradient', 'colour-vars', 'thumbnail', 'export-image'] },
+    { id: 'ui', t: 'Design a card or a screen', d: 'Frames, auto layout and the pen, out as SVG.', g: ['canvas', 'frames', 'auto-layout', 'pen', 'edit-points', 'colour-vars', 'svg-export'] },
     { id: 'world', t: 'Build a 3D world', d: 'A place, props, light and weather, filmed.', g: ['world', 'scene-editor', 'sketch', 'mesh', 'weather', 'lens', 'shots'] },
   ];
 

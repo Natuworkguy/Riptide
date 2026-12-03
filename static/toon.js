@@ -23,14 +23,25 @@ const Toon = (() => {
   };
   const BUILD_LIST = [['kid', 'Kid'], ['tiny', 'Toddler'], ['adult', 'Grown-up'], ['strong', 'Strong'], ['round', 'Round'], ['tall', 'Tall and thin']];
   const HAIR_LIST = [['short', 'Short'], ['spiky', 'Spiky'], ['swoop', 'Swept fringe'], ['bob', 'Bob'], ['bun', 'Bun'], ['ponytail', 'Ponytail'], ['curly', 'Curly'], ['bald', 'None']];
-  // where the joints are, worked out from a build
-  function layoutOf(B) {
-    const ankle = B.foot[1] * .6, hip = ankle + B.leg, shoulder = hip + B.torso, neckTop = shoulder + B.neck, headC = neckTop + B.head * .8;
-    return { ankle, hip, shoulder, neckTop, headC, top: headC + B.head * B.skull[1] * 1.04 };
+  // where the joints are, worked out from a build; a mannequin's head is a tall pill, so it sits higher and reaches
+  // further up
+  function layoutOf(B, man) {
+    const ankle = B.foot[1] * .6, hip = ankle + B.leg, shoulder = hip + B.torso, neckTop = shoulder + B.neck, headC = neckTop + B.head * (man ? PILL.at : .8);
+    return { ankle, hip, shoulder, neckTop, headC, top: headC + B.head * (man ? PILL.h + PILL.r : B.skull[1] * 1.04) };
   }
+  // the mannequin's head, in head units: a pill of radius r, h from its middle to where each round end starts, with
+  // sides of flat facets, its middle `at` above the top of the neck
+  const PILL = { r: .85, h: .6, at: 1.25, seg: 10 };
+  const STYLE_LIST = [['round', 'Round, big eyes'], ['mannequin', 'Low-poly mannequin, drawn eyes']];
+  const OUTFIT_LIST = [['casual', 'Everyday clothes'], ['tee', 'T-shirt and trousers'], ['office', 'Suit, shirt and tie'], ['suit', 'Hero suit']];
+  const MOUTH_LIST = [['', 'As the style has it'], ['full', 'Full mouth'], ['line', 'Drawn line'], ['none', 'None']];
 
   // ----- shapes, kept once made: a figure is built again every frame it moves -----
-  const geos = new Map(), once = (k, make) => { let g = geos.get(k); if (!g) { g = make(); geos.set(k, g); } return g; };
+  // While a low-poly figure is built (LOW), every shape is made with a few flat facets instead of smooth curves, and
+  // kept apart from the smooth ones.
+  let LOW = false;
+  const geos = new Map(), once = (k, make) => { if (LOW) k += '|lo'; let g = geos.get(k); if (!g) { g = make(); geos.set(k, g); } return g; };
+  const segOf = s => LOW ? Math.max(8, Math.round(s / 3)) : s;
   const q3 = v => Math.round(v * 1000) / 1000;
   // a smooth closed shape through rings from the bottom up: [y, half width, half depth, x offset, z offset]; a ring of
   // no size is a pole
@@ -57,12 +68,12 @@ const Toon = (() => {
   // the middle; flat makes it thinner front to back
   function limb(len, r1, r2, bulge = .06, flat = 1) {
     return once(`limb|${q3(len)}|${q3(r1)}|${q3(r2)}|${bulge}|${flat}`, () => {
-      const rings = [[-len - r2, 0, 0]];
-      for (let k = 1; k <= 6; k++) { const a = -Math.PI / 2 + k / 6 * Math.PI / 2; rings.push([-len + Math.sin(a) * r2, Math.cos(a) * r2, Math.cos(a) * r2 * flat]); }
-      for (let j = 1; j < 8; j++) { const s = j / 8, r = mix(r2, r1, s) * (1 + bulge * Math.sin(Math.PI * s)); rings.push([-len + len * s, r, r * flat]); }
-      for (let k = 0; k <= 6; k++) { const a = k / 6 * Math.PI / 2; rings.push([Math.sin(a) * r1, Math.cos(a) * r1, Math.cos(a) * r1 * flat]); }
+      const ends = LOW ? 2 : 6, mids = LOW ? 3 : 8, rings = [[-len - r2, 0, 0]];
+      for (let k = 1; k <= ends; k++) { const a = -Math.PI / 2 + k / ends * Math.PI / 2; rings.push([-len + Math.sin(a) * r2, Math.cos(a) * r2, Math.cos(a) * r2 * flat]); }
+      for (let j = 1; j < mids; j++) { const s = j / mids, r = mix(r2, r1, s) * (1 + bulge * Math.sin(Math.PI * s)); rings.push([-len + len * s, r, r * flat]); }
+      for (let k = 0; k <= ends; k++) { const a = k / ends * Math.PI / 2; rings.push([Math.sin(a) * r1, Math.cos(a) * r1, Math.cos(a) * r1 * flat]); }
       rings[rings.length - 1] = [r1, 0, 0];
-      return loft(rings, 24);
+      return loft(rings, LOW ? 7 : 24);
     });
   }
   // a blob through rings given as [y, width, depth, z offset], rounded off at both ends
@@ -74,16 +85,17 @@ const Toon = (() => {
       out.push([first[0] - first[2] * .1, first[1] / 2 * .88, first[2] / 2 * .88, 0, first[3] || 0]);
       // between the given rings, on a smooth curve through all of them, so the outline has no steps or bumps
       const cr = (p0, p1, p2, p3, f) => .5 * (2 * p1 + (p2 - p0) * f + (2 * p0 - 5 * p1 + 4 * p2 - p3) * f * f + (3 * p1 - p0 - 3 * p2 + p3) * f * f * f);
+      const steps = LOW ? 1 : 5;
       for (let i = 0; i + 1 < rings.length; i++) {
         const a = rings[Math.max(0, i - 1)], b = rings[i], c = rings[i + 1], d = rings[Math.min(rings.length - 1, i + 2)];
-        for (let k = 0; k < 5; k++) { const f = k / 5, v = j => cr(a[j] || 0, b[j] || 0, c[j] || 0, d[j] || 0, f);
+        for (let k = 0; k < steps; k++) { const f = k / steps, v = j => cr(a[j] || 0, b[j] || 0, c[j] || 0, d[j] || 0, f);
           out.push([mix(b[0], c[0], f), Math.max(1e-3, v(1)) / 2, Math.max(1e-3, v(2)) / 2, 0, v(3)]); }
       }
       out.push([last[0], last[1] / 2, last[2] / 2, 0, last[3] || 0]);
       out.push([last[0] + last[2] * .1, last[1] / 2 * .85, last[2] / 2 * .85, 0, last[3] || 0]);
       out.push([last[0] + last[2] * .18, last[1] / 2 * .5, last[2] / 2 * .5, 0, last[3] || 0]);
       out.push([last[0] + last[2] * .22, 0, 0, 0, last[3] || 0]);
-      return loft(out, seg);
+      return loft(out, segOf(seg));
     });
   }
   // a blob in the spine's space, each point tied to the spine (below the waist) and the chest bone (from the ribs
@@ -93,7 +105,7 @@ const Toon = (() => {
     for (let i = 0; i < n; i++) { const u = y.getY(i) / Lt + .3, w = smooth((u - .45) / .3); si[i * 4 + 1] = 1; sw[i * 4] = 1 - w; sw[i * 4 + 1] = w; }
     g.setAttribute('skinIndex', new T.Uint16BufferAttribute(si, 4)); g.setAttribute('skinWeight', new T.Float32BufferAttribute(sw, 4)); return g;
   });
-  const sphere = (seg = 32) => once('sphere' + seg, () => new T.SphereGeometry(1, seg, Math.round(seg * .7)));
+  const sphere = (seg = 32) => once('sphere' + seg, () => LOW ? new T.IcosahedronGeometry(1, 1) : new T.SphereGeometry(1, seg, Math.round(seg * .7)));
   // a shell over half a ball, for the eyelids: the top half (up) or the bottom half
   const shell = up => once('shell' + up, () => new T.SphereGeometry(1, 28, 10, 0, TAU, up ? 0 : Math.PI / 2, Math.PI / 2));
   // the front half of a thin ring along a lid's edge: its lashes
@@ -102,7 +114,7 @@ const Toon = (() => {
   const cap = a => once('cap' + a, () => { const g = new T.SphereGeometry(1, 28, 6, 0, TAU, 0, a); g.rotateX(Math.PI / 2); return g; });
   // a shoe: rounded, flat underneath, the toe a little fuller than the heel
   const shoe = (len, h, w) => once(`shoe|${q3(len)}|${q3(h)}|${q3(w)}`, () => {
-    const g = new T.SphereGeometry(1, 28, 18), p = g.attributes.position;
+    const g = LOW ? new T.SphereGeometry(1, 8, 6) : new T.SphereGeometry(1, 28, 18), p = g.attributes.position;
     for (let i = 0; i < p.count; i++) {
       const x = p.getX(i), y = p.getY(i), z = p.getZ(i), toe = clamp((z + 1) / 2, 0, 1);
       p.setXYZ(i, x * w / 2 * (.85 + .3 * toe), Math.max(y, -.2) * h * .6 + h * .12, z * len / 2);
@@ -127,10 +139,12 @@ const Toon = (() => {
   };
   const mats = new Map();
   function mat(kind, color) {
-    const key = kind + '|' + color; let m = mats.get(key); if (m) return m;
+    const key = (LOW ? 'lo|' : '') + kind + '|' + color; let m = mats.get(key); if (m) return m;
     const c = World.lin ? World.lin(color) : new T.Color(color);
     const light = c.clone().lerp(new T.Color(1, 1, 1), .35);
-    if (kind === 'skin') m = new T.MeshPhysicalMaterial({ color: c, roughness: .52, sheen: .35, sheenColor: light, sheenRoughness: .45, clearcoat: .08, clearcoatRoughness: .5 });
+    // low poly: each facet lit flat, a little sheen on what is glossy, no soft cloth or skin
+    if (LOW && kind !== 'glow') m = new T.MeshStandardMaterial({ color: c, roughness: kind === 'gloss' ? .32 : kind === 'shoe' ? .45 : .8, metalness: 0, flatShading: true });
+    else if (kind === 'skin') m = new T.MeshPhysicalMaterial({ color: c, roughness: .52, sheen: .35, sheenColor: light, sheenRoughness: .45, clearcoat: .08, clearcoatRoughness: .5 });
     else if (kind === 'cloth') m = new T.MeshPhysicalMaterial({ color: c, roughness: .82, sheen: .7, sheenColor: light, sheenRoughness: .6 });
     else if (kind === 'hair') m = new T.MeshPhysicalMaterial({ color: c, roughness: .42, sheen: .5, sheenColor: light, sheenRoughness: .3, clearcoat: .2, clearcoatRoughness: .35 });
     else if (kind === 'gloss') m = new T.MeshPhysicalMaterial({ color: c, roughness: .12, clearcoat: 1, clearcoatRoughness: .05 });
@@ -145,7 +159,7 @@ const Toon = (() => {
   // ----- hair: a ball just bigger than the head, pulled inside it where there is no hair -----
   function hairGeo(style) {
     return once('hair|' + style, () => {
-      const g = new T.SphereGeometry(1, 56, 40), p = g.attributes.position;
+      const g = LOW ? new T.SphereGeometry(1, 12, 8) : new T.SphereGeometry(1, 56, 40), p = g.attributes.position;
       // where the hair starts, front, side and back (heights on the head, -1 to 1)
       const line = { short: [.52, .12, -.42], spiky: [.5, .15, -.4], swoop: [.46, .1, -.45], bob: [.36, -.62, -.66], bun: [.55, .2, -.35], ponytail: [.56, .18, -.4], curly: [.45, .05, -.5] }[style] || [.5, .1, -.4];
       for (let i = 0; i < p.count; i++) {
@@ -390,17 +404,25 @@ const Toon = (() => {
   }
 
   // ----- the figure -----
+  // A "mannequin" (style) is built low poly: every part a few flat facets, the head a tall pill with its eyes and brows
+  // drawn on it and, unless asked for, no mouth (it talks with its head and brows).
   function figure(P, t) {
-    const B = BUILDS[P.build] || BUILDS.kid, L = layoutOf(B), height = clamp(+P.height || B.h, .3, 6), k = height / L.top;
+    LOW = P.style === 'mannequin';
+    try { return build(P, t); } finally { LOW = false; }
+  }
+  function build(P, t) {
+    const man = LOW, B = BUILDS[P.build] || BUILDS.kid, L = layoutOf(B, man), height = clamp(+P.height || B.h, .3, 6), k = height / L.top;
     const seed = [...String(P.id || P.name || 'toon')].reduce((h, ch) => Math.imul(h ^ ch.charCodeAt(0), 16777619), 2166136261) >>> 0;
     const moving = P.keys?.at?.length >= 2, dist = moving && typeof Actors !== 'undefined' ? Actors.travelled(P, t) / k : 0;
     const c = { P, t, legLen: B.leg, moving, dist, seed: seed % 1000 };
     const { pose, mood } = actingAt(P, t, c);
-    const skin = P.skin || '#e0a98a', top = P.top || '#3f8fc9', bottom = P.bottom || '#33415c', shoes = P.shoes || '#f3efe6', hair = P.hair || '#3b2417';
-    const suit = P.outfit === 'suit', accent = P.accent || '#f2b134';
-    const sleeves = P.sleeves || (suit ? 'long' : B.sleeves), legs = P.legs || (suit ? 'trousers' : B.legs), hairStyle = P.hairStyle || B.hairStyle;
+    const suit = P.outfit === 'suit', office = P.outfit === 'office', tee = P.outfit === 'tee', accent = P.accent || '#f2b134';
+    const skin = P.skin || '#e0a98a', top = P.top || (office ? '#3a3e47' : tee ? '#d6c3a1' : '#3f8fc9'), bottom = P.bottom || (office ? top : tee ? '#4b505b' : '#33415c');
+    const shoes = P.shoes || (office || tee ? '#1d1d20' : '#f3efe6'), hair = P.hair || '#3b2417', shirtCol = P.shirt || '#f1efe9';
+    const sleeves = P.sleeves || (suit || office ? 'long' : tee ? 'short' : B.sleeves), legs = P.legs || (suit || office || tee ? 'trousers' : B.legs);
+    const hairStyle = P.hairStyle || (man ? 'bald' : B.hairStyle);
     const mSkin = mat('skin', skin), mTop = mat('cloth', top), mBottom = mat('cloth', suit ? top : bottom), mShoe = suit ? mat('gloss', accent) : mat('shoe', shoes);
-    const mHand = suit ? mat('cloth', accent) : mSkin;
+    const mHand = suit ? mat('cloth', accent) : mSkin, mShirt = mat('cloth', shirtCol);
 
     // squash and stretch, keeping the volume: from the feet, so they stay on the ground
     const ex = clamp((P.squash ?? 100) / 100, 0, 3), st = (+World.keyed(P, 'stretch', t, P.stretch ?? 1) || 1) * (1 + ((pose.s ?? 1) - 1) * ex);
@@ -416,15 +438,26 @@ const Toon = (() => {
     // the top's outline from the waist (u .3 of the way from the hips to the shoulders) up
     const trunk = u => { const f = smooth((u - .3) / .5), g = smooth((u - .88) / .14);
       return [mix(ww, cw, f) * (1 - .15 * g), mix(wd, cd, f) * (1 - .1 * g), belly * (1 - smooth((u - .3) / .45))]; };
+    const RING_US = [.32, .45, .58, .72, .86, .95, 1];
     const ringsAt = (us, from, grow = 1) => us.map(u => { const [w, d, z] = trunk(u); return [(u - from) * Lt, w * grow, d * grow, z]; });
     const hem = ringsAt([.17], .3, 1.08); hem[0][2] = Math.max(hem[0][2], hd * 1.04);
     // one piece from the hem to the shoulders, skinned to both bones: it bends smoothly where the spine bends, with
     // no seam between belly and chest
-    const shirt = new T.SkinnedMesh(trunkGeo(`trunk|${P.build}`, [...hem, ...ringsAt([.32, .45, .58, .72, .86, .95, 1], .3)], Lt), mTop);
+    const shirt = new T.SkinnedMesh(trunkGeo(`trunk|${P.build}`, [...hem, ...ringsAt(RING_US, .3)], Lt), mTop);
     shirt.frustumCulled = false; spine.add(shirt);
+    const skinned = [shirt];
+    // a suit's shirt and tie: laid down the front of the top, just clear of it, and bent with it
+    if (office) {
+      const front = frontPieces(P.build, trunk, Lt, RING_US);
+      for (const [geo, m] of [[front.vee(cw), mShirt], [front.tie(cw), tieMat(P.tie || '#b3261e', P.tie2 || '#5c0f0b')]]) {
+        const piece = new T.SkinnedMesh(geo, m); piece.frustumCulled = false; spine.add(piece); skinned.push(piece);
+      }
+    }
     if (suit) spine.add(mesh(blob(`belt|${P.build}`, [[-Lt * .02, ww * 1.06, wd * 1.06, belly], [Lt * .06, ww * 1.06, wd * 1.06, belly]], 32), mat('gloss', P.belt || shade(accent, .5))));
     else if (legs === 'skirt') hips.add(mesh(blob(`skirt|${P.build}`, [[-B.leg * .42, hw * 1.7, hd * 1.6, 0], [-B.leg * .1, hw * 1.25, hd * 1.2, 0], [Lt * .3, ww * 1.02, wd * 1.02, belly]], 36), mBottom));
     neck.add(mesh(limb(B.neck + B.head * .25, B.head * .36, B.head * .4), mSkin, [0, B.neck + B.head * .25, 0]));
+    // a shirt collar round the bottom of the neck
+    if (office) neck.add(mesh(limb(B.neck * .75, B.head * .45, B.head * .47, 0), mShirt, [0, B.neck * .55, 0]));
 
     // arms: from the shoulders, sleeves as asked; mitten hands with a thumb
     for (const [side, sx] of [['Left', 1], ['Right', -1]]) {
@@ -434,6 +467,8 @@ const Toon = (() => {
       if (sleeves === 'short') sh.add(mesh(limb(a1 * .45, r1 * 1.28, r1 * 1.22, 0), mTop));
       fore.add(mesh(limb(a2, r1 * .86, r2, .12), sleeves === 'long' && !suit ? mTop : suit ? mTop : mSkin));
       if (suit) fore.add(mesh(limb(a2 * .35, r2 * 1.25, r2 * 1.15, 0), mHand, [0, -a2 * .65, 0]));
+      // the shirt's cuffs just showing past the jacket's sleeves
+      if (office) fore.add(mesh(limb(a2 * .09, r2 * 1.1, r2 * 1.08, 0), mShirt, [0, -a2 * .9, 0]));
       const hs = B.hand;
       hand.add(mesh(sphere(24), mHand, [0, -hs * .5, hs * .05], [hs * .3, hs * .6, hs * .5]));
       const thumb = mesh(limb(hs * .32, hs * .14, hs * .11, 0), mHand, [-sx * hs * .14, -hs * .25, hs * .34]); thumb.rotation.set(deg(-50), 0, deg(-sx * 25)); hand.add(thumb);
@@ -452,61 +487,198 @@ const Toon = (() => {
       foot.add(mesh(shoe(fl, fh, fw), mShoe, [0, -L.ankle, fl * .22]));
     }
 
-    // the head: a ball, scaled to the build's skull; everything on the face in its units (radius 1, facing +Z)
-    const skull = new T.Group(); skull.position.set(0, B.head * .8, B.head * .03); skull.scale.set(B.head * B.skull[0], B.head * B.skull[1], B.head * B.skull[2]); head.add(skull);
-    skull.add(mesh(sphere(40), mSkin));
-    // nose and ears
-    skull.add(mesh(sphere(20), mat('skin', shade(skin, .97)), [0, -.14, .96], P.build === 'tall' ? [.15, .17, .2] : [.15, .12, .12]));
-    for (const sx of [1, -1]) skull.add(mesh(sphere(20), mSkin, [sx * .97, -.04, -.05], [.12, .26, .17]));
-    if (hairStyle !== 'bald') {
-      const mh = mat('hair', hair);
-      skull.add(mesh(hairGeo(hairStyle), mh));
-      if (hairStyle === 'bun') skull.add(mesh(sphere(24), mh, [0, .98, -.38], .36));
-      if (hairStyle === 'ponytail') { const tail = mesh(limb(.75, .2, .1, .3), mh, [0, .55, -.95]); tail.rotation.x = deg(-28 - 8 * Math.sin(t * 2.6)); skull.add(tail); }
-    }
     // mood, with a blink now and then and the lip sync from what they say
     const blink = typeof Actors !== 'undefined' && Actors.blinkAt ? Actors.blinkAt(P, t) : 0;
     const lip = typeof Actors !== 'undefined' && Actors.mouthAt ? Actors.mouthAt(P, t) : { open: 0, wide: 0, round: 0, talking: false };
-    const m = mood;
-    // eyes, on bones so a pose's "@look" and the look-at turn them; an iris with a dark rim, a pupil and a glint
-    const er = B.eye, ey = .06, ex2 = .3 + er * .35, ez = Math.sqrt(Math.max(0, 1 - ex2 * ex2 - ey * ey)) - er * .45;
-    const iris = P.eyes || '#5b3a22', mWhite = mat('gloss', '#f6f3ec'), mIris = mat('gloss', iris), mRim = mat('gloss', shade(iris, .35)), mPupil = mat('gloss', '#0b0807');
-    for (const [side, sx] of [['Left', 1], ['Right', -1]]) {
-      const eye = new T.Bone(); eye.name = side + 'Eye'; eye.position.set(sx * ex2, ey, ez); skull.add(eye);
-      eye.rotation.set(deg(-clamp(pose.eyes?.[0] || 0, -35, 35)), deg(clamp(pose.eyes?.[1] || 0, -40, 40)), 0, 'YXZ');
-      eye.add(mesh(sphere(32), mWhite, null, er));
-      eye.add(mesh(cap(.62), mRim, null, er * 1.003));
-      eye.add(mesh(cap(.56), mIris, null, er * 1.006));
-      eye.add(mesh(cap(.27 * clamp(m.pupil, .5, 1.6)), mPupil, null, er * 1.009));
-      eye.add(mesh(sphere(12), mat('glow', '#ffffff'), [-.33 * er, .36 * er, .88 * er], er * .085));
-      // lids: shells just bigger than the eye, turned down over it; slanted for cross or sad
-      const lid = new T.Group(); lid.position.copy(eye.position); lid.rotation.z = deg(sx * m.lidTilt); skull.add(lid);
-      const upAt = mix(m.lidU, -6, blink), loAt = mix(m.lidL, -12, blink * .7);
-      const upper = mesh(shell(true), mSkin, null, er * 1.1); upper.rotation.x = deg(-upAt); lid.add(upper);
-      const lash = mesh(lashes(), mat('gloss', P.lashes || '#2a1a14'), null, er * 1.1); lash.rotation.x = deg(-upAt); lid.add(lash);
-      const lower = mesh(shell(false), mSkin, null, er * 1.04); lower.rotation.x = deg(-loAt); lid.add(lower);
-      // brows: a short tapered bar on the forehead
-      const bx = sx * (ex2 + .02), by = ey + er + .13 + m.brow + sx * m.arch, bz = Math.sqrt(Math.max(0, 1 - bx * bx - by * by)) + .02;
-      const brow = new T.Group(); brow.position.set(bx, by, bz); brow.rotation.set(-Math.asin(clamp(by, -1, 1)) * .8, Math.atan2(bx, bz) * .9, deg(sx * m.tilt), 'YXZ'); skull.add(brow);
-      const bar = mesh(limb(er * 1.25, er * .17, er * .11, 0, .7), mat('hair', P.brows || shade(hair === '#f3efe6' ? '#8a7b6a' : hair, .8)), [-sx * er * .62, 0, 0]);
-      bar.rotation.z = deg(sx * 90); brow.add(bar);
+    const m = mood, talk = lip.talking ? 1 : 0, mouthKind = P.mouth || (man ? 'none' : 'full');
+    const skull = new T.Group(); head.add(skull);
+    if (man) {
+      // the head: a tall pill in head units, the face drawn on its flat sides; hair, if any, over its round top
+      skull.position.set(0, B.head * PILL.at, B.head * .02); skull.scale.setScalar(B.head);
+      skull.add(mesh(pillGeo(), mSkin));
+      if (hairStyle !== 'bald') {
+        const mh = mat('hair', hair), cap = new T.Group(); cap.position.y = PILL.h; cap.scale.setScalar(PILL.r); skull.add(cap);
+        cap.add(mesh(hairGeo(hairStyle), mh));
+        if (hairStyle === 'bun') cap.add(mesh(sphere(24), mh, [0, .98, -.38], .36));
+        if (hairStyle === 'ponytail') { const tail = mesh(limb(.75, .2, .1, .3), mh, [0, .55, -.95]); tail.rotation.x = deg(-28 - 8 * Math.sin(t * 2.6)); cap.add(tail); }
+      }
+      drawnFace(skull, P, pose, m, blink, lip, talk, mouthKind);
+    } else {
+      // the head: a ball, scaled to the build's skull; everything on the face in its units (radius 1, facing +Z)
+      skull.position.set(0, B.head * .8, B.head * .03); skull.scale.set(B.head * B.skull[0], B.head * B.skull[1], B.head * B.skull[2]);
+      skull.add(mesh(sphere(40), mSkin));
+      // nose and ears
+      skull.add(mesh(sphere(20), mat('skin', shade(skin, .97)), [0, -.14, .96], P.build === 'tall' ? [.15, .17, .2] : [.15, .12, .12]));
+      for (const sx of [1, -1]) skull.add(mesh(sphere(20), mSkin, [sx * .97, -.04, -.05], [.12, .26, .17]));
+      if (hairStyle !== 'bald') {
+        const mh = mat('hair', hair);
+        skull.add(mesh(hairGeo(hairStyle), mh));
+        if (hairStyle === 'bun') skull.add(mesh(sphere(24), mh, [0, .98, -.38], .36));
+        if (hairStyle === 'ponytail') { const tail = mesh(limb(.75, .2, .1, .3), mh, [0, .55, -.95]); tail.rotation.x = deg(-28 - 8 * Math.sin(t * 2.6)); skull.add(tail); }
+      }
+      // eyes, on bones so a pose's "@look" and the look-at turn them; an iris with a dark rim, a pupil and a glint
+      const er = B.eye, ey = .06, ex2 = .3 + er * .35, ez = Math.sqrt(Math.max(0, 1 - ex2 * ex2 - ey * ey)) - er * .45;
+      const iris = P.eyes || '#5b3a22', mWhite = mat('gloss', '#f6f3ec'), mIris = mat('gloss', iris), mRim = mat('gloss', shade(iris, .35)), mPupil = mat('gloss', '#0b0807');
+      for (const [side, sx] of [['Left', 1], ['Right', -1]]) {
+        const eye = new T.Bone(); eye.name = side + 'Eye'; eye.position.set(sx * ex2, ey, ez); skull.add(eye);
+        eye.rotation.set(deg(-clamp(pose.eyes?.[0] || 0, -35, 35)), deg(clamp(pose.eyes?.[1] || 0, -40, 40)), 0, 'YXZ');
+        eye.add(mesh(sphere(32), mWhite, null, er));
+        eye.add(mesh(cap(.62), mRim, null, er * 1.003));
+        eye.add(mesh(cap(.56), mIris, null, er * 1.006));
+        eye.add(mesh(cap(.27 * clamp(m.pupil, .5, 1.6)), mPupil, null, er * 1.009));
+        eye.add(mesh(sphere(12), mat('glow', '#ffffff'), [-.33 * er, .36 * er, .88 * er], er * .085));
+        // lids: shells just bigger than the eye, turned down over it; slanted for cross or sad
+        const lid = new T.Group(); lid.position.copy(eye.position); lid.rotation.z = deg(sx * m.lidTilt); skull.add(lid);
+        const upAt = mix(m.lidU, -6, blink), loAt = mix(m.lidL, -12, blink * .7);
+        const upper = mesh(shell(true), mSkin, null, er * 1.1); upper.rotation.x = deg(-upAt); lid.add(upper);
+        const lash = mesh(lashes(), mat('gloss', P.lashes || '#2a1a14'), null, er * 1.1); lash.rotation.x = deg(-upAt); lid.add(lash);
+        const lower = mesh(shell(false), mSkin, null, er * 1.04); lower.rotation.x = deg(-loAt); lid.add(lower);
+        // brows: a short tapered bar on the forehead
+        const bx = sx * (ex2 + .02), by = ey + er + .13 + m.brow + sx * m.arch, bz = Math.sqrt(Math.max(0, 1 - bx * bx - by * by)) + .02;
+        const brow = new T.Group(); brow.position.set(bx, by, bz); brow.rotation.set(-Math.asin(clamp(by, -1, 1)) * .8, Math.atan2(bx, bz) * .9, deg(sx * m.tilt), 'YXZ'); skull.add(brow);
+        const bar = mesh(limb(er * 1.25, er * .17, er * .11, 0, .7), mat('hair', P.brows || shade(hair === '#f3efe6' ? '#8a7b6a' : hair, .8)), [-sx * er * .62, 0, 0]);
+        bar.rotation.z = deg(sx * 90); brow.add(bar);
+      }
+      // the mouth: the mood's shape, opened and shaped further by what they say
+      if (mouthKind !== 'none') {
+        const mouth = { open: clamp(Math.max(m.open, lip.open * .9 + m.open * .3 * talk), 0, 1), smile: m.smile * (1 - .35 * talk * lip.open), wide: clamp(mix(m.wide, lip.wide, talk * .6), 0, 1), round: clamp(Math.max(m.round, lip.round), 0, 1), skew: m.skew };
+        const mg = mouthGeos(mouth);
+        skull.add(mesh(mg.inside, mat('skin', P.mouthColor || '#4a1820')));
+        if (mg.teeth) skull.add(mesh(mg.teeth, mat('gloss', '#f8f6f0')));
+        if (mg.tongue) skull.add(mesh(mg.tongue, mat('skin', '#d4646e')));
+      }
     }
-    // the mouth: the mood's shape, opened and shaped further by what they say
-    const talk = lip.talking ? 1 : 0;
-    const mouth = { open: clamp(Math.max(m.open, lip.open * .9 + m.open * .3 * talk), 0, 1), smile: m.smile * (1 - .35 * talk * lip.open), wide: clamp(mix(m.wide, lip.wide, talk * .6), 0, 1), round: clamp(Math.max(m.round, lip.round), 0, 1), skew: m.skew };
-    const mg = mouthGeos(mouth);
-    skull.add(mesh(mg.inside, mat('skin', P.mouthColor || '#4a1820')));
-    if (mg.teeth) skull.add(mesh(mg.teeth, mat('gloss', '#f8f6f0')));
-    if (mg.tongue) skull.add(mesh(mg.tongue, mat('skin', '#d4646e')));
-    // a little nod while talking
-    if (talk) pose.b.Head = (pose.b.Head || [0, 0, 0]).map((v, i) => v + [2.2 * Math.sin(t * 5.3) * (.4 + lip.open), 1.2 * Math.sin(t * 2.1), 0][i]);
+    // a little nod while talking; more of one with no mouth to show it
+    const nod = man && mouthKind === 'none' ? 3.8 : 2.2;
+    if (talk) pose.b.Head = (pose.b.Head || [0, 0, 0]).map((v, i) => v + [nod * Math.sin(t * 5.3) * (.4 + lip.open), 1.2 * Math.sin(t * 2.1), 0][i]);
 
     // the trunk's skin takes the bones as they stand now, at rest, before the pose turns them
-    root.updateMatrixWorld(true); shirt.bind(new T.Skeleton([spine, chest]));
+    root.updateMatrixWorld(true); const skel = new T.Skeleton([spine, chest]); for (const s of skinned) s.bind(skel);
     // the acting pose on the bones (the rest is arms hanging, feet together, facing +Z)
     body.traverse(n => { if (n.isBone && pose.b[n.name]) { const [x, y, z] = pose.b[n.name]; n.rotation.set(deg(x), deg(y), deg(z), 'XYZ'); } });
     root.userData.toonOf = P.id; root.userData.toon = { k, B, L, st, head, neck, skull };
     return root;
+  }
+
+  // ----- a suit's shirt and tie, down the front of the top -----
+  // Each is a strip of rows [u, half width] from the bottom up (u of the way from the hips to the shoulders), every
+  // point just in front of the top's surface there: on its flat facets when it is low poly, as its smooth shape
+  // otherwise. Skinned like the top, it bends with it.
+  function frontPieces(build, trunk, Lt, RING_US) {
+    const N = segOf(32);
+    // the top's ring at u, as its shape has it between the rings it is made through: straight when low poly
+    const ringAt = u => {
+      if (!LOW) return trunk(u);
+      const i = RING_US.findIndex(x => x >= u); if (i <= 0) return trunk(Math.max(u, RING_US[0]));
+      const a = RING_US[i - 1], b = RING_US[i], A = trunk(a), Bv = trunk(b); return A.map((v, j) => mix(v, Bv[j], (u - a) / (b - a)));
+    };
+    // how far forward the surface is x across a ring of half sizes rx, rz, its first corner straight ahead
+    const frontZ = (x, rx, rz) => {
+      const ax = Math.min(Math.abs(x), rx * .999);
+      for (let s = 0; s < N; s++) {
+        const a0 = s / N * TAU, a1 = Math.min(Math.PI / 2, (s + 1) / N * TAU), x0 = Math.sin(a0) * rx, x1 = Math.sin(a1) * rx;
+        if (ax <= x1 || a1 >= Math.PI / 2) return mix(Math.cos(a0) * rz, Math.cos(a1) * rz, clamp((ax - x0) / Math.max(1e-9, x1 - x0), 0, 1));
+      }
+      return 0;
+    };
+    const strip = (name, rows, off) => once(`front|${name}|${build}`, () => {
+      const us = [...new Set([...rows.map(r => r[0]), ...RING_US.filter(u => u > rows[0][0] && u < rows[rows.length - 1][0])])].sort((a, b) => a - b);
+      const hwAt = u => { const i = rows.findIndex(r => r[0] >= u); if (i <= 0) return rows[Math.max(0, i)][1]; const a = rows[i - 1], b = rows[i]; return mix(a[1], b[1], (u - a[0]) / (b[0] - a[0])); };
+      const xs = [-1, -.5, 0, .5, 1], pos = [], uv = [], idx = [], si = [], sw = [];
+      for (const u of us) {
+        const [w, d, z] = ringAt(u), hw = hwAt(u), y = (u - .3) * Lt, wt = smooth((u - .45) / .3);
+        for (const x of xs) { const px = x * hw; pos.push(px, y, frontZ(px, w / 2, d / 2) + z + off); uv.push(px * 14, y * 14); si.push(0, 1, 0, 0); sw.push(1 - wt, wt, 0, 0); }
+      }
+      for (let r = 0; r + 1 < us.length; r++) for (let c = 0; c + 1 < xs.length; c++) {
+        const a = r * xs.length + c, b = a + 1, a2 = a + xs.length, b2 = b + xs.length; idx.push(a, b, b2, a, b2, a2);
+      }
+      const g = new T.BufferGeometry(); g.setAttribute('position', new T.Float32BufferAttribute(pos, 3)); g.setAttribute('uv', new T.Float32BufferAttribute(uv, 2));
+      g.setAttribute('skinIndex', new T.Uint16BufferAttribute(si, 4)); g.setAttribute('skinWeight', new T.Float32BufferAttribute(sw, 4)); g.setIndex(idx); g.computeVertexNormals(); return g;
+    });
+    return {
+      // the shirt: a V from the collar down to the middle of the chest
+      vee: cw => strip('vee', [[.6, 0], [.8, cw * .1], [1, cw * .19]], .004),
+      // the tie: a point at the bottom, the blade narrowing as it rises, then the knot at the collar
+      tie: cw => strip('tie', [[.33, 0], [.37, cw * .11], [.86, cw * .088], [.905, cw * .072], [.915, cw * .052], [.93, cw * .085], [.975, cw * .075]], .01),
+    };
+  }
+  // a tie's cloth: diagonal stripes, repeating every few centimetres
+  function tieMat(a, b) {
+    const key = (LOW ? 'lo|' : '') + 'tie|' + a + '|' + b; let m = mats.get(key); if (m) return m;
+    const cv = document.createElement('canvas'); cv.width = cv.height = 64; const g = cv.getContext('2d');
+    g.fillStyle = a; g.fillRect(0, 0, 64, 64); g.strokeStyle = b; g.lineWidth = 9;
+    for (let i = -64; i <= 128; i += 32) { g.beginPath(); g.moveTo(i, 64); g.lineTo(i + 64, 0); g.stroke(); }
+    const tx = new T.CanvasTexture(cv); tx.wrapS = tx.wrapT = T.RepeatWrapping; tx.colorSpace = T.SRGBColorSpace;
+    m = new T.MeshStandardMaterial({ map: tx, roughness: .55, flatShading: LOW }); m.userData.toon = 'cloth'; withRim(m); mats.set(key, m); return m;
+  }
+
+  // ----- the mannequin's head: a tall pill of flat facets, its face drawn on it -----
+  const pillGeo = () => once('pill', () => {
+    const { r, h } = PILL, rings = [[-h - r, 0, 0]];
+    for (const a of [-60, -30, 0]) rings.push([-h + Math.sin(deg(a)) * r, Math.cos(deg(a)) * r, Math.cos(deg(a)) * r]);
+    for (const a of [0, 30, 60]) rings.push([h + Math.sin(deg(a)) * r, Math.cos(deg(a)) * r, Math.cos(deg(a)) * r]);
+    rings.push([h + r, 0, 0]);
+    return loft(rings, PILL.seg);
+  });
+  // how far out the pill's flat sides are at an angle round it (0 straight ahead, where a corner is)
+  const pillR = th => { const n = PILL.seg, s = TAU / n, a = ((th % s) + s) % s; return PILL.r * Math.cos(Math.PI / n) / Math.cos(a - s / 2); };
+  // a point on the face, x across it (as a distance round the pill) and y up, `off` out from the facets
+  const facePt = (x, y, off) => { const th = x / PILL.r, r = pillR(th) + off; return [Math.sin(th) * r, y, Math.cos(th) * r]; };
+  // what is drawn on the face: flat colour, a little in front of the skin so it never flickers into it, no ink round it
+  function inkMat(color, layer) {
+    const key = 'drawn|' + color + '|' + layer; let m = mats.get(key); if (m) return m;
+    m = new T.MeshBasicMaterial({ color: World.lin ? World.lin(color) : new T.Color(color), side: T.DoubleSide, polygonOffset: true, polygonOffsetFactor: -1 - layer, polygonOffsetUnits: -2 - 2 * layer });
+    m.userData.noInk = true; m.userData.noToon = true; mats.set(key, m); return m;
+  }
+  // an oval drawn on the face round (cx, 0), half sizes ax and ay, turned rot degrees: laid point by point on the
+  // facets, in rings, so where it crosses a corner of the pill it bends with it
+  function decal(cx, ax, ay, rot, off) {
+    return once(`decal|${q3(cx)}|${q3(ax)}|${q3(ay)}|${Math.round(rot)}|${off}`, () => {
+      const R = 6, A = 28, co = Math.cos(deg(rot)), si = Math.sin(deg(rot)), pos = [...facePt(cx, 0, off)], idx = [];
+      for (let i = 1; i <= R; i++) for (let j = 0; j < A; j++) {
+        const a = j / A * TAU, ex = Math.cos(a) * ax * i / R, ey = Math.sin(a) * ay * i / R;
+        pos.push(...facePt(cx + ex * co - ey * si, ex * si + ey * co, off));
+      }
+      for (let j = 0; j < A; j++) idx.push(0, 1 + j, 1 + (j + 1) % A);
+      for (let i = 1; i < R; i++) for (let j = 0; j < A; j++) {
+        const a = 1 + (i - 1) * A + j, b = 1 + (i - 1) * A + (j + 1) % A; idx.push(a, a + A, b + A, a, b + A, b);
+      }
+      const g = new T.BufferGeometry(); g.setAttribute('position', new T.Float32BufferAttribute(pos, 3)); g.setIndex(idx); g.computeVertexNormals(); return g;
+    });
+  }
+  const disc = () => once('disc', () => new T.CircleGeometry(1, 20));
+  // The face: two big white ovals with black pupils, brows as thin strokes above them, and a mouth only if asked
+  // for. The ovals open and close with the mood's lids and blink; the pupils wander as eyes do, or turn to what the
+  // character looks at; the brows carry the mood (and bob as it talks).
+  function drawnFace(skull, P, pose, m, blink, lip, talk, mouthKind) {
+    const open = clamp((m.lidU - m.lidL) / 88, .15, 1.3), shift = ((m.lidU + m.lidL) / 2 + 6) / 90;
+    const ax = .19, ay = .24, cy0 = .15, pr = .085 * clamp(m.pupil, .5, 1.6), eyes = [];
+    const white = P.eyeWhite || '#f7f5ef', pupilCol = P.eyes && P.eyes !== '#5b3a22' ? P.eyes : '#121212', browCol = P.brows || '#1b1b1b';
+    for (const sx of [1, -1]) {
+      const cx = sx * .33, h = open * (1 - .94 * blink), cy = cy0 + shift * ay;
+      const w = mesh(decal(cx, ax, ay, 0, .012), inkMat(white, 0)); w.position.y = cy; w.scale.y = Math.max(.02, h); skull.add(w);
+      // the pupil: a flat disc on the facet it is over, kept inside the white
+      const pupil = mesh(disc(), inkMat(pupilCol, 1)); skull.add(pupil);
+      const place = (nx, ny) => {
+        const px = cx + clamp(nx, -1, 1) * (ax - pr * .9), py = cy + clamp(ny, -1, 1) * Math.max(0, ay * h - pr * .9), [x, y, z] = facePt(px, py, .022);
+        const s = TAU / PILL.seg, th = px / PILL.r;
+        pupil.position.set(x, y, z); pupil.rotation.set(0, Math.floor(th / s) * s + s / 2, 0);
+        pupil.scale.set(pr, pr * Math.min(1, ay * h / pr * .95), 1);
+      };
+      const n0 = [clamp((pose.eyes?.[1] || 0) / 40, -1, 1), clamp((pose.eyes?.[0] || 0) / 35, -1, 1)];
+      place(...n0); eyes.push({ side: sx, at: [cx, cy], n0, place });
+      if (h < .2) pupil.visible = false;
+      // the brow: a thin stroke, its inner end down for cross and up for worried
+      const by = Math.min(PILL.h - .03, cy + ay * Math.min(1.15, open) + .1 + m.brow * 1.3 + sx * m.arch + (talk ? .045 * lip.open : 0));
+      const brow = mesh(decal(cx, .17, .028, sx * m.tilt, .015), inkMat(browCol, 1)); brow.position.y = by; skull.add(brow);
+    }
+    skull.userData.drawnEyes = eyes;
+    // the mouth: a dark line that opens as they talk
+    if (mouthKind !== 'none') {
+      const o = clamp(Math.max(m.open, lip.open * .9), 0, 1), wide = clamp(mix(m.wide, lip.wide, talk * .6), 0, 1);
+      const mo = mesh(decal(0, Math.round((.09 + .08 * wide) * 100) / 100, Math.round((.014 + .15 * o) * 100) / 100, 0, .012), inkMat(P.mouthColor || '#3a1b1b', 0));
+      mo.position.y = -.34; skull.add(mo);
+    }
   }
 
   World.custom.toon = (P, t = 0) => {
@@ -520,7 +692,7 @@ const Toon = (() => {
   const aimWas = World.aimHeight;
   World.aimHeight = (Q, a) => {
     if (Q?.type !== 'toon') return aimWas ? aimWas(Q, a) : null;
-    const B = BUILDS[Q.build] || BUILDS.kid, L = layoutOf(B), k = clamp(+Q.height || B.h, .3, 6) / L.top;
+    const B = BUILDS[Q.build] || BUILDS.kid, L = layoutOf(B, Q.style === 'mannequin'), k = clamp(+Q.height || B.h, .3, 6) / L.top;
     return (a === 'feet' ? .1 : a === 'body' ? L.hip * 1.15 : L.headC) * k;
   };
 
@@ -571,8 +743,17 @@ const Toon = (() => {
       if (from && tgt) { goal = from.clone().lerp(tgt, L.w); w = 1; } else if (from) { goal = from; w = 1 - L.w; }
       if (!goal || w <= 0) continue;
       turnTo(h.neck, goal, .35 * w, deg(60), deg(35)); turnTo(h.head, goal, .65 * w, deg(60), deg(35));
-      // the eyes take what the head could not
+      // the eyes take what the head could not; drawn eyes move their pupils across the white
       h.skull.updateMatrixWorld(true);
+      if (h.skull.userData.drawnEyes) {
+        const local = h.skull.worldToLocal(goal.clone());
+        for (const e of h.skull.userData.drawnEyes) {
+          const dx = local.x - e.at[0], dy = local.y - e.at[1], dz = local.z - PILL.r;
+          const nx = Math.atan2(dx, dz) / deg(35), ny = Math.atan2(dy, Math.hypot(dx, dz)) / deg(28);
+          e.place(mix(e.n0[0], nx, w), mix(e.n0[1], ny, w));
+        }
+        continue;
+      }
       for (const name of ['LeftEye', 'RightEye']) { const e = h.skull.getObjectByName(name); if (!e) continue; e.quaternion.identity(); turnTo(e, goal, w, deg(35), deg(28)); }
     }
   });
@@ -645,10 +826,68 @@ const Toon = (() => {
         g.add(mesh(new T.CylinderGeometry(.008, .01, h, 5), stalk, [x, h / 2, z])); g.add(mesh(sphere(12), mat('plain', cols[i % cols.length]), [x, h + .02, z], [.045, .03, .045])); }
     },
   };
+  // ----- a bare set for a sketch: cast concrete, pipes, a fan in the wall, a bulb on a cord -----
+  Object.assign(SCENERY, {
+    // a concrete room open to the camera: a floor size[0] wide and size[2] deep, a back wall and a left wall size[1]
+    // high, cast in panels, the seams and the tie holes showing; size[1] of 0 leaves the walls out
+    concrete(P, g) {
+      const w = Math.max(2, +P.size?.[0] || 8), h = Math.max(0, P.size?.[1] ?? 3.2), d = Math.max(2, +P.size?.[2] || 6);
+      const c = P.color || '#8f8e8a', wall = mat('plain', c), floor = mat('plain', shade(c, .8)), seam = mat('plain', shade(c, .66)), hole = mat('plain', shade(c, .38));
+      g.add(mesh(rbox(w, .1, d, .01), floor, [0, -.05, 0]));
+      for (let x = -w / 2 + 2; x < w / 2 - .1; x += 2) g.add(mesh(rbox(.02, .012, d, .004), seam, [x, .001, 0]));
+      if (!h) return;
+      const tie = once('tiehole', () => new T.CylinderGeometry(.022, .022, .02, 10).rotateX(Math.PI / 2));
+      // the back wall, and the left one turned to face into the room
+      for (const side of ['back', 'left']) {
+        const len = side === 'back' ? w : d, part = new T.Group();
+        part.add(mesh(rbox(len, h, .2, .01), wall, [0, h / 2, -.1]));
+        for (let x = -len / 2 + 1.2; x < len / 2 - .1; x += 1.2) part.add(mesh(rbox(.016, h, .012, .003), seam, [x, h / 2, .004]));
+        for (let y = .9; y < h - .1; y += .9) part.add(mesh(rbox(len, .016, .012, .003), seam, [0, y, .004]));
+        for (let x = -len / 2 + .3; x < len / 2; x += .6) for (let y = .45; y < h; y += .9) part.add(mesh(tie, hole, [x, y, .004]));
+        if (side === 'back') part.position.set(0, 0, -d / 2); else { part.position.set(-w / 2, 0, 0); part.rotation.y = Math.PI / 2; }
+        g.add(part);
+      }
+    },
+    // pipes along a wall, size[0] long: three runs at different heights on brackets, flanged every so often, the
+    // lowest one turning down to the floor at the right end; color2 is the odd one out
+    pipes(P, g) {
+      const len = Math.max(1, +P.size?.[0] || 6), metal = mat('gloss', P.color || '#5f646b'), odd = mat('gloss', P.color2 || '#7a3b2a'), dark = mat('plain', '#2c2f34');
+      const runs = [[2.55, .1, metal], [2.3, .065, odd], [2.1, .05, metal]];
+      const tube = (r, l) => once(`pipe|${q3(r)}|${q3(l)}`, () => new T.CylinderGeometry(r, r, l, 14).rotateZ(Math.PI / 2));
+      runs.forEach(([y, r, m], i) => {
+        const l = i === 2 ? len - .18 : len; g.add(mesh(tube(r, l), m, [(l - len) / 2, y, r + .06]));
+        for (let x = -len / 2 + .5; x < len / 2; x += 1.4) { g.add(mesh(tube(r * 1.45, .05), m, [x, y, r + .06])); g.add(mesh(rbox(.05, .05, r + .06, .01), dark, [x + .2, y, (r + .06) / 2])); }
+      });
+      const [y, r, m] = runs[2], bend = once(`bend|${q3(r)}`, () => new T.TorusGeometry(.18, r, 10, 12, Math.PI / 2));
+      g.add(mesh(bend, m, [len / 2 - .18, y - .18, r + .06]));
+      g.add(mesh(once(`drop|${q3(r)}|${q3(y)}`, () => new T.CylinderGeometry(r, r, y - .18, 14)), m, [len / 2, (y - .18) / 2, r + .06]));
+    },
+    // a big fan set in the wall: a square frame, a round shroud, a guard and five blades turning (speed: turns a
+    // minute, 0 to stop it)
+    fan(P, g, r, t = 0) {
+      const steel = mat('gloss', P.color || '#4a4e55'), blade = mat('plain', P.color2 || '#a8abb0'), dark = mat('plain', '#1b1d21'), R = .5;
+      for (const [x, y, w, h] of [[0, R + .08, 1.16, .16], [0, -R - .08, 1.16, .16], [R + .08, 0, .16, 1.16], [-R - .08, 0, .16, 1.16]]) g.add(mesh(rbox(w, h, .3, .02), steel, [x, y, 0]));
+      g.add(mesh(once('fanback', () => new T.CircleGeometry(R + .02, 32)), dark, [0, 0, -.12]));
+      g.add(mesh(once('shroud', () => new T.TorusGeometry(R, .045, 10, 40)), steel, [0, 0, .1]));
+      for (const k of [.18, .32]) g.add(mesh(once('guard' + k, () => new T.TorusGeometry(k, .008, 6, 32)), steel, [0, 0, .14]));
+      const rot = new T.Group(); rot.position.z = .02; rot.rotation.z = -t * (+(P.speed ?? 90) || 0) / 60 * TAU;
+      rot.add(mesh(once('hub', () => new T.CylinderGeometry(.08, .1, .12, 16).rotateX(Math.PI / 2)), steel));
+      for (let i = 0; i < 5; i++) { const b = mesh(rbox(.17, .4, .015, .007), blade); const arm = new T.Group(); arm.rotation.z = i / 5 * TAU;
+        b.position.set(0, .26, 0); b.rotation.y = deg(28); arm.add(b); rot.add(arm); }
+      g.add(rot);
+    },
+    // a bare bulb on a cord, size[1] long, hanging from the ceiling at the height it is placed (light it with a light)
+    bulb(P, g) {
+      const len = Math.max(.1, +P.size?.[1] || 1), cord = mat('plain', '#1b1b1d');
+      g.add(mesh(once(`cord|${q3(len)}`, () => new T.CylinderGeometry(.006, .006, len, 6)), cord, [0, -len / 2, 0]));
+      g.add(mesh(once('socket', () => new T.CylinderGeometry(.025, .03, .07, 12)), cord, [0, -len - .03, 0]));
+      g.add(mesh(sphere(20), mat('glow', P.color || '#ffd9a0'), [0, -len - .11, 0], [.055, .07, .055]));
+    },
+  });
   const SCENERY_LIST = Object.keys(SCENERY);
-  World.custom.scenery = P => {
-    const g = new T.Group(), make = SCENERY[P.kind] || SCENERY.tree; make(P, g, rngOf(P.seed || 1));
-    g.traverse(n => { if (n.isMesh) { n.castShadow = P.kind !== 'lawn'; n.receiveShadow = true; } });
+  World.custom.scenery = (P, t = 0) => {
+    const g = new T.Group(), make = SCENERY[P.kind] || SCENERY.tree; make(P, g, rngOf(P.seed || 1), t);
+    g.traverse(n => { if (n.isMesh) { n.castShadow = P.kind !== 'lawn' && P.kind !== 'concrete'; n.receiveShadow = true; } });
     const out = new T.Group(); out.add(g); out.scale.setScalar(M); return out;
   };
 
@@ -694,6 +933,35 @@ const Toon = (() => {
     ],
     shots: [{ t: 0, cam: 'track' }, { t: 1.6, cam: 'wide' }, { t: 2.7, cam: 'dadmid' }, { t: 4.35, cam: 'boycu' }, { t: 5.2, cam: 'landing' }, { t: 6.6, cam: 'family' }] };
 
+  // ----- a deadpan sketch: two low-poly characters in a concrete room, eleven seconds -----
+  // The boss in a suit and red tie asks about the fan; the worker in a tee says he fixed it; the boss asks why it is
+  // so hot; the fan, it turns out, now blows the cold air outside; the boss stares at the camera. Lit by a bulb on a
+  // cord, outlined, grainy, everything grey but the tie. Made for a tall 9:16 frame; set the project to 11 s.
+  World.PRESETS.sketch = { label: 'Comedy sketch', hint: 'An eleven second deadpan sketch: two low-poly characters in a concrete room, a fan in the wall, cut between a two shot and close-ups, everything grey but the red tie',
+    p: { sky: 'overcast', sunEl: 50, sunAz: 160, sunPower: 55, clouds: 80, wind: 0, ground: 'none', fog: 0, dust: 0, eye: 1.6, heading: 0, pitch: 0, travel: 0,
+      lens: 35, focus: 0, dof: 26, exposure: .2, bloom: 8, grain: 30, fringe: 2, ao: 60, streaks: 0, flare: 0, godrays: 0, letterbox: 'none', render: 'preview',
+      style: 'outline', ink: 90, rim: 0, keep: 85, keepHue: 356, keepRange: 22, keepSoft: 14, contrast: 108 },
+    objects: () => [
+      { type: 'scenery', kind: 'concrete', name: 'Concrete room', at: [0, 0, -1], size: [8, 4, 6] },
+      { type: 'scenery', kind: 'pipes', name: 'Pipes', at: [0, 0, -4], size: [7.6, 1, 1], color2: '#5d6a62' },
+      { type: 'scenery', kind: 'fan', name: 'Wall fan', at: [1.55, 1.75, -3.85], speed: 110 },
+      { type: 'scenery', kind: 'bulb', name: 'Bulb', at: [-.2, 4, -1.3], size: [1, 1.7, 1] },
+      { type: 'light', name: 'Bulb light', light: 'point', at: [-.2, 2.15, -1.3], color: '#ffe2bd', power: 70 },
+      { id: 'boss', type: 'toon', name: 'Boss', style: 'mannequin', build: 'adult', outfit: 'office', top: '#2f333b', shirt: '#efede6', tie: '#b3202a', tie2: '#6e0f16',
+        skin: '#cdb6a2', at: [-.55, 0, -1.4], turn: [0, 28, 0],
+        acts: [{ t: 0, do: 'idle' }, { t: .4, do: 'talk', mood: 'determined' }, { t: 2.2, do: 'idle', mood: 'unsure' }, { t: 4.1, do: 'point', mood: 'angry' },
+          { t: 6.6, do: 'idle', mood: 'unsure' }, { t: 9.4, do: 'idle', mood: 'neutral' }],
+        say: [{ t: .5, text: 'Did you fix the fan?' }, { t: 4.2, text: 'Then why is it so hot in here?' }], looks: [{ t: 0, at: 'worker' }, { t: 9.5, at: 'camera' }] },
+      { id: 'worker', type: 'toon', name: 'Worker', style: 'mannequin', build: 'tall', outfit: 'tee', skin: '#cdb6a2', at: [.65, 0, -1.6], turn: [0, -28, 0],
+        acts: [{ t: 0, do: 'idle' }, { t: 2.3, do: 'proud', mood: 'smug' }, { t: 4.1, do: 'idle', mood: 'worried' }, { t: 6.8, do: 'shrug', mood: 'happy' }, { t: 9.2, do: 'idle', mood: 'happy' }],
+        say: [{ t: 2.4, text: 'Fixed it, boss.' }, { t: 6.9, text: 'It blows the cold air outside now.' }], looks: [{ t: 0, at: 'boss' }] },
+      // the cameras, in the order they are cut to: a two shot, the worker close, the boss close
+      { id: 'two', type: 'camera', name: 'Two shot', at: [.05, 1.4, 3.1], turn: [-4, 0, 0], lens: 32, focusOn: 'boss', dof: 18 },
+      { id: 'workercu', type: 'camera', name: 'Worker close', at: [.15, 1.55, .5], lookAt: 'worker', aim: 'face', lens: 50, dof: 45 },
+      { id: 'bosscu', type: 'camera', name: 'Boss close', at: [.05, 1.5, .55], lookAt: 'boss', aim: 'face', lens: 50, dof: 45 },
+    ],
+    shots: [{ t: 0, cam: 'two' }, { t: 2.3, cam: 'workercu' }, { t: 4, cam: 'bosscu' }, { t: 6.7, cam: 'two' }, { t: 9.6, cam: 'bosscu' }] };
+
   // ----- in the scene editor -----
   SceneEd.add('toon', { type: 'toon', build: 'kid', face: 'travel', acts: [{ t: 0, do: 'idle' }] }, 'Character');
   for (const k of SCENERY_LIST) SceneEd.add('scenery', { type: 'scenery', kind: k, seed: 1, ...(k === 'fence' ? { size: [4, 1, 1] } : {}) }, `Scenery: ${k}`);
@@ -703,7 +971,8 @@ const Toon = (() => {
   SceneEd.extras.push({
     inspector(P) {
       if (P.type !== 'scenery') return '';
-      const names = { tree: 'Tree', bush: 'Bush', rock: 'Rock', bench: 'Bench', fence: 'Fence (Size: its length)', lamp: 'Park lamp', flowers: 'Flowers', lawn: 'Lawn (Size: across)' };
+      const names = { tree: 'Tree', bush: 'Bush', rock: 'Rock', bench: 'Bench', fence: 'Fence (Size: its length)', lamp: 'Park lamp', flowers: 'Flowers', lawn: 'Lawn (Size: across)',
+        concrete: 'Concrete room (Size: width, wall height, depth)', pipes: 'Pipes on a wall (Size: length)', fan: 'Wall fan (Speed: turns a minute)', bulb: 'Bulb on a cord (Size: cord length as height)' };
       return `<div class="hd">Scenery</div>
         <label class="f wide"><span>Kind</span><select data-k="kind">${SCENERY_LIST.map(k => `<option value="${k}"${(P.kind || 'tree') === k ? ' selected' : ''}>${names[k] || k}</option>`).join('')}</select></label>
         <label class="f"><span>Shape</span><input type="number" step="1" data-k="seed" value="${+P.seed || 1}"></label>
@@ -715,23 +984,27 @@ const Toon = (() => {
       if (P.type !== 'toon') return '';
       const B = BUILDS[P.build] || BUILDS.kid, acts = actsOf(P);
       return `<div class="hd">Character</div>
+        <label class="f wide"><span>Style</span>${opt('style', P.style || 'round', STYLE_LIST)}</label>
         <label class="f"><span>Build</span>${opt('build', P.build || 'kid', BUILD_LIST)}</label>
         <label class="f"><span>Height m</span><input type="number" step=".05" data-k="height" value="${+P.height || B.h}"></label>
-        <label class="f"><span>Hair</span>${opt('hairStyle', P.hairStyle || B.hairStyle, HAIR_LIST)}</label>
-        <label class="f"><span>Outfit</span>${opt('outfit', P.outfit || 'casual', [['casual', 'Everyday clothes'], ['suit', 'Hero suit']])}</label>
+        <label class="f"><span>Hair</span>${opt('hairStyle', P.hairStyle || (P.style === 'mannequin' ? 'bald' : B.hairStyle), HAIR_LIST)}</label>
+        <label class="f"><span>Mouth</span>${opt('mouth', P.mouth || '', MOUTH_LIST)}</label>
+        <label class="f"><span>Outfit</span>${opt('outfit', P.outfit || 'casual', OUTFIT_LIST)}</label>
         <label class="f"><span>Sleeves</span>${opt('sleeves', P.sleeves || B.sleeves, [['long', 'Long'], ['short', 'Short'], ['none', 'None']])}</label>
         <label class="f"><span>Legs</span>${opt('legs', P.legs || B.legs, [['trousers', 'Trousers'], ['shorts', 'Shorts'], ['skirt', 'Skirt']])}</label>
         <label class="f"><span>Mood</span>${opt('mood', P.mood || 'neutral', MOOD_LIST)}</label>
         <label class="f"><span>Squash %</span><input type="number" step="10" data-k="squash" value="${P.squash ?? 100}"></label>
         ${col('skin', P.skin || '#e0a98a', 'Skin')}${col('hair', P.hair || '#3b2417', 'Hair colour')}${col('eyes', P.eyes || '#5b3a22', 'Eyes')}
-        ${col('top', P.top || '#3f8fc9', 'Top')}${col('bottom', P.bottom || '#33415c', 'Bottom')}${col('shoes', P.shoes || '#f3efe6', 'Shoes')}
+        ${col('top', P.top || (P.outfit === 'office' ? '#3a3e47' : P.outfit === 'tee' ? '#d6c3a1' : '#3f8fc9'), P.outfit === 'office' ? 'Suit' : 'Top')}${col('bottom', P.bottom || (P.outfit === 'office' ? P.top || '#3a3e47' : P.outfit === 'tee' ? '#4b505b' : '#33415c'), 'Bottom')}${col('shoes', P.shoes || (P.outfit === 'office' || P.outfit === 'tee' ? '#1d1d20' : '#f3efe6'), 'Shoes')}
         ${P.outfit === 'suit' ? col('accent', P.accent || '#f2b134', 'Gloves and boots') : ''}
+        ${P.outfit === 'office' ? col('shirt', P.shirt || '#f1efe9', 'Shirt') + col('tie', P.tie || '#b3261e', 'Tie') + col('tie2', P.tie2 || '#5c0f0b', 'Tie stripes') : ''}
         <label class="f wide"><span>Says</span><input type="text" data-k="say" value="${typeof P.say === 'string' ? P.say.replace(/"/g, '&quot;') : ''}"></label>
         <label class="f"><span>From s</span><input type="number" step=".1" data-k="sayAt" value="${+P.sayAt || 0}"></label>
         <label class="f wide"><span>Looks at</span><input type="text" data-k="look" placeholder="a prop's id, or camera" value="${P.look || ''}"></label>
         <div class="hd">Acts</div>
         ${acts.map((a, i) => `<label class="f"><span>${a.t.toFixed(1)} s</span><select data-toon-act="${i}">${ACT_LIST.map(([v, l]) => `<option value="${v}"${a.do === v ? ' selected' : ''}>${l}</option>`).join('')}</select></label>`).join('')}
         <label class="f wide"><span>At the playhead</span><select data-toon-add><option value="">Add an act…</option>${ACT_LIST.map(([v, l]) => `<option value="${v}">${l}</option>`).join('')}</select></label>
+        ${P.style === 'mannequin' ? '<p class="note">A mannequin is all flat facets with its eyes and brows drawn on. With no mouth it talks with its head and brows; set Mouth to a drawn line to show one.</p>' : ''}
         <p class="note">Acts ease into each other. A jump, a shrug or a take is done in a second or so and goes back to standing. Pose any joint below on top of the acting.</p>`;
     },
     input(el, P) {
@@ -745,5 +1018,5 @@ const Toon = (() => {
     },
   });
 
-  return { BUILDS, MOODS, ACTIONS, figure, moods: MOOD_LIST, acts: ACT_LIST, builds: BUILD_LIST, hairStyles: HAIR_LIST, scenery: SCENERY_LIST };
+  return { BUILDS, MOODS, ACTIONS, figure, moods: MOOD_LIST, acts: ACT_LIST, builds: BUILD_LIST, hairStyles: HAIR_LIST, scenery: SCENERY_LIST, styles: STYLE_LIST, outfits: OUTFIT_LIST, mouths: MOUTH_LIST };
 })();

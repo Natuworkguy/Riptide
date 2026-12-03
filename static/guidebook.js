@@ -1,0 +1,685 @@
+// ---------- the guide library: its guides ----------
+// Each guide is short (one to five minutes) and does one thing, and each can be followed three ways: read it, have
+// it shown step by step over the editor itself (each step lights up the control it means and moves on by itself when
+// it is done), or watch its demo built in a sandbox, kept only if you want it. Paths string guides together towards
+// one finished thing. Tags hold the words people bring from other tools, so a search finds a guide by those too.
+// A step is [what to do, where it is (a selector or a function giving the element), when it is done, do it for me].
+const GUIDEBOOK = (() => {
+  const mod = /Mac|iPhone|iPad/.test(navigator.platform) ? '⌘' : 'Ctrl';
+  const k = (...ks) => ks.map(x => `<kbd>${x === 'mod' ? mod : x}</kbd>`).join('');
+  // where a step points
+  const q = s => () => document.querySelector(s);
+  const tool = t => q(`.tools [data-add="${t}"]`);
+  // a section of the inspector, or the inspector itself while that section is not showing (nothing of that kind selected)
+  const sec = n => () => [...document.querySelectorAll('#props .sech')].find(h => h.textContent.trim().toLowerCase().startsWith(n.toLowerCase()))?.closest('.sec')
+    || document.querySelector('#props');
+  // a preset's chip, or the Animate tab that holds it
+  const chip = n => () => [...document.querySelectorAll('#props [data-preset]')].find(b => b.dataset.preset === n)
+    || document.querySelector('#props [data-tab="anim"]') || document.querySelector('#props');
+  const tabBtn = n => q(`#props [data-tab="${n}"]`);
+  // what a step waits for
+  const has = type => () => S.layers.some(L => L.type === type);
+  const picked = type => () => type ? cur()?.type === type : !!cur();
+  const keyedN = (n = 1) => () => Object.values(cur()?.keys || {}).some(ks => ks.length >= n);
+  const tabIs = t => () => tab === t && !!cur();
+  const modal = () => !!document.querySelector('.modal-wrap');
+  // doing a step for you
+  const cmd = label => () => COMMANDS.find(c => c.label.startsWith(label))?.run();
+  const one = (type = 'rect') => { const L = cur();
+    if (!L || (type && type !== 'any' && L.type !== type && ['shape3d', 'camera', 'figure', 'text'].includes(type))) {
+      if (type === 'shape3d') add3d('cube'); else if (type === 'camera') addCamera(); else newLayer(type === 'any' ? 'rect' : type); }
+    return cur(); };
+  // what the Do it for me buttons do when a step means a preset, two layers, or a keyframe
+  const usePreset = (n, type) => () => { const L = one(type); applyPreset(L, n); tab = 'anim'; refresh(); };
+  const two = () => { while (S.layers.filter(l => l.parent == null && l.type !== 'group').length < 2) newLayer(S.layers.length ? 'ellipse' : 'rect');
+    setSelection(S.layers.filter(l => l.parent == null && l.type !== 'group').slice(-2).map(l => l.id)); refresh(); };
+  const keyed = () => { let L = S.layers.find(l => l.id === sel && Object.keys(l.keys).length) || S.layers.find(l => Object.keys(l.keys).length);
+    if (!L) { L = one('ellipse'); setKey(L, 'x', 0, L.p.x - u(200)); setKey(L, 'x', 1.5, L.p.x + u(200)); }
+    const p = Object.keys(L.keys)[0]; sel = L.id; selKey = { id: L.id, t: L.keys[p][0].t, prop: p }; selKeys = []; refresh(); };
+  const animTab = () => { one(); tab = 'anim'; renderProps(); };
+  const designTab = () => { one(); tab = 'props'; renderProps(); };
+
+  // demos: built with the same calls an agent makes, into a sandbox the engine sets up
+  const add = (type, props = {}, name) => LIVE.ops.add_layer({ type, props, name }).id;
+  const write = (s, x, y, o = {}) => { const font = o.font || 'Inter', weight = o.weight || 800; Fonts.ensure(font, weight);
+    const id = add('text', { text: s, x, y, size: o.size || 120, font, weight, fill: o.fill || '#141413', ...(o.p || {}) }, o.name || s.slice(0, 24));
+    // left-aligned text is written from x: its box is centred on its widest line, so move it half that width right
+    if (o.p?.align === 'left') { const L = lay(id), c = document.createElement('canvas').getContext('2d'); setFont(c, L.p);
+      L.p.x += Math.max(...caseText(L.p).split('\n').map(t => c.measureText(t).width)) / 2; }
+    return id; };
+  const keys = (id, prop, ks) => LIVE.ops.set_keyframes({ id, prop, keys: ks.map(([t, v, ease]) => ({ t, v, ease })) });
+  const preset = (id, p, t = 0) => LIVE.ops.apply_preset({ id, preset: p, time: t });
+  const set = (id, props) => LIVE.ops.update_layer({ id, props });
+  const lay = id => S.layers.find(l => l.id === id);
+  const W = () => S.w, H = () => S.h, cx = () => S.w / 2, cy = () => S.h / 2, u = v => v * Math.min(S.w, S.h) / 1080;
+  const shape3d = (shape, props = {}) => { add3d(shape); const L = cur(); Object.assign(L.p, props); refresh(); return L.id; };
+  const world = scene => LIVE.ops.add_world({ scene }).id;
+  const ink = (op, a) => LIVE.ops[op](a);
+
+  const CATS = [
+    ['start', 'Getting started', '<path d="M3 8h10M9 4l4 4-4 4"/>'],
+    ['animate', 'Animation', '<path d="M2.5 11.5c3-7 8-7 11 0"/><circle cx="2.5" cy="11.5" r="1.2"/><circle cx="13.5" cy="11.5" r="1.2"/>'],
+    ['text', 'Text and titles', '<path d="M3 4h10M8 4v9M6 13h4"/>'],
+    ['draw', 'Drawing and Inkline', '<path d="M3 13l1-3.2 7.4-7.4a1.4 1.4 0 0 1 2 2L6 11.8z"/>'],
+    ['edit', 'Video editing', '<rect x="2" y="3.5" width="12" height="9" rx="1.5"/><path d="M6.5 6.2v3.6L9.6 8z"/>'],
+    ['colour', 'Colour', '<circle cx="6" cy="6.5" r="3.5"/><circle cx="10" cy="6.5" r="3.5"/><circle cx="8" cy="10" r="3.5"/>'],
+    ['fx', 'Effects and compositing', '<path d="M8 2l1.6 4.4L14 8l-4.4 1.6L8 14l-1.6-4.4L2 8l4.4-1.6z"/>'],
+    ['audio', 'Sound and music', '<path d="M6 12.5V4l7-1.5v8.5"/><circle cx="4.5" cy="12.5" r="1.6"/><circle cx="11.5" cy="11" r="1.6"/>'],
+    ['three', '3D and worlds', '<path d="M8 2l5.5 3v6L8 14l-5.5-3V5z"/><path d="M2.5 5L8 8l5.5-3M8 8v6"/>'],
+    ['people', 'Characters and people', '<circle cx="8" cy="4" r="2"/><path d="M8 6.5v4M5 8.5h6M6 14l2-3.5 2 3.5"/>'],
+    ['design', 'Design and images', '<rect x="2.5" y="2.5" width="11" height="11" rx="1.5"/><path d="M2.5 6.5h11M6.5 6.5v7"/>'],
+    ['export', 'Export and share', '<path d="M8 2.5v8M4.5 6L8 2.5 11.5 6M3 10.5v3h10v-3"/>'],
+    ['agents', 'Agents', '<rect x="3" y="5" width="10" height="8" rx="2"/><path d="M8 5V2.5M6 9h.01M10 9h.01"/>'],
+    ['speed', 'Shortcuts and speed', '<path d="M9 2L4 9h4l-1 5 5-7H8z"/>'],
+  ];
+
+  const G = (id, cat, t, d, m, lv, tags, steps, x = {}) => ({ id, cat, t, d, m, lv, tags, steps, ...x });
+  const GUIDES = [
+    // ----- getting started -----
+    G('tour', 'start', 'The editor in one minute', 'Where everything is: layers, the viewer, the inspector and the timeline.', 1, 1, 'interface layout panels workspace overview basics beginner start',
+      [['<b>Layers</b> is the stack of everything in your piece, top layer first. Click one to select it, drag to reorder.', '#layers'],
+       ['The <b>viewer</b> is the canvas. Drag things on it to move them, drag a corner to resize.', '#stage'],
+       ['The <b>inspector</b> holds the selected layer\'s properties (Design) and ready-made animations (Animate).', '#props'],
+       ['The <b>timeline</b> is time: one row per layer, keyframes as diamonds, the red playhead is now.', '#timeline'],
+       ['Press ' + k('Space') + ' to play, and ' + k('mod', 'Z') + ' undoes anything. That is all you need to begin.', '#transport']],
+      { hl: true }),
+    G('add-shape', 'start', 'Add a shape and style it', 'Put a rectangle on the canvas, then change its colour, corners and size.', 2, 1, 'rectangle square shape fill colour color rounded corners radius',
+      [['Click the rectangle in the toolbar, or press ' + k('R') + '.', tool('rect'), has('rect'), () => newLayer('rect')],
+       ['Drag it on the canvas to move it. It snaps to the middle and to edges, with red guides.', '#stage'],
+       ['In <b>Style</b>, click Fill to pick a colour, and set Radius for rounded corners.', sec('Style'), null, designTab],
+       ['Drag a corner handle to resize it. Hold ' + k('Shift') + ' to keep its proportions.', '#stage']],
+      { demo: () => { const a = add('rect', { x: cx() - u(170), y: cy(), w: u(260), h: u(260), fill: '#d97757', radius: u(40) }, 'Clay square');
+        add('rect', { x: cx() + u(170), y: cy(), w: u(260), h: u(260), fill: '#2f6bff', radius: u(130) }, 'Blue circle'); preset(a, 'Pop in', 0); } }),
+    G('select-move', 'start', 'Select, move and resize', 'Pick things on the canvas, nudge them, and keep them lined up.', 2, 1, 'select move drag nudge arrow keys snap resize transform',
+      [['Click a layer on the canvas or in Layers to select it. It gets a blue box with handles.', '#stage', picked(), () => one()],
+       ['Drag to move. Hold ' + k('Alt') + ' to stop snapping, ' + k('Shift') + ' to keep to one direction.', '#stage'],
+       ['Arrow keys nudge it 1 pixel, with ' + k('Shift') + ' 10.', '#stage'],
+       ['Every number in <b>Transform</b> can be typed, or scrubbed by dragging its label left and right.', sec('Transform'), null, designTab]]),
+    G('multi-select', 'start', 'Work on several layers at once', 'Select a few layers and move, align or delete them together.', 1, 1, 'multiple selection marquee box select all shift click',
+      [['Shift-click or ' + mod + '-click layers to add them to the selection.', '#layers'],
+       ['Or drag a box on an empty part of the canvas to catch everything inside it.', '#stage'],
+       [k('mod', 'A') + ' selects every layer. Moving, nudging, duplicating and deleting then works on them all.', '#stage']]),
+    G('undo', 'start', 'Undo anything', 'Every change can be taken back, and brought back again.', 1, 1, 'undo redo history mistake revert',
+      [['Press ' + k('mod', 'Z') + ' to undo, ' + k('mod', 'Shift', 'Z') + ' to redo. Or use the arrows at the top.', '#undo'],
+       ['Changes an agent makes go into the same history, so you can undo those too.', '#undo']]),
+    G('save-open', 'start', 'Save and open projects', 'Projects are .rip files with their pictures and sound inside.', 1, 1, 'save open file project rip backup autosave',
+      [['<b>Save</b> (' + k('mod', 'S') + ') writes a .rip file. Everything it uses travels inside it.', '#save'],
+       ['<b>Open</b> (' + k('mod', 'O') + ') loads one, or drop a .rip file on the window.', '#open'],
+       ['Each window also keeps its work by itself, so a reload brings it back as it was.', '#docname']]),
+    G('import', 'start', 'Bring in pictures, video and sound', 'Drop files in, paste them, or use Import.', 1, 1, 'import media upload drop paste footage image video audio clip',
+      [['Drop files anywhere on the window. Drop them on the viewer to place them where you let go.', '#stage'],
+       ['Or click <b>Import</b> under Media to pick files.', '#assetUpload', null, cmd('Import media')],
+       [k('mod', 'V') + ' pastes a picture you copied, and you can drag an image straight from a web page.', '#stage']]),
+    G('duplicate', 'start', 'Duplicate, copy and paste', 'Make copies fast, including a copy you drag out of the original.', 1, 1, 'duplicate copy paste clone alt drag',
+      [[k('mod', 'D') + ' duplicates the selected layer. ' + k('mod', 'C') + ' and ' + k('mod', 'V') + ' copy and paste.', '#stage', null, () => { one(); cmd('Duplicate layer')(); }],
+       ['Drag with the <b>middle mouse button</b> to drag out a copy and leave the original where it was. It works on timeline bars and keyframes too.', '#stage']]),
+    G('groups', 'start', 'Group layers', 'Move, fade or animate several layers as one.', 1, 1, 'group ungroup nest precompose container folder',
+      [['Select two or more layers.', '#layers', () => selLayers().length > 1, two],
+       ['Press ' + k('mod', 'G') + ' to group them. The group moves, turns, scales and fades them all.', '#layers', has('group'), () => { if (selLayers().length < 2) two(); cmd('Group selected layers')(); }],
+       [k('mod', 'Shift', 'G') + ' ungroups, leaving each layer where it shows.', '#layers']]),
+    G('stack', 'start', 'Stack order, hide and lock', 'Put things in front or behind, and keep things out of the way.', 1, 1, 'order arrange bring to front send to back hide lock visibility z-index',
+      [['Drag a layer up or down in Layers: higher is in front.', '#layerList'],
+       ['The eye hides a layer, the lock stops it being picked on the canvas.', '#layerList'],
+       [k('mod', ']') + ' and ' + k('mod', '[') + ' move it forward and back; the right-click menu has Bring to front and Send to back.', '#stage']]),
+    G('right-click', 'start', 'The right-click menu', 'Most things you can do to a layer are one right-click away.', 1, 1, 'context menu right click options',
+      [['Right-click a layer on the canvas: arrange, align, transitions, speed, effects and more are listed for what it is.', '#stage'],
+       ['Right-click empty canvas to add a layer right where you clicked.', '#stage']]),
+    G('palette', 'start', 'Find any command by name', 'The command palette searches everything Riptide can do.', 1, 1, 'command palette search find quick open spotlight',
+      [['Press ' + k('mod', 'P') + ' to open the command palette.', '#stage', () => !!document.querySelector('.palette'), cmd('Command palette')],
+       ['Type a few letters of what you want: "fade", "export", "centre". Enter runs it.', '#stage'],
+       ['Type a time like <b>2.5s</b> to jump the playhead there.', '#stage']],
+      { hl: true, tip: 'You never need to remember where a command lives: ' + mod + ' P and type it.' }),
+    G('sessions', 'start', 'Several projects in one window', 'Swap between everything you have been working on.', 1, 2, 'sessions projects tabs switch recent',
+      [['Click the project\'s name at the top to see every session kept in this browser, newest first.', '#docname'],
+       ['Pick one to swap to it. What is open now is kept first, so swapping back finds it as it was.', '#docname']]),
+
+    // ----- animation -----
+    G('keyframes', 'animate', 'Your first keyframes', 'Make something move: two keyframes, and Riptide fills in the motion between them.', 3, 1, 'keyframe keyframes animate tween motion move position basics',
+      [['Add a shape to animate.', tool('ellipse'), () => S.layers.length > 0, () => newLayer('ellipse')],
+       ['In <b>Transform</b>, click the diamond beside X. That is the first keyframe: where it is at the start.', sec('Transform'), keyedN(1), () => { const L = one('any'); designTab(); if (!L.keys.x) toggleKey(L, 'x'); }],
+       ['Drag the playhead to 2 seconds (or click the ruler there).', '#tl', () => time >= .5, () => seek(2)],
+       ['Drag the shape somewhere else. A second keyframe is added for you, because X is now animated.', '#stage', keyedN(2), () => { const L = one('any'); setProp(L, 'x', val(L, 'x', time) + u(320)); refresh(); }],
+       ['Press ' + k('Space') + ' to play it.', '#play', () => playing, () => togglePlay()]],
+      { hl: true, demo: () => { const b = add('ellipse', { x: u(220), y: cy(), w: u(180), h: u(180), fill: '#ff5a36' }, 'Ball');
+        keys(b, 'x', [[0, u(220), 'easeInOut'], [2, W() - u(220), 'easeInOut']]); keys(b, 'rotation', [[0, 0, 'easeInOut'], [2, 360]]); },
+        tip: 'Move the playhead first, then change the value. The order is the whole trick.' }),
+    G('easing', 'animate', 'Easing: make motion feel natural', 'Choose how a move speeds up and slows down between keyframes.', 2, 1, 'easing ease in out curve interpolation bezier timing smooth',
+      [['Click a keyframe diamond in the timeline to select it.', '#tl', () => !!selKey, keyed],
+       ['The easing menu in the timeline bar sets how the move leaves this key: Cubic in-out is smooth, Back overshoots, Elastic springs.', '#ease'],
+       [k('mod', 'Shift', '.') + ' and ' + k('mod', 'Shift', ',') + ' step through easings while a key is selected, so you can feel each one.', '#ease']],
+      { tip: 'Things that start fast and settle (Expo out, Back out) read as confident. Linear reads as mechanical.',
+        demo: () => { const names = [['linear', 'Linear'], ['easeInOut', 'Cubic in-out'], ['expoOut', 'Expo out'], ['back', 'Back out'], ['elastic', 'Elastic out']];
+          names.forEach(([e, n], i) => { const y = u(200) + i * (H() - u(400)) / 4;
+            write(n, u(110), y, { size: u(40), weight: 600, p: { align: 'left' } });
+            const d = add('ellipse', { x: u(480), y, w: u(70), h: u(70), fill: '#2f6bff' }, n);
+            keys(d, 'x', [[.3, u(480), e], [2.3, W() - u(120)]]); }); } }),
+    G('presets', 'animate', 'Animation presets', 'Ready-made entrances, exits and loops, dropped on with one click.', 2, 1, 'presets animations entrance exit fade in pop bounce templates effects',
+      [['Select a layer.', '#layers', picked(), () => one('text')],
+       ['Open the <b>Animate</b> tab.', tabBtn('anim'), tabIs('anim'), animTab],
+       ['Click <b>Pop in</b>: it is added at the playhead.', chip('Pop in'), keyedN(1), () => applyPreset(one(), 'Pop in')],
+       ['Or drag a preset onto a layer on the canvas, or onto its row in the timeline to drop it at that moment.', '#props']],
+      { hl: true, demo: () => { const names = ['Pop in', 'From left', 'Drop', 'Flip in', 'Spin in', 'Elastic'];
+        names.forEach((n, i) => { const x = W() * (i % 3 + .5) / 3, y = H() * (Math.floor(i / 2 / 1.5) + .5) / 2;
+          const r = add('rect', { x, y: i < 3 ? H() * .3 : H() * .7, w: u(200), h: u(200), radius: u(28), fill: ['#d97757', '#2f6bff', '#141413', '#c9c2f0', '#d7ff3a', '#ff5a36'][i] }, n);
+          write(n, x, (i < 3 ? H() * .3 : H() * .7) + u(150), { size: u(34), weight: 600 }); preset(r, n, .2 + i * .25); }); } }),
+    G('stagger', 'animate', 'Stagger: one after another', 'The same entrance on several things, a beat apart, reads as designed.', 2, 2, 'stagger offset cascade sequence delay list',
+      [['Apply an entrance preset to the first layer at 0 s.', '#props'],
+       ['Move the playhead on 0.1 to 0.15 s and apply it to the next layer, and so on.', '#tl'],
+       ['Or select the keys of several layers and drag them in the timeline to offset them.', '#tl']],
+      { tip: '80 to 150 ms between items is the range that reads as a cascade rather than a crowd.',
+        demo: () => { ['Plan', 'Shoot', 'Cut', 'Grade', 'Ship'].forEach((s, i) => { const id = write(s, cx(), u(220) + i * u(160), { size: u(100), font: 'Space Grotesk', weight: 700 }); preset(id, 'Rise', .2 + i * .12); }); } }),
+    G('record', 'animate', 'Record mode', 'Turn on Record and every change you make becomes a keyframe.', 1, 2, 'record auto key autokey animate',
+      [['Click Record in the timeline bar (' + k('Alt', 'R') + '). It turns red.', '#rec', null, cmd('Record changes')],
+       ['Move the playhead, then change anything: a keyframe is added even on properties that had none.', '#stage'],
+       ['Click Record again to stop.', '#rec']]),
+    G('graph', 'animate', 'The graph editor', 'Shape the motion between keys as curves, by hand.', 3, 3, 'graph editor curves value speed bezier handles f-curve',
+      [['Select an animated layer and press ' + k('G') + ' (or the curve button).', '#graphBtn', null, cmd('Graph editor')],
+       ['Drag a key to move it in time and value, ' + k('Shift') + ' keeps to one axis.', '#timeline'],
+       ['Drag a key\'s handles to bend the curve into the next key. Double-click a curve to add a key on it.', '#timeline']]),
+    G('retime', 'animate', 'Retime an animation', 'Make it faster, slower or later by moving keys.', 2, 2, 'retime timing speed up slow down move keys offset',
+      [['Drag a keyframe left or right in the timeline to move it in time.', '#tl'],
+       ['Twirl a layer\'s row open to see each animated property on its own row.', '#tl'],
+       ['Drag a layer\'s bar to slide the whole layer, keys and all. Middle-drag a key to copy it.', '#tl']]),
+    G('squash', 'animate', 'Squash and stretch', 'The oldest trick for making things feel alive.', 2, 2, 'squash stretch bounce principles cartoon elastic sx sy',
+      [['Animate Stretch X and Stretch Y (in Transform) the opposite way: wide and short as it lands, tall and thin as it flies.', sec('Transform'), null, designTab],
+       ['Or apply the <b>Squash</b> or <b>Jello</b> preset from Animate.', chip('Squash'), null, usePreset('Squash', 'any')]],
+      { demo: () => { const b = add('ellipse', { x: cx(), y: u(250), w: u(200), h: u(200), fill: '#ff5a36' }, 'Ball');
+        add('rect', { x: cx(), y: H() - u(150), w: W(), h: u(20), fill: '#141413' }, 'Floor');
+        const fy = H() - u(260); keys(b, 'y', [[0, u(250), 'easeIn'], [.6, fy, 'easeOut'], [1.2, u(250), 'easeIn'], [1.8, fy, 'easeOut'], [2.4, u(250)]]);
+        for (const [p, a, z] of [['sx', 1.25, .85], ['sy', .75, 1.18]]) keys(b, p, [[0, 1], [.5, z], [.6, a, 'back'], [.75, 1], [1.7, z], [1.8, a, 'back'], [1.95, 1]]); } }),
+    G('loops', 'animate', 'Loops that run all clip long', 'Float, breathe, pendulum, spin: motion that never stops.', 1, 1, 'loop loops cycle repeat float breathe idle hover',
+      [['Select a layer and open Animate.', tabBtn('anim'), tabIs('anim'), animTab],
+       ['Pick one from <b>Loop (whole clip)</b>: it covers the whole timeline.', chip('Float'), null, usePreset('Float', 'any')]],
+      { demo: () => { [['Float', '#2f6bff'], ['Breathe', '#d97757'], ['Pendulum', '#141413'], ['Spin', '#d7ff3a']].forEach(([n, c], i) => {
+        const r = add('rect', { x: W() * (i + .5) / 4, y: cy(), w: u(150), h: u(150), radius: u(24), fill: c }, n); preset(r, n, 0);
+        write(n, W() * (i + .5) / 4, cy() + u(160), { size: u(32), weight: 600 }); }); } }),
+    G('physics', 'animate', 'Let things fall', 'Physics: drops, bounces and tumbles worked out for you, the same every time.', 2, 2, 'physics gravity fall drop bounce collide ragdoll simulation',
+      [['Select a layer and set Physics to <b>Falls</b>, or use the <b>Let it fall</b> preset.', chip('Let it fall'), null, usePreset('Let it fall', 'any')],
+       ['Make another layer <b>Fixed</b> (a floor or a ramp) and the faller lands on it.', '#props'],
+       ['Animate a layer, then let it fall later: it carries on at the speed it had. That is a throw.', '#tl']],
+      { demo: () => { const f = add('rect', { x: cx(), y: H() - u(80), w: W() * .9, h: u(40), fill: '#141413', phys: 'fixed' }, 'Floor');
+        add('rect', { x: cx() + u(120), y: H() * .62, w: u(420), h: u(30), rotation: -14, fill: '#141413', phys: 'fixed' }, 'Ramp');
+        ['#ff5a36', '#2f6bff', '#d97757', '#d7ff3a'].forEach((c, i) => add('rect', { x: cx() - u(200) + i * u(150), y: u(120) + i * u(60), w: u(110), h: u(110), radius: u(18), rotation: i * 20, fill: c, phys: 'falls', bounce: 50 }, 'Box ' + (i + 1))); void f; } }),
+    G('vaporize', 'animate', 'Vaporize', 'Turn anything to dust that blows away.', 1, 1, 'vaporize disintegrate dust particles exit snap',
+      [['Select a layer and apply the <b>Vaporize</b> exit, or key Vaporize % under Effects.', chip('Vaporize'), null, usePreset('Vaporize', 'any')]],
+      { demo: () => { const t = write('Gone in a breath', cx(), cy(), { size: u(110), font: 'Fraunces', weight: 700 }); preset(t, 'Vaporize', 1.4); } }),
+    G('keyall', 'animate', 'Hold a pose', 'Key every property at once to lock a moment in place.', 1, 2, 'key all hold pose snapshot',
+      [['Select a layer, move the playhead and run <b>Key every property here</b> from the palette.', '#stage', null, cmd('Key every property here')],
+       ['<b>Remove keyframes here</b> clears them again at the playhead.', '#stage']]),
+    G('principles', 'animate', 'Five habits of good motion', 'What makes animation look professional, in one page.', 3, 2, 'principles timing spacing anticipation overshoot follow through tips craft',
+      [['<b>Ease everything.</b> Nothing real starts or stops at full speed. Cubic or Expo out on entrances.', '#ease'],
+       ['<b>Overshoot a little.</b> Back out on a pop makes it land rather than stop.', '#ease'],
+       ['<b>Stagger.</b> Items arriving 100 ms apart look designed.', '#tl'],
+       ['<b>Hold still.</b> Give the eye a beat to read before the next move.', '#tl'],
+       ['<b>One focus at a time.</b> Move one thing; let the rest wait.', '#stage']],
+      { hl: true }),
+
+    // ----- text -----
+    G('title', 'text', 'A title card', 'Big, clean type that arrives well.', 2, 1, 'title text heading typography intro card',
+      [['Click the text tool or press ' + k('T') + '.', tool('text'), has('text'), () => newLayer('text')],
+       ['Double-click the text on the canvas to type your own words.', '#stage'],
+       ['In <b>Text</b>, pick a font, a size and a weight.', sec('Text'), null, designTab],
+       ['Give it an entrance from Animate: <b>Set in</b> or <b>Rise</b> suit titles.', chip('Set in'), null, usePreset('Set in', 'text')]],
+      { hl: true, demo: () => { S.bg = '#121110'; const t = write('Riptide', cx(), cy() - u(30), { size: u(220), font: 'Fraunces', weight: 700, fill: '#faf9f5' });
+        const s = write('a short film', cx(), cy() + u(130), { size: u(56), font: 'Inter', weight: 500, fill: '#d97757' });
+        preset(t, 'Set in', .2); preset(s, 'Tracking settle', .8); } }),
+    G('fonts', 'text', 'Fonts', 'The system\'s own, 55 web fonts, or your own file.', 1, 1, 'font fonts typeface google web font typography family weight',
+      [['Select a text layer and open the Font menu in <b>Text</b>: each font is shown in itself.', sec('Text'), null, () => { one('text'); designTab(); }],
+       ['Web fonts load only when used, and exports wait for them.', sec('Text')],
+       ['Pick <b>Your own font</b> to load a .ttf, .otf or .woff file; it is saved inside the project.', sec('Text')]]),
+    G('kinetic', 'text', 'Kinetic type', 'Words that type, retype and land in rhythm.', 2, 2, 'kinetic typography typewriter retype animated text words motion type',
+      [['Select a text layer, open Animate.', tabBtn('anim'), tabIs('anim'), () => { one('text'); animTab(); }],
+       ['<b>Typewriter</b> types it letter by letter; <b>Retype</b> changes it into new words.', chip('Typewriter'), null, usePreset('Typewriter', 'text')],
+       ['Stack short lines with staggered <b>Rise</b> or <b>Drop</b> for a beat-driven feel.', chip('Rise'), null, usePreset('Rise', 'text')]],
+      { demo: () => { S.bg = '#f3eee4'; const a = write('make', cx(), cy() - u(150), { size: u(150), font: 'Archivo Black', weight: 400 });
+        const b = write('it', cx(), cy(), { size: u(150), font: 'Archivo Black', weight: 400, fill: '#ff5a36' });
+        const c = write('move.', cx(), cy() + u(150), { size: u(150), font: 'Archivo Black', weight: 400 });
+        preset(a, 'Drop', .2); preset(b, 'Pop in', .55); preset(c, 'Typewriter', .9); } }),
+    G('words', 'text', 'Changing words and captions', 'One text layer that shows a word or line at a time, on cue.', 3, 2, 'captions subtitles words timing karaoke lyrics changing text',
+      [['Select a text layer and open <b>Changing words</b> in Design.', sec('Changing words'), null, () => { one('text'); designTab(); }],
+       ['Type the words or lines, one per line, and set when each starts and how long it stays.', sec('Changing words')],
+       ['Give the changes a move and a fill colour for the word that is on.', sec('Changing words')]]),
+    G('editorial', 'text', 'Editorial titles', 'Quiet, magazine-like type motion: set in, settle, a hairline.', 2, 2, 'editorial elegant minimal magazine luxury titles',
+      [['Select a text layer and open Animate.', tabBtn('anim'), tabIs('anim'), () => { one('text'); animTab(); }],
+       ['Use the <b>Editorial</b> group: Set in, Tracking settle, Hairline, Slow push, Quiet out.', chip('Set in'), null, usePreset('Set in', 'text')]],
+      { demo: () => { S.bg = '#faf9f5'; const t = write('The quiet hour', cx(), cy() - u(20), { size: u(130), font: 'Instrument Serif', weight: 400 });
+        const r = add('rect', { x: cx(), y: cy() + u(80), w: u(520), h: u(3), fill: '#141413' }, 'Rule');
+        const s = write('ISSUE 04 · WINTER', cx(), cy() + u(140), { size: u(30), font: 'Inter', weight: 500, p: { spacing: 6 } });
+        preset(t, 'Set in', .2); preset(r, 'Hairline', .9); preset(s, 'Tracking settle', 1.2); preset(t, 'Slow push', 0); } }),
+    G('lower-third', 'text', 'A lower third', 'A name and role strap for interviews and talks.', 2, 1, 'lower third name strap caption title chyron interview',
+      [['Add a rectangle for the bar and two text layers: name and role.', tool('rect')],
+       ['Left-align the text, put it on the bar, and group the three with ' + k('mod', 'G') + '.', '#layers'],
+       ['Give the group <b>From left</b> in and <b>Fade out</b> later.', chip('From left'), null, usePreset('From left', 'any')]],
+      { demo: () => { S.bg = '#2b2b2b'; const y = H() * .78, x0 = u(120);
+        const bar = add('rect', { x: x0 + u(260), y, w: u(520), h: u(130), fill: '#faf9f5', radius: u(6) }, 'Bar');
+        const acc = add('rect', { x: x0 + u(6), y, w: u(12), h: u(130), fill: '#ff5a36' }, 'Accent');
+        const n = write('Mara Ellis', x0 + u(40), y - u(22), { size: u(48), weight: 700, p: { align: 'left' } });
+        const r = write('Director of Photography', x0 + u(40), y + u(30), { size: u(30), weight: 500, fill: '#5e5d59', p: { align: 'left' } });
+        [bar, acc, n, r].forEach((id, i) => preset(id, 'From left', .3 + i * .08)); [bar, acc, n, r].forEach(id => preset(id, 'Fade out', 4)); } }),
+    G('text-video', 'text', 'Video inside text', 'Show a clip or a picture only through the letters.', 2, 2, 'text mask matte knockout video inside letters clipping mask',
+      [['Put the text above the picture or clip.', '#layerList'],
+       ['Select the picture, open <b>Mask</b> and set Track matte to <b>Alpha</b>: it shows only through the layer above it.', sec('Mask')]]),
+    G('text-style', 'text', 'Case, spacing and leading', 'Fine typography controls, all keyframeable.', 1, 2, 'letter spacing tracking leading line height uppercase case alignment',
+      [['In <b>Text</b>: alignment, case (UPPERCASE, Title Case), Spacing (tracking) and Leading (line height).', sec('Text'), null, () => { one('text'); designTab(); }],
+       ['Key Spacing from wide to normal for a title that settles in.', sec('Text')]]),
+
+    // ----- drawing and Inkline -----
+    G('ink-tour', 'draw', 'The ink pad', 'Turn the canvas into paper: lines, marks, blobs, networks, handwriting and doodles.', 2, 1, 'draw drawing pen pencil brush sketch hand drawn whiteboard doodle ink pad illustrate',
+      [['Click the pen in the toolbar, or press ' + k('D') + '. The canvas steps aside for the pad.', '#drawTool', () => Draw.on, () => Draw.toggle(true)],
+       ['The rail on the left holds the tools; ' + k('1') + ' to ' + k('8') + ' pick them.', '#padrail'],
+       ['The bar under the canvas holds the style (Inkline or Free), the colours and the chosen tool\'s settings.', '#drawbar'],
+       ['Drag on the canvas with the Pen. Your line is smoothed and draws itself on from the playhead.', '#stage'],
+       [k('D') + ', ' + k('Esc') + ' or Done puts the pen down.', '#padrail']],
+      { hl: true, demo: () => { ink('inkline_setting', { kind: 'clay' }); const b = ink('draw', { doodle: 'bulb', box: [cx(), cy() - u(40), u(380), u(380)], at_time: .3 }).layer.id;
+        ink('draw_mark', { kind: 'loop', around: b, at_time: 1.8 }); ink('write_by_hand', { text: 'one good idea', x: cx(), y: cy() + u(260), at_time: 2.3 }); } }),
+    G('ink-style', 'draw', 'Inkline or Free', 'Two ways to draw: the hand-drawn house style, or anything goes.', 1, 1, 'style palette colour hand drawn look brand',
+      [['Open the pad (' + k('D') + ').', '#drawTool', () => Draw.on, () => Draw.toggle(true)],
+       ['<b>Inkline</b>: its named palette, line widths given at 1080 and scaled, every drawing drawn on calmly, lines that stay still.', '#drawbar'],
+       ['<b>Free</b>: any colour, the pen\'s own pace, and Boil for a trembling, hand-made line.', '#drawbar']]),
+    G('ink-pen', 'draw', 'Draw a line that draws itself on', 'One stroke or many, played back the way you drew them.', 2, 1, 'pen line stroke draw on reveal write on handwriting animation',
+      [['Open the pad and pick <b>Pen</b> (' + k('1') + ').', '#padrail', () => Draw.on && Draw.opt.tool === 'pen', () => { Draw.toggle(true); Draw.setTool('pen'); }],
+       ['Drag on the canvas. <b>Smooth</b> sets how much a shaky stroke is steadied.', '#stage', () => S.layers.some(L => L.drawn),
+        () => { Draw.makeDrawing([{ pts: Array.from({ length: 28 }, (_, i) => [W() * .22 + i * W() * .56 / 27, cy() + Math.sin(i / 3.2) * u(90)]) }]); refresh(); }],
+       ['Turn on <b>Join</b> to add each stroke to the last drawing, so several strokes are one layer drawn stroke by stroke.', '#drawbar'],
+       ['<b>Pace</b>: Calm draws it in 1.4 s; My hand plays it at the speed you drew.', '#drawbar']]),
+    G('ink-setting', 'draw', 'A hand-drawn setting', 'A field and a breathing blob for everything to sit on.', 1, 1, 'background setting backdrop scene clay paper',
+      [['In the pad, click <b>Setting…</b> and pick one: Clay on Oat, Clay on Paper, Chalk on Tide, Chalk on Lilac, or the lens.', '#drawbar', null, () => Draw.toggle(true)],
+       ['It replaces any earlier setting and goes to the back.', '#layerList']],
+      { demo: () => { ink('inkline_setting', { kind: 'lens' }); ink('write_by_hand', { text: 'look closer', x: cx(), y: cy(), at_time: 1.4, color: 'Ink' }); } }),
+    G('ink-doodle', 'draw', 'Doodles', '25 ready one-line drawings, drawn on like your own.', 1, 1, 'icons illustration clipart doodle lightbulb heart star sketch',
+      [['Pick <b>Doodle</b> (' + k('7') + ') and choose one from the grid.', '#drawbar', () => Draw.on && Draw.opt.tool === 'doodle', () => { Draw.toggle(true); Draw.setTool('doodle'); }],
+       ['Drag a box on the canvas for its size, or just click for the usual size.', '#stage']],
+      { demo: () => { S.bg = '#f3eee4'; ['heart', 'cloud', 'house', 'envelope', 'clock', 'sprout'].forEach((d, i) => {
+        ink('draw', { doodle: d, box: [W() * ((i % 3) + .5) / 3, H() * (i < 3 ? .3 : .7), u(240), u(240)], at_time: .2 + i * .35 }); }); } }),
+    G('ink-mark', 'draw', 'Marks: loop, underline, arrow, tick', 'Point at what matters, the way a pen would.', 1, 1, 'annotate annotation circle highlight underline arrow callout tick check',
+      [['Pick <b>Mark</b> (' + k('4') + ') and the kind: Loop, Underline, Arrow, Tick or Cross.', '#drawbar', () => Draw.on && Draw.opt.tool === 'mark', () => { Draw.toggle(true); Draw.setTool('mark'); }],
+       ['Click a layer to mark it, or drag round the place you mean. An arrow or underline runs from where you start to where you let go.', '#stage']],
+      { demo: () => { S.bg = '#faf9f5'; const t = write('Ship on Friday', cx(), cy(), { size: u(120), font: 'Fraunces', weight: 700 });
+        ink('draw_mark', { kind: 'underline', around: t, at_time: .6 }); ink('draw_mark', { kind: 'loop', around: t, at_time: 1.3, erase_at: 3.4 });
+        ink('draw_mark', { kind: 'check', box: [cx() + u(420), cy() - u(160), u(140), u(140)], at_time: 2.2 }); } }),
+    G('ink-network', 'draw', 'A network', 'Lines that draw on, then nodes that pop in one after another.', 2, 2, 'network nodes graph diagram connections links flow chart',
+      [['Pick <b>Network</b> (' + k('5') + '). Click to place nodes; each joins the last.', '#drawbar', () => Draw.on && Draw.opt.tool === 'net', () => { Draw.toggle(true); Draw.setTool('net'); }],
+       ['Click an existing node to branch from it. ' + k('Shift') + '-click joins the nearest node.', '#stage'],
+       ['Press ' + k('Enter') + ' (or Finish network) to make it.', '#drawbar']],
+      { demo: () => { S.bg = '#f3eee4'; const n = [[.2, .5], [.42, .28], [.42, .72], [.65, .5], [.84, .3], [.84, .7]].map(([a, b]) => [W() * a, H() * b]);
+        ink('draw_network', { nodes: n, links: [[0, 1], [0, 2], [1, 3], [2, 3], [3, 4], [3, 5]], at_time: .3, node_size: 26, node_color: 'Clay' }); } }),
+    G('ink-write', 'draw', 'Handwriting', 'Words written on by hand, a little off level.', 1, 1, 'handwriting script write on hand lettering signature',
+      [['Pick <b>Write</b> (' + k('6') + '), click where it goes and type.', '#drawbar', () => Draw.on && Draw.opt.tool === 'write', () => { Draw.toggle(true); Draw.setTool('write'); }],
+       ['<b>Size</b> sets the letters; Inkline keeps them 70 px or more at 1080.', '#drawbar']],
+      { demo: () => { S.bg = '#c9c2f0'; ink('write_by_hand', { text: 'dear future me,', x: cx(), y: cy() - u(80), at_time: .2, size: 110 });
+        ink('write_by_hand', { text: 'keep going', x: cx(), y: cy() + u(80), at_time: 1.4, size: 110, color: 'Tide' }); } }),
+    G('ink-blob', 'draw', 'Blobs that breathe', 'Soft, hand-cut shapes whose outline slowly moves.', 1, 1, 'blob organic shape liquid amoeba morph',
+      [['Pick <b>Blob</b> (' + k('3') + ') and drag a box.', '#drawbar', () => Draw.on && Draw.opt.tool === 'blob', () => { Draw.toggle(true); Draw.setTool('blob'); }],
+       ['<b>Wobble</b> pushes it out of round; <b>Breathe</b> morphs its outline across the scene.', '#drawbar']]),
+    G('ink-grow', 'draw', 'Grow to fill: a hand-drawn transition', 'A blob swells to fill the frame and carries you to the next scene.', 1, 2, 'transition wipe reveal blob fill scene change',
+      [['Select a blob and move the playhead to where the change should be.', '#tl'],
+       ['In the pad\'s Blob tool, click <b>Grow to fill</b>: it scales up over 0.8 s.', '#drawbar']],
+      { demo: () => { ink('inkline_setting', { kind: 'paper' }); ink('write_by_hand', { text: 'scene one', x: cx(), y: cy(), at_time: .2 });
+        ink('draw_blob', { box: [cx(), cy(), u(200), u(200)], color: 'Tide', at_time: 0, grow_at: 1.8, breathe: true, boil: 0 });
+        ink('write_by_hand', { text: 'scene two', x: cx(), y: cy(), at_time: 2.8, color: 'Chalk' }); } }),
+    G('ink-erase', 'draw', 'Erase along the path', 'Lines leave the way a pen would take them back, not by fading.', 1, 2, 'erase remove out exit undraw write off',
+      [['Select a drawn line, move the playhead to when it should go.', '#tl'],
+       ['Click <b>Erase out</b> in the pad: it is erased along its own path in 0.6 s.', '#drawbar'],
+       ['The <b>Eraser</b> tool (' + k('8') + ') is different: it takes a stroke out of a drawing for good.', '#padrail']]),
+    G('ink-agent', 'draw', 'Let an agent draw', 'Agents use the same pen through the live link.', 1, 3, 'agent mcp automation draw api ai',
+      [['Connect an agent (see Agents). It gets draw, draw_mark, draw_blob, draw_network, write_by_hand, inkline_setting, erase_drawing and drawing_pad.', '#live'],
+       ['Ask it for a scene in words; it can also open the pad and set the pen for you to carry on.', '#live']]),
+    G('svg-line', 'draw', 'Draw any SVG path', 'Paste a path and it becomes a line that draws on.', 1, 3, 'svg path vector import line icon',
+      [['Add a <b>Hand-drawn line</b> from the palette.', '#stage', has('path'), cmd('Hand-drawn line')],
+       ['Paste an SVG path into <b>Path</b> under Drawing, and key <b>Reveal</b> from 0 to 1.', sec('Drawing')]]),
+    G('boil', 'draw', 'Boil', 'Make any layer\'s edges tremble like hand-redrawn frames.', 1, 2, 'boil wiggle jitter hand drawn frames stop motion',
+      [['Select a layer, open <b>Effects</b> and raise Boil.', sec('Effects'), null, designTab]]),
+
+    // ----- video editing -----
+    G('video-in', 'edit', 'Put a clip on the timeline', 'Video clips are layers: trim, move and animate them like anything else.', 1, 1, 'video clip footage import timeline mp4 mov',
+      [['Drop a video file on the viewer, or Import it.', '#assetUpload', has('video'), cmd('Import media')],
+       ['Its bar in the timeline is the clip: drag its ends to trim, its middle to slide it.', '#tl']]),
+    G('trim', 'edit', 'Trim and split', 'The two moves every edit is made of.', 2, 1, 'trim cut split razor blade edit in out',
+      [['Drag either end of a layer\'s bar to trim it.', '#tl'],
+       ['Move the playhead and press ' + k('mod', 'K') + ' to split the clip there.', '#split', null, cmd('Split layer or audio')],
+       ['A split clip carries on from the frame it was split at.', '#tl']],
+      { hl: true }),
+    G('ripple', 'edit', 'Ripple delete', 'Take a clip out and close the gap behind it.', 1, 2, 'ripple delete gap close remove',
+      [['Select a clip and press ' + k('Shift', '⌫') + ': it goes and everything after slides back.', '#tl', null, cmd('Ripple delete')]]),
+    G('pauses', 'edit', 'Remove the pauses', 'Take every silence out of someone talking, in one go.', 1, 1, 'remove pauses silence jump cut talking head podcast dead air auto',
+      [['Right-click a talking clip and choose <b>Remove pauses</b>.', '#stage', null, cmd('Remove pauses')],
+       ['It listens to the clip\'s own sound, cuts the quiet stretches and closes the gaps.', '#tl']],
+      { hl: true, tip: 'Do this first on a talking-head video: it often takes a third off the length before you touch anything.' }),
+    G('scene-cuts', 'edit', 'Split at scene cuts', 'Turn an already-edited video back into its shots.', 1, 2, 'scene detection cuts shots split auto',
+      [['Right-click the clip and choose <b>Split at scene cuts</b>: each shot becomes its own layer.', '#stage', null, cmd('Split the clip at its scene cuts')]]),
+    G('transitions', 'edit', 'Transitions', 'Crossfade, dip, wipe, slide, push, zoom, blur, glitch and spin.', 2, 1, 'transition crossfade dissolve wipe slide fade dip to black cut',
+      [['Right-click a layer and pick a transition for its way in or out.', '#stage'],
+       ['Drag the shaded end of its bar to change how long it takes; double-click it to remove it.', '#tl'],
+       ['<b>Transition to next clip</b> overlaps a clip with the one after it and blends them.', '#tl']],
+      { hl: true, demo: () => { const cols = ['#d97757', '#2f6bff', '#141413', '#c9c2f0'], kinds = [['wipe', 'left'], ['push', 'up'], ['zoom'], ['glitch']];
+        cols.forEach((c, i) => { const r = add('rect', { x: cx(), y: cy(), w: W(), h: H(), fill: c }, 'Shot ' + (i + 1)); const L = lay(r); L.in = i * 1.4; L.out = Math.min(S.dur, i * 1.4 + 1.6);
+          const t = write(['Wipe', 'Push', 'Zoom', 'Glitch'][i], cx(), cy(), { size: u(140), fill: i === 2 ? '#faf9f5' : '#faf9f5' }); const T = lay(t); T.in = L.in; T.out = L.out;
+          if (i) setTransition(L, 'in', ...kinds[i - 1]); }); refresh(); } }),
+    G('speed', 'edit', 'Speed ramps and slow motion', 'Speed up, slow down, or ramp smoothly between.', 2, 2, 'speed ramp slow motion fast forward time remap retime',
+      [['Select a clip and set <b>Speed %</b> under Clip.', sec('Clip')],
+       ['Key Speed for a smooth ramp, or right-click, Speed, Ramp up or Ramp down.', '#stage'],
+       ['Sound follows the speed.', '#tl']]),
+    G('reverse', 'edit', 'Reverse and freeze', 'Play a clip backwards, or hold a frame.', 1, 2, 'reverse backwards freeze frame hold still',
+      [['Turn on <b>Reverse</b> under Clip to play it backwards.', sec('Clip')],
+       ['Right-click, Speed, <b>Hold this frame</b> freezes the playhead\'s frame for two seconds and pushes the rest later.', '#stage']]),
+    G('jkl', 'edit', 'J, K and L', 'Shuttle through footage the way editors do.', 1, 2, 'shuttle jkl scrub playback speed keyboard editing',
+      [[k('L') + ' plays, faster each press. ' + k('J') + ' plays backwards. ' + k('K') + ' stops.', '#transport'],
+       [k(',') + ' and ' + k('.') + ' step a frame.', '#transport']]),
+    G('markers', 'edit', 'Markers', 'Mark moments to cut on, snap to and export between.', 1, 1, 'marker markers cue point bookmark beat',
+      [['Press ' + k('M') + ' to add a marker at the playhead.', '#addMarker', () => S.markers?.length > 0, cmd('Add marker')],
+       ['Things snap to markers when you drag them; Export can render between two.', '#tl']]),
+    G('clip-sound', 'edit', 'A clip\'s own sound', 'Volume, mute and fades on the clip itself.', 1, 1, 'audio volume mute fade clip sound level',
+      [['Select a clip: <b>Volume %</b>, Mute and fades are under Clip. Key Volume to ride the level.', sec('Clip')],
+       ['Its waveform is drawn along its bar, so you can cut on the words.', '#tl']]),
+    G('snapping', 'edit', 'Snapping in the timeline', 'Edits that land exactly on the playhead, markers and keys.', 1, 1, 'snap magnet align timeline',
+      [['The magnet turns snapping on and off. Hold ' + k('Shift') + ' while dragging to bypass it.', '#snap']]),
+    G('zoom-tl', 'edit', 'Zoom the timeline', 'See the whole piece, or one frame at a time.', 1, 1, 'zoom timeline fit scale',
+      [[k('mod') + ' and the wheel zooms, or use the slider; <b>Fit</b> shows it all.', '#zoomFit', null, cmd('Zoom to fit')]]),
+
+    // ----- colour -----
+    G('scopes', 'colour', 'Scopes', 'See the picture as numbers: waveform, parade, vectorscope and histogram.', 2, 2, 'scopes waveform parade vectorscope histogram exposure grading',
+      [['Press ' + k('Shift', 'S') + ' to open the scopes.', '#stage', () => !!document.querySelector('#scopes:not([hidden])'), cmd('Scopes')],
+       ['<b>Waveform</b>: brightness across the picture. Nothing should pile up flat at the top (clipped) or bottom (crushed).', '#stage'],
+       ['<b>Vectorscope</b>: colour. Skin should sit near the skin-tone line.', '#stage']],
+      { hl: true }),
+    G('exposure', 'colour', 'Exposure and levels', 'Set where black and white sit before anything else.', 2, 2, 'exposure brightness levels black point white point gamma contrast',
+      [['Select the clip or picture and open <b>Grade</b>.', sec('Grade'), null, designTab],
+       ['Raise <b>Exposure</b> until the brightest part nearly touches the top of the waveform.', sec('Grade')],
+       ['Use Levels\' black and white to set the ends; Gamma moves the middle.', sec('Grade')]]),
+    G('balance', 'colour', 'White balance', 'Take out a colour cast so whites look white.', 1, 2, 'white balance temperature tint warm cool cast correction',
+      [['In <b>Grade</b>, move <b>Warmth</b> against the cast (cooler if too orange) and <b>Tint</b> against green or magenta.', sec('Grade'), null, designTab],
+       ['Check the RGB parade: a neutral grey has its three channels level.', '#stage']]),
+    G('curves', 'colour', 'Curves', 'The most precise colour tool there is.', 3, 3, 'curves rgb channels contrast s curve tone',
+      [['Open <b>Curves</b> and drag points on the line. A gentle S adds contrast.', sec('Curves'), null, designTab],
+       ['Pick a single channel to push colour into the shadows or highlights only.', sec('Curves')]]),
+    G('luts', 'colour', 'LUTs', 'Load a .cube look and mix it in.', 1, 2, 'lut luts cube look film emulation colour grade preset',
+      [['In <b>Vignette and LUT</b>, load a .cube file; it is kept in the project.', sec('Vignette and LUT'), null, designTab],
+       ['<b>LUT mix</b> blends it with the original: 60 to 80% often looks best.', sec('Vignette and LUT')]]),
+    G('looks', 'colour', 'One-click looks', 'Vivid, Warm, Cool, Faded, Vintage, Noir and more.', 1, 1, 'looks filters presets instagram film vintage black and white',
+      [['Select a layer (or an adjustment layer) and open <b>Adjust</b>.', sec('Adjust'), null, designTab],
+       ['Pick from <b>Look</b>. It just sets the sliders, so tweak from there.', sec('Adjust')]],
+      { hl: true, demo: () => { S.bg = '#87b9d8'; add('ellipse', { x: W() * .7, y: H() * .28, w: u(200), h: u(200), fill: '#ffd166' }, 'Sun');
+        add('rect', { x: cx(), y: H() * .82, w: W(), h: H() * .4, fill: '#3f8f4a' }, 'Field'); add('rect', { x: W() * .3, y: H() * .55, w: u(220), h: u(260), fill: '#d97757' }, 'House');
+        const a = add('adjust', { w: W(), h: H(), x: cx(), y: cy() }, 'Look'); const L = lay(a);
+        const looks = ['Vivid', 'Warm', 'Noir', 'Vintage'], fields = new Set(looks.flatMap(n => Object.keys(LOOKS[n])));
+        looks.forEach((n, i) => { for (const f of fields) { const v = LOOKS[n][f] ?? LOOK0[f]; if (typeof v === 'number') setKey(L, f, i * 1.3 + .4, v, 'step'); } });
+        write('Vivid · Warm · Noir · Vintage', cx(), u(90), { size: u(40), weight: 600, fill: '#faf9f5' }); refresh(); } }),
+    G('adjust-layer', 'colour', 'Adjustment layers', 'Grade, blur or mask everything under it at once.', 1, 2, 'adjustment layer grade everything global overlay',
+      [['Click the adjustment layer button in the toolbar.', tool('adjust'), has('adjust'), () => newLayer('adjust')],
+       ['Everything under it takes its grade. Move it in the stack to choose what it covers.', '#layerList']],
+      { hl: true }),
+    G('vignette', 'colour', 'Vignette', 'Darken the edges to hold the eye in the middle.', 1, 1, 'vignette edges darken focus',
+      [['In <b>Vignette and LUT</b>, raise Vignette and set its size.', sec('Vignette and LUT'), null, designTab]]),
+    G('adjust-basic', 'colour', 'Brightness, contrast, saturation', 'The everyday sliders, on any layer, all keyframeable.', 1, 1, 'brightness contrast saturation hue grayscale sepia invert adjust',
+      [['Open <b>Adjust</b>: brightness, contrast, saturation, hue, grayscale, sepia and invert.', sec('Adjust'), null, designTab],
+       ['Key Saturation from 0 to 100 for colour that blooms in.', sec('Adjust')]]),
+    G('skin', 'colour', 'Grade for skin', 'Keep people looking like people whatever the look.', 2, 3, 'skin tone vectorscope portrait people natural',
+      [['Open the scopes and pick the Vectorscope.', '#stage', null, cmd('Scopes')],
+       ['Grade until the skin\'s colours lie along the skin-tone line, then push the rest of the look.', '#stage']]),
+
+    // ----- effects and compositing -----
+    G('masks', 'fx', 'Masks', 'Cut any layer to a rectangle, an ellipse or a shape you draw.', 2, 2, 'mask clipping crop shape cut feather invert',
+      [['Select a layer and open <b>Mask</b>; pick Rectangle, Ellipse or Shape.', sec('Mask'), null, designTab],
+       ['For Shape, click points on the canvas to draw it. Feather softens the edge; Invert keeps the outside.', '#stage'],
+       ['Mask position, size and feather can all be keyed.', sec('Mask')]]),
+    G('matte', 'fx', 'Track mattes', 'Show one layer only through the one above it.', 2, 3, 'track matte alpha luma matte stencil knockout',
+      [['Put the shape or text above the layer to fill it.', '#layerList'],
+       ['On the lower layer, set Track matte to Alpha or Luma (or their inverse).', sec('Mask')]],
+      { hl: true }),
+    G('keying', 'fx', 'Green screen', 'Make a green or blue background clear.', 2, 2, 'green screen chroma key keying blue screen background removal',
+      [['Select the clip and open <b>Green screen</b>; turn on Key out.', sec('Green screen'), null, designTab],
+       ['Pick the key colour straight off the canvas, then tune Tolerance, Softness and Spill.', sec('Green screen')]],
+      { hl: true }),
+    G('cutout', 'fx', 'Cut out a person', 'No green screen needed: the person lifted off their background.', 1, 2, 'remove background cut out person rotoscope segmentation matte',
+      [['Select a picture or clip with a person and open <b>Cut out</b>.', sec('Cut out'), null, designTab],
+       ['Turn it on; Edge soft and Grow shape the edge. The first time downloads a small model.', sec('Cut out')]]),
+    G('blend', 'fx', 'Blend modes', 'Multiply, screen, overlay and the rest.', 1, 2, 'blend modes multiply screen overlay add composite',
+      [['In <b>Layer</b>, set Blend. Screen brightens (light leaks), Multiply darkens (textures, shadows).', '#props', null, designTab]]),
+    G('blur-shadow', 'fx', 'Blur and shadow', 'Depth in two sliders.', 1, 1, 'blur drop shadow depth soft',
+      [['Under <b>Effects</b>: Blur and Shadow, both keyframeable. A blur in, sharpening to 0, is a lovely entrance.', sec('Effects'), null, designTab]]),
+    G('echo', 'fx', 'Echo trails', 'Fading copies of a moving layer from a moment before.', 1, 2, 'echo trail motion trail ghost copies rings',
+      [['Animate something, then raise <b>Echo</b> in its Design panel. Echo grow makes rings that pulse off a shape.', sec('Echo'), null, designTab]],
+      { demo: () => { S.bg = '#121110'; const b = add('ellipse', { x: u(200), y: cy(), w: u(140), h: u(140), fill: '#d7ff3a', echo: 8, echoGap: .04 }, 'Comet');
+        keys(b, 'x', [[0, u(200), 'easeInOut'], [1.6, W() - u(200), 'easeInOut'], [3.2, u(200)]]); keys(b, 'y', [[0, cy(), 'sineInOut'], [.8, cy() - u(220), 'sineInOut'], [1.6, cy(), 'sineInOut'], [2.4, cy() + u(220), 'sineInOut'], [3.2, cy()]]); } }),
+    G('zoomblur', 'fx', 'Zoom blur and pixel smear', 'A rush forward, or bright pixels dragged into streaks.', 1, 2, 'zoom blur radial datamosh smear glitch',
+      [['Under Effects: <b>Zoom blur</b> keeps the middle sharp; on an adjustment layer it takes the whole frame.', sec('Effects'), null, designTab],
+       ['<b>Pixel smear</b> drags bright pixels out in a direction.', sec('Pixel smear')]]),
+    G('fluted', 'fx', 'Fluted glass', 'Ribbed glass in front of anything.', 1, 2, 'fluted glass ribbed reeded distortion refraction',
+      [['Open <b>Fluted glass</b> and raise it: set the direction, bend, streaks and lines.', sec('Fluted glass'), null, designTab]]),
+    G('speedlines', 'fx', 'Speed lines', 'Streaks rushing out from the middle.', 1, 1, 'speed lines anime manga zoom lines action',
+      [['Add <b>Speed lines</b> from the palette; it is a layer of its own.', '#stage', has('speedlines'), cmd('Speed lines')]],
+      { demo: () => { S.bg = '#ff5a36'; newLayer('speedlines'); const t = write('GO!', cx(), cy(), { size: u(260), font: 'Bangers', weight: 400, fill: '#faf9f5' }); preset(t, 'Pop in', .2); preset(t, 'Shake', 1); } }),
+    G('through', 'fx', 'Shoot through', 'Something out of focus right in front of the lens.', 1, 2, 'foreground bokeh light leak out of focus lens frame',
+      [['Add <b>Shoot through</b> over a photo or video; set what it is, its colours and where the clear spot is.', '#stage', has('through'), cmd('Shoot through')]],
+      { demo: () => { S.bg = '#2b2b2b'; write('in the middle of it', cx(), cy(), { size: u(90), font: 'Fraunces', weight: 600, fill: '#faf9f5' }); newLayer('through'); } }),
+    G('film', 'fx', 'Film', 'Grain, halation, weave and fade.', 1, 2, 'film grain halation weave analog vintage 35mm texture',
+      [['Under Effects, raise <b>Film</b> and set its grain, halo, weave and fade. On an adjustment layer it covers the frame.', sec('Effects'), null, designTab]]),
+    G('rgb', 'fx', 'RGB split', 'The colour channels pulled apart.', 1, 2, 'rgb split chromatic aberration glitch',
+      [['Under Effects, raise <b>RGB split</b>. Key it on a beat for a hit.', sec('Effects'), null, designTab]]),
+    G('gradient-morph', 'fx', 'Gradients that move', 'Linear or radial, up to five colours, morphing between.', 2, 2, 'gradient morph animated background mesh colour',
+      [['In <b>Style</b>, set the fill to a gradient; add Via colours; key the angle.', sec('Style'), null, designTab],
+       ['Apply <b>Gradient morph</b> from Emphasis for a living background.', chip('Gradient morph'), null, usePreset('Gradient morph', 'any')]]),
+
+    // ----- sound and music -----
+    G('audio-in', 'audio', 'Add music and sound', 'Each file on its own track, mixed into every export.', 1, 1, 'audio music sound track import mp3 wav',
+      [['Import an audio file or drop it in: it gets its own track under the timeline.', '#assetUpload', null, cmd('Import media')],
+       ['Drag clips in time or onto another track; trim their edges; ' + k('mod', 'K') + ' splits.', '#tl']]),
+    G('audio-fades', 'audio', 'Fade music in and out', 'Drag the dots at a clip\'s corners.', 1, 1, 'fade in fade out audio volume',
+      [['Drag the dot at a clip\'s top corner inwards to fade it. Double-click the dot to remove the fade.', '#tl']]),
+    G('duck', 'audio', 'Duck the music under voices', 'Music dips while someone talks, and comes back after.', 1, 2, 'ducking sidechain voice over music level automatic mix',
+      [['Set the music track to <b>Duck</b> (in its track header).', '#tl'],
+       ['It dips under the clips\' own sound while it is loud.', '#tl']],
+      { hl: true }),
+    G('beats', 'audio', 'Find the beats', 'Riptide listens for the kicks and marks every beat.', 1, 1, 'beat detection bpm tempo rhythm sync music',
+      [['With music on the timeline, click the bars button: <b>Find the beats</b>.', '#beats'],
+       ['A marker lands on each beat, and the tempo is set, so things snap to the music.', '#tl']],
+      { hl: true }),
+    G('beat-hits', 'audio', 'A hit on every beat', 'Zoom punch, shake, glitch, strobe and more, in one go.', 1, 2, 'beat sync cut to the beat music video punch shake strobe',
+      [['After Find the beats, the same menu puts a hit on every beat: Zoom punch, Shake, Glitch, Blur hit, Strobe, Slam, Spin hit or a Flash.', '#beats']]),
+    G('follow', 'audio', 'Follow the music', 'Any number follows the kick, snare, hats, bass or vocals.', 2, 2, 'audio reactive music visualizer sync react kick bass',
+      [['Select a layer and pick a <b>Music</b> preset: Pulse to the kick, Shake on the snare, Glow with the vocals.', chip('Pulse to the kick'), null, usePreset('Pulse to the kick', 'any')],
+       ['Or link any number from its Design panel, by how much and how fast it eases back.', '#props']]),
+    G('stems', 'audio', 'Stems', 'Drums, bass and vocals each driving their own layers.', 2, 3, 'stems tracks drums bass vocals separate multitrack',
+      [['Import each stem as its own track.', '#assetUpload'],
+       ['When you link a layer to the music, pick which track it listens to.', '#props']]),
+
+    // ----- 3D and worlds -----
+    G('world', 'three', 'A 3D world in one click', 'A whole place to film: sky, sun, ground, fog and a lens.', 1, 1, '3d world environment scene landscape sky render',
+      [['Click the cube in the toolbar and pick a scene under <b>World</b>.', '#add3d', has('world'), () => addWorld('golden')],
+       ['The world shows inside its own box: move or resize it like any layer.', '#stage'],
+       ['Its Design panel holds the sky, the ground, the weather and the lens.', '#props']],
+      { hl: true, demo: () => { world('golden'); } }),
+    G('studio', 'three', 'A product studio', 'Seamless backdrop, soft light, glossy product.', 2, 2, 'product render studio packshot commercial ecommerce 3d showcase',
+      [['Cube button, World, <b>Studio</b>.', '#add3d', has('world'), () => addWorld('studio')],
+       ['Add a 3D shape or import your model; it stands in the world.', '#add3d'],
+       ['Give it <b>Turntable</b> from Animate, and set the lens\'s depth of field.', chip('Turntable'), null, usePreset('Turntable', 'shape3d')]],
+      { hl: true, demo: () => { world('studio'); const s = shape3d('torus', { fill: '#ff5a36', material: 'glossy', w: u(380), h: u(380), d: u(380) }); preset(s, 'Turntable', 0); } }),
+    G('shapes3d', 'three', '3D shapes and 3D text', 'Cubes, spheres, cylinders, cones, tori and extruded type.', 1, 1, '3d shapes cube sphere text extrude primitives',
+      [['Cube button, pick a shape (or 3D text).', '#add3d', has('shape3d'), () => add3d('cube')],
+       ['Rotate X and Y turn it; Material is Matte, Glossy or Metal.', sec('3D')]],
+      { demo: () => { S.bg = '#e3dacc'; const a = shape3d('text', { text: 'Riptide', fill: '#d97757', material: 'glossy' }); preset(a, 'Swing in', .2); preset(a, 'Turntable', 1.4); } }),
+    G('layer3d', 'three', 'Make any layer 3D', 'Tilt flat layers in space.', 1, 2, '3d layer perspective rotate x y depth tilt',
+      [['Select any layer and turn on <b>3D layer</b>: it gets Rotate X, Rotate Y and Depth.', sec('3D'), () => !!cur()?.p.three, () => { const L = one('any'); L.p.three = true; designTab(); }],
+       ['The 3D presets (Flip, Swing in, Fly in…) work on it.', chip('Flip'), null, usePreset('Flip', 'any')]],
+      { demo: () => { S.bg = '#121110'; [0, 1, 2].forEach(i => { const r = add('rect', { x: cx() + (i - 1) * u(260), y: cy(), w: u(220), h: u(320), radius: u(16), fill: ['#d97757', '#faf9f5', '#2f6bff'][i], three: true }, 'Card ' + (i + 1)); preset(r, 'Flip', .3 + i * .2); }); } }),
+    G('model', 'three', 'Import a 3D model', 'Bring in .glb, .gltf, .fbx or .obj.', 1, 1, 'import model glb gltf fbx obj mesh asset',
+      [['Drop the model in, or Cube button, Import a model.', '#add3d', has('model'), cmd('Import a 3D model')],
+       ['A model with no skeleton can be given one, so it can be posed.', '#props']]),
+    G('camera', 'three', 'A camera', 'Orbit, tilt, dolly, zoom and roll around your 3D layers.', 2, 2, 'camera orbit dolly zoom tilt pan 3d move',
+      [['Cube button, <b>Camera</b>.', '#add3d', has('camera'), cmd('Camera')],
+       ['Key Orbit, Tilt and Dolly, or apply Push in, Pull back, Crane up or Orbit around.', chip('Push in'), null, usePreset('Push in', 'camera')]]),
+    G('turntable', 'three', 'Turntable', 'The classic product spin.', 1, 1, 'turntable spin rotate 360 product',
+      [['Select a 3D shape or model and apply <b>Turntable</b> from the 3D presets.', chip('Turntable'), null, usePreset('Turntable', 'shape3d')]]),
+    G('lens', 'three', 'Lens and depth of field', 'Focal length, focus and the soft background.', 2, 2, 'lens focal length depth of field bokeh focus aperture',
+      [['Select the world and open its <b>Lens</b> section: focal length, focus, depth of field, bloom and grain.', '#props'],
+       ['Key Focus to pull from one thing to another.', '#props']]),
+    G('pathtrace', 'three', 'Path traced renders', 'Real light: soft shadows, reflections, glass that bends.', 1, 3, 'path tracing ray tracing photoreal render quality global illumination',
+      [['Set the world\'s <b>Render</b> to Path traced. Exports give each frame all its Samples.', '#props']]),
+    G('scene-editor', 'three', 'The scene editor', 'Place, turn and scale props with gizmos; fly round the set.', 3, 2, 'scene editor outliner gizmo viewport props layout',
+      [['Select a world and click <b>Edit scene</b>.', '#props'],
+       ['The outliner lists the props; drag gizmos to move, turn or scale.', '#props'],
+       ['Ghost view (' + k('V') + ') flies through: WASD to move, Q and E down and up.', '#stage']],
+      { hl: true }),
+    G('sketch', 'three', 'Sketch and push/pull', 'Draw a shape on a face and pull it into a solid.', 3, 3, 'sketch extrude push pull cad modelling revolve',
+      [['In the scene editor, sketch a Rectangle, Circle or Polygon on the ground or on a face.', '#stage'],
+       ['Pull its orange arrow to extrude it. Pull into the prop to cut a hole. Revolve turns a sketch round its edge.', '#stage']]),
+    G('mesh', 'three', 'Modelling and sculpting', 'Edit points and faces, extrude, bevel, subdivide, sculpt.', 4, 3, 'modelling mesh edit extrude bevel subdivide sculpt boolean',
+      [['Make a prop an editable mesh; ' + k('Tab') + ' enters Edit mesh.', '#stage'],
+       [k('E') + ' extrude, ' + k('I') + ' inset, ' + k('Ctrl', 'B') + ' bevel, ' + k('Ctrl', 'R') + ' loop cut. Subdivide rounds it off.', '#stage'],
+       ['Sculpt shapes it with brushes: Draw, Smooth, Grab, Inflate, Flatten.', '#stage']]),
+    G('shots', 'three', 'Cut between cameras', 'Several cameras in a world, cut like an edit.', 2, 2, 'multicam cameras shots cut angles coverage',
+      [['In the scene editor, + Add, Camera, as many as you like.', '#stage'],
+       ['Move the playhead and choose <b>Cut to it here</b> on a camera; the World inspector lists the cuts.', '#props']]),
+    G('weather', 'three', 'Rain, fog and light', 'Weather and light that make a place feel real.', 2, 2, 'rain fog haze godrays light shafts lens flare weather atmosphere',
+      [['In the world\'s Design panel: Rain, Wet ground, Fog, Haze, Light shafts and Lens flare.', '#props'],
+       ['+ Add, Effect places smoke, fire, steam, sparks or an explosion.', '#stage']]),
+    G('rooms', 'three', 'Interiors', 'A living room to start from and parts to build your own.', 1, 2, 'interior room architecture furniture archviz',
+      [['Cube button, World, <b>Living room</b>.', '#add3d', has('world'), () => addWorld('livingroom')]],
+      { demo: () => { world('livingroom'); } }),
+    G('city', 'three', 'City at night', 'Neon, wet streets and lit windows.', 1, 2, 'city street neon night urban cyberpunk buildings',
+      [['Cube button, World, <b>Neon night</b>.', '#add3d', has('world'), () => addWorld('neon')]],
+      { demo: () => { world('neon'); } }),
+    G('glb-out', 'three', 'Export a 3D model', 'Save a shape or model as .glb.', 1, 2, 'export glb 3d model download',
+      [['Right-click a 3D shape or model and choose <b>Export as 3D model</b>.', '#stage']]),
+
+    // ----- characters and people -----
+    G('figure', 'people', 'A figure to pose', 'Drag hands and feet; the limbs follow.', 2, 1, 'figure character pose rig puppet stick figure person',
+      [['Click the person in the toolbar.', tool('figure'), has('figure'), () => newLayer('figure')],
+       ['Drag its hands, feet, elbows, knees, head and chest on the canvas. Every joint keyframes.', '#stage'],
+       ['Apply Walk, Run, Jump, Wave hello or Dance from Animate.', chip('Wave hello'), null, usePreset('Wave hello', 'figure')]],
+      { hl: true, demo: () => { S.bg = '#f3eee4'; newLayer('figure'); const f = cur().id; preset(f, 'Wave hello', .2); } }),
+    G('ragdoll', 'people', 'Ragdoll', 'A figure that falls like a body.', 1, 2, 'ragdoll fall physics character body',
+      [['Set a figure to <b>Falls</b>: it drops with every limb jointed.', '#props']],
+      { demo: () => { S.bg = '#e3dacc'; add('rect', { x: cx(), y: H() - u(60), w: W(), h: u(40), fill: '#141413', phys: 'fixed' }, 'Floor'); newLayer('figure'); const f = cur(); set(f.id, { y: H() * .3, phys: 'falls' }); } }),
+    G('character', 'people', 'Cartoon characters', 'Stylized characters with big eyes, acting in a 3D world.', 2, 2, 'cartoon character animated stylized toon kid hero',
+      [['Start from <b>Cartoon short</b> (cube button, World), or in a world\'s scene editor, + Add, Character.', '#add3d', has('world'), () => addWorld('cartoon')],
+       ['Pick a build, hair, clothes and colours. Its <b>Acts</b> set what it does from moment to moment.', '#props']],
+      { hl: true, demo: () => { world('cartoon'); } }),
+    G('people3d', 'people', 'People and crowds', 'Real-looking people who walk, run, dance or sit.', 2, 2, 'people crowd person human extras walk',
+      [['In the scene editor, + Add, Person or Crowd.', '#stage'],
+       ['Key a person\'s place and they walk it, their steps keeping pace.', '#stage']]),
+    G('filmlook', 'people', 'Film looks for 3D', 'Animated feature, cel shaded or painted.', 1, 2, 'cel shading toon shader painted animated look stylized render',
+      [['In the world\'s Lens section, set <b>Look</b>: Animated feature, Cel shaded or Painted.', '#props']]),
+    G('follow-cam', 'people', 'A camera that follows', 'Keep a character framed as they move.', 1, 2, 'follow camera track tracking shot',
+      [['Select a camera in the scene editor and set it to <b>Follow</b> a prop or character.', '#props']]),
+    G('first-person', 'people', 'First person', 'Film through someone\'s own eyes.', 1, 3, 'first person pov point of view hands',
+      [['In the world\'s Lens section, turn on <b>First person</b>: arms, hands and the sway of a walk.', '#props']]),
+    G('blockfig', 'people', 'Block figures', 'A person made of six boxes, in any skin.', 1, 2, 'block figure voxel blocky skin',
+      [['+ Add, Block figure; give it a 64 × 64 skin from Media, or let it paint its own.', '#stage']]),
+
+    // ----- design and images -----
+    G('image-mode', 'design', 'Image mode', 'Edit a single picture: no timeline, full resolution.', 1, 1, 'photo editing image mode still picture edit',
+      [['Click <b>Image</b> at the top.', '#mode', () => document.body.classList.contains('mode-image'), () => setMode('image')],
+       ['Import a picture into an empty canvas and it opens at full size.', '#assetUpload'],
+       ['Export saves a PNG, JPEG or WebP.', '#export']]),
+    G('canvas', 'design', 'Canvas size', 'Social, video and web sizes in one menu.', 1, 1, 'canvas size resolution aspect ratio artboard frame dimensions 1080 4k vertical',
+      [['In <b>Composition</b>, open Preset and pick a size.', '#asize'],
+       ['<b>Scale content</b> fits what is there into the new frame; Keep size re-centres it. Rotate swaps width and height.', '#aresize']],
+      { hl: true }),
+    G('align', 'design', 'Align and distribute', 'Line things up perfectly.', 1, 1, 'align centre center distribute spacing layout',
+      [['Select a layer: the Align bar in Design lines it up with the canvas. With several, they align to each other.', '#props', null, designTab],
+       [k('Alt', 'C') + ' centres on the canvas. Distribute spaces three or more evenly.', '#props']]),
+    G('gradient', 'design', 'Gradient backgrounds', 'Rich colour behind everything.', 1, 1, 'gradient background linear radial colour',
+      [['Add a rectangle the size of the canvas and send it to the back.', tool('rect'), null, () => { newLayer('rect'); const L = cur();
+         Object.assign(L.p, { x: cx(), y: cy(), w: W(), h: H(), radius: 0 }); S.layers.splice(S.layers.indexOf(L), 1); S.layers.unshift(L); refresh(); }],
+       ['In Style, set its fill to a linear or radial gradient through up to five colours.', sec('Style'), null, () => { const L = one('rect');
+         Object.assign(L.p, { grad: 'linear', fill: '#ff5a36', fill2: '#2f6bff', gradAngle: 135 }); designTab(); }]],
+      { demo: () => { const g = add('rect', { x: cx(), y: cy(), w: W(), h: H(), fill: '#ff5a36', grad: 'linear', fill2: '#2f6bff', gradAngle: 135 }, 'Gradient');
+        keys(g, 'gradAngle', [[0, 135, 'sineInOut'], [5, 225]]); write('Warm to cool', cx(), cy(), { size: u(130), font: 'Syne', weight: 700, fill: '#faf9f5' }); } }),
+    G('colour-vars', 'design', 'Colour constants', 'Name your brand colours and change them everywhere at once.', 2, 2, 'brand colours palette variables swatches design system tokens',
+      [['In <b>Composition</b>, Colours, add a named colour like accent.', '#avars'],
+       ['Link any fill or stroke to it. Change the constant and every linked colour follows.', '#avars']]),
+    G('safe', 'design', 'Safe areas', 'Keep titles away from the edges.', 1, 1, 'safe area title safe action safe margins guides',
+      [['Click the safe-areas button over the viewer (' + k("'") + ').', '#guides', null, cmd('Safe areas')]]),
+    G('thumbnail', 'design', 'A thumbnail', 'Big words, a strong colour, one picture.', 3, 1, 'thumbnail youtube cover poster bold design',
+      [['Switch to Image mode and set the canvas to 1280 × 720.', '#mode'],
+       ['Big type: three words at most, a heavy font, a stroke or shadow so it reads small.', tool('text')],
+       ['One bright colour against one dark. Export PNG.', '#export']],
+      { demo: () => { S.bg = '#121110'; add('rect', { x: W() * .78, y: cy(), w: W() * .5, h: H(), fill: '#ff5a36' }, 'Block');
+        write('I MADE', W() * .3, cy() - u(120), { size: u(150), font: 'Anton', weight: 400, fill: '#faf9f5' });
+        write('THIS', W() * .3, cy() + u(60), { size: u(220), font: 'Anton', weight: 400, fill: '#d7ff3a' });
+        ink('draw', { doodle: 'arrow', box: [W() * .62, cy() + u(40), u(220), u(160)], color: 'Chalk', width: 14 }); } }),
+    G('social', 'design', 'A social post that moves', 'Square or portrait, one message, a loop.', 3, 1, 'instagram social post square portrait reel story ad',
+      [['Pick a social size from Preset.', '#asize'],
+       ['Background, one line of type, one shape that moves. Give the shape a Loop preset.', '#props'],
+       ['Export with a social preset.', '#export']],
+      { demo: () => { S.bg = '#c9c2f0'; const b = add('blob', { x: cx(), y: cy(), w: u(620), h: u(600), fill: '#d97757', wobble: 34, points: 9 }, 'Blob'); keys(b, 'morph', [[0, 0, 'linear'], [5, 30]]);
+        const t = write('new drop', cx(), cy(), { size: u(150), font: 'Unbounded', weight: 700, fill: '#faf9f5' }); preset(t, 'Pop in', .2); preset(t, 'Float', 0); } }),
+    G('shapes', 'design', 'Every shape', 'Rectangles, ellipses, polygons, stars, arcs and waves.', 1, 1, 'shapes polygon star arc wave pie donut',
+      [['The toolbar adds each in the middle of the canvas; right-click the canvas to add one where you clicked.', '.tools'],
+       ['Points, Sweep and Radius shape them further in Style.', sec('Style'), null, () => { one('star'); designTab(); }]]),
+
+    // ----- export -----
+    G('export', 'export', 'Export a video', 'MP4, WebM, MOV, GIF or a PNG sequence.', 1, 1, 'export render output mp4 save video download',
+      [['Click <b>Export…</b> (' + k('mod', 'E') + ').', '#export', modal, () => document.querySelector('#export').click()],
+       ['Pick a preset (YouTube, Shorts, Reels, square…) or set format, frame rate and size yourself.', '#export'],
+       ['Video export needs ffmpeg on the computer running Riptide; stills and PNG sequences do not.', '#export']],
+      { hl: true }),
+    G('export-youtube', 'export', 'For YouTube', '1080p or 4K, the right settings in one pick.', 1, 1, 'youtube upload 1080p 4k h264 settings',
+      [['In Export, pick <b>YouTube 1080p</b> or <b>YouTube 4K</b>.', '#export', modal, () => document.querySelector('#export').click()]]),
+    G('export-vertical', 'export', 'For Shorts, Reels and TikTok', '9:16, whatever shape your canvas is.', 1, 1, 'vertical 9:16 shorts reels tiktok story portrait',
+      [['In Export, pick the 9:16 preset. It frames to 9:16 even from a wide canvas: filled (cropped to the middle) or fitted with bars.', '#export', modal, () => document.querySelector('#export').click()],
+       ['Or make a real vertical edit: select a clip, Design, <b>Make a vertical short with this</b>.', '#props']]),
+    G('export-gif', 'export', 'A GIF', 'For chats, docs and the web.', 1, 1, 'gif animated loop web small',
+      [['In Export, pick GIF (or the small web version for an MP4 that plays like a GIF).', '#export', modal, () => document.querySelector('#export').click()]]),
+    G('export-alpha', 'export', 'Transparent video', 'ProRes 4444 or WebM with a clear background.', 1, 2, 'transparent alpha channel prores 4444 overlay webm',
+      [['In Export, pick the transparent ProRes 4444 or WebM preset.', '#export', modal, () => document.querySelector('#export').click()]]),
+    G('export-image', 'export', 'Stills', 'PNG, JPEG or WebP of the frame.', 1, 1, 'png jpeg webp still image screenshot frame export',
+      [['Run <b>Save current frame as PNG</b> from the palette, or Export a still.', '#export', null, cmd('Save current frame as PNG')]]),
+    G('export-range', 'export', 'Export part of the timeline', 'Render between two markers.', 1, 2, 'range in out markers part section',
+      [['Put markers at the start and end, then choose Between markers in Export.', '#addMarker']]),
+
+    // ----- agents -----
+    G('mcp', 'agents', 'Connect an agent', 'Let an agent build and animate with you, live.', 2, 2, 'agent mcp ai assistant automation connect',
+      [['Run the server and open the editor. The <b>Live</b> badge turns green when the window is linked.', '#live'],
+       ['Point your agent\'s MCP client at <code>http://127.0.0.1:5173/mcp</code>.', '#live'],
+       ['Its changes show as they happen and can be undone like yours.', '#undo']],
+      { hl: true }),
+    G('agent-see', 'agents', 'Agents that check their work', 'Frames and contact sheets so an agent sees the motion.', 1, 3, 'agent see frame contact sheet verify',
+      [['Agents call see_frame for one moment and see_frames for a contact sheet over time, so they can look before they say it is done.', '#live']]),
+    G('footage', 'agents', 'Free footage', 'Real clips that are free to use, with their credits.', 1, 2, 'stock footage free clips public domain b-roll',
+      [['Ask an agent to find footage: it searches clips free for any use and adds one with its credit kept.', '#live']]),
+
+    // ----- shortcuts and speed -----
+    G('keys', 'speed', 'Every shortcut on one sheet', 'Press ? to see them all.', 1, 1, 'shortcuts keyboard hotkeys cheat sheet keys',
+      [['Press ' + k('?') + ' to open the shortcut sheet.', '#stage', modal, cmd('Keyboard shortcuts')]]),
+    G('scrub', 'speed', 'Scrub numbers', 'Drag a label to change its number.', 1, 1, 'scrub drag number input slider',
+      [['Drag any property\'s label left or right to change it. Type to set it exactly, arrow keys to step.', sec('Transform'), null, designTab]]),
+    G('focus', 'speed', 'Focus mode', 'Hide the panels and just watch.', 1, 1, 'focus fullscreen preview distraction free',
+      [['Run Focus mode from the palette, or ' + k('Shift', 'F') + ' for a fullscreen preview.', '#fullscreen', null, cmd('Focus mode')]]),
+    G('nudge', 'speed', 'Precise positioning', 'Arrows, Shift and typed numbers.', 1, 1, 'nudge precise position pixel',
+      [['Arrow keys move 1 px, with ' + k('Shift') + ' 10 px. Type X and Y in Transform for exact places.', sec('Transform'), null, designTab]]),
+    G('playhead', 'speed', 'Move through time fast', 'Jumps, steps and keys.', 1, 1, 'playhead jump navigate time frames keys',
+      [[k('Home') + ' and ' + k('End') + ' jump to the ends; ' + k(',') + ' and ' + k('.') + ' step a frame.', '#transport'],
+       ['Jump keyframe to keyframe and marker to marker from the palette.', '#transport']]),
+  ];
+
+  // a path: guides in order, towards one finished thing
+  const PATHS = [
+    { id: 'first', t: 'Your first animation', d: 'From a blank canvas to a finished, exported clip.', g: ['tour', 'add-shape', 'keyframes', 'easing', 'presets', 'export'] },
+    { id: 'intro', t: 'A YouTube intro', d: 'A title that lands on the music.', g: ['title', 'kinetic', 'presets', 'audio-in', 'beats', 'transitions', 'export-youtube'] },
+    { id: 'talking', t: 'Edit a talking-head video', d: 'Cut the pauses, tidy the sound, add a name strap.', g: ['video-in', 'pauses', 'trim', 'lower-third', 'audio-in', 'duck', 'export-youtube'] },
+    { id: 'grade', t: 'Grade your footage', d: 'From flat to finished, the order colourists use.', g: ['scopes', 'exposure', 'balance', 'curves', 'skin', 'luts', 'looks', 'adjust-layer', 'vignette'] },
+    { id: 'product', t: 'A 3D product reveal', d: 'Studio, product, a turn and a camera move.', g: ['studio', 'model', 'turntable', 'camera', 'lens', 'pathtrace', 'export'] },
+    { id: 'inkline', t: 'An Inkline explainer', d: 'Hand-drawn ideas that draw themselves on.', g: ['ink-tour', 'ink-setting', 'ink-doodle', 'ink-mark', 'ink-network', 'ink-write', 'ink-erase', 'ink-grow'] },
+    { id: 'social', t: 'A social post that moves', d: 'Square or vertical, made to stop the scroll.', g: ['canvas', 'gradient', 'title', 'presets', 'social', 'export-vertical'] },
+    { id: 'cartoon', t: 'A cartoon short', d: 'Characters acting in a world, cut between cameras.', g: ['character', 'scene-editor', 'shots', 'filmlook', 'follow-cam', 'export'] },
+    { id: 'music', t: 'A music video on the beat', d: 'Everything moving with the song.', g: ['audio-in', 'beats', 'beat-hits', 'follow', 'stems', 'export'] },
+    { id: 'design', t: 'Design a thumbnail or poster', d: 'A still that reads at a glance.', g: ['image-mode', 'canvas', 'align', 'gradient', 'colour-vars', 'thumbnail', 'export-image'] },
+    { id: 'world', t: 'Build a 3D world', d: 'A place, props, light and weather, filmed.', g: ['world', 'scene-editor', 'sketch', 'mesh', 'weather', 'lens', 'shots'] },
+  ];
+
+  // short, proven ways to work faster, shown on the library's front page
+  const TIPS = [
+    [mod + ' P', 'Search every command by name instead of hunting for it.'],
+    ['Middle-drag', 'Drag out a copy of a layer, a bar or a key, leaving the original.'],
+    ['Playhead first', 'Move the playhead, then change the value: that is a keyframe.'],
+    ['Remove pauses', 'Take the silences out of talking footage before anything else.'],
+    ['Ease out', 'Entrances that start fast and settle look confident.'],
+    ['Scopes', 'Grade by the waveform, not by your screen\'s brightness.'],
+    ['D', 'The ink pad: draw, mark, write and doodle, all drawn on for you.'],
+    ['Shift S', 'Scopes. Alt C centres. G opens the graph editor.'],
+  ];
+
+  return { GUIDES, PATHS, TIPS, CATS };
+})();

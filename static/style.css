@@ -684,26 +684,46 @@ html.mac-app .sced header{padding-left:84px}html.mac-app.mac-full .sced header{p
 .mv-row{display:flex;align-items:center;gap:6px;padding:2px 0;font-size:12px}
 .mv-row span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--dim,#aaa)}
 
-/* Draw: the pen's bar over the stage, and the stroke as it is drawn */
+/* Draw: the ink pad. Tools on a rail to the left, the pen's settings under the canvas; the canvas steps aside for both */
 body.drawing #c{cursor:crosshair}
+body.drawing .checker{inset:36px 24px calc(var(--padb, 92px) + 24px) 104px}
 #drawpreview{position:absolute;pointer-events:none;z-index:4}
-#drawpreview[hidden]{display:none}
-#drawbar{position:absolute;left:50%;bottom:14px;transform:translateX(-50%);z-index:5;display:flex;align-items:center;gap:10px;
-  padding:6px 8px;background:var(--panel-2);border:1px solid var(--line-2);border-radius:8px;box-shadow:0 8px 28px #0008;white-space:nowrap}
-#drawbar[hidden]{display:none}
+#drawpreview[hidden],#padrail[hidden],#drawbar[hidden]{display:none}
+#padrail{position:absolute;left:12px;top:36px;bottom:12px;z-index:5;display:flex;flex-direction:column;gap:4px;width:72px;padding:6px;
+  background:var(--panel-2);border:1px solid var(--line-2);border-radius:10px;box-shadow:0 8px 28px #0008;overflow-y:auto;scrollbar-width:none}
+#padrail button{flex:none;display:flex;flex-direction:column;align-items:center;gap:3px;padding:6px 2px 5px;border-radius:7px;
+  color:var(--dim);font-size:10.5px;line-height:1.1}
+#padrail button .ico{width:18px;height:18px}
+#padrail button:hover{background:#ffffff0d;color:var(--text)}
+#padrail button.on{background:var(--accent-soft);color:#fff;box-shadow:inset 0 0 0 1px var(--accent)}
+#padrail .grow{flex:1;min-height:10px}
+#padrail .done{background:var(--accent);color:#fff}
+#padrail .done:hover{background:var(--accent);filter:brightness(1.12)}
+#drawbar{position:absolute;left:96px;right:12px;bottom:12px;z-index:5;display:flex;flex-direction:column;align-items:center;gap:8px;
+  padding:8px 12px;background:var(--panel-2);border:1px solid var(--line-2);border-radius:10px;box-shadow:0 8px 28px #0008}
+#drawbar .padrow{display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:8px 12px;max-width:100%}
+#drawbar .seg{flex:none}
 #drawbar .seg button{flex:none;padding:0 10px}
-#drawbar .sw{display:flex;align-items:center;gap:4px}
-#drawbar .sw button{width:16px;height:16px;border-radius:50%;border:1px solid #ffffff2a}
-#drawbar .sw button.on{outline:2px solid var(--accent);outline-offset:1px}
-#drawbar .pick{position:relative;width:16px;height:16px;border-radius:50%;overflow:hidden;cursor:pointer;
+#drawbar .sw{display:flex;align-items:center;gap:6px}
+#drawbar .sw button{width:18px;height:18px;border-radius:50%;border:1px solid #ffffff2a}
+#drawbar .sw button.on{outline:2px solid var(--accent);outline-offset:2px}
+#drawbar .pick{position:relative;width:18px;height:18px;border-radius:50%;overflow:hidden;cursor:pointer;
   background:conic-gradient(#ff5a36,#d7ff3a,#3affc8,#2f6bff,#c93aff,#ff5a36)}
 #drawbar .pick input{position:absolute;inset:-6px;opacity:0;cursor:pointer}
-#drawbar .num{display:flex;align-items:center;gap:6px;color:var(--dim)}
+#drawbar .num{display:flex;align-items:center;gap:6px;color:var(--dim);font-size:11.5px}
 #drawbar .num input{width:84px;accent-color:var(--accent)}
 #drawbar .num b{width:20px;font-weight:500;color:var(--text);font-variant-numeric:tabular-nums}
-#drawbar .tog{height:24px;padding:0 9px;border-radius:var(--r);background:var(--field);color:var(--dim)}
+#drawbar .tog{height:24px;padding:0 9px;border-radius:var(--r);background:var(--field);color:var(--dim);font-size:11.5px}
 #drawbar .tog.on{background:var(--accent-soft);color:#fff;box-shadow:inset 0 0 0 1px var(--accent)}
-@media (max-width:900px){#drawbar{flex-wrap:wrap;white-space:normal;max-width:calc(100% - 24px);justify-content:center}}
+#drawbar .tb.small:disabled{opacity:.4;cursor:default}
+#drawbar .sep{width:1px;height:18px;background:var(--line-2)}
+#drawbar .hint{color:var(--dim);font-size:11.5px}
+#drawbar .doodles{display:grid;grid-template-columns:repeat(13,30px);gap:4px}
+#drawbar .doodles button{width:30px;height:30px;display:grid;place-items:center;border-radius:6px;background:var(--field);color:#d8d4cc}
+#drawbar .doodles button:hover{background:var(--field-h);color:#fff}
+#drawbar .doodles button.on{background:var(--accent-soft);color:#fff;box-shadow:inset 0 0 0 1px var(--accent)}
+#drawbar .doodles svg{width:22px;height:22px}
+@media (max-width:900px){#drawbar .doodles{grid-template-columns:repeat(9,30px)}}
 
 /* scopes: a small dark panel in the stage's corner */
 #scopes{position:absolute;right:12px;bottom:12px;z-index:5;background:#0b0b0c;border:1px solid var(--line-2);border-radius:8px;

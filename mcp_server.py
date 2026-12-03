@@ -272,7 +272,9 @@ to the part both share, then type the rest of the new one (reveal 0-1 types, 1-2
     "lumainv" shapes the layer by the one directly above it, which is then not drawn. A colour grade: temp and tint
     (-100 to 100), expo (stops), levels lvBlack, gamma, lvWhite, outBlack, outWhite (0 to 255), curves
     {"rgb" | "r" | "g" | "b": [[x, y], ...] from 0 to 1}, vig (vignette, 0 to 100) with vigSize (%), and lut (the name
-    of a .cube LUT loaded in the editor) with lutMix (%). Images and videos key out a green screen with chroma true,
+    of a .cube LUT loaded in the editor) with lutMix (%). Keep one colour: keep (% the rest is greyed, 0 off) keeps
+    the colours near keepHue (degrees: 0 red, 120 green, 240 blue) within keepRange degrees, fading over keepSoft,
+    e.g. a red tie in a grey world. Images and videos key out a green screen with chroma true,
     keyColor (the screen's colour), keyTol and keySoft (0 to 100) and spill (%). An "adjust" layer draws nothing
     itself: its blur, adjustments, grade, vignette and mask apply to everything under it, within its box (w and h;
     it starts the size of the canvas). All the numbers animate."""
@@ -300,7 +302,7 @@ async def export_scene(path: str, layer: str | None = None, at_time: float | str
 
 
 @mcp.tool()
-async def add_world(scene: Literal["wave", "bigsun", "afterglow", "goldfield", "alpine", "rig", "studio", "desert", "night", "mountain", "neon", "golden", "oculus", "blocks", "blockisle", "blockgrave", "blocklava", "blockdungeon", "orbits", "livingroom", "mist", "cavern", "wintersun", "firesky", "drowned", "aboveclouds", "cartoon", ""] = "", name: str | None = None,
+async def add_world(scene: Literal["wave", "bigsun", "afterglow", "goldfield", "alpine", "rig", "studio", "desert", "night", "mountain", "neon", "golden", "oculus", "blocks", "blockisle", "blockgrave", "blocklava", "blockdungeon", "orbits", "livingroom", "mist", "cavern", "wintersun", "firesky", "drowned", "aboveclouds", "cartoon", "sketch", ""] = "", name: str | None = None,
                     props: dict | None = None) -> dict:
     """Add a 3D world at the bottom of the layers: a whole place to film, with a sky, a sun that casts shadows,
     the ground, the air, props, and a lens. 3D shapes and models above it stand inside it, lit and shadowed by
@@ -323,7 +325,10 @@ async def add_world(scene: Literal["wave", "bigsun", "afterglow", "goldfield", "
     sofas, an oak and steel coffee table, TV unit, bookcase, framed prints, a rug, the sun through a sheer curtain;
     build your own rooms from the parts room, sofa, table, tvunit, tv, lamp, bookcase, print, rug, pillow, plant and book),
     "cartoon" (a ten second cartoon in a park: a family, a big jump, six shots cut together, in the animated feature
-    look; set the project to 10 s; see "Animated films" below); "" is an empty
+    look; set the project to 10 s; see "Animated films" below), "sketch" (an eleven second deadpan comedy sketch for a
+    tall 9:16 frame: two low-poly characters in a concrete room with pipes and a fan in the wall, a boss in a suit and
+    red tie and a worker in a tee, cut between a two shot and close-ups, outlined, grainy, everything grey but the tie;
+    set the project to 11 s and 1080 x 1920, then make_captions from "world"); "" is an empty
     world. `props` then changes any of its settings (all the numbers and colours animate, with update_layer or
     set_keyframes like any layer's):
 
@@ -451,10 +456,13 @@ async def add_world(scene: Literal["wave", "bigsun", "afterglow", "goldfield", "
     side) | "rain" (over the patch; turn the world's rain up to see it fall), "flow" (%, keyable to start and stop it),
     "carve" (%). Delete the part to take it away. The "desert" scene has one pouring from its monolith.
     Animated films: a "toon" is a stylized cartoon character: "build" "kid" | "tiny" | "adult" | "strong" | "round" |
-    "tall", "height" (m), "hairStyle" "short" | "spiky" | "swoop" | "bob" | "bun" | "ponytail" | "curly" | "bald", colours
-    "skin", "hair", "eyes", "top", "bottom", "shoes", "outfit" "casual" | "suit" (a hero suit; "accent" colours its gloves
-    and boots), "sleeves" "long" | "short" | "none", "legs" "trousers" | "shorts" | "skirt", and "squash" (% of squash and
-    stretch, 100 by default). "acts": [{"t": seconds, "do": "idle" | "walk" | "run" | "sneak" | "jump" | "wave" | "talk" |
+    "tall", "height" (m), "style" "round" (smooth, big eyes, the default) | "mannequin" (low poly: flat facets, a tall
+    pill head, big white eyes, pupils and brows drawn on its face, no mouth unless "mouth" says so, bald unless given a
+    hairStyle), "mouth" "full" | "line" | "none", "hairStyle" "short" | "spiky" | "swoop" | "bob" | "bun" | "ponytail" |
+    "curly" | "bald", colours "skin", "hair", "eyes", "top", "bottom", "shoes", "outfit" "casual" | "tee" (T-shirt and
+    trousers) | "office" (a suit with a "shirt" collar and cuffs and a striped tie, "tie" and "tie2" its two colours) |
+    "suit" (a hero suit; "accent" colours its gloves and boots), "sleeves" "long" | "short" | "none", "legs" "trousers" |
+    "shorts" | "skirt", and "squash" (% of squash and stretch, 100 by default). "acts": [{"t": seconds, "do": "idle" | "walk" | "run" | "sneak" | "jump" | "wave" | "talk" |
     "cheer" | "think" | "shrug" | "point" | "take" (a surprised take) | "dance" | "proud" | "look", "mood": its face while
     it does it, "height": m, for a jump}] is what it does and when: each eases into the next, and a jump, shrug or take
     goes back to standing when it is done. "mood" (or "moods": [{"t", "mood"}] to change it) is its face: "neutral" |
@@ -466,12 +474,16 @@ async def add_world(scene: Literal["wave", "bigsun", "afterglow", "goldfield", "
     "Neck", "Head", "LeftArm", "LeftForeArm", "LeftHand", "LeftUpLeg", "LeftLeg", "LeftFoot" and the Right ones).
     Stage people so the camera sees their faces when they look at each other: the one looked at nearer the camera.
     A "scenery" is cartoon scenery to go with them: "kind" "lawn" (a lawn "size" [across] wide rolling into hills at its
-    edge; use ground "none") | "tree" | "bush" | "rock" | "bench" | "fence" ("size" [length]) | "lamp" | "flowers",
-    "color", "color2" (the trunk, the iron, the stalks) and "seed" (another shape).
+    edge; use ground "none") | "tree" | "bush" | "rock" | "bench" | "fence" ("size" [length]) | "lamp" | "flowers" |
+    "concrete" (a bare cast-concrete room open to the camera, "size" [width, wall height, depth], seams and tie holes) |
+    "pipes" (three pipes along a wall, "size" [length], color2 the odd one) | "fan" (a big fan set in a wall, "speed" in
+    turns a minute) | "bulb" (a bare bulb on a cord, placed at the ceiling, "size" [1, cord length]; add a light under
+    it), "color", "color2" (the trunk, the iron, the stalks) and "seed" (another shape).
     The world's "style" draws it as an animated film is drawn: "natural" (as it is) | "feature" (soft light that never
     leaves the shade black, a rim of light round the characters from behind, "rim" % for its strength, richer colour,
     warm in the light and cool in the shade) | "toon" (cel shaded: a few flat bands of light, ink lines round every
-    shape and along its creases, "ink" % for their weight) | "painted" (flat brush strokes on paper, a faint line).
+    shape and along its creases, "ink" % for their weight) | "painted" (flat brush strokes on paper, a faint line) |
+    "outline" (lit as it is, low-poly facets kept, with ink lines round every shape: the low-poly sketch look).
     Cameras and cuts: a "camera" prop films the world when it is cut to: "lens" (mm), "lookAt" (a prop's id: it stays
     turned to it), "aim" ("face" | "body" | "feet" on a character, or metres up; a character's face by default),
     "focusOn" (a prop's id), "dof", "shake" (hand-held, 0 to 100), and "follow" (a prop's id: it rides along "offset"
@@ -641,6 +653,41 @@ async def group_layers(layers: list[str], frame: bool = False, layout: Literal["
 async def ungroup_layers(layer: str) -> dict:
     """Ungroup a group or frame (or the group a layer is in), leaving each layer where it shows now."""
     return await acall("ungroup_layers", {"id": layer})
+
+
+@mcp.tool()
+async def make_captions(text: str = "", start: float | None = None, end: float | None = None, rate: float | None = None,
+                        lines: list[dict] | None = None, source: Literal["text", "world"] = "text",
+                        style: Literal["pop", "punch", "clean"] = "pop", words: int | None = None,
+                        place: Literal["top", "middle", "low", "bottom"] | float = "low", size: float | None = None,
+                        font: str | None = None, color: str | None = None, outline: str | None = None,
+                        accent: str | None = None, upper: bool | None = None) -> dict:
+    """Burned-in captions that pop up in time with what is said, a word or a few at a time: each one a text layer
+    with its own in and out, all in one group called Captions (made again, it replaces the ones before).
+    The words come from `text` (said from `start`, the playhead if left out, at `rate` words a second, about 2.8, or
+    spread evenly to `end`), from `lines` [{"t": seconds, "text", "end"?: seconds, "rate"?}], or with source "world"
+    from what every character in the 3D worlds says, each word landing as its mouth says it. A word in *stars* is
+    drawn in the accent colour (yellow by default). style "pop" is one word at a time, white with a thick black
+    outline, upper case; "punch" two or three words; "clean" a short line with a soft shadow. `words` sets how many
+    at most to a caption, `place` where they sit (or a y in pixels), `size` their size in pixels."""
+    a: dict = {"style": style}
+    if source == "world":
+        a["from"] = "world"
+    elif lines:
+        a["lines"] = lines
+    else:
+        a["text"] = text
+    for k, v in (("start", start), ("end", end), ("rate", rate), ("words", words), ("place", place), ("size", size),
+                 ("font", font), ("color", color), ("outline", outline), ("accent", accent), ("upper", upper)):
+        if v is not None:
+            a[k] = v
+    return await acall("make_captions", a)
+
+
+@mcp.tool()
+async def remove_captions() -> dict:
+    """Take away the captions made with make_captions (the whole Captions group)."""
+    return await acall("remove_captions", {})
 
 
 @mcp.tool()

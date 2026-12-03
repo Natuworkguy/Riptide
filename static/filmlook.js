@@ -6,11 +6,12 @@
 //     colour a little richer, warm in the light and cool in the shade.
 //   Cel shaded: every surface lit in a few flat bands, with ink lines round each shape and along its creases.
 //   Painted: flat strokes of colour, as if painted with a brush, a faint line round the shapes, on paper.
-// "Ink lines %" sets how heavy the lines are (cel shaded and painted), "Rim light %" how strong the light from
-// behind is (animated feature).
+//   Outlined: lit as it is, with ink lines round each shape: the look of a low-poly 3D sketch.
+// "Ink lines %" sets how heavy the lines are (cel shaded, painted and outlined), "Rim light %" how strong the light
+// from behind is (animated feature).
 const FilmLook = (() => {
   const T = window.RiptideThree, clamp = (v, a, b) => Math.max(a, Math.min(b, v));
-  const MODES = { natural: 0, feature: 1, toon: 2, painted: 3 };
+  const MODES = { natural: 0, feature: 1, toon: 2, painted: 3, outline: 4 };
   const modeOf = o => MODES[o?.style] || 0;
 
   // ----- the pass: lines from the shapes' depth and facing, a grade, brush strokes -----
@@ -51,7 +52,8 @@ const FilmLook = (() => {
       }
       void main() {
         vec4 base = texture2D(tDiffuse, vUv); vec3 c = base.rgb;
-        if (uMode > 2.5) c = brush();
+        bool painted = abs(uMode - 3.) < .5;
+        if (painted) c = brush();
         float l = dot(c, vec3(.2126, .7152, .0722));
         c = max(vec3(0.), mix(vec3(l), c, uSat));
         if (uMode > .5 && uMode < 1.5) {
@@ -59,8 +61,8 @@ const FilmLook = (() => {
           float k = smoothstep(.02, .6, l);
           c *= mix(vec3(.94, .98, 1.08), vec3(1.05, 1., .94), k);
         }
-        if (uMode > 1.5) { float e = lines() * uInk; c = mix(c, uInkCol * (uMode > 2.5 ? 2. : 1.), clamp(e, 0., 1.)); }
-        if (uMode > 2.5) { float g = hash(floor(vUv / uPx / 2.)) - .5; c *= 1. + g * .06; }
+        if (uMode > 1.5) { float e = lines() * uInk; c = mix(c, uInkCol * (painted ? 2. : 1.), clamp(e, 0., 1.)); }
+        if (painted) { float g = hash(floor(vUv / uPx / 2.)) - .5; c *= 1. + g * .06; }
         gl_FragColor = vec4(c, base.a); }`,
   };
   function pass(W, H) {
@@ -92,7 +94,7 @@ const FilmLook = (() => {
     const mode = modeOf(o); p.enabled = mode > 0; if (!p.enabled) return;
     const u = p.uniforms, ink = clamp((o.ink ?? 100) / 100, 0, 3);
     u.uMode.value = mode; u.uPx.value.set(1 / W, 1 / H); u.uSeed.value = 0; u.uStep.value = clamp(Math.min(W, H) / 1080, .5, 2);
-    u.uSat.value = mode === 1 ? 1.16 : mode === 2 ? 1.22 : 1.12;
+    u.uSat.value = mode === 1 ? 1.16 : mode === 2 ? 1.22 : mode === 4 ? 1 : 1.12;
     u.uInk.value = mode === 3 ? ink * .55 : ink; u.uWidth.value = Math.max(1, Math.min(W, H) / 540) * (.6 + .4 * Math.min(ink, 2));
     if (mode >= 2 && ink > 0) { const tg = drawFacing(renderer, B.scene, cam, W, H); u.tNormal.value = tg.texture; u.tDepth.value = tg.depthTexture; u.uNear.value = cam.near; u.uFar.value = cam.far; }
     else u.uInk.value = 0;
@@ -105,7 +107,7 @@ const FilmLook = (() => {
   const plain = m => m && m.isMeshStandardMaterial && (m.userData?.toon || m.onBeforeCompile === T.Material.prototype.onBeforeCompile) && !m.userData?.noToon;
   function toonOf(m) {
     let x = toonMats.get(m); if (x) return x;
-    x = new T.MeshToonMaterial({ color: m.color.clone(), map: m.map, gradientMap: bands, emissive: m.emissive?.clone(), emissiveMap: m.emissiveMap, emissiveIntensity: m.emissiveIntensity,
+    x = new T.MeshToonMaterial({ color: m.color.clone(), map: m.map, gradientMap: bands, flatShading: !!m.flatShading, emissive: m.emissive?.clone(), emissiveMap: m.emissiveMap, emissiveIntensity: m.emissiveIntensity,
       alphaMap: m.alphaMap, transparent: m.transparent, opacity: m.opacity, side: m.side, vertexColors: m.vertexColors, alphaTest: m.alphaTest, depthWrite: m.depthWrite, normalMap: m.normalMap });
     // the glossy bits keep a spark of shine: an eye's glint is drawn on its own
     toonMats.set(m, x); return x;

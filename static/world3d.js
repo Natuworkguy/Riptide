@@ -11,7 +11,7 @@ const World = (() => {
   const R = () => R3D._;
   const LETTERBOXES = [['none', 'None'], ['2.39', '2.39 : 1 (scope)'], ['2', '2 : 1'], ['1.85', '1.85 : 1']];
   // how the world is drawn, for animated films (filmlook.js)
-  const LOOKS = [['natural', 'Natural'], ['feature', 'Animated feature: soft light, rim light, rich colour'], ['toon', 'Cel shaded: flat shades, ink lines'], ['painted', 'Painted: brush strokes on paper']];
+  const LOOKS = [['natural', 'Natural'], ['feature', 'Animated feature: soft light, rim light, rich colour'], ['toon', 'Cel shaded: flat shades, ink lines'], ['painted', 'Painted: brush strokes on paper'], ['outline', 'Outlined: lit as it is, ink lines round the shapes']];
   const RENDERS = [['preview', 'Preview: fast'], ['path', 'Path traced: real light'], ['native', 'Photoreal: rendered natively']];
   const SKIES = [['sunset', 'Golden hour'], ['day', 'Clear day'], ['dusk', 'Dusk'], ['haze', 'Hazy'], ['overcast', 'Overcast'],
     ['night', 'Night'], ['city', 'City night (no stars, cloud lit by the streets)'], ['studio', 'Studio'],

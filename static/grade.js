@@ -42,8 +42,11 @@ const Grade = (() => {
   const GRADE = ['temp', 'tint', 'expo', 'lvBlack', 'gamma', 'lvWhite', 'outBlack', 'outWhite'];
   const NEUTRAL = { temp: 0, tint: 0, expo: 0, lvBlack: 0, gamma: 1, lvWhite: 255, outBlack: 0, outWhite: 255 };
   const curvesOn = c => !!c && ['rgb', 'r', 'g', 'b'].some(k => !isIdentity(c[k]));
+  // keeping one colour (below): how much, which hue, how wide either side of it, how soft its edge
+  const KEEP = ['keep', 'keepHue', 'keepRange', 'keepSoft'];
+  const KEEP_NEUTRAL = { keep: 0, keepHue: 0, keepRange: 20, keepSoft: 15 };
   // whether the grade changes anything: a layer left neutral is drawn straight, with no pixel work
-  const graded = (o, curves) => GRADE.some(k => Math.abs((+o[k] || 0) - NEUTRAL[k]) > 1e-4 && o[k] != null) || curvesOn(curves);
+  const graded = (o, curves) => GRADE.some(k => Math.abs((+o[k] || 0) - NEUTRAL[k]) > 1e-4 && o[k] != null) || curvesOn(curves) || +o.keep > 0;
   // The grade, as one table per channel: white balance and exposure, then levels, then the channel's own curve,
   // then the RGB curve. Built once per change, so grading a frame is three lookups a pixel.
   const tableCache = new Map();
@@ -68,6 +71,38 @@ const Grade = (() => {
     });
     if (tableCache.size > 64) tableCache.clear();
     tableCache.set(key, out); return out;
+  }
+
+  // ---------- keeping one colour ----------
+  // Everything but one colour goes grey: the red of a tie, a sign or a door in a world gone to concrete. Keep (%) is
+  // how far the rest is taken to grey, Keep hue the colour kept (degrees round the colour wheel: 0 red, 30 orange,
+  // 60 yellow, 120 green, 200 sky blue, 240 blue, 300 magenta), Hue range how far either side of it still counts, and
+  // Edge soft how gently it fades out past that. Pale pixels have little colour to keep (skin, a cream wall), so
+  // they go grey with the rest however close their hue is.
+  const keepTables = new Map();
+  function keepTable(hue, range, soft) {
+    const key = `${hue}|${range}|${soft}`; let T = keepTables.get(key); if (T) return T;
+    T = new Float32Array(361);
+    for (let h = 0; h <= 360; h++) { let d = Math.abs(h - hue) % 360; if (d > 180) d = 360 - d; T[h] = 1 - clamp((d - range) / soft, 0, 1); }
+    if (keepTables.size > 32) keepTables.clear(); keepTables.set(key, T); return T;
+  }
+  function keepOne(d, o) {
+    const amt = clamp(+o.keep || 0, 0, 100) / 100; if (!amt) return;
+    const hue = Math.round((((+o.keepHue || 0) % 360) + 360) % 360), range = clamp(+(o.keepRange ?? 20), 0, 180), soft = Math.max(1, clamp(+(o.keepSoft ?? 15), 0, 180));
+    const T = keepTable(hue, range, soft);
+    for (let i = 0; i < d.length; i += 4) {
+      if (!d[i + 3]) continue;
+      const r = d[i], g = d[i + 1], b = d[i + 2], mx = r > g ? (r > b ? r : b) : (g > b ? g : b), mn = r < g ? (r < b ? r : b) : (g < b ? g : b), ch = mx - mn;
+      const l = .2126 * r + .7152 * g + .0722 * b;
+      let k = 0;
+      if (ch > 8) {
+        let h = mx === r ? (g - b) / ch : mx === g ? 2 + (b - r) / ch : 4 + (r - g) / ch; h *= 60; if (h < 0) h += 360;
+        const sat = ch / mx, f = clamp((sat - .3) / .25, 0, 1);
+        k = T[h | 0] * f * f * (3 - 2 * f);
+      }
+      const keep = 1 - amt * (1 - k);
+      d[i] = l + (r - l) * keep; d[i + 1] = l + (g - l) * keep; d[i + 2] = l + (b - l) * keep;
+    }
   }
 
   // ---------- 3D LUTs ----------
@@ -115,10 +150,11 @@ const Grade = (() => {
   // Everything, in order, over one layer's pixels: key, grade, LUT.
   function apply(d, o, curves, lut) {
     if (o.chroma) key(d, o);
-    if (graded(o, curves)) {
+    if (GRADE.some(k => Math.abs((+o[k] || 0) - NEUTRAL[k]) > 1e-4 && o[k] != null) || curvesOn(curves)) {
       const [R, G, B] = tables(o, curves);
       for (let i = 0; i < d.length; i += 4) { if (!d[i + 3]) continue; d[i] = R[d[i]]; d[i + 1] = G[d[i + 1]]; d[i + 2] = B[d[i + 2]]; }
     }
+    if (+o.keep > 0) keepOne(d, o);
     const mix = clamp((o.lutMix ?? 100) / 100, 0, 1);
     if (lut && mix > 0) {
       const N = lut.size, L = lutArray(lut), s = (N - 1) / 255, N2 = N * N;
@@ -140,5 +176,5 @@ const Grade = (() => {
     }
   }
 
-  return { GRADE, NEUTRAL, IDENTITY, graded, curvesOn, isIdentity, curveTable, sample, parseCube, apply, key, tables };
+  return { GRADE, NEUTRAL, KEEP, KEEP_NEUTRAL, keepOne, IDENTITY, graded, curvesOn, isIdentity, curveTable, sample, parseCube, apply, key, tables };
 })();

@@ -75,7 +75,7 @@ function curveSVG(name, w = 34, h = 22, fn = null) {
 const ANIM = ['x', 'y', 'w', 'h', 'rotation', 'scale', 'sx', 'sy', 'opacity', 'radius', 'fill', 'fill2', 'mid1', 'mid2', 'mid3', 'gradAngle', 'gradMorph', 'stroke', 'strokeWidth',
   'blur', 'shadow', 'rgb', 'size', 'reveal', 'erase', 'sweep', 'spacing', 'bright', 'contrast', 'sat', 'hue', 'gray', 'sepia', 'invert',
   'boil', 'vapor', 'echo', 'echoGap', 'echoFade', 'echoScale', 'zblur', 'film', 'filmGrain', 'filmHalo', 'filmWeave', 'filmFade', 'smear', 'smearAt', 'flute', 'fluteBend', 'fluteStreak', 'fluteLines', 'fluteShine', 'fluteChroma', 'fluteShift', 'cutEdge', 'cutGrow', 'count', 'lineLen', 'thick', 'hole', 'rush', 'cover', 'holeX', 'holeY', 'soft', 'drift', 'glints', 'morph', 'wobble', 'rotX', 'rotY', 'z', 'd', 'lightAngle', 'orbit', 'tilt', 'dolly', 'zoom', ...Figure.JOINTS, 'side', 'limb', 'caps', 'lineh', 'speed', 'vol',
-  'mx', 'my', 'mw', 'mh', 'mround', 'feather', 'keyTol', 'keySoft', 'spill', ...Grade.GRADE, 'vig', 'vigSize', 'lutMix'];
+  'mx', 'my', 'mw', 'mh', 'mround', 'feather', 'keyTol', 'keySoft', 'spill', ...Grade.GRADE, ...Grade.KEEP, 'vig', 'vigSize', 'lutMix'];
 const ADJUST = ['bright', 'contrast', 'sat', 'hue', 'gray', 'sepia', 'invert'];
 // a video clip's own time and sound: its speed (keyframed, a ramp), playing backwards, and its volume and fades
 const CLIP = ['speed', 'reverse', 'vol', 'mute', 'afadeIn', 'afadeOut'];
@@ -83,7 +83,7 @@ const CLIP = ['speed', 'reverse', 'vol', 'mute', 'afadeIn', 'afadeOut'];
 // edges), or the layer above it used as its matte; a colour grade; a vignette; a 3D LUT
 const MASK = ['mask', 'matte', 'mx', 'my', 'mw', 'mh', 'mround', 'feather', 'minv'];
 const LOOKP = ['vig', 'vigSize', 'lut', 'lutMix'];
-const FINISH = [...MASK, 'mpts', ...Grade.GRADE, 'curves', ...LOOKP];
+const FINISH = [...MASK, 'mpts', ...Grade.GRADE, 'curves', ...Grade.KEEP, ...LOOKP];
 // keying out a green screen: pictures and video only
 const KEYP = ['chroma', 'keyColor', 'keyTol', 'keySoft', 'spill'];
 // Echo: copies of the layer from a moment before, fading, each a little bigger if Echo grow is on: the trail a fast
@@ -149,7 +149,7 @@ const GROUPS = [['Transform', ['x', 'y', 'w', 'h', 'd', 'rotation', 'scale', 'sx
   ['Drawing', ['pathd', 'vb', 'ink', 'pfill']], ['Style', ['fill', 'grad', 'mid1', 'mid2', 'mid3', 'fill2', 'gradAngle', 'gradMorph', 'stroke', 'strokeWidth', 'radius', 'points', 'wobble', 'morph', 'seed', 'sweep', 'opacity']],
   ['Text', ['text', 'font', 'weight', 'size', 'lineh', 'italic', 'align', 'tcase', 'spacing', 'wordGap', 'reveal', 'retype']], ['Changing words', ['words', 'wordTimes', 'wordStart', 'wordEvery', 'wordMove', 'wordFill']], ['Pose', ['side', 'limb', 'caps', ...Figure.JOINTS]], ['Physics', PHYS],
   ['Clip', CLIP], ['Vertical short', FILLP], ['Speed lines', ['count', 'lineLen', 'thick', 'hole', 'rush']], ['Shoot through', ['thing', 'cover', 'holeX', 'holeY', 'soft', 'drift', 'glints']], ['Effects', ['blur', 'zblur', 'shadow', 'rgb', 'boil', 'vapor']], ['Echo', ECHO], ['16 mm film', FILM], ['Pixel smear', SMEAR], ['Fluted glass', FLUTE], ['Cut out', CUTP], ['Adjust', ADJUST], ['Green screen', KEYP], ['Mask', MASK],
-  ['Grade', Grade.GRADE], ['Curves', ['curves']], ['Vignette and LUT', LOOKP]];
+  ['Grade', Grade.GRADE], ['Curves', ['curves']], ['Keep one colour', Grade.KEEP], ['Vignette and LUT', LOOKP]];
 GROUPS.splice(1, 0, ...World.GROUPS);
 const LABEL = { w: 'Width', h: 'Height', x: 'X', y: 'Y', rotation: 'Rotate', scale: 'Scale', sx: 'Stretch X', sy: 'Stretch Y',
   opacity: 'Opacity', radius: 'Corners', fill: 'Fill', grad: 'Gradient', fill2: 'Fill 2', mid1: 'Via', mid2: 'Via 2', mid3: 'Via 3', gradAngle: 'Angle°', gradMorph: 'To radial %', stroke: 'Stroke', strokeWidth: 'Stroke W', blur: 'Blur', shadow: 'Shadow', rgb: 'RGB split',
@@ -165,7 +165,7 @@ const LABEL = { w: 'Width', h: 'Height', x: 'X', y: 'Y', rotation: 'Rotate', sca
   fillBehind: 'Blurred fill', fillBlur: 'Fill blur', fillDim: 'Fill brightness %', cutout: 'Cut out person', cutEdge: 'Edge soft', cutGrow: 'Grow', count: 'Lines', lineLen: 'Length %', thick: 'Thickness', hole: 'Clear middle %', rush: 'Rush %', thing: 'In front', cover: 'Covers %', holeX: 'Clear spot x %', holeY: 'Clear spot y %', soft: 'Out of focus %', drift: 'Drift', glints: 'Glints',
   minv: 'Invert', chroma: 'Key out', keyColor: 'Key colour', keyTol: 'Tolerance', keySoft: 'Softness', spill: 'Spill %',
   temp: 'Warmth', tint: 'Tint', expo: 'Exposure', lvBlack: 'In black', gamma: 'Gamma', lvWhite: 'In white', outBlack: 'Out black',
-  outWhite: 'Out white', vig: 'Vignette', vigSize: 'Size %', lut: 'LUT', lutMix: 'LUT mix %',
+  outWhite: 'Out white', keep: 'Grey the rest %', keepHue: 'Keep hue°', keepRange: 'Hue range°', keepSoft: 'Edge soft°', vig: 'Vignette', vigSize: 'Size %', lut: 'LUT', lutMix: 'LUT mix %',
   speed: 'Speed %', reverse: 'Reverse', vol: 'Volume %', mute: 'Mute', afadeIn: 'Fade in s', afadeOut: 'Fade out s',
   bright: 'Brightness', contrast: 'Contrast', sat: 'Saturation', hue: 'Hue°', gray: 'Grayscale', sepia: 'Sepia', invert: 'Invert',
   three: '3D layer', shape: 'Shape', rotX: 'Rotate X', rotY: 'Rotate Y', z: 'Depth', d: 'Thickness', material: 'Material', lightAngle: 'Light°',
@@ -184,7 +184,7 @@ const DEFAULTS = { film: 0, filmGrain: 60, filmHalo: 50, filmWeave: 1.5, filmFad
   size: 120, text: 'Hello', weight: 800, spacing: 0, reveal: 1, erase: 0, retype: '', font: 'Inter', italic: false, align: 'center', tcase: 'none', lineh: 110,
   speed: 100, reverse: false, vol: 100, mute: false, afadeIn: 0, afadeOut: 0,
   mask: 'none', matte: 'none', mx: 0, my: 0, mw: 0, mh: 0, mround: 0, feather: 0, minv: false,
-  chroma: false, keyColor: '#00b140', keyTol: 30, keySoft: 15, spill: 50, ...Grade.NEUTRAL, vig: 0, vigSize: 60, lut: '', lutMix: 100, sweep: 270, points: 5, w: 300, h: 300,
+  chroma: false, keyColor: '#00b140', keyTol: 30, keySoft: 15, spill: 50, ...Grade.NEUTRAL, ...Grade.KEEP_NEUTRAL, vig: 0, vigSize: 60, lut: '', lutMix: 100, sweep: 270, points: 5, w: 300, h: 300,
   bright: 100, contrast: 100, sat: 100, hue: 0, gray: 0, sepia: 0, invert: 0, grad: 'none', gradAngle: 90, gradMorph: 0, mid1: '', mid2: '', mid3: '',
   three: false, rotX: 0, rotY: 0, z: 0, d: 300, shape: 'cube', material: 'glossy', lightAngle: -45, orbit: 0, tilt: 0, dolly: 0, zoom: 1,
   phys: 'none', bounce: 40, friction: 30, mass: 1, vx: 0, vy: 0, spin: 0, physAt: 0, side: 0, limb: 100, caps: 100,
@@ -553,7 +553,8 @@ const lineH = o => o.size * (o.lineh ?? 110) / 100;
 // A layer can come in and go out with a transition: L.tin and L.tout, each { kind, dur, dir }. It plays over the
 // first (or last) `dur` seconds of the layer, so two clips that overlap by that much cross from one to the other.
 const TRANSITIONS = [['fade', 'Crossfade'], ['dipblack', 'Dip to black'], ['dipwhite', 'Dip to white'], ['wipe', 'Wipe'],
-  ['slide', 'Slide'], ['push', 'Push'], ['zoom', 'Zoom'], ['blur', 'Blur'], ['glitch', 'Glitch'], ['spin', 'Spin']];
+  ['slide', 'Slide'], ['push', 'Push'], ['zoom', 'Zoom'], ['blur', 'Blur'], ['glitch', 'Glitch'], ['spin', 'Spin'],
+  ['pop', 'Pop']];
 const DIRS = [['left', 'From the left'], ['right', 'From the right'], ['up', 'From above'], ['down', 'From below']];
 const TR_DIRECTED = new Set(['wipe', 'slide', 'push']);
 // where a layer is in its transitions at t: { kind, dir, p } with p from 0 (not there) to 1 (all there), or null
@@ -575,6 +576,12 @@ function shapeTransition(o, tr, L, t) {
     case 'zoom': o.scale *= tr.out ? 1 + q * .6 : .4 + .6 * p; o.opacity *= p; break;
     case 'blur': o.blur += q * 40; o.opacity *= Math.min(1, p * 1.6); break;
     case 'spin': o.rotation += q * (tr.out ? 180 : -180); o.scale *= .3 + .7 * p; o.opacity *= p; break;
+    case 'pop': {
+      // a caption's pop: in, it grows past full size and settles back, out, it shrinks away quickly
+      const r = tr.p, b = r - 1;
+      o.scale *= tr.out ? .5 + .5 * p : Math.max(.01, 1 + 2.70158 * b * b * b + 1.70158 * b * b);
+      o.opacity *= Math.min(1, r * 3); break;
+    }
     case 'glitch': {
       // jumps, a split and a flicker, settling as it comes in
       const n = Math.sin(t * 91.7) * 43758.5453, r = n - Math.floor(n);
@@ -1070,7 +1077,7 @@ const maskOn = L => L.p.mask === 'rect' || L.p.mask === 'ellipse' || (L.p.mask =
 function finishes(L) {
   const p = L.p;
   return L.type === 'adjust' || maskOn(L) || (p.matte || 'none') !== 'none' || p.chroma || +p.zblur > 0 || !!L.keys.zblur?.length || +p.smear > 0 || !!L.keys.smear?.length || +p.flute > 0 || !!L.keys.flute?.length || !!(p.lut && S.luts?.[p.lut])
-    || Grade.graded(p, p.curves) || +p.vig > 0 || keyedAny(L, [...Grade.GRADE, 'vig']);
+    || Grade.graded(p, p.curves) || +p.vig > 0 || keyedAny(L, [...Grade.GRADE, 'keep', 'vig']);
 }
 // scratch sheets the size of the canvas being drawn, reused frame to frame
 const SHEETS = [];
@@ -1903,6 +1910,7 @@ function renderProps() {
         if (KEYP.includes(k) && k !== 'chroma' && !o.chroma) continue;
         if (k === 'lutMix' && !o.lut) continue;
         if (k === 'vigSize' && !(o.vig > 0) && !L.keys.vig?.length) continue;
+        if (Grade.KEEP.includes(k) && k !== 'keep' && !(+o.keep > 0) && !L.keys.keep?.length) continue;
         if (k === 'curves') { h += curvesHTML(L); continue; }
         if (k === 'mpts' || k === 'objects') continue;
         if (['wordTimes', 'wordStart', 'wordEvery', 'wordMove', 'wordFill'].includes(k) && !o.words) continue;
@@ -1952,6 +1960,7 @@ function renderProps() {
       }
       if (g === 'Mask' && (o.mask || 'none') !== 'none') h += `<div class="btnrow wide"><button class="tb small${maskEditing === L.id ? ' on' : ''}" data-cmd="maskedit">${maskEditing === L.id ? 'Done editing' : 'Edit on canvas'}</button>${o.mask === 'pen' ? '<button class="tb small" data-cmd="maskclear">Clear points</button>' : ''}</div>`;
       if (g === 'Green screen' && o.chroma) h += `<div class="btnrow wide"><button class="tb small" data-cmd="keypick" title="Pick the screen's colour from anywhere on screen">Pick the colour from the canvas</button></div>`;
+      if (g === 'Keep one colour') h += `<div class="btnrow wide"><button class="tb small" data-cmd="keephue" title="Pick the colour to keep from anywhere on screen; the rest goes grey">Pick the colour to keep</button></div>`;
       h += '</div></div>';
     }
     if (typeof Reactive !== 'undefined') h += Reactive.panelHTML(L);
@@ -1976,6 +1985,18 @@ async function pickKeyColor(L) {
   L.p.chroma = false; render();
   try { const { sRGBHex } = await new EyeDropper().open(); L.p.chroma = true; setProp(L, 'keyColor', sRGBHex.toLowerCase()); refresh(); status(`Keying out ${sRGBHex}`); }
   catch (_) { L.p.chroma = true; render(); }
+}
+// Keep one colour: the hue of a colour picked off the screen (or given) kept, everything else taken to grey
+const hueOf = hx => { const [r, g, b] = hex(hx).map(v => v / 255), mx = Math.max(r, g, b), mn = Math.min(r, g, b), c = mx - mn; if (!c) return 0;
+  let h = mx === r ? (g - b) / c : mx === g ? 2 + (b - r) / c : 4 + (r - g) / c; return Math.round((h * 60 + 360) % 360); };
+function keepColor(L, color) {
+  if (!(+L.p.keep > 0)) setProp(L, 'keep', 90);
+  setProp(L, 'keepHue', hueOf(color)); refresh(); status(`Keeping ${color} (hue ${L.p.keepHue}°): the rest is grey`);
+}
+async function pickKeepColor(L) {
+  if (!('EyeDropper' in window)) return status('This browser cannot pick colours from the screen: set Keep hue by hand (0 red, 120 green, 240 blue)');
+  const was = L.p.keep; L.p.keep = 0; render();
+  try { const { sRGBHex } = await new EyeDropper().open(); L.p.keep = was; keepColor(L, sRGBHex.toLowerCase()); } catch (_) { L.p.keep = was; render(); }
 }
 const lutPicker = Object.assign(document.createElement('input'), { type: 'file', accept: '.cube' });
 lutPicker.onchange = async () => {
@@ -2144,6 +2165,7 @@ Pn.addEventListener('click', e => {
     if (maskEditing) status(L.p.mask === 'pen' ? 'Click to place points, drag one to move it, Alt-click one to remove it' : 'Drag the mask to move it, its corners to resize it'); }
   else if (t.dataset.cmd === 'maskclear') { L.p.mpts = []; maskEditing = L.id; refresh(); status('Click on the canvas to place the mask\'s points'); }
   else if (t.dataset.cmd === 'keypick') pickKeyColor(L);
+  else if (t.dataset.cmd === 'keephue') pickKeepColor(L);
   else if (t.dataset.cmd === 'curvereset') { if (L.p.curves) L.p.curves[curveCh] = Grade.IDENTITY.map(p => [...p]); refresh(); }
   else if (t.dataset.curvech) { curveCh = t.dataset.curvech; renderProps(); }
   else if (t.dataset.menu === 'mask') UI.menu(t, MASK_KINDS.map(([value, label]) => ({ value, label })), L.p.mask || 'none', v => setMask(L, v));
@@ -4830,6 +4852,8 @@ const LIVE = (() => {
       blend_modes: BLENDS.map(b => b[0] === 'source-over' ? 'normal' : b[0]), looks: Object.keys(LOOKS),
       drawing: { doodles: Object.keys(Draw.DOODLES), marks: Draw.MARKS.map(m => m[0]), settings: Draw.SETTINGS.map(s => s[0]), palette: Draw.INK },
       components: 'make_component turns a group or frame into a component; add_instance copies it, and each instance follows every change to the component except props changed on that instance (its own text or colour). list_components shows them; reset_instance and detach_instance.',
+      transitions: { kinds: TRANSITIONS.map(t => t[0]), note: 'a layer\'s tin and tout: {kind, dur, dir}; dir left, right, up or down for wipe, slide and push' },
+      captions: { styles: Object.fromEntries(Captions.STYLE_LIST), note: 'make_captions from text, timed lines, or what the characters in a 3D world say; *stars* colour a word' },
       frames: { props: FRAMEP, layout: FRAME_CHOICES.layout.map(c => c[0]), alignItems: FRAME_CHOICES.alignItems.map(c => c[0]),
         note: 'group_layers with frame or a layout makes a frame; change it later with update_layer on the group (gap, pad, ffill, fstroke, fradius, clip, hug, layout, alignItems)' },
     }),

@@ -55,6 +55,42 @@ const GUIDEBOOK = (() => {
   const shape3d = (shape, props = {}) => { add3d(shape); const L = cur(); Object.assign(L.p, props); refresh(); return L.id; };
   const world = scene => LIVE.ops.add_world({ scene }).id;
   const ink = (op, a) => LIVE.ops[op](a);
+  // A photo to practise on, painted here: a hazy morning over hills with someone in it, flat the way a camera leaves
+  // it. dust adds spots to heal, dark makes it a noisy night. It fills the canvas as an image layer.
+  async function samplePhoto(o = {}) {
+    const w = S.w, h = S.h, c = document.createElement('canvas'); c.width = w; c.height = h; const g = c.getContext('2d'), U = Math.min(w, h) / 1080;
+    const sky = g.createLinearGradient(0, 0, 0, h * .62); sky.addColorStop(0, o.dark ? '#18223a' : '#7f9fc4'); sky.addColorStop(1, o.dark ? '#3a3550' : '#e9d6bf');
+    g.fillStyle = sky; g.fillRect(0, 0, w, h);
+    const sun = g.createRadialGradient(w * .7, h * .42, 0, w * .7, h * .42, h * .35); sun.addColorStop(0, o.dark ? 'rgba(255,220,160,.5)' : 'rgba(255,240,210,.9)'); sun.addColorStop(1, 'rgba(255,240,210,0)');
+    g.fillStyle = sun; g.fillRect(0, 0, w, h);
+    const ridge = (y0, amp, f, ph, col) => { g.fillStyle = col; g.beginPath(); g.moveTo(0, h); for (let x = 0; x <= w; x += 8 * U) g.lineTo(x, y0 + amp * Math.sin(x / f + ph) + amp * .4 * Math.sin(x / (f * .37) + ph * 2)); g.lineTo(w, h); g.fill(); };
+    ridge(h * .55, 40 * U, 210 * U, 1, o.dark ? '#2b2f45' : '#8b9db4');
+    ridge(h * .63, 34 * U, 160 * U, 2.4, o.dark ? '#1f2b2a' : '#6f8a5a');
+    ridge(h * .74, 22 * U, 260 * U, .3, o.dark ? '#18201a' : '#4f6b38');
+    g.fillStyle = o.dark ? '#141410' : '#6b5a3e'; g.fillRect(0, h * .86, w, h * .14);
+    // someone standing, the sun behind them
+    const px = w * .38, py = h * .86;
+    g.fillStyle = o.dark ? '#2a2420' : '#c79a7a'; g.beginPath(); g.ellipse(px, py - 300 * U, 34 * U, 42 * U, 0, 0, 7); g.fill();
+    g.fillStyle = o.dark ? '#1c2233' : '#2f4c7a'; g.beginPath(); g.roundRect(px - 58 * U, py - 250 * U, 116 * U, 210 * U, 24 * U); g.fill();
+    g.fillStyle = o.dark ? '#121212' : '#2b2b2b'; g.fillRect(px - 44 * U, py - 50 * U, 36 * U, 60 * U); g.fillRect(px + 8 * U, py - 50 * U, 36 * U, 60 * U);
+    // the camera's flat haze, then grain
+    g.fillStyle = o.dark ? 'rgba(40,40,60,.15)' : 'rgba(225,225,230,.28)'; g.fillRect(0, 0, w, h);
+    const im0 = g.getImageData(0, 0, w, h), d = im0.data, amt = o.dark ? 34 : 7;
+    for (let i = 0; i < d.length; i += 4) { const n = (Math.random() - .5) * amt, cn = o.dark ? (Math.random() - .5) * 22 : 0; d[i] += n + cn; d[i + 1] += n; d[i + 2] += n - cn; }
+    g.putImageData(im0, 0, 0);
+    if (o.dust) for (const [x, y, r] of o.dust) { g.fillStyle = 'rgba(30,30,30,.75)'; g.beginPath(); g.arc(x * w, y * h, r * U, 0, 7); g.fill(); }
+    const src = c.toDataURL('image/jpeg', .9), img = new Image(); img.src = src; await img.decode();
+    const id = 'ph' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5);
+    (S.assets ||= {})[id] = { name: o.name || 'Morning.jpg', src, w, h }; img._src = src; IMG[id] = img;
+    addImageLayer(id); const L = cur(); Object.assign(L.p, { x: w / 2, y: h / 2, w, h }); refresh(); return L.id;
+  }
+  const DUST = [[.16, .18, 9], [.31, .1, 6], [.55, .22, 11], [.83, .14, 7], [.9, .33, 8], [.62, .08, 5]];
+  // the picture a step works on: the selected one, else the first, else a sample to practise on
+  const pic = async () => { let L = cur(); if (L?.type !== 'image') L = S.layers.find(l => l.type === 'image');
+    if (!L) { await samplePhoto({ dust: DUST }); L = cur(); } sel = L.id; tab = 'props'; refresh(); return L; };
+  const photoOn = kind => () => PhotoTools.tool?.kind === kind;
+  // a develop value eased in over the demo, so the playback shows before turning into after
+  const easeIn = (id, vals, t0 = .6, t1 = 2.8) => { for (const [prop, v] of Object.entries(vals)) keys(id, prop, [[t0, 0, 'easeInOut'], [t1, v]]); };
 
   const CATS = [
     ['start', 'Getting started', '<path d="M3 8h10M9 4l4 4-4 4"/>'],
@@ -67,6 +103,7 @@ const GUIDEBOOK = (() => {
     ['audio', 'Sound and music', '<path d="M6 12.5V4l7-1.5v8.5"/><circle cx="4.5" cy="12.5" r="1.6"/><circle cx="11.5" cy="11" r="1.6"/>'],
     ['three', '3D and worlds', '<path d="M8 2l5.5 3v6L8 14l-5.5-3V5z"/><path d="M2.5 5L8 8l5.5-3M8 8v6"/>'],
     ['people', 'Characters and people', '<circle cx="8" cy="4" r="2"/><path d="M8 6.5v4M5 8.5h6M6 14l2-3.5 2 3.5"/>'],
+    ['photo', 'Photo editing', '<rect x="2" y="3" width="12" height="10" rx="1.5"/><path d="M2.5 11.5l3.5-3.5 3 3 2-2 2.5 2.5"/><circle cx="10.5" cy="6" r="1"/>'],
     ['design', 'Design and images', '<rect x="2.5" y="2.5" width="11" height="11" rx="1.5"/><path d="M2.5 6.5h11M6.5 6.5v7"/>'],
     ['export', 'Export and share', '<path d="M8 2.5v8M4.5 6L8 2.5 11.5 6M3 10.5v3h10v-3"/>'],
     ['agents', 'Agents', '<rect x="3" y="5" width="10" height="8" rx="2"/><path d="M8 5V2.5M6 9h.01M10 9h.01"/>'],
@@ -628,6 +665,60 @@ const GUIDEBOOK = (() => {
     G('blockfig', 'people', 'Block figures', 'A person made of six boxes, in any skin.', 1, 2, 'block figure voxel blocky skin',
       [['+ Add, Block figure; give it a 64 × 64 skin from Media, or let it paint its own.', '#stage']]),
 
+    // ----- photo editing -----
+    G('photo-crop', 'photo', 'Crop and straighten', 'A level horizon and a tighter frame, at any shape.', 1, 1, 'crop straighten level horizon rotate tilt aspect ratio 4:5 1:1 16:9 square portrait trim frame reframe',
+      [['Select a picture, then press ' + k('Shift', 'C') + ' or <b>Crop and straighten</b> in Crop.', sec('Crop'), photoOn('crop'), async () => PhotoTools.enterCrop(await pic())],
+       ['Pick a shape in the bar under the canvas: 4:5 for a portrait post, 16:9 for video, Free for any.', '#photobar', null],
+       ['Drag a corner to crop in, drag inside to move the crop, and drag outside it to turn the picture level. The fine grid helps you match the horizon.', '#stage'],
+       ['Press ' + k('Enter') + ' or <b>Done</b>. In image mode the canvas becomes the crop; Esc or Cancel leaves it as it was.', '#photobar', () => !PhotoTools.tool && !!cur()?.p.crop]],
+      { hl: true, demo: async () => { const id = await samplePhoto(); LIVE.ops.crop_image({ id, aspect: S.w / S.h, straighten: -3, zoom: 1.25, center: [.42, .62] });
+        Object.assign(lay(id).p, { x: S.w / 2, y: S.h / 2, w: S.w, h: S.h }); refresh(); } }),
+    G('photo-auto', 'photo', 'Fix a flat photo', 'Auto, then a touch of clarity and vibrance.', 1, 1, 'auto tone enhance fix dull flat washed out boring photo one click improve punch pop',
+      [['Select the picture and open <b>Develop</b>. Press <b>Auto</b>: it reads the picture and sets exposure, highlights, shadows, whites and blacks.', sec('Develop'), () => !!cur()?.p.whites, async () => { await pic(); PhotoTools.autoTone(cur()); }],
+       ['Add <b>Clarity</b> (20 to 40) for shape and <b>Vibrance</b> (20 to 30) for colour. Drag a label to scrub its number.', sec('Develop'), () => (cur()?.p.clarity || 0) > 0 && (cur()?.p.vibrance || 0) > 0, () => { const L = cur(); LIVE.ops.develop({ id: L.id, clarity: 30, vibrance: 25 }); }],
+       ['If the far hills look washed out, add a little <b>Dehaze</b>. Reset puts Develop back.', sec('Develop')]],
+      { hl: true, demo: async () => { const id = await samplePhoto(); const a = Photo.autoTone(lay(id)) || {}; easeIn(id, { ...a, clarity: 32, vibrance: 28, dehaze: 18 }); } }),
+    G('photo-light', 'photo', 'Save a bright sky and dark shadows', 'Highlights down, shadows up: both ends back in.', 1, 1, 'highlights shadows recover blown sky backlit dark faces hdr dynamic range balance exposure',
+      [['Select the picture and open <b>Develop</b>.', sec('Develop'), picked('image'), pic],
+       ['Pull <b>Highlights</b> down (to about -50) to bring detail back into the sky.', sec('Develop'), () => (cur()?.p.hl || 0) < 0, () => LIVE.ops.develop({ id: cur().id, hl: -50 })],
+       ['Push <b>Shadows</b> up (to about +40) to open up the dark parts without greying the rest.', sec('Develop'), () => (cur()?.p.sh || 0) > 0, () => LIVE.ops.develop({ id: cur().id, sh: 40 })],
+       ['Then set <b>Whites</b> and <b>Blacks</b> so the brightest part just reaches white and the darkest just reaches black. The scopes show it: ' + k('Shift', 'S') + '.', sec('Develop')]],
+      { demo: async () => { const id = await samplePhoto(); easeIn(id, { hl: -60, sh: 45, whites: 20, blacks: -25 }); } }),
+    G('photo-mixer', 'photo', 'Change one colour', 'A deeper blue sky or greener grass, and nothing else.', 2, 2, 'hsl colour mixer color mixer hue saturation luminance sky blue green grass foliage one colour selective',
+      [['Select the picture and open <b>Colour mixer</b>.', sec('Colour mixer'), picked('image'), pic],
+       ['Pick <b>Saturation</b> or <b>Luminance</b> in the tabs, then change one colour: Blue darker and richer for a sky, Green or Yellow for leaves.', sec('Colour mixer'), () => Object.keys(cur()?.p.hsl || {}).length > 0, () => LIVE.ops.develop({ id: cur().id, mixer: { blue: [0, 30, -25] } })],
+       ['<b>Hue</b> moves a colour round the wheel: Yellow towards orange warms the grass, Aqua towards blue cools the sea.', sec('Colour mixer')]],
+      { demo: async () => { const id = await samplePhoto(); LIVE.ops.develop({ id, mixer: { blue: [-4, 35, -30], aqua: [6, 25, -15], green: [-8, 20, -6], yellow: [-10, 15, 0], orange: [0, 10, 6] } }); easeIn(id, { vibrance: 15 }); } }),
+    G('photo-heal', 'photo', 'Remove spots and dust', 'Click a spot; it is patched from a clean place nearby.', 1, 1, 'heal healing brush spot removal remove dust blemish spot clone stamp retouch clean up sensor spots pimples',
+      [['Select the picture and press ' + k('Shift', 'J') + ' or <b>Heal spots</b> in Healing.', sec('Healing'), photoOn('heal'), async () => PhotoTools.enterHeal(await pic())],
+       ['Set the size a little bigger than the spot (' + k('[') + ' and ' + k(']') + '), then click each spot. Each is patched from a clean place nearby.', '#stage', () => (cur()?.p.heal || []).length > 0],
+       ['Drag the dashed ring to take the patch from somewhere else. <b>Clone</b> copies it exactly, for edges and patterns. Delete takes the picked spot off.', '#photobar'],
+       ['Press Esc or <b>Done</b>.', '#photobar', () => !PhotoTools.tool]],
+      { demo: async () => { const id = await samplePhoto({ dust: DUST }); LIVE.ops.heal_spots({ id, spots: DUST.map(([x, y, r]) => ({ at: [x * S.w, y * S.h], radius: r * 2.4 * Math.min(S.w, S.h) / 1080 })) }); } }),
+    G('photo-brush', 'photo', 'Brighten a face with a brush', 'Paint exactly where a change goes.', 2, 2, 'brush adjustment local adjustment dodge burn paint mask brighten face eyes selective lighten darken',
+      [['Select the picture and press ' + k('Shift', 'B') + ' or <b>+ Brush</b> in Local adjustments.', sec('Local adjustments'), photoOn('local'), async () => { const L = await pic(); if (PhotoTools.addLocal(L, 'brush')) { refresh(); PhotoTools.enterLocal(L, L.p.local.length - 1); } }],
+       ['Paint over the face. Hold Alt to erase; ' + k('O') + ' shows the mask in red so you can see where it goes.', '#stage', () => (cur()?.p.local || []).some(a => a.kind === 'brush' && (a.strokes || []).length)],
+       ['Set what it does in the inspector: Exposure, Shadows, Warmth. Amount turns the whole thing up or down.', sec('Local adjustments')],
+       ['Press Esc or <b>Done</b>. Click its name in the list to paint more later.', '#photobar', () => !PhotoTools.tool]],
+      { demo: async () => { const id = await samplePhoto(), w = S.w, h = S.h, U = Math.min(w, h) / 1080, x = w * .38, y = h * .86 - 300 * U;
+        LIVE.ops.local_adjust({ id, kind: 'brush', expo: .45, sh: 25, temp: 10, strokes: [{ points: [[x - 8 * U, y - 16 * U], [x + 8 * U, y], [x - 4 * U, y + 18 * U]], size: 46 * U, softness: 35 }] }); } }),
+    G('photo-radial', 'photo', 'Spotlight the subject', 'An oval that lifts them and darkens the rest.', 2, 2, 'radial filter radial gradient spotlight vignette focus attention subject oval darken edges',
+      [['Select the picture and press <b>+ Radial</b> in Local adjustments.', sec('Local adjustments'), photoOn('local'), async () => { const L = await pic(); if (PhotoTools.addLocal(L, 'radial')) { refresh(); PhotoTools.enterLocal(L, L.p.local.length - 1); } }],
+       ['Drag on the canvas to draw the oval round the subject; drag its middle to move it and its dots to shape it.', '#stage'],
+       ['Turn on <b>Invert</b> and lower Exposure: now everything but the subject darkens, a vignette that follows them.', sec('Local adjustments'), () => (cur()?.p.local || []).some(a => a.invert)]],
+      { demo: async () => { const id = await samplePhoto(), w = S.w, h = S.h, U = Math.min(w, h) / 1080;
+        LIVE.ops.local_adjust({ id, kind: 'radial', center: [w * .38, h * .7], radius_x: 240 * U, radius_y: 360 * U, expo: -.75, sat: -15, invert: true, feather: 85 }); } }),
+    G('photo-sky', 'photo', 'Darken a sky', 'A gradient from the top down to the horizon.', 1, 2, 'graduated filter linear gradient grad nd filter sky darken sky drama sunset top',
+      [['Select the picture and press <b>+ Linear</b> in Local adjustments.', sec('Local adjustments'), photoOn('local'), async () => { const L = await pic(); if (PhotoTools.addLocal(L, 'linear')) { refresh(); PhotoTools.enterLocal(L, L.p.local.length - 1); } }],
+       ['Drag from the top of the sky down to the horizon: full at the first line, nothing past the second.', '#stage'],
+       ['Lower Exposure, add a little Dehaze or Saturation for colour. Keep the horizon soft by spacing the lines apart.', sec('Local adjustments')]],
+      { demo: async () => { const id = await samplePhoto(); LIVE.ops.local_adjust({ id, kind: 'linear', from: [S.w / 2, 0], to: [S.w / 2, S.h * .55], expo: -.6, dehaze: 25, sat: 15 }); } }),
+    G('photo-noise', 'photo', 'Clean up a noisy night photo', 'Smooth the grain and the colour blotches.', 1, 2, 'noise reduction denoise grain night low light iso high iso clean smooth',
+      [['Select the picture and open <b>Develop</b>.', sec('Develop'), picked('image'), pic],
+       ['Raise <b>Denoise</b> until the blotches of colour go and the grain is calm; flat areas smooth first, edges keep theirs.', sec('Develop'), () => (cur()?.p.denoise || 0) > 0, () => LIVE.ops.develop({ id: cur().id, denoise: 55 })],
+       ['A little <b>Texture</b> brings fine detail back. Lift Shadows only after denoising, or the noise comes up with them.', sec('Develop')]],
+      { demo: async () => { const id = await samplePhoto({ dark: true, name: 'Night.jpg' }); easeIn(id, { denoise: 70, sh: 25, texture: 10 }); } }),
+
     // ----- design and images -----
     G('image-mode', 'design', 'Image mode', 'Edit a single picture: no timeline, full resolution.', 1, 1, 'photo editing image mode still picture edit',
       [['Click <b>Image</b> at the top.', '#mode', () => document.body.classList.contains('mode-image'), () => setMode('image')],
@@ -783,6 +874,7 @@ const GUIDEBOOK = (() => {
     { id: 'comedy', t: 'A 3D comedy sketch', d: 'Low-poly characters, deadpan lines, one colour kept, pop captions.', g: ['sketch3d', 'mannequin', 'shots', 'keep-colour', 'captions-pop', 'export-vertical'] },
     { id: 'cartoon', t: 'A cartoon short', d: 'Characters acting in a world, cut between cameras.', g: ['character', 'scene-editor', 'shots', 'filmlook', 'follow-cam', 'export'] },
     { id: 'music', t: 'A music video on the beat', d: 'Everything moving with the song.', g: ['audio-in', 'beats', 'beat-hits', 'follow', 'stems', 'export'] },
+    { id: 'photo', t: 'Edit a photo', d: 'From a flat picture to a finished one, in the order photographers use.', g: ['image-mode', 'photo-crop', 'photo-auto', 'photo-light', 'photo-heal', 'photo-mixer', 'photo-sky', 'photo-brush', 'export-image'] },
     { id: 'design', t: 'Design a thumbnail or poster', d: 'A still that reads at a glance.', g: ['image-mode', 'canvas', 'align', 'gradient', 'colour-vars', 'thumbnail', 'export-image'] },
     { id: 'ui', t: 'Design a card or a screen', d: 'Frames, auto layout, components and the pen, out as SVG.', g: ['canvas', 'frames', 'auto-layout', 'components', 'pen', 'edit-points', 'colour-vars', 'svg-export'] },
     { id: 'world', t: 'Build a 3D world', d: 'A place, props, light and weather, filmed.', g: ['world', 'scene-editor', 'sketch', 'mesh', 'weather', 'lens', 'shots'] },

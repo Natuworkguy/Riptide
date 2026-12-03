@@ -644,6 +644,47 @@ async def ungroup_layers(layer: str) -> dict:
 
 
 @mcp.tool()
+async def make_component(layers: list[str], name: str | None = None) -> dict:
+    """Make a reusable component: give one group or frame (or a few loose layers, which are grouped first).
+    Its instances follow every change made to it, except what is changed on an instance itself."""
+    a = {"layers": layers}
+    if name:
+        a["name"] = name
+    return await acall("make_component", a)
+
+
+@mcp.tool()
+async def add_instance(component: str, x: float | None = None, y: float | None = None, name: str | None = None,
+                       overrides: dict | None = None) -> dict:
+    """Add an instance of a component (id or name), centred at x, y (beside the component if left out).
+    overrides changes this instance only, by the component's layer name or id, e.g. {"Title": {"text": "Pro"},
+    "Button": {"fill": "#6a9bcc"}}; those props then stay its own when the component changes."""
+    a = {"component": component}
+    for k, v in (("x", x), ("y", y), ("name", name), ("overrides", overrides)):
+        if v is not None:
+            a[k] = v
+    return await acall("add_instance", a)
+
+
+@mcp.tool()
+async def list_components() -> dict:
+    """The project's components, their layers and their instances, with what each instance changed for itself."""
+    return await acall("list_components", {})
+
+
+@mcp.tool()
+async def reset_instance(layer: str) -> dict:
+    """Match an instance (or one layer in it) to its component again, dropping its own changes."""
+    return await acall("reset_instance", {"id": layer})
+
+
+@mcp.tool()
+async def detach_instance(layer: str) -> dict:
+    """Turn an instance into a plain group that no longer follows its component."""
+    return await acall("detach_instance", {"id": layer})
+
+
+@mcp.tool()
 async def select_layers(layers: list[str]) -> dict:
     """Select several layers at once (ids or names), as Shift-click would in the editor."""
     return await acall("select_layers", {"layers": layers})

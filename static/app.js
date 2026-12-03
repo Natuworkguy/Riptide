@@ -4594,6 +4594,7 @@ function layerItems(L) {
     { label: 'Group', kbd: '⌘G', disabled: L.type === 'group' || L.parent != null, act: groupSelection },
     ...(L.type === 'group' || L.parent != null ? [{ label: 'Ungroup', kbd: '⇧⌘G', act: ungroup }] : []),
     { label: L.type === 'group' && L.p.frame ? 'Auto layout' : 'Frame selection', kbd: L.type === 'group' && L.p.frame ? '⇧A' : '⌥⌘G', act: () => L.type === 'group' && L.p.frame ? autoLayout() : frameSelection() },
+    ...(typeof Comp !== 'undefined' ? Comp.menu(L) : []),
     ...(L.type === 'path' && typeof Design !== 'undefined' ? [{ label: 'Edit points', kbd: '↵', act: () => Design.editPoints(L) }] : []),
     ...(typeof Design !== 'undefined' ? [{ label: 'Copy as SVG', kbd: '⇧⌘C', act: () => Design.copySVG() }, { label: 'Export selection as SVG', act: () => Design.exportSVG(true) }] : []),
     { label: 'Rename…', act: () => renameLayer(L) },
@@ -4775,7 +4776,10 @@ const LIVE = (() => {
     const keyframes = {}; for (const [p, ks] of Object.entries(L.keys)) if (ks.length) keyframes[p] = full ? ks.map(k => ({ t: round(k.t), v: round(k.v), ease: k.ease === 'bezier' && k.bz ? `cubic-bezier(${k.bz.map(round).join(', ')})` : k.ease || 'easeInOut' })) : ks.length;
     return { id: L.id, name: L.name, type: L.type, in: round(lin(L)), out: round(lout(L)), hidden: !!L.hidden, locked: !!L.locked,
       locked_position: !!L.fix?.pos, locked_width: !!L.fix?.w, locked_height: !!L.fix?.h,
-      blend: L.blend || 'normal', [full ? 'props' : 'props_at_playhead']: props, keyframes };
+      blend: L.blend || 'normal', ...(L.parent != null ? { group: L.parent } : {}),
+      ...(L.comp ? { component: true } : {}), ...(L.inst != null ? { instance_of: L.inst } : {}), ...(L.src != null ? { stands_for: L.src } : {}),
+      ...(L.over ? { own_changes: Object.keys(L.over).map(k => k.replace(/^@/, '')) } : {}),
+      [full ? 'props' : 'props_at_playhead']: props, keyframes };
   };
   const summary = () => ({
     name: projectName, mode: S.mode || 'video', canvas: { width: S.w, height: S.h, background: S.bg }, duration: S.dur, fps: FPS,
@@ -4825,6 +4829,7 @@ const LIVE = (() => {
       easings: EASE_ITEMS.map(i => i.value), presets: Object.fromEntries(Object.entries(PRESETS).map(([g, it]) => [g, Object.keys(it)])),
       blend_modes: BLENDS.map(b => b[0] === 'source-over' ? 'normal' : b[0]), looks: Object.keys(LOOKS),
       drawing: { doodles: Object.keys(Draw.DOODLES), marks: Draw.MARKS.map(m => m[0]), settings: Draw.SETTINGS.map(s => s[0]), palette: Draw.INK },
+      components: 'make_component turns a group or frame into a component; add_instance copies it, and each instance follows every change to the component except props changed on that instance (its own text or colour). list_components shows them; reset_instance and detach_instance.',
       frames: { props: FRAMEP, layout: FRAME_CHOICES.layout.map(c => c[0]), alignItems: FRAME_CHOICES.alignItems.map(c => c[0]),
         note: 'group_layers with frame or a layout makes a frame; change it later with update_layer on the group (gap, pad, ffill, fstroke, fradius, clip, hug, layout, alignItems)' },
     }),

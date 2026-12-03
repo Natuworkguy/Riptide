@@ -858,3 +858,12 @@ body.gdemo #stage{box-shadow:inset 0 0 0 2px var(--accent)}
 .gdemobar .tb{height:28px;background:#2f2f2f;gap:6px}
 .gdemobar .tb .gico{width:12px;height:12px}
 .gdemobar .tb.primary{margin-left:0;background:var(--accent)}
+
+/* components: the bar at the top of the inspector, and their rows in the layers panel */
+.compbar .sech{gap:8px;color:#b9a3ff;text-transform:none;letter-spacing:0;font-size:12px}
+.compbar .compic{display:inline-flex}.compbar .compic .ico{width:14px;height:14px}
+.compbar .note{padding:0 0 10px}
+.compbtns{display:flex;flex-wrap:wrap;gap:8px}
+.compbtns .btn{height:26px;padding:0 12px}
+.layer.comp .lt,.layer.inst .lt{color:#b9a3ff!important}
+.layer.comp .ln{color:#d9ccff}

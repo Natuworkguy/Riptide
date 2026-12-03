@@ -608,7 +608,7 @@ const GUIDEBOOK = (() => {
     G('shapes', 'design', 'Every shape', 'Rectangles, ellipses, polygons, stars, arcs and waves.', 1, 1, 'shapes polygon star arc wave pie donut',
       [['The toolbar adds each in the middle of the canvas; right-click the canvas to add one where you clicked.', '.tools'],
        ['Points, Sweep and Radius shape them further in Style.', sec('Style'), null, () => { one('star'); designTab(); }]]),
-    G('frames', 'design', 'Frames', 'A box round layers that clips them, like a card or a screen.', 1, 1, 'frame artboard container clip mask box card component board',
+    G('frames', 'design', 'Frames', 'A box round layers that clips them, like a card or a screen.', 1, 1, 'frame artboard container clip mask box card board screen',
       [['Select two or more layers: Shift-click them, or drag a box round them on the canvas.', '#stage', () => selLayers().length >= 2 || !!cur()?.p.frame, two],
        ['Press ' + k('mod', 'Alt', 'G') + ' (Frame selection). They get a box of their own, and what goes past its edge is clipped.', '#stage',
         () => cur()?.type === 'group' && !!cur().p.frame, () => { if (selLayers().length < 2 && !cur()?.p.frame) two(); frameSelection(); }],
@@ -626,6 +626,23 @@ const GUIDEBOOK = (() => {
         const ids = ['Brief', 'Draft', 'Ship'].map(w => write(w, cx(), cy(), { size: u(84), font: 'Inter', weight: 700, fill: '#faf9f5' }));
         const f = LIVE.ops.group_layers({ layers: ids, layout: 'row', gap: u(12), pad: u(44), ffill: '#d97757', fradius: u(48) }).id;
         keys(f, 'gap', [[0, u(12), 'back'], [1.2, u(90)]]); preset(f, 'Pop in', 0); } }),
+    G('components', 'design', 'Components', 'Make it once, use it everywhere: change it and every copy changes.', 2, 2, 'component components instance instances symbol reusable master main override overrides detach design system library button card',
+      [['Select a group or frame (or a few layers) and press ' + k('mod', 'Alt', 'K') + ' (Create component). Its row in Layers gets a diamond.', '#stage',
+        () => S.layers.some(l => l.comp), () => { if (!cur()) two(); Comp.make(); }],
+       ['Press ' + k('mod', 'Alt', 'I') + ' (Make an instance). The copy lands beside it.', '#stage',
+        () => S.layers.some(l => l.inst != null), () => { const M = S.layers.find(l => l.comp); if (M) Comp.instance(M); }],
+       ['Change the component, say a colour or a word: every instance changes with it. Change something on one instance and that instance keeps it.', '#stage'],
+       ['The inspector says what an instance changed. <b>Reset changes</b> matches the component again; <b>Detach</b> (' + k('mod', 'Alt', 'B') + ') makes it a plain group.', '#props']],
+      { hl: true, demo: () => { S.bg = '#ece7dd';
+        const x0 = cx() - u(300), y0 = cy() - u(20);
+        const bg = add('rect', { x: x0, y: y0, w: u(250), h: u(320), radius: u(30), fill: '#faf9f5' }, 'Card');
+        const t = write('Basic', x0, y0 - u(70), { size: u(54), font: 'Inter', weight: 700, fill: '#141413' });
+        const b = add('rect', { x: x0, y: y0 + u(80), w: u(150), h: u(52), radius: u(26), fill: '#d97757' }, 'Button');
+        const m = LIVE.ops.make_component({ layers: [bg, t, b], name: 'Plan card' }).component.id;
+        const i1 = LIVE.ops.add_instance({ component: m, x: cx(), y: y0, overrides: { [t]: { text: 'Plus' } } }).id;
+        const i2 = LIVE.ops.add_instance({ component: m, x: cx() + u(300), y: y0, overrides: { [t]: { text: 'Pro' } } }).id;
+        [m, i1, i2].forEach((id, i) => preset(id, 'Pop in', i * .25));
+        const B = S.layers.find(l => l.id === b); B.keys.fill = [{ t: 1.4, v: '#d97757', ease: 'easeInOut' }, { t: 2.2, v: '#6a9bcc' }]; refresh(); } }),
     G('pen', 'design', 'The pen', 'Shapes and curves, point by point.', 2, 2, 'pen tool bezier vector path curve anchor node shape illustration logo icon',
       [['Click the <b>pen</b> in the toolbar (' + k('Shift', 'P') + ').', q('#penTool'), () => Design.pen || S.layers.some(l => l.type === 'path' && /^Pen/.test(l.name)), () => Design.togglePen(true)],
        ['Click to put down corners; press and drag to pull out a curve (Shift keeps lines at 45°). Click the first point to close a shape, or press ' + k('Enter') + ' to leave a line open.', '#stage',
@@ -705,7 +722,7 @@ const GUIDEBOOK = (() => {
     { id: 'cartoon', t: 'A cartoon short', d: 'Characters acting in a world, cut between cameras.', g: ['character', 'scene-editor', 'shots', 'filmlook', 'follow-cam', 'export'] },
     { id: 'music', t: 'A music video on the beat', d: 'Everything moving with the song.', g: ['audio-in', 'beats', 'beat-hits', 'follow', 'stems', 'export'] },
     { id: 'design', t: 'Design a thumbnail or poster', d: 'A still that reads at a glance.', g: ['image-mode', 'canvas', 'align', 'gradient', 'colour-vars', 'thumbnail', 'export-image'] },
-    { id: 'ui', t: 'Design a card or a screen', d: 'Frames, auto layout and the pen, out as SVG.', g: ['canvas', 'frames', 'auto-layout', 'pen', 'edit-points', 'colour-vars', 'svg-export'] },
+    { id: 'ui', t: 'Design a card or a screen', d: 'Frames, auto layout, components and the pen, out as SVG.', g: ['canvas', 'frames', 'auto-layout', 'components', 'pen', 'edit-points', 'colour-vars', 'svg-export'] },
     { id: 'world', t: 'Build a 3D world', d: 'A place, props, light and weather, filmed.', g: ['world', 'scene-editor', 'sketch', 'mesh', 'weather', 'lens', 'shots'] },
   ];
 

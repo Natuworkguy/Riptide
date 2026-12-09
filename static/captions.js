@@ -77,7 +77,11 @@ const Captions = (() => {
   }
   // timed words from what was asked for
   function timedWords(a) {
-    if (a.from === 'world' || a.from === 'characters') return fromWorlds(a.world != null ? layerRef(a.world) : null);
+    if (a.from === 'world' || a.from === 'characters') {
+      // what the characters say, and any lines given with it, said over the picture (a voice-over)
+      const said = fromWorlds(a.world != null ? layerRef(a.world) : null);
+      return Array.isArray(a.lines) && a.lines.length ? [...said, ...timedWords({ lines: a.lines }).map(w => ({ ...w, who: 'over' }))].sort((x, y) => x.t - y.t) : said;
+    }
     if (Array.isArray(a.lines) && a.lines.length) {
       const lines = a.lines.filter(l => l && l.text).map(l => ({ ...l, t: +l.t || 0 })).sort((x, y) => x.t - y.t), out = [];
       lines.forEach((l, i) => {

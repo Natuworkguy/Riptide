@@ -590,12 +590,15 @@ const World = (() => {
   // `road` in metres (keyed to drive it), `lane` metres to the right of the middle and `lift` above it; any other by
   // its place, `at`.
   function placeOf(P, t) {
+    // a person given directions (see motion.js): where the directions have them by now
+    if (P.plan && World.planAt) { const m = World.planAt(P, t); if (m) return m.at; }
     if (P.road != null && World.roadAt) { const r = World.roadAt(+keyed(P, 'road', t, +P.road || 0) || 0, +P.lane || 0);
       return [r[0], r[1] + (+P.lift || 0), r[2]]; }
     return keyed(P, 'at', t, P.at || [0, 0, 0]);
   }
   // which way a prop is going at T: for 'face the way it travels'
   function heading(P, t) {
+    if (P.plan && World.planAt) { const m = World.planAt(P, t); if (m) return m.yaw; }
     if (P.road != null && World.roadAt) {
       const s0 = +keyed(P, 'road', t - .05, +P.road || 0) || 0, s1 = +keyed(P, 'road', t + .05, +P.road || 0) || 0;
       const y = World.roadAt(s0, +P.lane || 0).yaw; return s1 < s0 ? y + Math.PI : y;
@@ -635,7 +638,8 @@ const World = (() => {
     const node = new T.Group(), at = placeOf(P, t), turn = keyed(P, 'turn', t, P.turn || [0, 0, 0]), spin = P.spin || [0, 0, 0];
     node.position.set((+at[0] || 0) * M, ((+at[1] || 0) + (+P.bob || 0) * Math.sin(t * 2.1 + (+at[0] || 0))) * M, (+at[2] || 0) * M);
     node.rotation.set(deg((+turn[0] || 0) + (+spin[0] || 0) * t), deg((+turn[1] || 0) + (+spin[1] || 0) * t), deg((+turn[2] || 0) + (+spin[2] || 0) * t), 'YXZ');
-    if (P.face === 'travel') { const h = heading(P, t); if (h != null) node.rotation.y = h + deg(+turn[1] || 0); }
+    if (P.plan && World.planAt?.(P, t)) node.rotation.y = World.planAt(P, t).yaw;
+    else if (P.face === 'travel') { const h = heading(P, t); if (h != null) node.rotation.y = h + deg(+turn[1] || 0); }
     node.scale.set(...scale3(keyed(P, 'scale', t, P.scale ?? 1)));
     node.userData.partId = P.id;
     if (P.type === 'light') node.add(lightOf(P));
@@ -665,7 +669,7 @@ const World = (() => {
     return null;
   }
   // props that move by themselves: keyed, spinning, bobbing, playing a clip, or alive (cars, people, crowds, effects)
-  const animated = list => JSON.stringify(list || []).match(/"(keys|spin|bob|clip|poseKeys|actions)"|"type":"(car|person|crowd|fx|rain|blockclouds|blocky|toon|whale|orbit)"/);
+  const animated = list => JSON.stringify(list || []).match(/"(keys|spin|bob|clip|poseKeys|actions|plan)"|"type":"(car|person|crowd|fx|rain|blockclouds|blocky|toon|whale|orbit)"/);
   function buildProps(list, t) {
     const root = new T.Group();
     for (const P of Array.isArray(list) ? list : []) { const n = buildPart(P, t); if (n) root.add(n); }
@@ -741,7 +745,8 @@ const World = (() => {
     for (const P of parts) {
       const at = placeOf(P, tw), turn = keyed(P, 'turn', tw, P.turn || [0, 0, 0]), spin = P.spin || [0, 0, 0];
       e.set(deg((+turn[0] || 0) + (+spin[0] || 0) * tw), deg((+turn[1] || 0) + (+spin[1] || 0) * tw), deg((+turn[2] || 0) + (+spin[2] || 0) * tw), 'YXZ');
-      if (P.face === 'travel') { const h = heading(P, tw); if (h != null) e.y = h + deg(+turn[1] || 0); }
+      if (P.plan && World.planAt?.(P, tw)) e.y = World.planAt(P, tw).yaw;
+      else if (P.face === 'travel') { const h = heading(P, tw); if (h != null) e.y = h + deg(+turn[1] || 0); }
       q.setFromEuler(e);
       m.multiply(new T.Matrix4().compose(new T.Vector3((+at[0] || 0) * M, ((+at[1] || 0) + (+P.bob || 0) * Math.sin(tw * 2.1 + (+at[0] || 0))) * M, (+at[2] || 0) * M), q,
         new T.Vector3(...scale3(keyed(P, 'scale', tw, P.scale ?? 1)))));

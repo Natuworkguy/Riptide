@@ -2351,9 +2351,14 @@ const PRESETS = {
     'Crane up': (a, o, L) => { if (L.type !== 'camera') return 'Camera layers only'; a('tilt', 0, o.tilt, 'sineInOut'); a('tilt', 2, o.tilt + 35); },
   },
   Figure: {
-    'Walk': (a, o, L) => figureLoop(a, o, L, .9, WALK, .018),
-    'Walk across': (a, o, L) => figureLoop(a, o, L, .9, WALK, .018) || (a('x', 0, o.x, 'linear', true), a('x', S.dur, o.x + S.w * .6 * Math.sign(o.sx || 1), 'linear', true), undefined),
-    'Run': (a, o, L) => figureLoop(a, o, L, .6, RUN, .035),
+    'Walk': (a, o, L) => figureGait(a, o, L, 'walk', false),
+    'Walk across': (a, o, L) => figureGait(a, o, L, 'walk', true),
+    'Stroll across': (a, o, L) => figureGait(a, o, L, 'stroll', true),
+    'Brisk walk across': (a, o, L) => figureGait(a, o, L, 'brisk', true),
+    'Run': (a, o, L) => figureGait(a, o, L, 'run', false),
+    'Jog across': (a, o, L) => figureGait(a, o, L, 'jog', true),
+    'Run across': (a, o, L) => figureGait(a, o, L, 'run', true),
+    'Sprint across': (a, o, L) => figureGait(a, o, L, 'sprint', true),
     'Wave hello': (a, o, L) => { if (L.type !== 'figure') return 'Figures only';
       a('shoulderR', 0, o.shoulderR, 'sineOut'); a('elbowR', 0, o.elbowR, 'sineOut');
       a('shoulderR', .35, -140, 'sineInOut');
@@ -2404,10 +2409,6 @@ const PRESETS = {
   },
 };
 // Walking and running, side on and facing right: four poses a stride, each the mirror of the one two before.
-const WALK = [{ hipL: -24, kneeL: 4, hipR: 20, kneeR: 12, shoulderL: 18, shoulderR: -18, elbowL: -14, elbowR: -22, spine: 4 },
-  { hipL: 0, kneeL: 6, hipR: -4, kneeR: 50, shoulderL: 0, shoulderR: 0, elbowL: -16, elbowR: -16, spine: 4 }];
-const RUN = [{ hipL: -50, kneeL: 30, hipR: 32, kneeR: 40, shoulderL: 45, shoulderR: -55, elbowL: -80, elbowR: -90, spine: 14 },
-  { hipL: -5, kneeL: 20, hipR: -20, kneeR: 110, shoulderL: 0, shoulderR: 0, elbowL: -85, elbowR: -85, spine: 14 }];
 const DANCE = [{ shoulderL: 150, shoulderR: -30, elbowL: 20, elbowR: -60, hipL: -10, hipR: 6, kneeL: 25, kneeR: 0, spine: -8, neck: 10 },
   { shoulderL: 40, shoulderR: -40, elbowL: -70, elbowR: 70, hipL: 0, hipR: 0, kneeL: 15, kneeR: 15, spine: 0, neck: 0 }];
 const mirror = p => Object.fromEntries(Object.entries(p).map(([k, v]) => [k.endsWith('L') ? k.slice(0, -1) + 'R' : k.endsWith('R') ? k.slice(0, -1) + 'L' : k,
@@ -2425,6 +2426,24 @@ function figureLoop(a, o, L, period, poses, bob, side = true) {
     for (const [j, v] of Object.entries(p)) a(j, i * q, v, 'sineInOut', true);
     a('y', i * q, i % 2 ? o.y - lift : o.y, 'sineInOut', true);
   }
+}
+// A figure walking or running side on, at a person's pace for its size: a key on every joint twelve times a stride,
+// worked out so the planted foot stays put on the ground (see Figure.gaitAt). ACROSS moves it along at that pace,
+// the way it faces, so its feet keep pace with the ground; else it walks on the spot.
+const FIG_SPEEDS = { stroll: [0, .95], walk: [0, 1.35], brisk: [0, 1.8], jog: [1, 2.7], run: [1, 3.8], sprint: [1, 6.5] };
+function figureGait(a, o, L, speed, across) {
+  if (L.type !== 'figure') return 'Figures only';
+  const [r, v] = FIG_SPEEDS[speed] || FIG_SPEEDS.walk, fw = Math.sign(o.sx || 1) || 1, sc = o.scale || 1;
+  if (!L.keys.side?.length && a.real) L.p.side = 100;
+  const f = { ...o, side: 100 }, g0 = Figure.gaitAt(f, 0, r, v, fw), rate = v * g0.perMetre / g0.stride;
+  const n = Math.max(12, Math.ceil(S.dur * rate * 12));
+  for (let i = 0; i <= n; i++) {
+    const t = i / (rate * 12); if (t > S.dur + 1e-6) break;
+    const g = Figure.gaitAt(f, i / 12, r, v, fw);
+    for (const [j, val] of Object.entries(g.joints)) a(j, t, val, 'linear', true);
+    a('y', t, o.y + g.drop * sc, 'linear', true);
+  }
+  if (across) { a('x', 0, o.x, 'linear', true); a('x', S.dur, o.x + fw * v * g0.perMetre * sc * S.dur, 'linear', true); }
 }
 const swapSides = p => Object.fromEntries(Object.entries(p).map(([k, v]) => [k.endsWith('L') ? k.slice(0, -1) + 'R' : k.endsWith('R') ? k.slice(0, -1) + 'L' : k, v]));
 // Music presets link a property to the song (reactive.js); like the physics ones, they set no keyframes.
@@ -4898,6 +4917,11 @@ const LIVE = (() => {
       captions: { styles: Object.fromEntries(Captions.STYLE_LIST), note: 'make_captions from text, timed lines, or what the characters in a 3D world say; *stars* colour a word' },
       frames: { props: FRAMEP, layout: FRAME_CHOICES.layout.map(c => c[0]), alignItems: FRAME_CHOICES.alignItems.map(c => c[0]),
         note: 'group_layers with frame or a layout makes a frame; change it later with update_layer on the group (gap, pad, ffill, fstroke, fradius, clip, hug, layout, alignItems)' },
+      motion: typeof Motion === 'undefined' ? undefined : { paces: Object.fromEntries(Object.entries(Motion.SPEEDS).map(([k, v]) => [k, `${v[1]} m/s, ${v[0]}`])),
+        gestures: Object.fromEntries(Object.entries(Actors.GESTURES).map(([k, g]) => [k, g.label])), body: Object.keys(Motion.BODY),
+        beat: '{do: a pace, to: [x, z] m, speed?, act?: a gesture on the way, look?: [x,y,z] | "camera"} or {do: stand | turn | sit | dance | a gesture, for?: s, face?: degrees | [x, z] | "camera", look?}',
+        figure_presets: Object.keys(PRESETS.Figure),
+        note: 'direct_person gives a person, toon or blocky in a 3D world a plan of beats: no keyframes, feet planted at any pace; the 2D figure steps with its presets' },
     }),
     render_frame: async a => { const t = Math.max(0, Math.min(S.dur, beatTime(a.time ?? time))); await Reactive.ready(); await Fonts.ready(S.layers); await seekVideos(t);
       return { ok: true, time: t, png: frameURL(t, +a.width || 540) }; },

@@ -153,5 +153,46 @@ const Figure = (() => {
     cheer: { ...STAND, shoulderL: 145, shoulderR: -145, elbowL: 25, elbowR: -25, neck: 0 },
   };
 
-  return { JOINTS, LABELS, joints, draw, sizes, pose, HANDLES, POSES, UNITS: { U, TORSO, NECK_UP, HEAD_R, UPPER_ARM, FOREARM, THIGH, SHIN, PELVIS_Y }, angleOf, dir };
+  // ----- walking and running, side on -----
+  // The joints at phase PH (cycles of two steps) of a walk (R 0) or run (R 1) at V metres a second, for a figure as
+  // tall as a person (1.75 m): the planted foot stays put on the ground as the body passes over it, the stride
+  // lengthens with speed, the hips settle as the steps open out, the arms swing against the legs. Facing +x; FW -1
+  // mirrors it. Returns the joints, how far the hips drop (local px, down) and the stride (local px a cycle).
+  const mixv = (a, b, f) => a + (b - a) * f, clampv = (v, a, b) => Math.max(a, Math.min(b, v)), TAU = Math.PI * 2;
+  function stride(r, v) { const w = 1.43 * Math.pow(Math.max(.15, v) / 1.35, .55), q = 2.5 * Math.pow(Math.max(.5, v) / 3.5, .65); return Math.max(.3, w + r * (q - w)); }
+  function gaitAt(o, ph, r, v, fw = 1) {
+    const { u } = sizes(o), pm = U * u / 1.75, Lg = (THIGH + SHIN) * u, S = stride(r, v) * pm;
+    const wv = clampv(v, .3, 2.6), rv = clampv(v, 1.5, 10);
+    const duty = mixv(clampv(.6 - .045 * (wv - 1.35), .56, .66), clampv(.34 - .022 * (rv - 3.5), .22, .42), r), land = mixv(.36, .3, r);
+    const lift = mixv(.1 * clampv(S / pm / 1.43, .6, 1.5), clampv(.22 * Math.sqrt(rv / 3.5), .12, .34), r) * pm;
+    const feet = {};
+    for (const [sd, off] of [['L', 0], ['R', .5]]) {
+      const x = ((ph + off) % 1 + 1) % 1; let f, y = 0, down = true;
+      if (x < duty) { const a = x / duty; f = S * duty * (land - a); if (a > .65) y = .04 * pm * ((a - .65) / .35) ** 2; if (a < .15) y = .03 * pm * (1 - a / .15) ** 2 * (1 - r); down = a < .65; }
+      else { const s2 = (x - duty) / (1 - duty), e = s2 - Math.sin(s2 * TAU) / TAU; f = S * duty * (land - 1 + e); y = lift * Math.sin(Math.PI * Math.min(1, s2 * 1.12)) ** mixv(1.4, 1, r); down = s2 > .8; }
+      feet[sd] = { f, y, down };
+    }
+    // the hips: a little lower than standing, lowest as the feet are furthest apart, never too high to reach a foot
+    // on the ground (walking); lowest on landing, highest in the air (running)
+    const w = TAU * 2 * (ph - duty / 2), want = r > .5 ? (.025 + .03 * Math.cos(w)) * pm : (.006 - .012 * Math.cos(w)) * pm;
+    let drop = want;
+    for (const ft of Object.values(feet)) { if (!ft.down) continue; const R = Lg * .995, h2 = R * R - ft.f * ft.f;
+      if (h2 > 0) { const need = Lg - Math.sqrt(h2) - ft.y; drop = .01 * pm * Math.log(Math.exp(drop / (.01 * pm)) + Math.exp(need / (.01 * pm))); } }
+    const J = {};
+    for (const sd of ['L', 'R']) {
+      // (in the figure's own angles a positive hip swings the leg back, and a positive knee folds the shin back)
+      const ft = feet[sd], [hip, knee] = reach([0, 0], [ft.f, Lg - drop - ft.y], THIGH * u, SHIN * u, 0, 1);
+      J['hip' + sd] = hip; J['knee' + sd] = knee;
+    }
+    // the arms against the legs, the elbows bending more the faster they go; leaning into the pace
+    const sw = Math.cos(TAU * (ph - .03)), arm = mixv(clampv(16 * Math.pow(wv / 1.35, .8), 6, 30), clampv(38 * Math.pow(rv / 3.5, .4), 30, 55), r);
+    const elbow = mixv(12 + Math.max(0, wv - 1.5) * 30, clampv(85 + (rv - 3.5) * 2, 75, 100), r);
+    J.shoulderL = arm * sw; J.shoulderR = -arm * sw;
+    J.elbowL = -(elbow + Math.max(0, -sw) * elbow * .35); J.elbowR = -(elbow + Math.max(0, sw) * elbow * .35);
+    J.spine = mixv(clampv(3 + (wv - 1.35) * 3, 1, 7), clampv(10 * Math.sqrt(rv / 3.5), 7, 16), r); J.neck = -J.spine * .6;
+    if (fw < 0) for (const k in J) J[k] = -J[k];
+    for (const k in J) J[k] = Math.round(J[k] * 10) / 10;
+    return { joints: J, drop, stride: S, perMetre: pm };
+  }
+  return { JOINTS, LABELS, joints, draw, sizes, pose, HANDLES, POSES, UNITS: { U, TORSO, NECK_UP, HEAD_R, UPPER_ARM, FOREARM, THIGH, SHIN, PELVIS_Y }, angleOf, dir, gaitAt, stride };
 })();

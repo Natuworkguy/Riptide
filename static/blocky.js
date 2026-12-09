@@ -198,7 +198,9 @@ const Blocky = (() => {
     if (P.holdLeft && P.holdLeft !== 'none') { const it = held(P.holdLeft, P.holdLeftMat || 'iron'); it.position.set(0, -9.5 * PX, .3 * PX); armL.add(it); }
     if (P.hat && P.hat !== 'none') head.add(hat(P.hat, P.hatColor, P.hatBand));
     // what it is doing before any pose by hand: standing, walking, running, talking, saluting, swinging, waving
-    const move = P.move || 'idle', rate = move === 'run' ? 1.6 : move === 'walk' ? .9 : move === 'talk' ? .7 : .3, s = Math.sin(t * Math.PI * 2 * rate);
+    const move = P.move || 'idle', rate = move === 'run' ? 1.6 : move === 'walk' ? .9 : move === 'talk' ? .7 : .3;
+    // given directions: the legs in step with the ground covered
+    const s = P._plan?.moving ? Math.sin(P._plan.ph * Math.PI * 2) : Math.sin(t * Math.PI * 2 * rate);
     const turn = (b, x, z = 0, y = 0) => b.quaternion.setFromEuler(new T.Euler(x, y, z));
     const holding = !!(P.hold && P.hold !== 'none');
     if (move === 'walk') { turn(armR, s * .7 - (holding ? .25 : 0)); turn(armL, -s * .7); turn(legR, -s * .6); turn(legL, s * .6); }

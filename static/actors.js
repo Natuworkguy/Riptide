@@ -482,36 +482,65 @@ material.sheenRoughness = mix( .75, .35, hairAmt );`)
     return { hipsY: hips.y, hipX: Math.abs(up.x - hips.x), hipDY: up.y - hips.y, hipDZ: up.z - hips.z, thigh: up.distanceTo(knee), shin: knee.distanceTo(foot),
       ankleY: foot.y, toeZ: toe.z - foot.z, toeY: toe.y - foot.y, footZ: foot.z - up.z };
   }
-  // how far one cycle (two steps) carries a body with these legs
-  const strideOf = (L, run) => (run ? 2.8 : 1.5) * L.hipsY;
+  // how far one cycle (two steps) carries a body with these legs: at a normal walk or run, or, given its speed in
+  // metres a second, as far as people's strides really reach at that speed (longer as they go faster, a walk's less
+  // than a run's: about 1.1 m a cycle at a stroll, 1.5 m at a walk, 2.2 m at a jog, 3.7 m at a sprint, for 1.75 m)
+  const strideOf = (L, run, v) => {
+    if (v == null) return (run ? 2.8 : 1.5) * L.hipsY;
+    const k = L.hipsY / .896, w = 1.43 * Math.pow(Math.max(.15, v) / 1.35, .55), r = 2.5 * Math.pow(Math.max(.5, v) / 3.5, .65);
+    return Math.max(.3, (w + ((+run || 0)) * (r - w))) * k;
+  };
+  const mix = (a, b, f) => a + (b - a) * f;
+  // How the gait changes with speed: GP is {r: 0 walking to 1 running (a blend between), v: metres a second, S: the
+  // cycle's length, still: 0 going to 1 standing (the feet easing in under the body), accel: m/s² (leaning into
+  // it), bank: degrees (leaning into a bend)}. A plain true or false is a normal run or walk.
+  function gaitNums(L, gp) {
+    if (typeof gp !== 'object' || !gp) { const run = !!gp; gp = { r: run ? 1 : 0, v: run ? 3.5 : 1.35 }; }
+    const r = clamp(+gp.r || 0, 0, 1), v = Math.max(0, +gp.v || 0), S = +gp.S || strideOf(L, r, v || (r ? 3.5 : 1.35));
+    const wv = clamp(v, .3, 2.6), rv = clamp(v, 1.5, 10);
+    return { r, v, S, still: clamp(+gp.still || 0, 0, 1), accel: +gp.accel || 0, bank: +gp.bank || 0,
+      duty: mix(clamp(.6 - .045 * (wv - 1.35), .56, .66), clamp(.34 - .022 * (rv - 3.5), .22, .42), r),
+      land: mix(.38, .38, r), heel: mix(14, 6, r), roll: mix(28, 30, r), toeUp: mix(29, 25, r),
+      lift: mix(.055 * clamp(S / 1.43, .6, 1.5), clamp(.2 * Math.sqrt(rv / 3.5), .1, .32), r), liftPow: mix(1.4, 1, r),
+      bob: mix(.02 * clamp(S / 1.43, .4, 1.4), .03 * clamp(Math.sqrt(rv / 3.5), .8, 1.3), r),
+      shift: mix(.028 * clamp(Math.sqrt(1.35 / Math.max(.4, wv)), .8, 1.5), .012, r),
+      turn: mix(6 * clamp(S / 1.43, .6, 1.4), 9 * clamp(Math.sqrt(rv / 3.5), .8, 1.3), r), drop: mix(4.5, 3, r),
+      lean: mix(clamp(2.5 + (wv - 1.35) * 3, 0, 6), clamp(9 * Math.sqrt(rv / 3.5), 6, 14), r),
+      arms: mix(clamp(14 * Math.pow(wv / 1.35, .8), 5, 28), clamp(34 * Math.pow(rv / 3.5, .4), 26, 48), r),
+      elbow: mix(9 + Math.max(0, wv - 1.5) * 35, clamp(82 + (rv - 3.5) * 2, 75, 96), r),
+      narrow: mix(0, .035, r), armLag: mix(.06, .03, r) };
+  }
   // the hips and both feet at phase PH (cycles of two steps) for a walk or run, in the body's own space (metres, +Z ahead)
-  function stride(L, run, ph) {
-    const S = strideOf(L, run), duty = run ? .34 : .6, feet = {};
+  function stride(L, gp, ph) {
+    const G = gaitNums(L, gp), S = G.S, duty = G.duty, feet = {};
     for (const [s, off] of [['L', 0], ['R', .5]]) {
       const u = fract(ph + off);
-      let z, lift = 0, pitch = 0, toe = 0;
+      let z, lift = 0, pitch = 0, toe = 0, near = true;
       if (u < duty) {
         // planted: the body passes over it, at the body's own speed
-        const a = u / duty; z = S * duty * ((run ? .38 : .43) - a);
-        if (a < .12) pitch = (run ? 6 : 14) * (1 - a / .12) ** 2;            // heel first, the sole rolling down flat
-        if (a > .6) { const r = (a - .6) / .4; pitch = -(run ? 30 : 28) * r * r; toe = -pitch * .85; }   // the heel rising, the toes bending
+        const a = u / duty; z = S * duty * (G.land - a);
+        if (a < .12) pitch = G.heel * (1 - a / .12) ** 2;            // heel first, the sole rolling down flat
+        if (a > .6) { const q = (a - .6) / .4; pitch = -G.roll * q * q; toe = -pitch * .85; }   // the heel rising, the toes bending
       } else {
         const s2 = (u - duty) / (1 - duty), e = s2 - Math.sin(s2 * TAU) / TAU;
-        z = S * duty * ((run ? -.62 : -.57) + e);
-        lift = (run ? .2 : .06) * Math.sin(Math.PI * Math.min(1, s2 * 1.15)) ** (run ? 1 : 1.4);
-        pitch = s2 < .5 ? -(run ? 30 : 28) * (1 - s2 / .5) ** 1.5 : (run ? 6 : 14) * ((s2 - .5) / .5) ** 2;
-        toe = s2 < .2 ? (run ? 25 : 29) * (1 - s2 / .2) : 0;
+        z = S * duty * (G.land - 1 + e);
+        lift = G.lift * Math.sin(Math.PI * Math.min(1, s2 * 1.15)) ** G.liftPow;
+        pitch = s2 < .5 ? -G.roll * (1 - s2 / .5) ** 1.5 : G.heel * ((s2 - .5) / .5) ** 2;
+        toe = s2 < .2 ? G.toeUp * (1 - s2 / .2) : 0; near = s2 > .7;
       }
       // a heel off the ground lifts the ankle, as the foot turns about its toes
       const heel = pitch < 0 ? L.toeZ * Math.sin(-pitch * Math.PI / 180) : 0;
-      feet[s] = { z, y: L.ankleY + lift + heel, pitch, toe };
+      feet[s] = { z, y: L.ankleY + lift + heel, pitch, toe, x: s === 'L' ? -G.narrow : G.narrow, down: u < duty, near };
     }
     // the hips: highest over a planted foot when walking, lowest when running (the knee taking the landing)
     const mid = duty / 2, w = TAU * 2 * (ph - mid);
-    const bob = run ? -.03 * Math.cos(w) - .045 : .017 * Math.cos(w) - .052;
+    // (a walk's hips stay nearly as high as standing over the planted foot, lower as the steps get longer)
+    const q = clamp(S / L.hipsY / 1.6, .3, 1.6), bob = mix(G.bob * Math.cos(w) - (.002 + .012 * q ** 1.5) * L.hipsY / .896, -G.bob * Math.cos(w) - .045, G.r);
     const side = Math.cos(TAU * (ph - mid));        // + over the left foot, - over the right
-    return { feet, bob, shift: side * (run ? .012 : .028), turn: -Math.cos(TAU * ph) * (run ? 9 : 6), drop: side * (run ? 3 : 4.5),
-      lean: run ? 9 : 2.5, arms: run ? 34 : 14, elbow: run ? 82 : 9, swing: Math.cos(TAU * (ph - (run ? .03 : .06))) };
+    // leaning into a speed-up (forward) or a slow-down (back), a little
+    const lean = G.lean + clamp(Math.atan(G.accel / 9.81) * 180 / Math.PI * .7, -6, 10);
+    return { feet, bob, shift: side * G.shift, turn: -Math.cos(TAU * ph) * G.turn, drop: side * G.drop, lean, bank: clamp(G.bank, -18, 18),
+      arms: G.arms, elbow: G.elbow, swing: Math.cos(TAU * (ph - G.armLag)), run: G.r, still: G.still };
   }
   // a leg reached from its hip joint to its ankle: [thigh forward, thigh out, knee bend] in degrees
   function reach(L, d) {
@@ -523,65 +552,108 @@ material.sheenRoughness = mix( .75, .35, hairAmt );`)
     return [(fwd + alpha) * 180 / Math.PI, out * 180 / Math.PI, knee * 180 / Math.PI];
   }
   const q4 = (x, y, z, order = 'XYZ') => new T.Quaternion().setFromEuler(new T.Euler(deg(x), deg(y), deg(z), order));
-  // drive the skeleton of G for MOVE at phase PH (walk and run) or time T (standing); false for any other move
+  // drive the skeleton of G for MOVE at phase PH (walk and run) or time T (standing); false for any other move.
+  // From a person's directions, O.gp sets how fast they go, how far from a walk to a run and how still they are
+  // (see gaitNums); O.look turns the head [left, up] in degrees; a crouch (O.act) bends the knees.
   function gait(g, c, o, move, ph, t) {
     const L = c.legs; if (!L || !['walk', 'run', 'idle'].includes(move)) return false;
     const bone = n => g.getObjectByName('mixamorig' + n), seed = (+o.phase || 0) * 7.3;
     const set = (n, q) => { const b = bone(n); if (b) b.quaternion.copy(q); };
-    const run = move === 'run';
+    // standing: the weight on one leg, then after a while the other: the hips over it, the other knee eased
+    const w = clamp(Math.sin(t * .23 + seed) * 1.6, -1, 1), breathe = Math.sin(t * 1.55 + seed);
+    const idle = { feet: { L: { z: .03, y: L.ankleY, pitch: 0, toe: 0, x: .02 }, R: { z: -.02, y: L.ankleY, pitch: 0, toe: 0, x: -.02 } },
+      bob: -.012 - Math.abs(w) * .008 + breathe * .002, shift: w * .03, turn: w * 2.5 + wander(t, seed) * 1.5, drop: -w * 3.5, lean: .5,
+      arms: 0, elbow: 10, swing: 0, run: 0, bank: 0, breathe, idle: w, still: 1 };
     let st;
-    if (move === 'idle') {
-      // the weight on one leg, then after a while the other: the hips over it, the other knee eased
-      const w = clamp(Math.sin(t * .23 + seed) * 1.6, -1, 1), breathe = Math.sin(t * 1.55 + seed);
-      st = { feet: { L: { z: .03, y: L.ankleY, pitch: 0, toe: 0, x: .02 }, R: { z: -.02, y: L.ankleY, pitch: 0, toe: 0, x: -.02 } },
-        bob: -.012 - Math.abs(w) * .008 + breathe * .002, shift: w * .03, turn: w * 2.5 + wander(t, seed) * 1.5, drop: -w * 3.5, lean: .5,
-        arms: 0, elbow: 10, swing: 0, breathe, idle: w };
-    } else st = stride(L, run, ph);
-    // the hips
+    if (move === 'idle' && !o.gp) st = idle;
+    else {
+      st = stride(L, o.gp || move === 'run', ph);
+      // slowing to a stop: the feet ease in under the body, the arms settle, the weight starts to shift
+      const k = st.still;
+      if (k > 0) {
+        const m = (a, b) => a + (b - a) * k;
+        for (const s of ['L', 'R']) { const f = st.feet[s], i = idle.feet[s]; st.feet[s] = { z: m(f.z, i.z), y: m(f.y, i.y), pitch: m(f.pitch, i.pitch), toe: m(f.toe, i.toe), x: m(f.x, i.x) }; }
+        for (const key of ['bob', 'shift', 'turn', 'drop', 'lean', 'arms', 'elbow', 'swing', 'bank', 'run']) st[key] = m(st[key], idle[key]);
+        st.breathe = breathe * k; st.idle = w * k;
+      }
+    }
+    // crouching (or flinching): the hips down, the knees bent, the feet a little wider, leaning over them
+    const cr = clamp(o.act ? (GESTURES[o.act.name]?.crouch || 0) * (+o.act.w || 0) : 0, 0, 1);
+    if (cr) { st.bob -= .36 * cr * L.hipsY / .896; st.lean += 26 * cr; st.feet.L.x += .05 * cr; st.feet.R.x -= .05 * cr; st.feet.L.z += .05 * cr; st.feet.R.z -= .02 * cr; }
+    // never so high that a foot on the ground can't reach it: the hips settle as the steps open out (a soft limit, so
+    // they ease down rather than stop dead)
+    {
+      const hq0 = q4(0, st.turn, st.drop - (st.bank || 0), 'YXZ'), R = (L.thigh + L.shin) * .996;
+      let top = Infinity;
+      for (const [s, side] of [['L', 1], ['R', -1]]) {
+        const f = st.feet[s]; if (f.near === false || f.pitch < -4) continue;
+        const off = new T.Vector3(side * L.hipX, L.hipDY, L.hipDZ).applyQuaternion(hq0);
+        const dx = side * L.hipX + (f.x || 0) - (st.shift + off.x), dz = f.z + L.footZ - off.z, h2 = R * R - dx * dx - dz * dz;
+        if (h2 > 0) top = Math.min(top, f.y + Math.sqrt(h2) - L.hipsY - off.y);
+      }
+      if (isFinite(top)) { const k = .006; st.bob = -k * Math.log(Math.exp(-st.bob / k) + Math.exp(-top / k)); }
+    }
+    // the hips (leaning into a bend rolls the whole body over the feet)
     const hips = bone('Hips');
     if (hips) {
       hips.position.y += st.bob; hips.position.x += st.shift;
-      hips.quaternion.copy(q4(0, st.turn, st.drop, 'YXZ'));
+      hips.quaternion.copy(q4(0, st.turn, st.drop - (st.bank || 0), 'YXZ'));
     }
     const hq = hips ? hips.quaternion.clone() : new T.Quaternion(), inv = hq.clone().invert();
     const hipsAt = new T.Vector3(st.shift, L.hipsY + st.bob, 0);
     for (const [s, n, side] of [['L', 'Left', 1], ['R', 'Right', -1]]) {
       const f = st.feet[s];
       const joint = hipsAt.clone().add(new T.Vector3(side * L.hipX, L.hipDY, L.hipDZ).applyQuaternion(hq));
-      const target = new T.Vector3(side * (L.hipX + (f.x || 0) * side) + (move === 'idle' ? 0 : side * .01), f.y, f.z + L.footZ);
+      const target = new T.Vector3(side * L.hipX + (f.x || 0) + side * .01 * (1 - (st.still || 0)), f.y, f.z + L.footZ);
+      // a foot rolling up onto its toes behind: if the leg can't reach the ankle, the heel rises further, the toes
+      // staying on the ground
+      let pitch = f.pitch, toes = f.toe;
+      if (f.down && pitch < -1 && target.distanceTo(joint) > (L.thigh + L.shin) * .999) {
+        const R = (L.thigh + L.shin) * .999, p0 = deg(pitch), tz = target.z + L.toeZ * Math.cos(p0), ty = target.y - L.toeZ * Math.sin(-p0);
+        const at = p => new T.Vector3(target.x, ty + L.toeZ * Math.sin(-p), tz - L.toeZ * Math.cos(p));
+        let lo = p0, hi = deg(-75);
+        if (at(hi).distanceTo(joint) <= R) {
+          for (let i = 0; i < 14; i++) { const m = (lo + hi) / 2; if (at(m).distanceTo(joint) > R) lo = m; else hi = m; }
+          target.copy(at(hi)); pitch = hi * 180 / Math.PI; toes = Math.max(toes, -pitch * .85);
+        }
+      }
       const d = target.sub(joint).applyQuaternion(inv);
       const [fwd, out, knee] = reach(L, d);
       set(n + 'UpLeg', q4(-fwd, 0, out * 1));
       set(n + 'Leg', q4(knee, 0, 0));
       // the foot: level with the ground (or as pitched), whatever the leg above it did
       const above = -fwd + knee;
-      set(n + 'Foot', q4(-f.pitch - above, 0, -out * .6));
-      set(n + 'ToeBase', q4(-f.toe, 0, 0));
+      set(n + 'Foot', q4(-pitch - above, 0, -out * .6));
+      set(n + 'ToeBase', q4(-toes, 0, 0));
     }
     // the spine turns back against the hips, so the shoulders swing the other way; the chest breathes
-    const twist = -st.turn * 1.9, br = st.breathe || 0;
+    const twist = -st.turn * 1.9, br = st.breathe || 0, still = st.still || 0, rn = st.run || 0;
     set('Spine', q4(st.lean * .5, twist * .3, -st.drop * .5));
     set('Spine1', q4(st.lean * .3 - br * .6, twist * .35, -st.drop * .3));
     set('Spine2', q4(st.lean * .2 - br * .8, twist * .35, -st.drop * .2));
-    // the head level and looking ahead, whatever the body under it does; a little wander when still
-    const look = move === 'idle' ? wander(t * 1.4, seed + 3) * 9 : 0, nod = move === 'idle' ? wander(t * 1.1, seed + 9) * 3 : 0;
-    const under = st.turn + twist;
-    set('Neck', q4(-st.lean * .6 + br * .4, (-under + look) * .45, st.drop * .25));
-    set('Head', q4(-st.lean * .4 + nod + br * .5, (-under + look) * .55, st.drop * .25));
+    // the head level and looking ahead, whatever the body under it does; a little wander when still; turned to
+    // look where the directions say
+    const lk = o.look || [0, 0], look = wander(t * 1.4, seed + 3) * 9 * still + clamp(+lk[0] || 0, -75, 75), nod = wander(t * 1.1, seed + 9) * 3 * still;
+    const up = clamp(+lk[1] || 0, -35, 35), under = st.turn + twist;
+    set('Neck', q4(-st.lean * .6 + br * .4 - up * .4, (-under + look) * .45, st.drop * .25));
+    set('Head', q4(-st.lean * .4 + nod + br * .5 - up * .6, (-under + look) * .55, st.drop * .25));
+    // the eyes lead a turn of the head
+    const eye = clamp((+lk[0] || 0) * .25, -14, 14), eyeUp = clamp(up * .2, -8, 8);
+    if (eye || eyeUp) for (const n of ['LeftEye', 'RightEye']) { const b = bone(n); if (b) b.quaternion.copy(q4(-eyeUp, eye, 0, 'YXZ')); }
     // the arms: hanging a little forward and out, swinging against the legs, the elbows easing as they come forward
     for (const [s, n, side] of [['L', 'Left', 1], ['R', 'Right', -1]]) {
       const sw = st.swing * side * -1;                    // the left arm comes forward as the right leg does
-      const fwd = st.arms * sw + (run ? 6 : 2) + (move === 'idle' ? wander(t * .8, seed + side) * 1.5 : 0);
-      const outA = 7 + (run ? 6 : 0) + (st.idle ? Math.max(0, st.idle * side) * 1.5 : 0) + Math.abs(sw) * (run ? 3 : 1);
-      set(n + 'Shoulder', q4(-sw * (run ? 4 : 2.5), 0, side * (br * .8)));
+      const fwd = st.arms * sw + mix(2, 6, rn) + wander(t * .8, seed + side) * 1.5 * still;
+      const outA = 7 + 6 * rn + (st.idle ? Math.max(0, st.idle * side) * 1.5 : 0) + Math.abs(sw) * mix(1, 3, rn);
+      set(n + 'Shoulder', q4(-sw * mix(2.5, 4, rn), 0, side * (br * .8)));
       set(n + 'Arm', q4(-fwd, side * -6, side * (outA - c.armRest)));
-      const elbow = st.elbow + Math.max(0, fwd) * (run ? .35 : .4) + (move === 'idle' ? 4 + br : 0);
+      const elbow = st.elbow + Math.max(0, fwd) * mix(.4, .35, rn) + (4 + br) * still;
       set(n + 'ForeArm', q4(0, side * -elbow * .1, 0).multiply(q4(-(elbow - c.elbowRest), 0, 0)));
       // the hand turned in a little, the wrist easing with the swing
-      set(n + 'Hand', q4(-4 - sw * (run ? 4 : 6), side * -10, side * 4));
+      set(n + 'Hand', q4(-4 - sw * mix(6, 4, rn), side * -10, side * 4));
       // fingers half curled and spread a touch, the little finger most; the thumb across a little
       FINGERS.forEach((f, i) => {
-        const curl = (run ? 38 : 16) + i * 5;
+        const curl = mix(16, 38, rn) + i * 5;
         set(`${n}Hand${f}1`, q4(0, 0, -side * curl * .7).multiply(q4((i - 1.5) * 3, 0, 0)));
         set(`${n}Hand${f}2`, q4(0, 0, -side * curl));
         set(`${n}Hand${f}3`, q4(0, 0, -side * curl * .7));
@@ -590,29 +662,156 @@ material.sheenRoughness = mix( .75, .35, hairAmt );`)
     }
     return true;
   }
-  function realPerson(o, t) {
-    const c = body(BODIES[o.body] ? o.body : 'man'); if (!c) return null;
+
+  // ----- gestures: where the hands go, and the arms reaching there -----
+  // A gesture says, U seconds into it (of DUR), where each hand goes: metres from the middle of the chest, as if
+  // standing square, x out to that hand's own side, y up, z ahead (so one list serves both hands, mirrored); which
+  // way its elbow points (pole); how the wrist turns (degrees), the forearm twists (+ palm up) and the fingers curl
+  // (0 open to 1 a fist; the index and thumb on their own if given). It can also turn the head and spine, lift the
+  // shoulders, crouch and hold a phone. The arms reach there with two bones, the elbow bending in the plane the pole
+  // gives, laid over whatever the body is doing (walking, standing) by its weight.
+  const sn = (u, hz, p = 0) => Math.sin(u * TAU * hz + p);
+  const env = (u, dur, a = .35, b = .35) => clamp(Math.min(u / a, (dur - u) / b), 0, 1);
+  const beat = (u, s) => wander(u * 2.2, s) * 1.4;     // a smooth wander, about -1 to 1
+  const GESTURES = {
+    wave: { label: 'Wave', len: 2.4, R: u => ({ at: [.27 + .06 * sn(u, 2.1), .42, .1], pole: [1, -1.3, -.3], wrist: [0, 0, 18 * sn(u, 2.1, .6)], twist: 70, curl: .08, thumb: .15 }),
+      head: u => [-3, 0, 4] },
+    point: { label: 'Point', len: 2, R: () => ({ at: [.19, .13, .56], pole: [.6, -1, -.2], curl: .95, index: 0, thumb: .8, twist: -10 }), head: () => [0, -4, 0] },
+    clap: { label: 'Clap', len: 2.5, both: u => { const c = Math.max(0, sn(u, 2.3)); return { at: [.025 + .1 * c, -.1 + .02 * c, .29], pole: [1, -1, -.4], curl: .12, thumb: .1, twist: 15, wrist: [-10, 0, 0] }; },
+      head: u => [-4, 0, 0] },
+    talk: { label: 'Talk with the hands', len: 3, L: (u, s) => ({ at: [.17 + .05 * beat(u, s), -.25 + .06 * beat(u, s + 2), .23 + .05 * beat(u, s + 4)], pole: [1, -1, -.6], curl: .3 + .15 * beat(u, s + 6), twist: 35 + 30 * beat(u, s + 8), wrist: [-10, 0, 0] }),
+      R: (u, s) => ({ at: [.16 + .06 * beat(u, s + 1), -.22 + .07 * beat(u, s + 3), .25 + .05 * beat(u, s + 5)], pole: [1, -1, -.6], curl: .3 + .15 * beat(u, s + 7), twist: 35 + 30 * beat(u, s + 9), wrist: [-10, 0, 0] }),
+      head: (u, s) => [3 * beat(u * 1.6, s + 11), 6 * beat(u * .7, s + 12), 3 * beat(u * .9, s + 13)] },
+    shrug: { label: 'Shrug', len: 1.5, both: (u, s, dur) => { const e = Math.sin(Math.PI * clamp(u / dur, 0, 1)) ** .6; return { at: [.28, -.29 + .05 * e, .2], pole: [.5, -1, -.6], curl: .05, thumb: .05, twist: 95, wrist: [-15, 0, 0] }; },
+      shrug: (u, s, dur) => 16 * Math.sin(Math.PI * clamp(u / dur, 0, 1)) ** .6, head: (u, s, dur) => [0, 0, 9 * Math.sin(Math.PI * clamp(u / dur, 0, 1))], spine: (u, s, dur) => [-3 * Math.sin(Math.PI * clamp(u / dur, 0, 1)), 0, 0] },
+    nod: { label: 'Nod', len: 1.4, head: u => [9 * (1 - Math.cos(u * TAU * 1.7)) / 2, 0, 0], arms: false },
+    shake: { label: 'Shake the head', len: 1.6, head: (u, s, dur) => [2, 16 * sn(u, 2) * env(u, dur, .15, .3), 0], arms: false },
+    lookaround: { label: 'Look around', len: 4, head: (u, s, dur) => { const k = clamp(u / dur, 0, 1); return [-3, 55 * Math.sin(k * TAU) * env(u, dur, .5, .5), 0]; }, look: true, arms: false },
+    think: { label: 'Think (hand to chin)', len: 3, R: () => ({ at: [.01, .17, .15], pole: [.2, -1, .2], curl: .6, index: .2, thumb: .4, twist: 20, wrist: [10, 0, 0] }),
+      L: () => ({ at: [-.1, -.17, .17], pole: [1, -1, -.2], curl: .5, twist: 0 }), head: u => [5, -5, -6] },
+    phone: { label: 'Look at a phone', len: 4, prop: 'phone', R: () => ({ at: [.05, -.13, .29], pole: [.7, -1, -.4], curl: .55, thumb: .35, twist: 70, wrist: [-35, 0, 0] }), head: () => [24, 0, 0], neck: () => [8, 0, 0] },
+    call: { label: 'On a phone call', len: 4, prop: 'phone', R: () => ({ at: [.08, .2, .03], pole: [.8, -1, .3], curl: .55, thumb: .35, twist: 10, wrist: [0, 0, 0] }), head: () => [3, 0, -7] },
+    photo: { label: 'Take a photo', len: 3, prop: 'phone', R: () => ({ at: [.03, .13, .33], pole: [.8, -1, -.3], curl: .3, thumb: .2, twist: 60, wrist: [-60, 0, 0] }),
+      L: () => ({ at: [.03, .13, .33], pole: [.8, -1, -.3], curl: .3, thumb: .2, twist: 60, wrist: [-60, 0, 0] }), head: () => [-4, 0, 0] },
+    hips: { label: 'Hands on hips', len: 3, both: () => ({ at: [.2, -.35, -.02], pole: [1, .1, -.5], curl: .65, thumb: .1, twist: -40, wrist: [0, 0, -35] }) },
+    crossarms: { label: 'Cross the arms', len: 3, L: () => ({ at: [-.12, -.15, .15], pole: [1, -1, .05], curl: .7, twist: 0 }), R: () => ({ at: [-.11, -.11, .19], pole: [1, -1, .05], curl: .7, twist: 0 }) },
+    cheer: { label: 'Cheer', len: 2.2, both: u => ({ at: [.22, .6 + .05 * Math.max(0, sn(u, 2.2)), .05], pole: [1, -.2, -.6], curl: 1, thumb: .9, twist: 0 }), head: () => [-12, 0, 0] },
+    beckon: { label: 'Beckon (come here)', len: 2.4, R: u => ({ at: [.2, -.07, .36], pole: [.6, -1, -.3], curl: .2 + .55 * Math.max(0, sn(u, 1.6)), thumb: .2, twist: 95, wrist: [-10, 0, 0] }) },
+    salute: { label: 'Salute', len: 2, R: () => ({ at: [.07, .28, .12], pole: [1, -.2, .5], curl: 0, thumb: 0, twist: -70, wrist: [0, 0, 0] }) },
+    facepalm: { label: 'Face palm', len: 2, R: () => ({ at: [.01, .24, .14], pole: [.4, -1, .2], curl: .15, thumb: .2, twist: -70, wrist: [-10, 0, 0] }), head: () => [16, 0, 0] },
+    scared: { label: 'Flinch (scared)', len: 2, crouch: .3, both: (u, s) => ({ at: [.13 + .01 * sn(u, 9, s), .19, .23], pole: [1, -1, -.2], curl: .35, thumb: .3, twist: 40, wrist: [-25, 0, 0] }),
+      shrug: () => 12, head: () => [6, 0, 0], spine: () => [-10, 0, 0] },
+    crouch: { label: 'Crouch', len: 2.5, crouch: 1, both: () => ({ at: [.14, -.58, .3], pole: [1, -1, -.2], curl: .4, twist: 0 }) },
+    bow: { label: 'Bow', len: 2, spine: (u, s, dur) => [34 * env(u, dur, .6, .6), 0, 0], head: (u, s, dur) => [8 * env(u, dur, .6, .6), 0, 0], arms: false },
+  };
+  const deg3 = (v, k = 1) => (v || [0, 0, 0]).map(x => (+x || 0) * k);
+  // the gesture A ({name, u: seconds into it, dur, w: 0 to 1}) laid over the skeleton of G
+  function gesture(g, c, A, t, seed = 0) {
+    const G = GESTURES[A?.name], w = clamp(+A?.w || 0, 0, 1); if (!G || w <= 0) return;
+    const bone = n => g.getObjectByName('mixamorig' + n), u = +A.u || 0, dur = +A.dur || G.len;
+    const turnBy = (n, e) => { const b = bone(n); if (b && e) b.quaternion.multiply(new T.Quaternion().slerp(q4(...e), w)); };
+    if (G.spine) { const e = G.spine(u, seed, dur); turnBy('Spine1', deg3(e, .5)); turnBy('Spine2', deg3(e, .5)); }
+    if (G.neck) turnBy('Neck', G.neck(u, seed, dur));
+    if (G.head) turnBy('Head', G.head(u, seed, dur));
+    if (G.shrug) { const v = G.shrug(u, seed, dur); turnBy('LeftShoulder', [0, 0, v]); turnBy('RightShoulder', [0, 0, -v]); }
+    if (G.arms === false) return;
+    g.updateMatrixWorld(true);
+    for (const [n, side] of [['Left', 1], ['Right', -1]]) {
+      const spec = (side < 0 ? G.R : G.L)?.(u, seed, dur) || G.both?.(u, seed, dur); if (!spec) continue;
+      reachHand(g, c, n, side, spec, w);
+    }
+  }
+  const X1 = new T.Vector3(1, 0, 0);
+  // a hand to SPEC.at (from the chest), the elbow toward SPEC.pole, the forearm, wrist and fingers as it says, by W
+  function reachHand(g, c, n, side, spec, w) {
+    const bone = x => g.getObjectByName('mixamorig' + x), arm = bone(n + 'Arm'), fore = bone(n + 'ForeArm'), hand = bone(n + 'Hand'), chest = bone('Spine2');
+    if (!arm || !fore || !hand || !chest) return;
+    const a = fore.position.length(), b = hand.position.length();
+    const cq = chest.getWorldQuaternion(new T.Quaternion());
+    const H = chest.localToWorld(new T.Vector3(side * spec.at[0], spec.at[1], spec.at[2]));
+    const S = arm.getWorldPosition(new T.Vector3());
+    const pole = new T.Vector3(side * (spec.pole?.[0] ?? 1), spec.pole?.[1] ?? -1, spec.pole?.[2] ?? -.3).normalize().applyQuaternion(cq);
+    const toH = H.clone().sub(S), d = clamp(toH.length(), Math.abs(a - b) + .01, (a + b) * .999), nn = toH.normalize();
+    let perp = pole.clone().addScaledVector(nn, -pole.dot(nn)); if (perp.lengthSq() < 1e-8) perp = new T.Vector3(0, 0, -1).applyQuaternion(cq); perp.normalize();
+    const along = (a * a - b * b + d * d) / (2 * d), h = Math.sqrt(Math.max(0, a * a - along * along));
+    const E = S.clone().addScaledVector(nn, along).addScaledVector(perp, h), Hd = S.clone().addScaledVector(nn, d);
+    // the upper arm: along shoulder to elbow, twisted so its hinge (its own x) lies across the arm's plane
+    const uDir = E.clone().sub(S).normalize(), hinge = uDir.clone().cross(perp).normalize();
+    const basis = (p, q) => { const e1 = p.clone().normalize(), e2 = q.clone().addScaledVector(e1, -q.dot(e1)).normalize(); return new T.Matrix4().makeBasis(e1, e2, e1.clone().cross(e2)); };
+    const restDir = fore.position.clone().normalize();
+    const Rw = basis(uDir, hinge).multiply(basis(restDir, X1).transpose());
+    const pq = arm.parent.getWorldQuaternion(new T.Quaternion());
+    const armQ = pq.clone().invert().multiply(new T.Quaternion().setFromRotationMatrix(Rw));
+    // the forearm: bent at the elbow (about its own x) to point at the hand, and twisted along itself
+    const aw = pq.clone().multiply(armQ), fL = Hd.clone().sub(E).normalize().applyQuaternion(aw.clone().invert());
+    const rb = hand.position.clone().normalize();
+    const ang = Math.atan2(rb.y * fL.z - rb.z * fL.y, rb.y * fL.y + rb.z * fL.z);
+    const foreQ = new T.Quaternion().setFromAxisAngle(X1, ang).multiply(new T.Quaternion().setFromAxisAngle(rb, deg(side * -(+spec.twist || 0))));
+    arm.quaternion.slerp(armQ, w); fore.quaternion.slerp(foreQ, w);
+    const wr = spec.wrist || [0, 0, 0];
+    hand.quaternion.slerp(q4(+wr[0] || 0, side * (+wr[1] || 0), side * (+wr[2] || 0)), w);
+    // the fingers: curled as it says, the index and thumb on their own if given
+    const curlOf = i => i === 0 && spec.index != null ? spec.index : spec.curl ?? .3;
+    FINGERS.forEach((f, i) => {
+      const k = 8 + 78 * clamp(curlOf(i), 0, 1) + i * 3, spread = (i - 1.5) * (4 - 3 * clamp(curlOf(i), 0, 1));
+      const qs = [q4(0, 0, -side * k * .75).multiply(q4(spread, 0, 0)), q4(0, 0, -side * k), q4(0, 0, -side * k * .8)];
+      qs.forEach((q, j) => { const x = bone(`${n}Hand${f}${j + 1}`); if (x) x.quaternion.slerp(q, w); });
+    });
+    const th = clamp(spec.thumb ?? .2, 0, 1), tq = [q4(0, side * (10 + 20 * th), -side * (6 + 22 * th)), q4(0, 0, -side * (10 + 35 * th)), q4(0, 0, -side * (12 + 40 * th))];
+    tq.forEach((q, j) => { const x = bone(`${n}HandThumb${j + 1}`); if (x) x.quaternion.slerp(q, w); });
+  }
+  // a phone in the right hand, screen to the palm's side
+  const phoneGeo = once('phone', () => new T.BoxGeometry(.072, .148, .009)), phoneMat = new T.MeshPhysicalMaterial({ color: 0x0c0d10, roughness: .25, metalness: .3, clearcoat: 1 });
+  function holdProp(g, kind) {
+    if (kind !== 'phone') return;
+    const hand = g.getObjectByName('mixamorigRightHand'); if (!hand) return;
+    const m = new T.Mesh(phoneGeo, phoneMat); m.position.set(-.012, -.085, .035); m.rotation.set(deg(-8), 0, deg(4)); m.castShadow = true; hand.add(m);
+  }
+  // Set the skeleton of G for O at T: walking, running or standing on legs reached to the feet, or another move
+  // from its joint angles; then any gesture over the arms.
+  function drive(g, c, o, t) {
     const move = o.move || 'idle', cadence = move === 'run' ? 2.9 : 1.85;
-    const ph = o.dist != null ? o.dist / (c.legs ? strideOf(c.legs, move === 'run') : move === 'run' ? 2.6 : 1.45) : t * cadence / 2 + (o.phase || 0);
-    const q = pose(move, ph, t + (o.phase || 0));
-    const g = T.SkeletonUtils.clone(c.group), bone = n => g.getObjectByName('mixamorig' + n), r = d => d * Math.PI / 180;
+    const ph = o.ph != null ? o.ph : o.dist != null ? o.dist / (c.legs ? strideOf(c.legs, move === 'run') : move === 'run' ? 2.6 : 1.45) : t * cadence / 2 + (o.phase || 0);
+    const bone = n => g.getObjectByName('mixamorig' + n), r = d => d * Math.PI / 180;
     const turn = (n, x = 0, y = 0, z = 0) => { const b = bone(n); if (b) b.quaternion.multiply(new T.Quaternion().setFromEuler(new T.Euler(r(x), r(y), r(z), 'XYZ'))); };
     if (!gait(g, c, o, move, ph, t + (o.phase || 0))) {
-    // legs: forward from the hip, the knee bending back, a little apart on a board
-    for (const [s, n, side] of [['L', 'Left', 1], ['R', 'Right', -1]]) {
-      turn(n + 'UpLeg', -(q['thigh' + s] || 0), 0, side * (q.spread || 0));
-      turn(n + 'Leg', q['knee' + s] || 0);
-      // arms: from hanging at rest, forward and out, the elbow bending forward
-      turn(n + 'Arm', -(q['arm' + s] || 0), 0, side * (6 + (q['arm' + s + 'side'] || 0) - c.armRest));
-      turn(n + 'ForeArm', -((q['elbow' + s] || 0) - c.elbowRest) * .8, 0, 0);
+      const q = pose(move, ph, t + (o.phase || 0));
+      // legs: forward from the hip, the knee bending back, a little apart on a board
+      for (const [s, n, side] of [['L', 'Left', 1], ['R', 'Right', -1]]) {
+        turn(n + 'UpLeg', -(q['thigh' + s] || 0), 0, side * (q.spread || 0));
+        turn(n + 'Leg', q['knee' + s] || 0);
+        // arms: from hanging at rest, forward and out, the elbow bending forward
+        turn(n + 'Arm', -(q['arm' + s] || 0), 0, side * (6 + (q['arm' + s + 'side'] || 0) - c.armRest));
+        turn(n + 'ForeArm', -((q['elbow' + s] || 0) - c.elbowRest) * .8, 0, 0);
+      }
+      turn('Spine', q.lean || 0, (q.twist || 0) / 2, 0); turn('Spine1', 0, (q.twist || 0) / 2, 0);
+      turn('Hips', 0, 0, q.sway || 0);
+      const hips = bone('Hips'); if (hips) hips.position.y += (q.bob || 0) * c.tall / 1.75;
     }
-    turn('Spine', q.lean || 0, (q.twist || 0) / 2, 0); turn('Spine1', 0, (q.twist || 0) / 2, 0);
-    turn('Hips', 0, 0, q.sway || 0);
-    const hips = bone('Hips'); if (hips) hips.position.y += (q.bob || 0) * c.tall / 1.75;
-    }
+    if (o.act) gesture(g, c, o.act, t, (+o.phase || 0) * 7.3);
+  }
+  // A person built at T. Directions give the gait's speed in the world's metres (O.gp.Sw, a cycle's length), turned
+  // here into the body's own; O.fade = {from, w} eases from another state (standing to sitting, say) by W.
+  function realPerson(o, t) {
+    const c = body(BODIES[o.body] ? o.body : 'man'); if (!c) return null;
+    const scale = clamp(+o.height || c.tall, .5, 3) / c.tall, own = s => s?.gp?.Sw ? { ...s, gp: { ...s.gp, S: s.gp.Sw / scale } } : s;
+    const g = T.SkeletonUtils.clone(c.group), bones = [];
+    g.traverse(n => { if (n.isBone) bones.push(n); });
+    const fw = o.fade ? clamp(+o.fade.w, 0, 1) : 1;
+    if (fw < 1) {
+      const rest = bones.map(b => [b.quaternion.clone(), b.position.clone()]);
+      drive(g, c, own({ ...o, ...o.fade.from, fade: null }), t);
+      const was = bones.map(b => [b.quaternion.clone(), b.position.clone()]);
+      bones.forEach((b, i) => { b.quaternion.copy(rest[i][0]); b.position.copy(rest[i][1]); });
+      drive(g, c, own(o), t);
+      bones.forEach((b, i) => { b.quaternion.slerpQuaternions(was[i][0], b.quaternion.clone(), fw); b.position.lerpVectors(was[i][1], b.position.clone(), fw); });
+    } else drive(g, c, own(o), t);
+    // what the hands hold
+    const held = [o.act, fw < 1 ? o.fade.from?.act : null].find(a => a && (+a.w || 0) > .25 && GESTURES[a.name]?.prop);
     dress(g, o);
+    if (held) holdProp(g, GESTURES[held.name].prop);
     const root = new T.Group(); root.add(g);
-    root.scale.setScalar(clamp(+o.height || c.tall, .5, 3) / c.tall);
+    root.scale.setScalar(scale);
     return root;
   }
   // ----- blinking -----
@@ -804,5 +1003,5 @@ material.sheenRoughness = mix( .75, .35, hairAmt );`)
   // the inspector's values come back as text: what they mean
   const was = World.custom.car;
   World.custom.car = (P, t) => was({ ...P, lights: P.lights === 'off' || P.lights === false ? false : true, beams: P.beams === '1' || P.beams === true }, t);
-  return { pose, person, realPerson, travelled, MOVES, mouthAt, blinkAt };
+  return { pose, person, realPerson, travelled, MOVES, mouthAt, blinkAt, GESTURES, strideOf: (h, r, v) => strideOf({ hipsY: .896 * h / 1.75 }, r, v), isPhoto, BODY_CHOICES };
 })();

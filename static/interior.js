@@ -471,5 +471,28 @@ const Interior = (() => {
     ],
     shots: [{ t: 0, cam: 'cam' }] };
 
+  // A presenter talking to the camera in the living room, the way a talking-head video is shot: head and chest at
+  // 40 mm with the room soft behind, a soft key light to one side of the lens and a rim from behind, a camera held by
+  // hand. Change what they say (and Voice, for a recording) and the room stays out of focus behind them.
+  const rad2 = r => Math.round(r * 1800 / Math.PI) / 10;
+  const host = [.95, 0, -1.3], lens = [1.1, 1.52, -2.62], face = [host[0], 1.58, host[2]];
+  World.PRESETS.presenter = { label: 'Presenter', hint: 'A person telling a story to the camera in a living room: head and chest, the room soft behind them, a soft key and a rim light, a hand-held camera',
+    p: { ...World.PRESETS.livingroom.p, lens: 40, dof: 0, exposure: .15, bloom: 8, grain: 10, ao: 70, sunPower: 110 },
+    objects: () => [
+      ...World.PRESETS.livingroom.objects().filter(o => o.type !== 'camera'),
+      // behind them, at the door end, so the shot has the room soft behind their head
+      { type: 'bookcase', name: 'Bookcase', at: [1.05, 0, D / 2 - .2], turn: [0, 180, 0], size: [1.1, 2.05, .34], seed: 7 },
+      { type: 'lamp', name: 'Floor lamp', at: [-.2, 0, D / 2 - .4], kind: 'floor' },
+      { type: 'print', name: 'Print', at: [-.2, 1.75, D / 2 - .01], turn: [0, 180, 0], size: [.7, .5], art: 'mountains', seed: 6 },
+      { type: 'plant', name: 'Plant', at: [.5, .72, 1.12], seed: 9 },
+      { id: 'host', type: 'person', name: 'Presenter', body: 'woman', height: 1.68, at: host, turn: [0, rad2(Math.atan2(lens[0] - host[0], lens[2] - host[2])), 0],
+        say: [{ t: .4, text: 'So here is the thing nobody tells you about moving to a new city.' }, { t: 4.6, text: 'It is not the big stuff. It is the little things.' }],
+        plan: { start: 0, beats: [{ do: 'stand', for: .3 }, { do: 'talk', for: 4.1, look: lens }, { do: 'shrug', for: 1.5, look: lens }, { do: 'talk', for: 3.4, look: lens }] } },
+      { type: 'softbox', name: 'Key light', shape: 'octa', at: [lens[0] + .9, 2.05, lens[2] + .25], aim: face, size: [1.1, 1.1], power: 70, color: '#fff4e6' },
+      { type: 'softbox', name: 'Rim light', shape: 'strip', at: [host[0] - 1.1, 2.25, host[2] + .75], aim: face, size: [.3, 1.2], power: 85, color: '#ffe9cf' },
+      { id: 'cam', type: 'camera', name: 'Hand-held', at: lens, lookAt: 'host', aim: 1.42, lens: 40, dof: 100, shake: 14 },
+    ],
+    shots: [{ t: 0, cam: 'cam' }] };
+
   return { rbox, cushion, printDraw };
 })();

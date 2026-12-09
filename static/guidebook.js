@@ -703,6 +703,12 @@ const GUIDEBOOK = (() => {
           { do: 'walk', to: [-.5, 1.5] }, { do: 'wave', face: 'camera' }, { do: 'stroll', to: [1.5, -.5] }, { do: 'phone', for: 2 }, { do: 'run', to: [5, -3] }] });
         L.p.objects.push({ type: 'camera', name: 'Camera', at: [0, 1.5, 9], lookAt: id, aim: 1, lens: 40 }); World.ensureIds(L.p.objects);
         L.p.shots = [{ t: 0, cam: L.p.objects.at(-1).id }]; refresh(); } }),
+    G('presenter', 'people', 'A talking-head video', 'A real-looking person telling a story to the camera.', 2, 1, 'talking head presenter vlog story to camera person speaking lip sync face cam host interview',
+      [['Make the canvas tall: in <b>Composition</b>, Preset, Story / Reel (1080 × 1920).', '#asize', () => S.h > S.w, () => resizeComp(1080, 1920)],
+       ['Cube button, World, <b>Presenter</b>: a woman talking to a hand-held camera in a living room, the room soft behind her.', '#add3d', has('world'), () => addWorld('presenter')],
+       ['In the scene editor, select her and type what she <b>Says</b>: her mouth follows the words. Set <b>Voice</b> to a recording to match it too.', '#stage'],
+       ['Her <b>Directions</b> say what her hands do: talk, shrug, nod, point. Change them or add more.', '#props']],
+      { hl: true, demo: () => { resizeComp(1080, 1920); S.dur = 9; world('presenter'); } }),
     G('filmlook', 'people', 'Film looks for 3D', 'Animated feature, cel shaded or painted.', 1, 2, 'cel shading toon shader painted animated look stylized render',
       [['In the world\'s Lens section, set <b>Look</b>: Animated feature, Cel shaded, Painted, or Outlined (lit as it is, with ink lines round the shapes).', '#props']]),
     G('follow-cam', 'people', 'A camera that follows', 'Keep a character framed as they move.', 1, 2, 'follow camera track tracking shot',

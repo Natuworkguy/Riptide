@@ -81,6 +81,7 @@ Walking and running people take no keyframes. Select a person, character or bloc
 - **Stand:** a pause with something to do (wave, point, clap, talk with the hands, shrug, nod, look at a phone, take a call, cheer, bow and more), which way to face (degrees, a point, or the camera) and for how long. **While** gives a walk a gesture of its own, like reading a phone on the way.
 - **Timing works itself out:** the card says how long the whole thing takes; move a stop or change a speed and everything after it moves with it. Move the person with the gizmo and the whole route comes too.
 - **Agents:** the `direct_person` tool gives a plan in one call: `{do: "walk", to: [x, z]}`, `{do: "wave", face: "camera"}`, `{do: "run", to: [x, z]}`.
+- **Presenter:** a world to start from (cube button, World) for talking-head videos: a woman telling a story to a hand-held camera in a living room, head and chest, the room soft behind her, a soft key and a rim light, her hands moving on her Directions and her mouth on her words.
 - **2D figures:** Walk across, Stroll across, Brisk walk across, Jog across, Run across and Sprint across step at the same paces, feet planted, from where the figure stands across the canvas for the length of the film; Walk and Run do it on the spot.
 
 ## Real footage

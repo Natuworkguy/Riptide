@@ -245,6 +245,14 @@ const Motion = (() => {
     };
   }
   World.PLANNED = ['person', 'toon', 'blocky'];
+  // where a camera aims on a person or a block figure: its face (eyes height), unless told the body or the feet
+  const aimWas = World.aimHeight;
+  World.aimHeight = (Q, a) => {
+    if (Q?.type !== 'person' && Q?.type !== 'blocky') return aimWas ? aimWas(Q, a) : null;
+    if (a !== 'face' && a !== 'body' && a !== 'feet') return null;
+    const h = clamp(+Q.height || (Q.type === 'blocky' ? 1.8 : 1.75), .3, 4);
+    return h * (a === 'feet' ? .06 : a === 'body' ? .56 : Q.type === 'blocky' ? .86 : .925);
+  };
 
   // ----- the scene editor: a list of directions, points clicked on the ground, the route drawn -----
   const st = { placing: null, speed: { walk: 'walk', run: 'run' }, drag: -1, down: null };

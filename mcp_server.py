@@ -304,7 +304,7 @@ async def export_scene(path: str, layer: str | None = None, at_time: float | str
 
 
 @mcp.tool()
-async def add_world(scene: Literal["wave", "bigsun", "afterglow", "goldfield", "alpine", "rig", "studio", "desert", "night", "mountain", "neon", "golden", "oculus", "blocks", "blockisle", "blockgrave", "blocklava", "blockdungeon", "orbits", "livingroom", "mist", "cavern", "wintersun", "firesky", "drowned", "aboveclouds", "cartoon", "sketch", "packshot", "luxury", "colorpop", "skincare", ""] = "", name: str | None = None,
+async def add_world(scene: Literal["wave", "bigsun", "afterglow", "goldfield", "alpine", "rig", "studio", "desert", "night", "mountain", "neon", "golden", "oculus", "blocks", "blockisle", "blockgrave", "blocklava", "blockdungeon", "orbits", "livingroom", "presenter", "mist", "cavern", "wintersun", "firesky", "drowned", "aboveclouds", "cartoon", "sketch", "packshot", "luxury", "colorpop", "skincare", ""] = "", name: str | None = None,
                     props: dict | None = None) -> dict:
     """Add a 3D world at the bottom of the layers: a whole place to film, with a sky, a sun that casts shadows,
     the ground, the air, props, and a lens. 3D shapes and models above it stand inside it, lit and shadowed by
@@ -326,6 +326,10 @@ async def add_world(scene: Literal["wave", "bigsun", "afterglow", "goldfield", "
     the whole system turning slowly: for explainers), "livingroom" (a bright, lived-in living room from the doorway:
     sofas, an oak and steel coffee table, TV unit, bookcase, framed prints, a rug, the sun through a sheer curtain;
     build your own rooms from the parts room, sofa, table, tvunit, tv, lamp, bookcase, print, rug, pillow, plant and book),
+    "presenter" (a talking-head video for a tall 9:16 frame: a real-looking woman telling a story to a hand-held camera
+    in that living room, head and chest, the room soft behind her, a soft key and a rim light; she talks with her hands
+    and shrugs on a plan of beats; change her "say" and "plan" (see direct_person), or give "voice" for a recording; set
+    the project to 9 s and 1080 x 1920),
     "cartoon" (a ten second cartoon in a park: a family, a big jump, six shots cut together, in the animated feature
     look; set the project to 10 s; see "Animated films" below), "sketch" (an eleven second deadpan comedy sketch for a
     tall 9:16 frame: two low-poly characters in a concrete room with pipes and a fan in the wall, a boss in a suit and

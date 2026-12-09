@@ -74,6 +74,15 @@ Click an audio clip, or a video clip with its own sound, and its inspector clean
 - **Level and loudness:** Level is a compressor (loud words down, quiet ones up), De-ess tames harsh s and sh sounds, Gain adds or takes away. **Measure** reads how loud it is in LUFS, the way broadcasters do, and **Make it as loud as…** matches a voice, music on its own, music under a voice or sound effects.
 - **The whole mix:** pick the export's loudness (online video −14, podcast −16, broadcast −23 LUFS) here or in the Export window. Every export goes through a limiter, so it never clips.
 
+### Directing people
+Walking and running people take no keyframes. Select a person, character or block figure in a world's scene editor and its **Directions** say what it does, beat by beat, the way a director blocks a scene.
+- **Walk to, Run to:** press one and click the ground; each click adds a stop, and a dot drags to move it. The route rounds its corners, the person speeds up from a standstill, slows before a stop or a sharp bend, turns on the spot before setting off the other way, and leans into the speed.
+- **Speed:** sneak (0.7 m/s), stroll, walk (1.35), brisk, jog, run (3.8) or sprint (6.5). Stride, cadence, arm swing, bounce and lean all change with it, the feet stay planted on the ground while they carry weight, and the trailing foot rolls onto its toes as a real one does.
+- **Stand:** a pause with something to do (wave, point, clap, talk with the hands, shrug, nod, look at a phone, take a call, cheer, bow and more), which way to face (degrees, a point, or the camera) and for how long. **While** gives a walk a gesture of its own, like reading a phone on the way.
+- **Timing works itself out:** the card says how long the whole thing takes; move a stop or change a speed and everything after it moves with it. Move the person with the gizmo and the whole route comes too.
+- **Agents:** the `direct_person` tool gives a plan in one call: `{do: "walk", to: [x, z]}`, `{do: "wave", face: "camera"}`, `{do: "run", to: [x, z]}`.
+- **2D figures:** Walk across, Stroll across, Brisk walk across, Jog across, Run across and Sprint across step at the same paces, feet planted, from where the figure stands across the canvas for the length of the film; Walk and Run do it on the spot.
+
 ## Real footage
 
 Riptide finds real video clips that are free to use in any film, ads included, on Wikimedia Commons and from NASA:

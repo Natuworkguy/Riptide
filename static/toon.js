@@ -413,7 +413,7 @@ const Toon = (() => {
   function build(P, t) {
     const man = LOW, B = BUILDS[P.build] || BUILDS.kid, L = layoutOf(B, man), height = clamp(+P.height || B.h, .3, 6), k = height / L.top;
     const seed = [...String(P.id || P.name || 'toon')].reduce((h, ch) => Math.imul(h ^ ch.charCodeAt(0), 16777619), 2166136261) >>> 0;
-    const moving = P.keys?.at?.length >= 2, dist = moving && typeof Actors !== 'undefined' ? Actors.travelled(P, t) / k : 0;
+    const moving = P._plan ? !!P._plan.moving : P.keys?.at?.length >= 2, dist = P._plan ? P._plan.dist / k : moving && typeof Actors !== 'undefined' ? Actors.travelled(P, t) / k : 0;
     const c = { P, t, legLen: B.leg, moving, dist, seed: seed % 1000 };
     const { pose, mood } = actingAt(P, t, c);
     const suit = P.outfit === 'suit', office = P.outfit === 'office', tee = P.outfit === 'tee', accent = P.accent || '#f2b134';

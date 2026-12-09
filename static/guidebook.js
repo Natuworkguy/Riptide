@@ -667,7 +667,7 @@ const GUIDEBOOK = (() => {
     G('figure', 'people', 'A figure to pose', 'Drag hands and feet; the limbs follow.', 2, 1, 'figure character pose rig puppet stick figure person',
       [['Click the person in the toolbar.', tool('figure'), has('figure'), () => newLayer('figure')],
        ['Drag its hands, feet, elbows, knees, head and chest on the canvas. Every joint keyframes.', '#stage'],
-       ['Apply Walk, Run, Jump, Wave hello or Dance from Animate.', chip('Wave hello'), null, usePreset('Wave hello', 'figure')]],
+       ['Apply Wave hello, Jump or Dance from Animate, or <b>Walk across</b>, <b>Jog across</b> or <b>Sprint across</b>: it steps at a real pace, feet planted, for the length of the film.', chip('Wave hello'), null, usePreset('Wave hello', 'figure')]],
       { hl: true, demo: () => { S.bg = '#f3eee4'; newLayer('figure'); const f = cur().id; preset(f, 'Wave hello', .2); } }),
     G('ragdoll', 'people', 'Ragdoll', 'A figure that falls like a body.', 1, 2, 'ragdoll fall physics character body',
       [['Set a figure to <b>Falls</b>: it drops with every limb jointed.', '#props']],
@@ -692,6 +692,17 @@ const GUIDEBOOK = (() => {
     G('people3d', 'people', 'People and crowds', 'Real-looking people who walk, run, dance or sit.', 2, 2, 'people crowd person human extras walk',
       [['In the scene editor, + Add, Person or Crowd.', '#stage'],
        ['Key a person\'s place and they walk it, their steps keeping pace.', '#stage']]),
+    G('directions', 'people', 'Direct a person', 'Walk here, stop, wave, run there: no keyframes.', 3, 1, 'walk cycle run cycle animate person character walking speed pace path route blocking direct actor keyframe gait jog sprint stroll',
+      [['In the scene editor, + Add, Person, and select them.', '#stage'],
+       ['In <b>Directions</b>, press <b>+ Walk to</b> and click the ground where they should go. Each click adds a stop; drag a dot to move it.', '#props'],
+       ['Pick each move\'s <b>Speed</b> (sneak, stroll, walk, brisk, jog, run or sprint): stride, arms and lean change with it, and the feet stay planted.', '#props'],
+       ['<b>+ Stand</b> adds a pause, and its <b>Does</b> picks a gesture (wave, phone, talk, shrug and more). <b>Faces</b> turns them, or Face the camera at the end.', '#props'],
+       ['Play it. Move a stop or change a speed and the timing works itself out again.', '#play']],
+      { hl: true, demo: () => { S.dur = 15; const w = world('studio'), L = lay(w); L.p.objects = (L.p.objects || []).filter(o => o.type !== 'person' && o.type !== 'camera');
+        const { id } = LIVE.ops.direct_person({ layer: w, person: 'Ana', add: { body: 'woman', height: 1.7 }, at: [-4, 0, 1], face: 90, beats: [
+          { do: 'walk', to: [-.5, 1.5] }, { do: 'wave', face: 'camera' }, { do: 'stroll', to: [1.5, -.5] }, { do: 'phone', for: 2 }, { do: 'run', to: [5, -3] }] });
+        L.p.objects.push({ type: 'camera', name: 'Camera', at: [0, 1.5, 9], lookAt: id, aim: 1, lens: 40 }); World.ensureIds(L.p.objects);
+        L.p.shots = [{ t: 0, cam: L.p.objects.at(-1).id }]; refresh(); } }),
     G('filmlook', 'people', 'Film looks for 3D', 'Animated feature, cel shaded or painted.', 1, 2, 'cel shading toon shader painted animated look stylized render',
       [['In the world\'s Lens section, set <b>Look</b>: Animated feature, Cel shaded, Painted, or Outlined (lit as it is, with ink lines round the shapes).', '#props']]),
     G('follow-cam', 'people', 'A camera that follows', 'Keep a character framed as they move.', 1, 2, 'follow camera track tracking shot',

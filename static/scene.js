@@ -70,10 +70,11 @@ const SceneEd = (() => {
     wrap.querySelector('.insp').addEventListener('input', e => { if (e.target.type === 'color' || e.target.type === 'range') onInsp(e, false); });
     let down = null;
     // a tool (editing a mesh, sculpting) takes the pointer first when it wants it
-    const hook = (type, e) => extras.some(x => x.pointer?.(type, e));
-    canvas.addEventListener('pointerdown', e => { if (hook('down', e)) { down = null; e.stopImmediatePropagation(); return; } }, true);
-    canvas.addEventListener('pointermove', e => { if (hook('move', e)) e.stopImmediatePropagation(); }, true);
-    canvas.addEventListener('pointerup', e => { if (hook('up', e)) { down = null; e.stopImmediatePropagation(); } }, true);
+    // (a tool that answers 'pass' has used the pointer but lets the view's own controls see it too, so an orbit ends)
+    const hook = (type, e) => { for (const x of extras) { const r = x.pointer?.(type, e); if (r) return r; } return false; };
+    canvas.addEventListener('pointerdown', e => { const r = hook('down', e); if (r) { down = null; if (r !== 'pass') e.stopImmediatePropagation(); return; } }, true);
+    canvas.addEventListener('pointermove', e => { const r = hook('move', e); if (r && r !== 'pass') e.stopImmediatePropagation(); }, true);
+    canvas.addEventListener('pointerup', e => { const r = hook('up', e); if (r) { down = null; if (r !== 'pass') e.stopImmediatePropagation(); } }, true);
     canvas.addEventListener('pointerdown', e => { down = [e.clientX, e.clientY];
       if (view === 'ghost') { if (!locked()) lockCursor(); ghost.look = [e.clientX, e.clientY]; canvas.setPointerCapture(e.pointerId); } });
     canvas.addEventListener('pointermove', e => { if (view !== 'ghost') return;
@@ -334,6 +335,10 @@ const SceneEd = (() => {
     const P = sel(), n = gizmo.object; if (!P || !n) return;
     // the gizmo on something else (points of a mesh being edited) moves only that
     if (n.userData.partId !== P.id) return;
+    // someone given directions: the whole route moves with them, and they keep the turns their directions give
+    if (P.plan && World.planShift?.(P, [n.position.x / M, n.position.y / M, n.position.z / M])) {
+      P.at[1] = r3(n.position.y / M); const s = [r3(n.scale.x), r3(n.scale.y), r3(n.scale.z)]; setVal(P, 'scale', s.every(v => v === s[0]) ? s[0] : s); return;
+    }
     setVal(P, 'at', [r3(n.position.x / M), r3(n.position.y / M), r3(n.position.z / M)]);
     const e = new T.Euler().setFromQuaternion(n.quaternion, 'YXZ');
     setVal(P, 'turn', [r3(rad(e.x)), r3(rad(e.y)), r3(rad(e.z))]);

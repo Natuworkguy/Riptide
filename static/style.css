@@ -867,3 +867,13 @@ body.gdemo #stage{box-shadow:inset 0 0 0 2px var(--accent)}
 .compbtns .btn{height:26px;padding:0 12px}
 .layer.comp .lt,.layer.inst .lt{color:#b9a3ff!important}
 .layer.comp .ln{color:#d9ccff}
+/* directions for a person: one card a beat, spaced apart */
+.sced .mo-beats{display:flex;flex-direction:column;gap:8px;margin:0 0 12px}
+.sced .mo-beat{display:flex;flex-direction:column;gap:8px;padding:10px;border:1px solid var(--line);border-radius:8px;background:#ffffff06}
+.sced .mo-beat .mo-top{display:flex;align-items:center;gap:6px;font-size:12px}
+.sced .mo-beat .mo-top b{width:18px;height:18px;border-radius:9px;background:var(--accent-soft);display:grid;place-items:center;font-size:10.5px;flex:none}
+.sced .mo-beat .mo-top span{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.sced .mo-beat .mo-top .tb.small:disabled{opacity:.35;cursor:default}
+.sced .mo-beat .f{margin:0}
+.sced .insp .mo-beats + .acts{margin-top:4px}
+.sced .insp .acts + .f, .sced .insp .acts + .note, .sced .insp .f + .note{margin-top:10px}

@@ -258,7 +258,9 @@ to the part both share, then type the rest of the new one (reveal 0-1 types, 1-2
     A "figure" is a person, a wooden mannequin: h is its height. Its joints are angles in degrees, all 0 standing
     with arms down: neck, spine, shoulderL, elbowL, shoulderR, elbowR, hipL, kneeL, hipR, kneeR (positive turns
     clockwise; each is relative to the part above). side (0 facing you, 100 side on) turns it. Every joint animates;
-    the presets "Walk", "Walk across", "Run", "Jump", "Wave hello", "Dance", "Sit down", "Cheer" and "T-pose" pose it.
+    the presets "Walk", "Run" (on the spot), "Walk across", "Stroll across", "Brisk walk across", "Jog across", "Run across",
+    "Sprint across" (stepping at a real pace, feet planted, from where it stands across the canvas for the length of
+    the film), "Jump", "Wave hello", "Dance", "Sit down", "Cheer" and "T-pose" pose it.
 
     Physics, on any flat layer: phys "falls" (a rigid body that drops, bounces and tumbles; a figure falls as a
     ragdoll) or "fixed" (a solid surface; keyframe it to push things), with bounce and friction (0 to 100), mass,
@@ -552,6 +554,38 @@ async def studio_lights(lights: Literal["soft", "beauty", "strips", "top", "dram
     product_studio); tint colours them. layer is the world (its id or name; the selected one, else the first, by
     default). Returns each light's name, place and power; move or dim one with update_layer (props.objects)."""
     return await acall("studio_lights", {k: v for k, v in dict(lights=lights, tint=tint, layer=layer).items() if v is not None})
+
+
+@mcp.tool()
+async def direct_person(beats: list[dict], person: str | None = None, layer: str | None = None,
+                        add: dict | None = None, at: list[float] | None = None, face: float | None = None,
+                        start: float | None = None, append: bool = False) -> dict:
+    """Direct a person in a 3D world like an actor, with no keyframes: give the beats in order and Riptide works out
+    the timing, the steps (feet planted, stride and pace matched to the speed), the turns and the blends between them.
+    Works for a "person", a "toon" or a "blocky". person is its id or name (the first one in the world by default; with
+    add, or a name not found and no person yet, a new one is added: add is its props, e.g. {"body": "woman"}). layer is
+    the world (its id or name; the open one, else the first). at is where it stands at the start, [x, y, z] metres;
+    face is the way it faces at the start in degrees (0 towards +z); start is when the first beat begins (seconds).
+    append adds the beats after the ones it already has.
+
+    Each beat is a dict:
+      {"do": "walk", "to": [x, z]} goes there at that pace. Paces: "sneak" (0.7 m/s), "stroll" (0.95), "walk" (1.35),
+        "brisk" (1.8), "jog" (2.7), "run" (3.8), "sprint" (6.5); or give "speed" in m/s. "act" is a gesture done on
+        the way (e.g. "phone", "talk"); "look" is [x, y, z] or "camera" to watch while walking. It turns to face
+        the way first when the new way is far round.
+      {"do": "stand", "for": seconds} stands (2 s by default); {"do": "turn", "face": degrees | [x, z] | "camera"}
+        turns on the spot; {"do": "sit"} or {"do": "dance"} for "for" seconds.
+      A gesture, done standing: "wave", "point", "clap", "talk", "shrug", "nod", "shake", "lookaround", "think",
+        "phone", "call", "photo", "hips", "crossarms", "cheer", "beckon", "salute", "facepalm", "scared", "crouch",
+        "bow" (list_capabilities gives the full list). "for" sets how long (its own length by default).
+      Any standing beat takes "face" (degrees, [x, z] or "camera") and "look".
+    In the editor the same plan is the person's Directions: click the ground to add a stop, drag a point to move it.
+    Returns the person's id and when the plan starts and ends; render or preview to see it."""
+    args = dict(beats=beats, person=person, layer=layer, add=add, at=at, face=face, start=start)
+    args = {k: v for k, v in args.items() if v is not None}
+    if append:
+        args["append"] = True
+    return await acall("direct_person", args)
 
 
 @mcp.tool()

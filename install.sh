@@ -76,14 +76,20 @@ if command -v git >/dev/null 2>&1; then
         rm -rf "$APP"
         git clone -q --depth 1 --branch "$BRANCH" "https://github.com/$REPO.git" "$APP"
     fi
+    COMMIT="$(git -C "$APP" rev-parse HEAD 2>/dev/null || true)"
 elif command -v curl >/dev/null 2>&1; then
     TMP="$(mktemp -d)"; trap 'rm -rf "$TMP"' EXIT
-    curl -fsSL "https://github.com/$REPO/archive/refs/heads/$BRANCH.tar.gz" | tar -xz -C "$TMP"
+    # the branch's newest commit by its id, so the updater can tell later whether there is a newer one
+    COMMIT="$(curl -fsSL -H 'Accept: application/vnd.github.sha' "https://api.github.com/repos/$REPO/commits/$BRANCH" 2>/dev/null || true)"
+    case "$COMMIT" in *[!0-9a-f]*|'') COMMIT="" ;; esac
+    curl -fsSL "https://github.com/$REPO/archive/${COMMIT:-refs/heads/$BRANCH}.tar.gz" | tar -xz -C "$TMP"
     rm -rf "$APP"; mv "$TMP"/*/ "$APP"
 else
     say "Riptide needs git or curl to download. Install one and run this again."
     exit 1
 fi
+# what was installed: the branch and its commit, for the updater (Help, Check for updates)
+printf '{"branch": "%s", "commit": "%s"}\n' "$BRANCH" "${COMMIT:-}" > "$HOME_DIR/riptide-install.json"
 
 # ---------- the setup window, from here on ----------
 TITLES=("Getting Riptide" "Riptide's Python packages" "A browser for drawing 3D worlds" "The riptide command, links and menu")

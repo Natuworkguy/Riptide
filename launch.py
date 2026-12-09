@@ -11,6 +11,8 @@ is closed, so it opens again at once; it writes to a log beside the install.
     riptide --serve          start the server only, opening no window
     riptide riptide://open   the same as riptide, as a link hands it over
     riptide --stop           stop the server started in the background
+    riptide --check-updates  say whether a newer Riptide is out (add --dev or --releases to ask about that one)
+    riptide --update         get it, and start Riptide again (--dev follows the dev branch, --releases the releases)
     riptide --uninstall      take Riptide off this machine (your .rip projects stay where you saved them)
 """
 
@@ -196,6 +198,24 @@ def main(argv: list[str]) -> int:
         return stop()
     if args[:1] == ["--uninstall"]:
         return uninstall()
+    if args[:1] in (["--check-updates"], ["--update"]):
+        import updater  # beside this file; it imports this one
+
+        if args[0] == "--check-updates":
+            return updater.main(args[1:])
+        if not updater.installed():
+            return fail(f"Riptide runs from {APP}, not an install. Pull the latest with git there, or run the installer.")
+        dev = True if "--dev" in args else False if "--releases" in args else updater.settings()["dev"]
+        pid = None
+        if answering() == "riptide":
+            try:
+                pid = int((state_dir() / "server.pid").read_text().strip())
+            except (OSError, ValueError):
+                pid = None
+        print(f"Updating Riptide from {'dev' if dev else 'the releases'}...")
+        code = updater.apply(dev, pid)
+        print("Riptide is up to date." if code == 0 else updater.status().get("error") or "The update stopped.")
+        return code
     tab = "--tab" in args or os.environ.get("RIPTIDE_OPEN", "").lower() == "tab"
     # the server alone, no window: for an editor shown somewhere else (Flash docks it beside a chat)
     serve_only = "--serve" in args

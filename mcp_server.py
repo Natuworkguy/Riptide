@@ -896,13 +896,16 @@ async def make_captions(text: str = "", start: float | None = None, end: float |
     with its own in and out, all in one group called Captions (made again, it replaces the ones before).
     The words come from `text` (said from `start`, the playhead if left out, at `rate` words a second, about 2.8, or
     spread evenly to `end`), from `lines` [{"t": seconds, "text", "end"?: seconds, "rate"?}], or with source "world"
-    from what every character in the 3D worlds says, each word landing as its mouth says it. A word in *stars* is
+    from what every character in the 3D worlds says, each word landing as its mouth says it (with `lines` too, those are
+    said over the picture as a voice-over, between what they say on screen). A word in *stars* is
     drawn in the accent colour (yellow by default). style "pop" is one word at a time, white with a thick black
     outline, upper case; "punch" two or three words; "clean" a short line with a soft shadow. `words` sets how many
     at most to a caption, `place` where they sit (or a y in pixels), `size` their size in pixels."""
     a: dict = {"style": style}
     if source == "world":
         a["from"] = "world"
+        if lines:
+            a["lines"] = lines
     elif lines:
         a["lines"] = lines
     else:

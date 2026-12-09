@@ -3590,8 +3590,9 @@ $('#aresize').onclick = e => { const b = e.target.closest('[data-v]'); if (!b) r
 UI.scrub($('#board'), i => i.dispatchEvent(new Event('change')));
 document.querySelectorAll('[data-add]').forEach(b => b.onclick = () => newLayer(b.dataset.add));
 $('#help').onclick = e => UI.menu(e.currentTarget, [{ value: 'guides', label: 'Guide library', hint: 'F1' }, { value: 'tutorial', label: 'Tutorial (the short tour)' },
-  { value: 'keys', label: 'Keyboard shortcuts', hint: '?' }, { value: 'palette', label: 'Search commands', hint: isMac ? '⌘P' : 'Ctrl P' }], null,
-  v => v === 'guides' ? Guides.open() : v === 'tutorial' ? Tutorial.resume() : v === 'keys' ? cheatSheet() : palette());
+  { value: 'keys', label: 'Keyboard shortcuts', hint: '?' }, { value: 'palette', label: 'Search commands', hint: isMac ? '⌘P' : 'Ctrl P' },
+  { value: 'updates', label: $('#help').classList.contains('dot') ? 'Update ready…' : 'Check for updates…' }], null,
+  v => v === 'guides' ? Guides.open() : v === 'tutorial' ? Tutorial.resume() : v === 'keys' ? cheatSheet() : v === 'updates' ? Updates.open() : palette());
 $('#guideBtn').onclick = () => Guides.open();
 // 3D: the solid shapes, a model from a file, and the camera that films them
 $('#add3d').onclick = e => UI.menu(e.currentTarget, [...R3D.SHAPES.map(([value, label]) => ({ value, label, group: 'Shapes' })),
@@ -4050,6 +4051,7 @@ const COMMANDS = [
   ['Edit', 'Ripple delete (close the gap)', '', () => Cutter.rippleDelete()],
   ['View', 'Guide library', 'f1', () => Guides.open()],
   ['View', 'Tutorial (the short tour)', '', () => Tutorial.resume()],
+  ['View', 'Check for updates', '', () => Updates.open()],
   ['View', 'Focus mode (hide panels)', 'f', () => focusMode()],
   ['Layer', 'Lock / unlock aspect ratio', 'shift+l', withL(L => { L.lockAspect = !aspectLocked(L); refresh(); status(L.lockAspect ? 'Aspect ratio locked' : 'Aspect ratio unlocked'); })],
   ['View', 'Safe areas', "'", () => $('#guides').click()],

@@ -83,15 +83,23 @@ if (Get-Command git -ErrorAction SilentlyContinue) {
         git clone -q --depth 1 --branch $Branch "https://github.com/$Repo.git" $App
     }
     if ($LASTEXITCODE -ne 0) { Write-Host "Could not download Riptide. Check your connection and try again."; exit 1 }
+    $Commit = (git -C $App rev-parse HEAD 2>$null)
 } else {
+    # the branch's newest commit by its id, so the updater can tell later whether there is a newer one
+    $Commit = ""
+    try { $Commit = [string](Invoke-RestMethod -UseBasicParsing "https://api.github.com/repos/$Repo/commits/$Branch").sha } catch { }
+    if ($Commit -notmatch '^[0-9a-f]{40}$') { $Commit = "" }
+    $Ref = if ($Commit) { $Commit } else { "refs/heads/$Branch" }
     $Zip = Join-Path ([System.IO.Path]::GetTempPath()) ("riptide-" + [System.Guid]::NewGuid().ToString("N") + ".zip")
     $Out = $Zip + ".d"
-    Invoke-WebRequest -UseBasicParsing "https://github.com/$Repo/archive/refs/heads/$Branch.zip" -OutFile $Zip
+    Invoke-WebRequest -UseBasicParsing "https://github.com/$Repo/archive/$Ref.zip" -OutFile $Zip
     Expand-Archive -Path $Zip -DestinationPath $Out -Force
     Remove-Item -Recurse -Force $App -ErrorAction SilentlyContinue
     Move-Item (Get-ChildItem $Out | Select-Object -First 1).FullName $App
     Remove-Item -Recurse -Force $Zip, $Out -ErrorAction SilentlyContinue
 }
+# what was installed: the branch and its commit, for the updater (Help, Check for updates)
+Set-Content -Path (Join-Path $Home_ "riptide-install.json") -Encoding ASCII -Value ("{`"branch`": `"$Branch`", `"commit`": `"$Commit`"}")
 
 # ---------- the setup window, from here on ----------
 # While it is open, the steps show there and the terminal stays quiet.

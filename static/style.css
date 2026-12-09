@@ -877,3 +877,15 @@ body.gdemo #stage{box-shadow:inset 0 0 0 2px var(--accent)}
 .sced .mo-beat .f{margin:0}
 .sced .insp .mo-beats + .acts{margin-top:4px}
 .sced .insp .acts + .f, .sced .insp .acts + .note, .sced .insp .f + .note{margin-top:10px}
+
+/* updates: the Updates window (Help, Check for updates), and the dot on Help when one is ready */
+.tb.dot{position:relative}.tb.dot::after{content:"";position:absolute;top:4px;right:3px;width:6px;height:6px;border-radius:50%;background:var(--accent)}
+.modal.upd{width:min(460px,calc(100vw - 32px))}
+.modal.upd>.formnote{margin:0 0 14px}
+.updstate{background:var(--field);border-radius:var(--r);padding:12px 14px;min-height:44px}
+.updmsg{margin:0;line-height:1.5;color:var(--text)}
+.updlist{margin:10px 0 0;padding-left:18px;color:var(--dim);line-height:1.45;max-height:180px;overflow:auto}
+.updlist li+li{margin-top:5px}
+.updbar{margin-top:10px;height:4px;border-radius:2px;background:#ffffff14;overflow:hidden}
+.updbar i{display:block;width:30%;height:100%;border-radius:2px;background:var(--accent);animation:updbar 1.3s ease-in-out infinite}
+@keyframes updbar{0%{transform:translateX(-100%)}100%{transform:translateX(340%)}}

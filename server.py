@@ -6,6 +6,7 @@ MP4 (H.264/AAC), WebM (VP9/Opus), MOV (ProRes) and GIF through ffmpeg, or a zip 
 import base64
 import json
 import mimetypes
+import os
 import queue
 import shutil
 import subprocess
@@ -24,6 +25,7 @@ import cutout
 import footage
 import ruffle
 import native
+import updater
 from launch import open_link
 import render_host as render_host_module
 from render_host import RenderError, RenderHost
@@ -293,6 +295,36 @@ def mcp_proxy():
     if "text/event-stream" in r.headers.get("content-type", ""):
         return Response(iter(lambda: r.read1(65536) if hasattr(r, "read1") else r.read(65536), b""), status=r.status, headers=keep)
     return Response(r.read(), status=r.status, headers=keep)
+
+
+# ---------- updates: is there a newer Riptide, from the releases or the dev branch (updater.py) ----------
+@app.get("/api/update/info")
+def update_info():
+    return jsonify({**updater.info(), "settings": updater.settings(), "status": updater.status()})
+
+
+@app.post("/api/update/settings")
+def update_settings():
+    return jsonify(updater.save_settings(request.get_json(silent=True) or {}))
+
+
+@app.get("/api/update/check")
+def update_check():
+    dev = request.args.get("dev")
+    return jsonify(updater.check(None if dev is None else dev in ("1", "true")))
+
+
+@app.post("/api/update/apply")
+def update_apply():
+    body = request.get_json(silent=True) or {}
+    dev = bool(body["dev"]) if "dev" in body else updater.settings()["dev"]
+    # the updater stops this server once the new Riptide is in place, and starts the new one
+    return jsonify(updater.start_apply(dev, os.getpid()))
+
+
+@app.get("/api/update/status")
+def update_status():
+    return jsonify(updater.status())
 
 
 # ---------- 3D drawn here: worlds rendered by the server's own windowless browser (render_host.py) ----------

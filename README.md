@@ -147,7 +147,7 @@ Elsewhere Riptide is a desktop app too: each of these opens it in a window of it
 starts its server if it is not running. Nothing to set up: the window is Chrome, Edge, Brave or Chromium in app mode with a profile
 of its own, so it sits in the dock or taskbar as Riptide and remembers its size; on a computer with none of those it is
 a native window when pywebview is installed, else a browser tab. `riptide --tab` (or `RIPTIDE_OPEN=tab`) opens a tab
-instead, and from a tab, the browser's Install app button makes it an app too. `riptide --stop` stops the server. Run the installer again to update. To take
+instead, and from a tab, the browser's Install app button makes it an app too. `riptide --stop` stops the server. To update, see [Updates](#updates) below. To take
 Riptide back out, run `riptide --uninstall` (or the installer with `--uninstall`, `-Uninstall` on Windows): it stops the
 server and removes the app, the command, the shortcut, the riptide:// links and its settings. Your .rip projects stay
 where you saved them. ffmpeg is still yours to install, for video export.
@@ -164,8 +164,24 @@ Windows (PowerShell):
 
     & ([scriptblock]::Create((irm https://raw.githubusercontent.com/Natuworkguy/Riptide/dev/install.ps1))) -Dev
 
-Run the same command again to update to the latest dev version. To go back to releases, run the normal install
-command above.
+The updater below follows the dev branch for an install made this way. Running the same command again updates it too.
+To go back to releases, untick Dev builds in the Updates window, or run the normal install command above.
+
+### Updates
+
+Help, **Check for updates** opens the Updates window: the version you have, and what an update brings (the new
+version number, or the list of new changes on dev). **Update now** gets it and starts Riptide again, and the editor
+reloads (it asks you to save first). **Dev builds** follows the dev branch, where every change lands before a
+release; it starts ticked for an install made from dev, and unticking it switches back to the releases. Riptide also
+looks once a day when it opens and puts a dot on Help when an update is ready (untick it there to stop).
+
+From a terminal, the same:
+
+    riptide --check-updates          # is there a newer one (add --dev or --releases to ask about that one)
+    riptide --update                 # get it and start Riptide again (--dev or --releases to choose)
+
+An update runs the installer that came with Riptide, for the branch chosen, as running it again by hand would. Its
+log is update.log, beside Riptide's server log.
 
 ## Run
 

@@ -7,7 +7,10 @@ const Updates = (() => {
   const DAY = 864e5, KEY = 'riptide.updates.checked';
   const short = c => (c || '').slice(0, 7);
   const html = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
-  const dot = on => document.getElementById('help')?.classList.toggle('dot', !!on);
+  // the Mac app has Help in the Mac's menu bar, and Check for updates in the Riptide menu, which it retitles
+  const inMacApp = () => document.documentElement.classList.contains('mac-app');
+  const dot = on => { document.getElementById('help')?.classList.toggle('dot', !!on); window.webkit?.messageHandlers?.riptideMenu?.postMessage({ update: !!on }); };
+  const where = () => inMacApp() ? 'the Riptide menu, Check for Updates' : 'Help, Check for updates';
 
   // once a day, when Riptide opens: a quiet look, and a dot on Help when there is something new
   async function auto() {
@@ -16,7 +19,7 @@ const Updates = (() => {
       if (Date.now() - (+localStorage.getItem(KEY) || 0) < DAY) return;
       localStorage.setItem(KEY, String(Date.now()));
       const c = await api('check');
-      if (c.available && !c.switch) { dot(true); status(c.want === 'dev' ? 'New changes on Riptide\'s dev branch: Help, Check for updates' : `Riptide ${c.latest} is out: Help, Check for updates`); }
+      if (c.available && !c.switch) { dot(true); status(c.want === 'dev' ? `New changes on Riptide's dev branch: ${where()}` : `Riptide ${c.latest} is out: ${where()}`); }
     } catch { /* no updater here (a plain file server), or no connection: nothing to say */ }
   }
 

@@ -1,7 +1,8 @@
 // Riptide for the Mac: a real app, with no browser. One native window (AppKit) showing the editor in Apple's own
 // WebKit view; Riptide's server, which does the heavy work (exports, photoreal rendering on Metal), is started when
 // the app opens and stopped when it quits, unless it was already running. Menus, Cmd+Q, full screen, the Dock, file
-// pickers, downloads (exports land in Downloads) and dialogs all behave as in any Mac app.
+// pickers, downloads (exports land in Downloads) and dialogs all behave as in any Mac app. The editor's own row of menus
+// (New, Open, Save, Guides, Help) is in the Mac's menu bar here, not in the window.
 //
 // install.sh builds it with the compiler from Xcode's command line tools:
 //   swiftc -O -o Riptide.app/Contents/MacOS/Riptide macos/Riptide.swift -framework Cocoa -framework WebKit
@@ -40,7 +41,9 @@ let barScript = """
 (() => {
   const mark = () => {
     const css = document.createElement('style');
-    css.textContent = 'html.mac-app header#top{padding-left:84px}html.mac-app.mac-full header#top{padding-left:10px}';
+    // the row of menus in the bar (New, Open, Save, Guides, Help) is in the Mac's menu bar instead
+    css.textContent = 'html.mac-app header#top{padding-left:84px}html.mac-app.mac-full header#top{padding-left:10px}'
+      + 'html.mac-app header#top nav.menubar{display:none}';
     document.documentElement.classList.add('mac-app');
     (document.head || document.documentElement).appendChild(css);
   };
@@ -84,6 +87,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
     var server: Process?
     var waited = 0
     var pending: URL?
+    var updatesItem: NSMenuItem?
 
     func applicationDidFinishLaunching(_ note: Notification) {
         buildMenu()
@@ -167,6 +171,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
         let users = cfg.userContentController
         users.removeScriptMessageHandler(forName: "riptideBar")
         users.add(self, name: "riptideBar")
+        users.removeScriptMessageHandler(forName: "riptideMenu")
+        users.add(self, name: "riptideMenu")
         if !users.userScripts.contains(where: { $0.source == barScript }) {
             users.addUserScript(WKUserScript(source: barScript, injectionTime: .atDocumentStart, forMainFrameOnly: true))
         }
@@ -199,8 +205,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
         return web
     }
 
-    // the page's top bar: how tall it is and where its controls are, so the rest of it moves the window
+    // the page's top bar: how tall it is and where its controls are, so the rest of it moves the window; and from the
+    // page's menus, an update that is ready (Check for Updates becomes Update Ready)
     func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
+        if message.name == "riptideMenu", let body = message.body as? [String: Any] {
+            if let ready = body["update"] as? Bool { updatesItem?.title = ready ? "Update Ready…" : "Check for Updates…" }
+            return
+        }
         guard message.name == "riptideBar", let web = message.webView as? RiptideWebView,
               let body = message.body as? [String: Any] else { return }
         let height = CGFloat((body["h"] as? NSNumber)?.doubleValue ?? 0)
@@ -345,8 +356,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
         func item(_ title: String, _ action: Selector?, _ key: String, _ mods: NSEvent.ModifierFlags = .command) -> NSMenuItem {
             let i = NSMenuItem(title: title, action: action, keyEquivalent: key); i.keyEquivalentModifierMask = mods; return i
         }
+        // one of the editor's own menu items: the page runs it by name (riptideMenu in app.js), as its buttons and
+        // shortcuts do
+        func page(_ title: String, _ name: String, _ key: String = "", _ mods: NSEvent.ModifierFlags = .command) -> NSMenuItem {
+            let i = item(title, #selector(pageMenu(_:)), key, mods); i.representedObject = name; return i
+        }
+        let updates = page("Check for Updates…", "updates")
+        updatesItem = updates
         menu("Riptide", [
             item("About Riptide", #selector(NSApplication.orderFrontStandardAboutPanel(_:)), ""),
+            updates,
             .separator(),
             item("Hide Riptide", #selector(NSApplication.hide(_:)), "h"),
             item("Hide Others", #selector(NSApplication.hideOtherApplications(_:)), "h", [.command, .option]),
@@ -355,6 +374,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
             item("Quit Riptide", #selector(NSApplication.terminate(_:)), "q"),
         ])
         menu("File", [
+            page("New", "new", "n"),
+            page("Open…", "open", "o"),
+            .separator(),
+            page("Save", "save", "s"),
+            page("Save As…", "saveAs", "s", [.command, .shift]),
+            .separator(),
+            page("Import Media…", "import", "i"),
+            page("Export…", "export", "e"),
+            page("Save Frame as PNG", "frame", "e", [.command, .shift]),
+            .separator(),
             item("New Window", #selector(newWindow), "n", [.command, .shift]),
             item("Close Window", #selector(NSWindow.performClose(_:)), "w"),
         ])
@@ -384,7 +413,32 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
         wm.addItem(item("Minimize", #selector(NSWindow.performMiniaturize(_:)), "m"))
         wm.addItem(item("Zoom", #selector(NSWindow.performZoom(_:)), ""))
         windowMenu.submenu = wm; main.addItem(windowMenu); NSApp.windowsMenu = wm
+        // Guides and Help, from the editor's bar; the Mac adds its search field for the menus at the top
+        let helpMenu = NSMenuItem(); let hm = NSMenu(title: "Help")
+        let helpItems: [NSMenuItem] = [
+            page("Guide Library", "guides", String(format: "%C", unichar(NSF1FunctionKey)), []),
+            page("Tutorial", "tutorial"),
+            .separator(),
+            page("Keyboard Shortcuts", "keys"),
+            page("Search Commands…", "palette", "p"),
+        ]
+        helpItems.forEach { hm.addItem($0) }
+        helpMenu.submenu = hm; main.addItem(helpMenu); NSApp.helpMenu = hm
         NSApp.mainMenu = main
+    }
+
+    // the window in front, or the one that was last
+    var frontPage: WKWebView? {
+        for w in [NSApp.keyWindow, NSApp.mainWindow] { if let web = w?.contentView as? WKWebView { return web } }
+        return windows.last { $0.isVisible }?.contentView as? WKWebView
+    }
+    // run one of the editor's menu items in the page; it says no (a beep) while one of its own windows is open over it,
+    // as its own buttons can't be pressed then
+    @objc func pageMenu(_ sender: NSMenuItem) {
+        guard let name = sender.representedObject as? String, let web = frontPage else { NSSound.beep(); return }
+        web.evaluateJavaScript("typeof riptideMenu === 'function' && riptideMenu('\(name)')") { result, _ in
+            if (result as? Bool) != true { NSSound.beep() }
+        }
     }
 
     func inPage(_ js: String) {

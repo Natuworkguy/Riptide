@@ -36,6 +36,23 @@ const GUIDEBOOK = (() => {
   const keyed = () => { let L = S.layers.find(l => l.id === sel && Object.keys(l.keys).length) || S.layers.find(l => Object.keys(l.keys).length);
     if (!L) { L = one('ellipse'); setKey(L, 'x', 0, L.p.x - u(200)); setKey(L, 'x', 1.5, L.p.x + u(200)); }
     const p = Object.keys(L.keys)[0]; sel = L.id; selKey = { id: L.id, t: L.keys[p][0].t, prop: p }; selKeys = []; refresh(); };
+  // Model mode
+  const MD = () => typeof Modeler !== 'undefined' ? Modeler : null;
+  const inModel = () => document.body.classList.contains('mode-model');
+  const toModel = () => { if (!inModel()) setMode('model'); };
+  const mparts = (type, all = false) => (MD()?.parts() || []).filter(P => (all || !P.hidden) && (!type || P.type === type));
+  const near = (a, b, tol = .004) => Math.abs(a - b) <= tol;
+  const mbox = P => (P && MD()?.box(P)) || null;
+  const sized = (P, w, h, d, tol) => { const b = mbox(P); return !!b && near(b.size[0], w, tol) && near(b.size[1], h, tol) && near(b.size[2], d, tol); };
+  const mb = m => q(`.sced .mbar [data-m="${m}"]`);
+  const make = (kind, size, at, name) => () => { toModel(); MD()?.add(kind, { size, at, name }); };
+  // change a part by the numbers, as typing them would
+  const doTo = (pick, fn) => () => { toModel(); const P = pick(); if (!P) return; MD().stage(); fn(P); SceneEd.select(P.id); SceneEd.record(); };
+  const both = (a, b) => { const A = mbox(a), B = mbox(b); return !!A && !!B && [0, 2].every(i => Math.abs(A.mid[i] - B.mid[i]) < (A.size[i] + B.size[i]) / 2)
+    && Math.abs((A.lift + A.size[1] / 2) - (B.lift + B.size[1] / 2)) < (A.size[1] + B.size[1]) / 2; };
+  const sketchOne = () => { toModel(); if (mparts('sketch').length) return; const L = MD().parts(); const P = { type: 'sketch', name: 'Sketch', shape: 'rect', w: .3, d: .2, depth: 0, at: [0, 0, 0] };
+    if (Sketch?.state?.tool) Sketch.setTool(Sketch.state.tool);   // drawn for you: the tool is put away
+    L.push(P); World.ensureIds(L); SceneEd.select(P.id); SceneEd.record(); };
   const animTab = () => { one(); tab = 'anim'; renderProps(); };
   const designTab = () => { one(); tab = 'props'; renderProps(); };
 
@@ -110,6 +127,7 @@ const GUIDEBOOK = (() => {
     ['fx', 'Effects and compositing', '<path d="M8 2l1.6 4.4L14 8l-4.4 1.6L8 14l-1.6-4.4L2 8l4.4-1.6z"/>'],
     ['audio', 'Sound and music', '<path d="M6 12.5V4l7-1.5v8.5"/><circle cx="4.5" cy="12.5" r="1.6"/><circle cx="11.5" cy="11" r="1.6"/>'],
     ['three', '3D and worlds', '<path d="M8 2l5.5 3v6L8 14l-5.5-3V5z"/><path d="M2.5 5L8 8l5.5-3M8 8v6"/>'],
+    ['model', '3D modeling', '<path d="M2 12.5h12M4 12.5V7l4-3 4 3v5.5"/><path d="M6.5 12.5V9.5h3v3"/>'],
     ['people', 'Characters and people', '<circle cx="8" cy="4" r="2"/><path d="M8 6.5v4M5 8.5h6M6 14l2-3.5 2 3.5"/>'],
     ['photo', 'Photo editing', '<rect x="2" y="3" width="12" height="10" rx="1.5"/><path d="M2.5 11.5l3.5-3.5 3 3 2-2 2.5 2.5"/><circle cx="10.5" cy="6" r="1"/>'],
     ['design', 'Design and images', '<rect x="2.5" y="2.5" width="11" height="11" rx="1.5"/><path d="M2.5 6.5h11M6.5 6.5v7"/>'],
@@ -774,7 +792,7 @@ const GUIDEBOOK = (() => {
 
     // ----- design and images -----
     G('image-mode', 'design', 'Image mode', 'Edit a single picture: no timeline, full resolution.', 1, 1, 'photo editing image mode still picture edit',
-      [['Click <b>Image</b> at the top.', '#mode', () => document.body.classList.contains('mode-image'), () => setMode('image')],
+      [['Open <b>Mode</b> at the top and pick <b>Image</b>.', '#mode', () => document.body.classList.contains('mode-image'), () => setMode('image')],
        ['Import a picture into an empty canvas and it opens at full size.', '#assetUpload'],
        ['Export saves a PNG, JPEG or WebP.', '#export']]),
     G('canvas', 'design', 'Canvas size', 'Social, video and web sizes in one menu.', 1, 1, 'canvas size resolution aspect ratio artboard frame dimensions 1080 4k vertical',
@@ -797,7 +815,7 @@ const GUIDEBOOK = (() => {
     G('safe', 'design', 'Safe areas', 'Keep titles away from the edges.', 1, 1, 'safe area title safe action safe margins guides',
       [['Click the safe-areas button over the viewer (' + k("'") + ').', '#guides', null, cmd('Safe areas')]]),
     G('thumbnail', 'design', 'A thumbnail', 'Big words, a strong colour, one picture.', 3, 1, 'thumbnail youtube cover poster bold design',
-      [['Switch to Image mode and set the canvas to 1280 × 720.', '#mode'],
+      [['Pick Image from Mode at the top, and set the canvas to 1280 × 720.', '#mode'],
        ['Big type: three words at most, a heavy font, a stroke or shadow so it reads small.', tool('text')],
        ['One bright colour against one dark. Export PNG.', '#export']],
       { demo: () => { S.bg = '#121110'; add('rect', { x: W() * .78, y: cy(), w: W() * .5, h: H(), fill: '#ff5a36' }, 'Block');
@@ -913,6 +931,80 @@ const GUIDEBOOK = (() => {
     G('playhead', 'speed', 'Move through time fast', 'Jumps, steps and keys.', 1, 1, 'playhead jump navigate time frames keys',
       [[k('Home') + ' and ' + k('End') + ' jump to the ends; ' + k(',') + ' and ' + k('.') + ' step a frame.', '#transport'],
        ['Jump keyframe to keyframe and marker to marker from the palette.', '#transport']]),
+    // ----- 3D modeling (Model mode) -----
+    G('model-first', 'model', 'Your first model: a mug', 'Shapes on a grid, typed to size, joined and cut into one solid you can 3D print.', 4, 1, 'model modelling modeling 3d print mug first beginner cad shapes grid solid',
+      [['Open <b>Mode</b> at the top and pick <b>Model</b>. You get a grid to build on: each small square is 10 cm.', '#mode', inModel, toModel],
+       ['Sizes are typed in the units down here. Pick <b>cm</b> for this mug.', q('.sced .mstrip [data-mo="unit"]'), () => MD()?.unit === 'cm', () => MD().setUnit('cm')],
+       ['Click <b>Cylinder</b>. It lands on the grid, standing on the floor. This is the body of the mug.', mb('add:cylinder'), () => mparts('cylinder').length > 0 || mparts('mesh').length > 0, make('cylinder', null, null, 'Body')],
+       ['On the right, turn off <b>Keep proportions</b>, then type its size: W <b>8</b>, H <b>10</b>, D <b>8</b>. Press Return after each.', q('.sced .msize'),
+         () => mparts('cylinder').some(P => sized(P, .08, .1, .08)) || mparts('mesh').length > 0,
+         doTo(() => mparts('cylinder')[0], P => { MD().dims(P, [.08, .1, .08]); MD().place(P, [0, 0, 0]); })],
+       ['Now the handle. Click <b>Ring</b> and type W <b>5</b>, H <b>6</b>, D <b>1.2</b>, then Place X <b>4</b> and Lift <b>2</b>. Half of it sticks out of the side.', mb('add:torus'),
+         () => mparts('torus').some(P => { const b = mbox(P); return !!b && near(b.mid[0], .04, .01) && b.size[1] < .09; }) || (mparts('mesh').length > 0 && !mparts('torus', true).length),
+         make('torus', [.05, .06, .012], [.04, .02, 0], 'Handle')],
+       ['Make them one: pick the body, click <b>Join</b>, then click the handle.', mb('join'), () => mparts('mesh').length > 0 && !mparts('torus', true).length,
+         () => { const A = mparts('cylinder')[0], B = mparts('torus')[0]; if (A && B) MD().combine('join', A, B); }],
+       ['The inside: click <b>Cylinder</b> again and make it W <b>7</b>, H <b>10</b>, D <b>7</b>, X <b>0</b>, Z <b>0</b> and Lift <b>1</b>. It pokes out of the top, so the cut goes all the way through.', mb('add:cylinder'),
+         () => mparts('cylinder').some(P => sized(P, .07, .1, .07, .006)) || mparts('cylinder', true).some(P => P.hidden), make('cylinder', [.07, .1, .07], [0, .01, 0], 'Inside')],
+       ['Pick the mug, click <b>Cut</b>, then click the inside. It is cut away, and the mug is hollow.', mb('cut'), () => mparts('cylinder', true).some(P => P.hidden) && mparts('mesh').length > 0,
+         () => { const A = mparts('mesh')[0], B = mparts('cylinder')[0]; if (A && B) MD().combine('cut', A, B); }],
+       ['Look at it from every side: ' + k('1') + ' is the front, ' + k('7') + ' the top and ' + k('0') + ' all round again. Drag to turn it, scroll to zoom.', q('.sced .mviews')],
+       ['That is a mug you can print. <b>Export</b>, then <b>STL</b>, saves it in millimetres for your printer.', '#export']]),
+    G('model-exact', 'model', 'Exact sizes, units and snapping', 'Type sizes and places in mm, cm, m or inches, and snap moves to steps.', 2, 1, 'model exact size sizes dimensions units mm cm inches snap snapping precise cad measure',
+      [['Pick the units you think in. Every size and place is typed and shown in them.', q('.sced .mstrip [data-mo="unit"]'), null, toModel],
+       ['<b>Snap</b> makes moves land on steps, like 1 cm, and turns land on 15°. Pick <b>Off</b> to move freely.', q('.sced .mstrip [data-mo="snap"]')],
+       ['Click <b>Cube</b>.', mb('add:box'), () => mparts('box').length > 0, make('box')],
+       ['Turn off <b>Keep proportions</b> and type W <b>20</b>, H <b>5</b>, D <b>10</b> cm: a slab.', q('.sced .msize'), () => mparts('box').some(P => sized(P, .2, .05, .1)),
+         doTo(() => mparts('box').at(-1), P => MD().dims(P, [.2, .05, .1]))],
+       ['With <b>Keep proportions</b> on, typing one size changes all three together. The tag over the shape shows its size as it changes.', q('.sced .msize .check')],
+       ['<b>Lift</b> is how far its bottom is off the floor. <b>Drop to floor</b> puts it back down and <b>To the middle</b> centres it on the grid.', q('.sced .msize [data-m="floor"]')],
+       ['Drag the arrows on the shape. With snap on, it moves in steps and the numbers on the right follow it.', q('.sced .vp')]]),
+    G('model-views', 'model', 'Front, side and top views', 'Look straight on to line things up, then all round again.', 1, 1, 'model views front side top orthographic camera orbit numpad frame look',
+      [['Click <b>Front</b>. You look straight at it, so edges line up exactly.', q('.sced .mviews [data-mv="front"]'), () => MD()?.view === 'front', () => { toModel(); MD().look('front'); }],
+       ['<b>Top</b> looks straight down, like a plan. The keys are ' + k('1') + ' front, ' + k('3') + ' side and ' + k('7') + ' top.', q('.sced .mviews [data-mv="top"]'), () => MD()?.view === 'top', () => MD().look('top')],
+       ['<b>3D</b>, or ' + k('0') + ', goes back all round. Drag to turn the view, right-drag to slide it, scroll to zoom, and ' + k('F') + ' frames what is picked.', q('.sced .mviews [data-mv="persp"]'), () => MD()?.view === 'persp', () => MD().look('persp')]]),
+    G('model-mirror', 'model', 'Make half, mirror the rest', 'Build one side and get the other free, matched exactly.', 2, 2, 'model mirror symmetry symmetric symmetrical copy duplicate half',
+      [['Add a <b>Sphere</b> and type Place X <b>15</b> cm: it sits to the right of the red line.', mb('add:sphere'), () => mparts('sphere').some(P => near(mbox(P)?.mid[0] ?? 0, .15, .02)),
+         make('sphere', null, [.15, null, 0])],
+       ['With it picked, click <b>Mirror</b>, then <b>Left to right</b>. A copy lands the same distance on the other side.', mb('mirror'),
+         () => { const s = mparts('sphere').map(P => mbox(P)?.mid[0] ?? 0); return s.some(x => x < -.1) && s.some(x => x > .1); },
+         () => { const P = mparts('sphere').find(P => (mbox(P)?.mid[0] ?? 0) > .1); if (P) { SceneEd.select(P.id); MD().mirror(0); } }],
+       ['<b>Duplicate</b> (' + k('mod', 'D') + ') puts a copy beside it, and <b>Front to back</b> mirrors across the blue line instead.', mb('dup')]]),
+    G('model-combine', 'model', 'Join, cut and overlap', 'New shapes from simple ones: a die from a cube and a ball.', 2, 2, 'model boolean booleans union difference intersection join cut subtract overlap combine csg hole',
+      [['Add a <b>Cube</b> 20 cm on each side, then a <b>Sphere</b> 27 cm across, and put the sphere on the cube: the same X and Z, and Lift <b>-3.5</b>.', mb('add:sphere'),
+         () => mparts('box').some(a => mparts('sphere').some(b => both(a, b))),
+         () => { make('box', [.2, .2, .2], [0, 0, 0], 'Die')(); make('sphere', [.27, .27, .27], [0, -.035, 0], 'Ball')(); }],
+       ['Pick the cube, click <b>Overlap</b>, then click the sphere. Only what is inside both is kept: a die with round corners.', mb('overlap'),
+         () => mparts('mesh').length > 0 && mparts('sphere', true).some(P => P.hidden),
+         () => { const A = mparts('box').find(a => mparts('sphere').some(b => both(a, b))), B = A && mparts('sphere').find(b => both(A, b)); if (A && B) MD().combine('overlap', A, B); }],
+       ['<b>Join</b> makes two shapes one, and <b>Cut</b> takes one out of the other, like drilling a hole. What is cut away is hidden, not gone: click its eye in the list on the left to bring it back.', mb('cut')]]),
+    G('model-shape', 'model', 'Pull faces and points', 'Pick a face and pull it out, inset it, or bevel its edges.', 3, 2, 'model edit mesh faces face points vertices extrude inset bevel loop cut polygon poly',
+      [['Add a <b>Cube</b> and keep it picked.', mb('add:box'), () => !!MD()?.selected && !['group', 'light'].includes(MD().selected.type), make('box')],
+       ['Click <b>Points and faces</b>, or press ' + k('Tab') + '.', mb('edit'), () => !!Mesh.state.editing && !Mesh.state.sculpt, () => { if (!Mesh.state.editing) MD().edit(); }],
+       ['Click the top face to pick it, press ' + k('E') + ' to pull it out, then drag its arrow up.', q('.sced .vp')],
+       [k('I') + ' insets a face, ' + k('mod', 'B') + ' bevels it and ' + k('mod', 'R') + ' cuts a loop round the shape. ' + k('1') + ' picks points, ' + k('3') + ' faces.', q('.sced .insp')],
+       ['Press ' + k('Tab') + ', or click <b>Points and faces</b> again, when you are done.', mb('edit'), () => !Mesh.state.editing, () => { if (Mesh.state.editing) MD().edit(); }]]),
+    G('model-sculpt', 'model', 'Sculpt a rock', 'Push and pull a shape like clay.', 3, 2, 'model sculpt sculpting clay brush brushes organic rock smooth inflate grab flatten',
+      [['Add a <b>Sphere</b> and keep it picked.', mb('add:sphere'), () => !!MD()?.selected && ['sphere', 'mesh'].includes(MD().selected.type), make('sphere', [.3, .22, .26], null, 'Rock')],
+       ['Click <b>Sculpt</b>.', mb('sculpt'), () => !!Mesh.state.sculpt, () => { if (!Mesh.state.sculpt) MD().sculpt(); }],
+       ['Click <b>Add detail</b> on the right once or twice, so the brush has more to push.', q('.sced .insp [data-mesh="subdivide"]')],
+       ['Drag on it to push it out, and hold ' + k('mod') + ' to press in. ' + k('[') + ' and ' + k(']') + ' size the brush, and the brushes on the right smooth, grab, inflate and flatten.', q('.sced .vp')],
+       ['Click <b>Sculpt</b> again when it looks like a rock.', mb('sculpt'), () => !Mesh.state.sculpt, () => { if (Mesh.state.sculpt) MD().sculpt(); }]]),
+    G('model-sketch', 'model', 'Sketch and pull', 'Draw a shape on the floor or on a face, then pull it into a solid.', 2, 2, 'model sketch sketching extrude push pull draw profile 2d to 3d revolve hole',
+      [['Click <b>Rectangle</b> under Sketch and pull.', q('.sced .mbar [data-sk="rect"]'), () => Sketch?.state?.tool === 'rect' || mparts('sketch').length > 0, () => { toModel(); if (Sketch.state.tool !== 'rect') Sketch.setTool('rect'); }],
+       ['Drag on the grid to draw it. Its size shows as you draw.', q('.sced .vp'), () => mparts('sketch').length > 0, sketchOne],
+       ['Pull the orange arrow up to make it solid. On the right you can type its depth exactly, or <b>Revolve</b> it into a turned shape.', q('.sced .vp'),
+         () => mparts('sketch').some(P => Math.abs(+P.depth || 0) > .001), doTo(() => mparts('sketch').at(-1), P => { P.depth = .1; })],
+       ['<b>Push and pull</b> drags any face in or out. Draw a circle on a face and push it in, and it cuts a hole.', q('.sced .mbar [data-sk="push"]')]]),
+    G('model-print', 'model', 'Get it ready to 3D print', 'What prints well, and a file your printer\'s slicer opens.', 2, 1, 'model 3d print printing printer stl slicer export mm millimetres millimeters',
+      [['Printers work in mm, so pick <b>mm</b> in Units to see its size as the slicer will.', q('.sced .mstrip [data-mo="unit"]'), () => MD()?.unit === 'mm', () => { toModel(); MD().setUnit('mm'); }],
+       ['Stand it flat on the floor: pick it and click <b>Drop to floor</b>. A flat bottom prints without supports.', q('.sced .msize [data-m="floor"]')],
+       ['Keep walls at least 2 mm thick, and <b>Join</b> parts that touch, so it prints as one piece.', mb('join')],
+       ['Click <b>Export</b>, then <b>STL</b>. It saves in millimetres with Z up, the way slicers expect.', '#export']]),
+    G('model-video', 'model', 'Put your model in a video', 'Light it, film it and animate it in a 3D world.', 1, 1, 'model video film animate scene world use place',
+      [['Click <b>Put in my video</b>. You go back to Video, with your model in a 3D world as one group.', q('.sced .mstrip [data-m="video"]'),
+         () => !inModel() && S.layers.some(L => L.type === 'world' && (L.p.objects || []).some(P => P.name === 'Model')), () => { toModel(); MD().toVideo(); }],
+       ['Edit the scene to place it, light it and add a camera. Your model stays in Model mode, ready to change any time.', '#stage']]),
   ];
 
   // a path: guides in order, towards one finished thing
@@ -932,6 +1024,7 @@ const GUIDEBOOK = (() => {
     { id: 'design', t: 'Design a thumbnail or poster', d: 'A still that reads at a glance.', g: ['image-mode', 'canvas', 'align', 'gradient', 'colour-vars', 'thumbnail', 'export-image'] },
     { id: 'ui', t: 'Design a card or a screen', d: 'Frames, auto layout, components and the pen, out as SVG.', g: ['canvas', 'frames', 'auto-layout', 'components', 'pen', 'edit-points', 'colour-vars', 'svg-export'] },
     { id: 'world', t: 'Build a 3D world', d: 'A place, props, light and weather, filmed.', g: ['world', 'scene-editor', 'sketch', 'mesh', 'weather', 'lens', 'shots'] },
+    { id: 'model', t: 'Model in 3D', d: 'From a first shape to a 3D print or a video, in plain steps.', g: ['model-first', 'model-exact', 'model-views', 'model-mirror', 'model-combine', 'model-shape', 'model-sculpt', 'model-sketch', 'model-print', 'model-video'] },
   ];
 
   // short, proven ways to work faster, shown on the library's front page

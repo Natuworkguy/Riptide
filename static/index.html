@@ -43,7 +43,7 @@
     <button class="tb" id="prefsBtn" title="Settings (⌘,)">Settings</button>
   </nav>
   <div class="doc"><span id="docname">Untitled.rip</span><span id="docstate"></span></div>
-  <div class="seg modeseg" id="mode" role="tablist" aria-label="Editor mode"><button data-mode="video" class="on">Video</button><button data-mode="image">Image</button></div>
+  <button class="tb modebtn" id="mode" data-mode="video" aria-haspopup="menu" title="Mode: Video, Image or Model (⌥1, ⌥2, ⌥3)"><span>Mode</span><b>Video</b><i aria-hidden="true"></i></button>
   <div class="tools" role="toolbar" aria-label="Add layer">
     <button class="tool" data-add="rect" data-icon="rect" data-tip="Rectangle  R"></button>
     <button class="tool" data-add="ellipse" data-icon="ellipse" data-tip="Ellipse  O"></button>
@@ -198,5 +198,6 @@
 <script src="guides.js"></script>
 <script src="updates.js"></script>
 <script src="settings.js"></script>
+<script src="modeler.js"></script>
 </body>
 </html>

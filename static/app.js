@@ -1765,8 +1765,10 @@ function commit() {
 }
 function undoRedo(d) {
   const n = hi + d; if (n < 0 || n >= hist.length) return;
-  hi = n; S = JSON.parse(hist[hi]); if (!cur()) sel = null; selKey = null; selKeys = []; setDirty(true);
+  // the mode stays as it is: undo changes the work, not where you are
+  const mode = S.mode; hi = n; S = JSON.parse(hist[hi]); S.mode = mode; if (!cur()) sel = null; selKey = null; selKeys = []; setDirty(true);
   refresh(true, false); updateHistoryButtons();
+  if (mode === 'model' && typeof Modeler !== 'undefined') Modeler.relink();
 }
 function updateHistoryButtons() { $('#undo').disabled = hi <= 0; $('#redo').disabled = hi >= hist.length - 1; }
 function resetHistory() { hist = [JSON.stringify(S)]; hi = 0; updateHistoryButtons(); if (typeof Keep !== 'undefined') Keep.later(); }
@@ -3462,7 +3464,7 @@ function fullscreenView() {
   wrap.addEventListener('pointermove', wake);
   wrap.querySelector('.fsplay').onclick = e => { e.stopPropagation(); togglePlay(); };
   wrap.querySelector('.fsclose').onclick = e => { e.stopPropagation(); close(); };
-  const playable = S.mode !== 'image';                 // a picture has nothing to play: its bar is hidden too
+  const playable = !S.mode;                            // a picture (or a model) has nothing to play: its bar is hidden too
   if (!playable) bar.querySelector('.fsplay').style.display = bar.querySelector('.fsprog').style.display = bar.querySelector('.fstc').style.display = 'none';
   c.addEventListener('click', () => { if (playable) togglePlay(); });
   prog.addEventListener('pointerdown', e => {
@@ -3687,7 +3689,7 @@ async function openFile() {
 async function newFile() {
   if (!await confirmDiscard()) return;
   S = { ...defaultSize(), bg: '#ffffff', dur: 5, layers: [], assets: {}, sounds: {}, audioTracks: [] }; selClip = null; projectName = 'Untitled'; fileHandle = null;
-  sel = null; selKey = null; selKeys = []; time = 0; refresh(true, false); resetHistory(); setDirty(false);
+  sel = null; selKey = null; selKeys = []; time = 0; refresh(true, false); resetHistory(); setDirty(false); setMode('video');
 }
 $('#new').onclick = newFile; $('#open').onclick = openFile; $('#save').onclick = () => save(false);
 addEventListener('beforeunload', e => { if (dirty) { e.preventDefault(); e.returnValue = ''; } });
@@ -3821,6 +3823,7 @@ function exportDialog() {
   });
 }
 $('#export').onclick = async () => {
+  if (S.mode === 'model' && typeof Modeler !== 'undefined') return Modeler.exportMenu($('#export'));
   if (playing) togglePlay();
   const o = await exportDialog(); if (!o) return;
   if (o.still) return exportStill(o);
@@ -4021,7 +4024,7 @@ const COMMANDS = [
   ['Keyframes', 'Previous easing for keyframe', 'shift+e', () => cycleEase(-1)],
   // Timeline
   // an image has no timeline to play
-  ['Timeline', 'Play / pause', 'space', () => { if (S.mode !== 'image') togglePlay(); }],
+  ['Timeline', 'Play / pause', 'space', () => { if (!S.mode) togglePlay(); }],
   ['Timeline', 'Play from start', 'shift+space', () => { seek(0); if (!playing) togglePlay(); }],
   ['Timeline', 'Previous / next frame', ',|.', null],
   ['Timeline', 'Back / forward 10 frames', 'shift+arrowleft|shift+arrowright', null],
@@ -4059,8 +4062,9 @@ const COMMANDS = [
   ['View', 'Fullscreen preview', 'shift+f', () => fullscreenView()],
   ['View', 'Video mode', 'alt+1', () => setMode('video')],
   ['View', 'Image mode', 'alt+2', () => setMode('image')],
-  ['View', 'Design tab', 'alt+3', () => { tab = 'props'; renderProps(); }],
-  ['View', 'Animate tab', 'alt+4', () => { tab = 'anim'; renderProps(); }],
+  ['View', 'Model mode: make 3D things', 'alt+3', () => setMode('model')],
+  ['View', 'Design tab', 'alt+4', () => { tab = 'props'; renderProps(); }],
+  ['View', 'Animate tab', 'alt+5', () => { tab = 'anim'; renderProps(); }],
 ].map(([group, label, keys, run]) => ({ group, label, keys: keys ? keys.split('|') : [], run }));
 
 // normalise an event to the same form as the table: mod+alt+shift+key, lower case
@@ -4083,7 +4087,8 @@ const MENU_ITEMS = { new: () => newFile(), open: () => openFile(), save: () => s
   import: () => assetInput.click(), export: () => $('#export').click(), frame: () => exportStill({ img: 'png', q: 1, scale: 1 }),
   guides: () => Guides.open(), tutorial: () => Tutorial.resume(), keys: () => cheatSheet(), palette: () => palette(), updates: () => Updates.open(),
   settings: () => Settings.open(), voices: () => Voices.open(), sayAll: () => Settings.run('Say every line again'),
-  cleanVoice: () => Settings.run('Clean up voice'), loudness: () => Settings.run('Measure loudness') };
+  cleanVoice: () => Settings.run('Clean up voice'), loudness: () => Settings.run('Measure loudness'),
+  modeVideo: () => setMode('video'), modeImage: () => setMode('image'), modeModel: () => setMode('model'), learnModel: () => Guides.open('path:model') };
 window.riptideMenu = name => {
   const run = MENU_ITEMS[name]; if (!run || document.querySelector('.modal-wrap, .palette')) return false;
   run(); return true;
@@ -4518,16 +4523,26 @@ function fitCanvasToImage(L) {
   for (const k of ['x', 'y', 'w', 'h', 'rotation', 'scale']) delete L.keys[k];
   refresh(); status(`Canvas is now ${W}×${H}`);
 }
-// image mode hides the timeline and turns export into still-image export
+// The Mode menu at the top: Video (the timeline), Image (one picture: no timeline, export as a still) and Model (a
+// workshop for making 3D things: see modeler.js). A project remembers the mode it was saved in.
+const MODES = { video: ['Video', 'Animate and edit on a timeline', 'alt+1'], image: ['Image', 'One picture: photos, posters, thumbnails', 'alt+2'],
+  model: ['Model', 'Make 3D things on a grid, to print or to film', 'alt+3'] };
 function setMode(m) {
-  S.mode = m === 'image' ? 'image' : undefined;
+  m = MODES[m] ? m : 'video';
+  const was = document.body.classList.contains('mode-model');
+  S.mode = m === 'video' ? undefined : m;
   document.body.classList.toggle('mode-image', m === 'image');
-  document.querySelectorAll('#mode button').forEach(b => b.classList.toggle('on', b.dataset.mode === m));
-  if (m === 'image' && playing) togglePlay();
+  document.body.classList.toggle('mode-model', m === 'model');
+  const b = $('#mode'); if (b) { b.querySelector('b').textContent = MODES[m][0]; b.dataset.mode = m; }
+  if (m !== 'video' && playing) togglePlay();
   if (m === 'image' && tab === 'anim') tab = 'props';
+  if (typeof Modeler !== 'undefined') { if (m === 'model') Modeler.enter(); else if (was) Modeler.leave(); }
   requestAnimationFrame(() => refresh(true, false));
 }
-$('#mode').addEventListener('click', e => { const b = e.target.closest('[data-mode]'); if (b) setMode(b.dataset.mode); });
+$('#mode').addEventListener('click', () => {
+  const n = UI.menu($('#mode'), Object.entries(MODES).map(([value, [t, d, k]]) => ({ value, label: `<b>${t}</b><small>${d}</small>`, hint: kbdHTML(k) })), S.mode || 'video', setMode);
+  n.classList.add('modemenu');
+});
 // in image mode, importing the first image into an empty canvas opens it at full resolution
 const _addImageLayer = addImageLayer;
 addImageLayer = function (id, x, y) {

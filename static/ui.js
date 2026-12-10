@@ -103,7 +103,7 @@ const UI = (() => {
   // ---------- modal dialogs ----------
   let modalDone = null;
   function closeModal(v) {
-    const m = document.querySelector('.modal-wrap'); if (!m) return;
+    const m = document.querySelector('.modal-wrap:not(.out)'); if (!m) return;
     m.classList.add('out'); setTimeout(() => m.remove(), 180); const d = modalDone; modalDone = null; d?.(v);
   }
   function dialog({ title, body = '', input, ok = 'OK', cancel = 'Cancel' }) {

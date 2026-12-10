@@ -17,7 +17,7 @@ A browser motion-graphics and image editor with a small Flask backend for video 
 - Fonts: the system's own, a library of 55 web fonts (sans, serif, display, script and monospace, each previewed in itself in the Font menu and fetched only when used), or your own .ttf, .otf, .woff or .woff2 file, saved inside the project. Text also takes italic, alignment (left, centre, right), case (as typed, UPPERCASE, lowercase, Title Case) and leading (line height, keyframeable); exports wait for every font to load
 - Timeline: zoom (Ctrl/Cmd + wheel, slider, Fit), expandable per-property keyframe rows, layer in/out trim bars, slide layers in time, split at playhead (Cmd+K), markers (M), snapping to playhead/markers/keys/edits (hold Shift to bypass)
 - Blend modes, colour adjustments (brightness, contrast, saturation, hue, grayscale, sepia, invert) and blur/shadow, all keyframeable
-- 44 animation presets: click to apply at the playhead or drag onto a layer in the viewer or timeline
+- Over 100 animation presets (entrances, exits, emphasis, editorial, 3D, figures, loops and music), among them Swoop, Whip, Bloom and Glitch in and out, Bounce in, Tilt in, Shrink, Fold up, Wobble, Nod and Sway: click to apply at the playhead or drag onto a layer in the viewer or timeline
 - Video clips as layers: import or drop MP4/WebM/MOV, trim with the layer bar, set Source in, animate/adjust/blend like any layer; frame-accurate in exports. A split clip carries on from the frame it was split at
 - Clip sound: a video clip keeps its own sound, in the preview and in exports, drawn as a waveform along its bar, with Volume % (keyframe it to ride the level), Mute, and fades in and out. Set an audio track to Duck and it dips under the clips' own sound while it is loud, like someone talking, and comes back up after
 - Speed and time: Speed % on any video clip (keyframe it for a smooth ramp, or Ramp up and Ramp down from the right-click Speed menu, with 25% to 400% presets), Reverse to play it backwards, and Hold this frame to freeze the playhead's frame for two seconds and push the rest of the clip later. Sound follows the speed, higher when faster
@@ -81,7 +81,9 @@ Walking and running people take no keyframes. Select a person, character or bloc
 - **Stand:** a pause with something to do (wave, point, clap, talk with the hands, shrug, nod, look at a phone, take a call, cheer, bow and more), which way to face (degrees, a point, or the camera) and for how long. **While** gives a walk a gesture of its own, like reading a phone on the way.
 - **Timing works itself out:** the card says how long the whole thing takes; move a stop or change a speed and everything after it moves with it. Move the person with the gizmo and the whole route comes too.
 - **Speaking out loud:** **Speaks in** (under Speaking, for a person or character) picks a voice, and their lines are said out loud on an audio track of their own, one clip a line, starting as the line does; their mouth follows it, each line's pace set from how long the voice takes to say it. A line can have its own voice, or stay silent. Change a line, its time or its voice and it is said again. The voices are Phonon voices made on your own computer: Sound, Voices in the palette (or Get voices under Speaks in) downloads them once, about 80 MB, with the runtime they need, into `~/.riptide/voices`, and from then on they work offline. The window plays each voice to hear it first, and Remove takes them off again. Agents use `list_voices` and `speak_lines`.
-- **Agents:** the `direct_person` tool gives a plan in one call: `{do: "walk", to: [x, z]}`, `{do: "wave", face: "camera"}`, `{do: "run", to: [x, z]}`.
+- **Faces and eyes:** the real-looking people wear an **Expression** (smile, big smile, laughing, confident, interested, thinking, unsure, surprised, worried, scared, sad, tired, angry, disgusted, smirk, yawning), and each beat of their Directions can change it, eased in as the beat starts. Their eyes are never still: small quick jumps, the lids following the eyes up and down. **Looks at** gives eye contact with the camera (the head turns part of the way, the eyes the rest) or with another person in the scene. As they talk their brows lift on a new phrase, on long words and at the end of a question, and their hands move with the words unless **Talking hands** keeps them still. A gesture brings its own face: a cheer grins, a yawn yawns.
+- **Gestures:** over 40, done standing or on the way: wave, point, clap, thumbs up, peace sign, OK sign, stop, fist pump, count on the fingers, present, arms open, scratch the head, wipe the brow, cover the mouth, laugh, yawn, stretch, rub the hands, hug yourself in the cold, check the watch, tilt the head, sigh, drink a coffee and more. **Gesture** on a person does one standing, at a time you pick, again every few seconds if you like.
+- **Agents:** the `direct_person` tool gives a plan in one call: `{do: "walk", to: [x, z]}`, `{do: "wave", face: "camera", mood: "grin"}`, `{do: "run", to: [x, z]}`, with `mood`, `moods`, `eyes` and `hands` for the face.
 - **Presenter:** a world to start from (cube button, World) for talking-head videos: a woman telling a story to a hand-held camera in a living room, head and chest, the room soft behind her, a soft key and a rim light, her hands moving on her Directions and her mouth on her words.
 - **2D figures:** Walk across, Stroll across, Brisk walk across, Jog across, Run across and Sprint across step at the same paces, feet planted, from where the figure stands across the canvas for the length of the film; Walk and Run do it on the spot.
 
@@ -186,6 +188,14 @@ From a terminal, the same:
 
 An update runs the installer that came with Riptide, for the branch chosen, as running it again by hand would. Its
 log is update.log, beside Riptide's server log.
+
+### Motion
+
+Menus drop open and fade away, windows rise into place, a section eases open, a new layer slides into the list, the
+inspector's rows settle when you pick another layer or tab, the canvas eases across when the mode changes, and buttons
+give a little when pressed. Settings, General, **Motion** chooses: **Like this computer** (the default) keeps all of it
+still when the computer asks for less motion (macOS: Accessibility, Display, Reduce motion), **Smooth** keeps it on,
+and **Calm** turns it off.
 
 ## Run
 

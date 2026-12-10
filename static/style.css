@@ -237,7 +237,7 @@ canvas#c{display:block;max-width:100%;max-height:100%;box-shadow:0 0 0 1px #2e2e
 
 /* popovers, menus, colour picker */
 .pop{position:fixed;z-index:250;background:#252525;border:1px solid #3a3a3a;border-radius:6px;box-shadow:0 8px 24px rgba(0,0,0,.5)}
-.pop.out{display:none}
+.pop.out{pointer-events:none}
 .menu{padding:4px;max-height:min(420px,70vh);overflow:auto;min-width:200px}
 .mgroup{font-size:10px;font-weight:600;color:var(--faint);padding:8px 8px 3px;text-transform:uppercase;letter-spacing:.06em}
 .mitem{display:flex;align-items:center;gap:10px;width:100%;height:26px;padding:0 8px;border-radius:3px;text-align:left;color:#ddd}
@@ -280,7 +280,7 @@ canvas#c{display:block;max-width:100%;max-height:100%;box-shadow:0 0 0 1px #2e2e
 
 /* dialogs */
 .modal-wrap{position:fixed;inset:0;z-index:200;display:grid;place-items:center;background:rgba(0,0,0,.55)}
-.modal-wrap.out{display:none}
+.modal-wrap.out{pointer-events:none}
 .modal{width:min(400px,calc(100vw - 32px));background:#232323;border:1px solid #3a3a3a;border-radius:8px;padding:18px;box-shadow:0 20px 50px rgba(0,0,0,.6)}
 .modal h3{margin:0 0 6px;font-size:14px;font-weight:600}
 .modal p{margin:0 0 14px;color:var(--dim);line-height:1.5;white-space:pre-line}.modal p:empty{display:none}
@@ -342,6 +342,10 @@ canvas#c{display:block;max-width:100%;max-height:100%;box-shadow:0 0 0 1px #2e2e
 .textedit::selection{background:rgba(76,141,255,.45);color:transparent}
 
 @media (prefers-reduced-motion:reduce){*{transition:none!important}}
+/* calm (the computer asks for less motion, or Settings, Motion, Calm): nothing slides, fades or pulses */
+html.calm *,html.calm *::before,html.calm *::after{transition:none!important;animation-duration:.01ms!important;animation-delay:0s!important;animation-iteration-count:1!important}
+html.calm .updbar i{width:100%;opacity:.5;transform:none}
+html.calm .pop.out,html.calm .modal-wrap.out{display:none}
 
 /* narrower screens */
 @media (max-width:1180px){
@@ -1057,3 +1061,39 @@ body.mode-model.m-no-insp .sced .insp,body.mode-model.m-no-outl .sced .outl{visi
 #board .btnrow:has(#aresize){flex-wrap:wrap}
 #aresize{flex:1 0 auto;flex-wrap:nowrap}
 #board #aswap{flex:1 1 auto;justify-content:center}
+
+/* ---------- motion: the interface moves a little, so you can see what changed (not when calm) ---------- */
+@property --rise{syntax:'<length>';inherits:true;initial-value:0px}
+@keyframes rtFade{from{opacity:0}}
+@keyframes rtPopIn{from{opacity:0;translate:0 -4px;scale:.98}}
+@keyframes rtPopOut{to{opacity:0;translate:0 -3px;scale:.98}}
+@keyframes rtItem{from{opacity:0;translate:-4px 0}}
+@keyframes rtWrapIn{from{opacity:0;--rise:12px}}
+@keyframes rtWrapOut{to{opacity:0;--rise:8px}}
+@keyframes rtRise{from{opacity:0;translate:0 6px}}
+@keyframes rtLayer{from{opacity:0;translate:-10px 0;background:var(--accent-soft)}}
+@keyframes rtStatus{from{opacity:0;translate:0 4px}}
+@keyframes rtStage{from{opacity:.25;scale:.985}}
+html:not(.calm) .pop{animation:rtPopIn .14s cubic-bezier(.2,.8,.2,1);transform-origin:top center}
+html:not(.calm) .pop.out{animation:rtPopOut .12s ease-in forwards}
+html:not(.calm) .mitem{animation:rtItem .16s cubic-bezier(.2,.8,.2,1) both}
+html:not(.calm) .modal-wrap{animation:rtWrapIn .2s cubic-bezier(.2,.8,.2,1)}
+html:not(.calm) .modal-wrap>*{translate:0 var(--rise)}
+html:not(.calm) .modal-wrap.out{animation:rtWrapOut .16s ease-in forwards}
+html:not(.calm) .sec.opening>:not(.sech){animation:rtRise .2s cubic-bezier(.2,.8,.2,1) both}
+html:not(.calm) .sech::before{transition:transform .16s ease}
+html:not(.calm) .layer.fresh{animation:rtLayer .4s cubic-bezier(.2,.8,.2,1)}
+html:not(.calm) #props.swap>*{animation:rtRise .2s cubic-bezier(.2,.8,.2,1) both}
+html:not(.calm) #props.swap>:nth-child(2){animation-delay:25ms}
+html:not(.calm) #props.swap>:nth-child(3){animation-delay:50ms}
+html:not(.calm) #props.swap>:nth-child(n+4){animation-delay:75ms}
+html:not(.calm) #app.modeswap #stage{animation:rtStage .32s cubic-bezier(.2,.8,.2,1)}
+html:not(.calm) #app.modeswap #props,html:not(.calm) #app.modeswap #layers{animation:rtRise .26s cubic-bezier(.2,.8,.2,1)}
+html:not(.calm) .status.show{animation:rtStatus .22s cubic-bezier(.2,.8,.2,1)}
+html:not(.calm) .tab{transition:color var(--t),border-color .2s ease}
+html:not(.calm) .btn,html:not(.calm) .tool,html:not(.calm) .layer,html:not(.calm) .mitem,html:not(.calm) .seg button,html:not(.calm) .selitem{transition:background-color var(--t),color var(--t),scale .08s ease}
+html:not(.calm) .check i{transition:background-color var(--t),border-color var(--t)}
+html:not(.calm) .switch i{transition:background-color var(--t)}
+html:not(.calm) .tb,html:not(.calm) .ib{transition:background-color var(--t),color var(--t),scale .08s ease}
+html:not(.calm) :is(.tb,.btn,.ib,.tool,.seg button,.mitem):active:not(:disabled){scale:.96}
+

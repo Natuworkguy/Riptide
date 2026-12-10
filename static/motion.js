@@ -12,6 +12,7 @@
 //   {do: 'stand' | a gesture (see Actors.GESTURES) | 'sit' | 'dance', for: seconds, face: degrees or [x, z],
 //    look: [x, y, z]}
 //   {do: 'turn', face: degrees or [x, z]}
+// and any beat can carry mood: the face they wear through it (see People.MOODS), eased in as it starts.
 // The same directions move the toon and blocky characters (their own walk and acts), and keyed places move a
 // person at the speed their keys give, with the same speed-aware stride.
 const Motion = (() => {
@@ -114,7 +115,7 @@ const Motion = (() => {
       if (isMove(b)) {
         const chain = []; while (i < beats.length && isMove(beats[i])) chain.push(beats[i++]);
         const pts = [[x, z]], secs = [];
-        for (const c of chain) { const p = ptOf(c.to); if (Math.hypot(p[0] - pts.at(-1)[0], p[1] - pts.at(-1)[1]) < .02) continue; pts.push(p); secs.push({ ...speedOf(c), act: gestures()[c.act] ? c.act : null, look: Array.isArray(c.look) ? c.look : null }); }
+        for (const c of chain) { const p = ptOf(c.to); if (Math.hypot(p[0] - pts.at(-1)[0], p[1] - pts.at(-1)[1]) < .02) continue; pts.push(p); secs.push({ ...speedOf(c), act: gestures()[c.act] ? c.act : null, look: Array.isArray(c.look) ? c.look : null, mood: c.mood || null }); }
         if (pts.length < 2) continue;
         // facing far from the way to go: turn first
         const h0 = Math.atan2(pts[1][0] - x, pts[1][1] - z), dy = wrap(h0 - yaw);
@@ -128,7 +129,7 @@ const Motion = (() => {
       const act = gestures()[b.do] ? b.do : null, body = BODY[b.do] ? b.do : null;
       const f = yawTo(b.face, x, z), dy = f == null ? 0 : wrap(f - yaw), tr = turnFor(dy);
       const dur = b.do === 'turn' ? tr + .15 : Math.max(lenOf(b) + (act ? tr * .5 : 0), tr);
-      segs.push({ k: 'still', t0: t, t1: t + dur, at: [x, y, z], yaw0: yaw, dy, turn: tr, ph0: ph, d0: d, act, body, len: lenOf(b), look: Array.isArray(b.look) ? b.look : null });
+      segs.push({ k: 'still', t0: t, t1: t + dur, at: [x, y, z], yaw0: yaw, dy, turn: tr, ph0: ph, d0: d, act, body, len: lenOf(b), look: Array.isArray(b.look) ? b.look : null, mood: b.mood || null });
       if (tr) ph += Math.max(1, Math.round(Math.abs(dy) / deg(60))) / 2;
       yaw += dy; t += dur;
     }
@@ -161,7 +162,7 @@ const Motion = (() => {
       const actW = sec.act ? Math.min(smooth((t - g.t0) / .4), smooth((g.t1 - t) / .4)) : 0;
       return { at: pos, yaw, moving: v > .02, move: r > .5 ? 'run' : 'walk', ph, dist: g.d0 + s,
         gp: { r, v, Sw: Actors.strideOf(C.height, r, v), still, accel: mix(G.a[i], G.a[j], f), bank: mix(G.bank[i], G.bank[j], f) },
-        act: sec.act ? { name: sec.act, u: t - g.t0, dur: g.t1 - g.t0 + 10, w: actW } : null, look, kind: 'gait' };
+        act: sec.act ? { name: sec.act, u: t - g.t0, dur: g.t1 - g.t0 + 10, w: actW } : null, look, kind: 'gait', mood: sec.mood };
     }
     const u = Math.max(0, t - g.t0), tu = g.turn ? clamp(u / g.turn, 0, 1) : 1, yaw = g.yaw0 + g.dy * smooth(tu);
     const turning = g.turn && tu < 1, steps = Math.max(1, Math.round(Math.abs(g.dy) / deg(60))) / 2;
@@ -171,7 +172,7 @@ const Motion = (() => {
     if (g.act) { const G = gestures()[g.act], a0 = g.turn * .5, len = Math.max(g.len, .2), uu = u - a0;
       act = { name: g.act, u: uu, dur: len, w: uu < 0 ? 0 : Math.min(smooth(uu / .35), smooth((len - uu) / .4)) }; if (!G) act = null; }
     const look = g.look ? lookAt(g.look, g.at, yaw, C.height) : null;
-    return { at: [...g.at], yaw, moving: false, move: g.body || 'idle', ph, dist: g.d0, gp, act, look, kind: g.body || 'gait', body: g.body };
+    return { at: [...g.at], yaw, moving: false, move: g.body || 'idle', ph, dist: g.d0, gp, act, look, kind: g.body || 'gait', body: g.body, mood: g.mood };
   }
   // ----- where a person given directions is at T, and what they are doing -----
   let memoP = null, memoT = NaN, memoC = null, memoV = null;
@@ -219,7 +220,7 @@ const Motion = (() => {
   const BLOCKY = { wave: 'wave', talk: 'talk', salute: 'salute', call: 'talk' };
   const wasPerson = World.custom.person;
   World.custom.person = (P, t = 0) => {
-    if (P.plan) { const m = planAt(P, t); if (m) return wasPerson({ ...P, move: m.move, ph: m.ph, gp: m.gp, act: m.act, look: m.look, fade: m.fade || null, keys: { ...P.keys, at: undefined } }, t); }
+    if (P.plan) { const m = planAt(P, t); if (m) return wasPerson({ ...P, move: m.move, ph: m.ph, gp: m.gp, act: m.act || P.act || null, look: P._look || m.look, fade: m.fade || null, keys: { ...P.keys, at: undefined } }, t); }
     if ((P.move === 'walk' || P.move === 'run') && P.keys?.at?.length >= 2 && !P.road) { const k = keyedGait(P, t); if (k) return wasPerson({ ...P, ph: k.ph, gp: k.gp }, t); }
     return wasPerson(P, t);
   };
@@ -262,6 +263,9 @@ const Motion = (() => {
   const label = b => isMove(b) ? `${SPEEDS[b.do] && b.do !== 'walk' && b.do !== 'run' ? SPEEDS[b.do][2] : b.do === 'run' ? 'Run' : 'Walk'} to ${fmt(ptOf(b.to)[0])}, ${fmt(ptOf(b.to)[1])}`
     : b.do === 'stand' ? 'Stand' : b.do === 'turn' ? 'Turn' : BODY[b.do] || gestures()[b.do]?.label || b.do;
   const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
+  // a beat's expression (people.js), for the photographed people
+  const moodSel = (P, x, i) => P.type === 'person' && typeof People !== 'undefined' && People.moodList().length && Actors.isPhoto(P.body)
+    ? `<label class="f"><span>Expression</span><select data-mo-beat="${i}" data-mo-f="mood">${opts([['', 'As they are'], ...People.moodList()], x.mood || '')}</select></label>` : '';
   const opts = (list, v) => list.map(([a, b]) => `<option value="${a}"${String(v) === String(a) ? ' selected' : ''}>${b}</option>`).join('');
   const ACTS_LIST = () => [['stand', 'Stand'], ...Object.entries(gestures()).map(([k, g]) => [k, g.label]), ...Object.entries(BODY)];
   const WHILE = () => [['', 'Nothing else'], ...['talk', 'call', 'phone', 'wave', 'point', 'cheer', 'think', 'crossarms', 'scared'].filter(k => gestures()[k]).map(k => [k, gestures()[k].label])];
@@ -339,10 +343,10 @@ const Motion = (() => {
         return `<div class="mo-beat"><div class="mo-top"><b>${i + 1}</b><span>${esc(label(x))}</span>
           <button class="tb small" data-mo="up:${i}" title="Earlier"${i ? '' : ' disabled'}>↑</button><button class="tb small" data-mo="down:${i}" title="Later"${i < beats.length - 1 ? '' : ' disabled'}>↓</button><button class="tb small" data-mo="del:${i}" title="Remove">×</button></div>
           ${mv ? `<label class="f"><span>Speed</span><select data-mo-beat="${i}" data-mo-f="speed">${opts(speeds, sp)}</select></label>
-            <label class="f"><span>While</span><select data-mo-beat="${i}" data-mo-f="act">${opts(WHILE(), x.act || '')}</select></label>`
+            <label class="f"><span>While</span><select data-mo-beat="${i}" data-mo-f="act">${opts(WHILE(), x.act || '')}</select></label>${moodSel(P, x, i)}`
           : `<label class="f"><span>Does</span><select data-mo-beat="${i}" data-mo-f="do">${opts([...ACTS_LIST(), ['turn', 'Turn']], x.do)}</select></label>
             ${x.do === 'turn' ? '' : `<label class="f"><span>For s</span><input type="number" step=".1" min=".1" data-mo-beat="${i}" data-mo-f="for" value="${fmt(lenOf(x))}"></label>`}
-            <label class="f"><span>Faces °</span><input type="number" step="5" data-mo-beat="${i}" data-mo-f="face" value="${Array.isArray(x.face) || x.face == null ? '' : +x.face}" placeholder="${Array.isArray(x.face) ? 'a point' : 'as they were'}"></label>`}</div>`;
+            <label class="f"><span>Faces °</span><input type="number" step="5" data-mo-beat="${i}" data-mo-f="face" value="${Array.isArray(x.face) || x.face == null ? '' : +x.face}" placeholder="${Array.isArray(x.face) ? 'a point' : 'as they were'}"></label>${moodSel(P, x, i)}`}</div>`;
       }).join('') + `</div>`;
       h += `<div class="acts">${b('place:walk', st.placing === 'walk' ? 'Click the ground…' : '+ Walk to', 'Then click the ground where they walk to; keep clicking for more', st.placing === 'walk')}${b('place:run', st.placing === 'run' ? 'Click the ground…' : '+ Run to', 'Then click the ground where they run to', st.placing === 'run')}${b('add:stand', '+ Stand')}</div>
         <label class="f"><span>Then</span><select data-mo-add><option value="">Add a gesture…</option>${opts(ACTS_LIST().filter(x => x[0] !== 'stand'), '')}</select></label>`;
@@ -364,6 +368,7 @@ const Motion = (() => {
       else if (f === 'act') { if (el.value) x.act = el.value; else delete x.act; }
       else if (f === 'do') { x.do = el.value; if (el.value !== 'turn') x.for = lenOf({ do: el.value }); }
       else if (f === 'for') x.for = Math.max(.1, +el.value || .1);
+      else if (f === 'mood') { if (el.value) x.mood = el.value; else delete x.mood; }
       else if (f === 'face') { if (el.value === '') delete x.face; else x.face = +el.value; }
       return true;
     },
@@ -426,6 +431,14 @@ const Motion = (() => {
       }
       if (!P) return { ok: false, error: `no person called "${a.person}" in "${L.name}"` };
       if (a.at) P.at = a.at; if (a.face != null) P.turn = [0, +a.face || 0, 0];
+      // the face and eyes (people.js): their own expression, changes over time, and what they look at
+      const moods = typeof People !== 'undefined' ? People.MOODS : {};
+      const badMood = [a.mood, ...(Array.isArray(a.moods) ? a.moods.map(x => x?.mood) : []), ...(Array.isArray(a.beats) ? a.beats.map(x => x?.mood) : [])].find(m => m != null && m !== '' && !moods[m]);
+      if (badMood) return { ok: false, error: `unknown mood "${badMood}": use ${Object.keys(moods).join(', ')}` };
+      if (a.mood != null) { if (a.mood) P.mood = a.mood; else delete P.mood; }
+      if (Array.isArray(a.moods)) P.moods = a.moods.filter(x => x && moods[x.mood]).map(x => ({ t: r2(+x.t || 0), mood: x.mood }));
+      if (a.eyes != null) { if (a.eyes && a.eyes !== 'ahead') P.eyes = a.eyes; else delete P.eyes; }
+      if (a.hands != null) { if (a.hands === 'still') P.hands = 'still'; else delete P.hands; }
       const cam = (() => { try { const o = state(L, +a.start || 0), c = World.camera(+a.start || 0, o); return [c.position.x / M, c.position.y / M + (+o.eye || 1.7), c.position.z / M]; } catch { return null; } })();
       const beats = (Array.isArray(a.beats) ? a.beats : []).map(b => tidy(b, cam)).filter(Boolean);
       const bad = beats.find(b => !(SPEEDS[b.do] || BODY[b.do] || gestures()[b.do] || b.do === 'stand' || b.do === 'turn'));

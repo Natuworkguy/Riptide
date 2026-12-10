@@ -1058,9 +1058,14 @@ const World = (() => {
     if (dust) { const u = dust.material.uniforms; u.uTime.value = t; u.uWind.value = +o.wind || 0; u.uCenter.value.set(stage.x, ground, stage.z);
       u.uCol.value.copy(lk.sunTint).multiplyScalar(.6 * Math.min(1, lk.light) + .1); u.uSize.value = 1.4; }
     // props: built again when they change, or every frame when they move with time; not while one is held
-    const pkey = JSON.stringify(o.objects || []) + (animated(o.objects) ? '@' + t : '') + '#' + World.version;
+    // (people who look at the camera look again when it moves)
+    const objKey = JSON.stringify(o.objects || []), eyed = objKey.includes('"eyes":"');
+    const pkey = objKey + (animated(o.objects) ? '@' + t : '') + (eyed ? '|' + cam.position.toArray().map(v => Math.round(v)).join() : '') + '#' + World.version;
     if (B.propsKey !== pkey && B.hold !== true) { if (B.props) { B.scene.remove(B.props); B.props.traverse(n => { if (n.isLight) n.dispose?.(); }); }
-      B.props = buildProps(o.objects, t); B.propsKey = pkey; B.scene.add(B.props); }
+      // what the props see while they are built: the camera and the world, for a person's eyes (people.js)
+      World.stageCtx = { cam, o, t };
+      try { B.props = buildProps(o.objects, t); } finally { World.stageCtx = null; }
+      B.propsKey = pkey; B.scene.add(B.props); }
     B.props.position.set(0, ground, 0);
     // guides (camera props) show only in the scene editor's own views
     B.props.traverse(n => { if (n.userData.guide) n.visible = !!World.showGuides; });

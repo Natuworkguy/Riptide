@@ -48,7 +48,7 @@ const Captions = (() => {
     if (cur) { cur.end = at; out.push(cur); }
     return out;
   }
-  const linesOf = P => typeof P.say === 'string' ? (P.say.trim() ? [{ t: +P.sayAt || 0, text: P.say }] : []) : Array.isArray(P.say) ? P.say.filter(l => l && l.text) : [];
+  const linesOf = P => typeof P.say === 'string' ? (P.say.trim() ? [{ t: +P.sayAt || 0, text: P.say, rate: P.sayRate }] : []) : Array.isArray(P.say) ? P.say.filter(l => l && l.text) : [];
   // timeline time at which a world reaches world time W (its speed can be keyed, so search)
   function toTimeline(L, W) {
     const wt = t => World.worldTime(L, t);

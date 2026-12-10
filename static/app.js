@@ -3830,6 +3830,7 @@ $('#export').onclick = async () => {
   const frames = Math.max(1, Math.round((o.end - o.start) * o.fps)), ext = { mp4: 'mp4', webm: 'webm', mov: 'mov', gif: 'gif', png: 'zip' }[o.format];
   btn.disabled = true; btn.classList.add('busy'); sel = null;
   try {
+    if (typeof Voices !== 'undefined') { lab.textContent = 'Saying the lines…'; await Voices.sync(); await Voices.idle(); }
     if (typeof Reactive !== 'undefined') { lab.textContent = 'Listening to the music…'; await Reactive.ready(); }
     lab.textContent = 'Loading fonts…'; await Fonts.ready(S.layers);
     const { id } = await (await api('/api/export', { method: 'POST', headers: { 'Content-Type': 'application/json' },

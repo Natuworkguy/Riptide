@@ -851,11 +851,13 @@ material.sheenRoughness = mix( .75, .35, hairAmt );`)
   // letters: the jaw drops for open vowels, the corners spread for "ee" and draw in for "oo", the lips meet for m, b
   // and p. With "voice" (the soundtrack, "mix", or one of the project's tracks) the mouth opens as that voice is
   // loud, on the same frames every time: the text, if there is any, still shapes it.
+  // A person who speaks in one of the voices (voices.js) has each line's pace set from how long the voice takes to
+  // say it ("sayRate" for a plain string), and "voice" on the track their lines are said on.
   const VISEMES = { a: [.85, .35, 0], e: [.55, .7, 0], i: [.4, .85, 0], y: [.4, .8, 0], o: [.65, 0, .85], u: [.35, 0, 1], w: [.25, 0, 1],
     m: [0, .1, 0], b: [0, .1, 0], p: [0, .1, 0], f: [.15, .35, 0], v: [.15, .35, 0], ' ': [.12, .2, 0] };
   const visemeOf = ch => VISEMES[ch] || (/[a-z0-9]/.test(ch) ? [.32, .35, 0] : null);   // other letters: half open
   function linesOf(P) {
-    if (typeof P.say === 'string') return P.say.trim() ? [{ t: +P.sayAt || 0, text: P.say }] : [];
+    if (typeof P.say === 'string') return P.say.trim() ? [{ t: +P.sayAt || 0, text: P.say, rate: P.sayRate }] : [];
     return Array.isArray(P.say) ? P.say.filter(l => l && l.text) : [];
   }
   // the mouth the text asks for at T: [open, wide, round], and whether a line is being said

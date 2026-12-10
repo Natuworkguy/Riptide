@@ -80,6 +80,7 @@ Walking and running people take no keyframes. Select a person, character or bloc
 - **Speed:** sneak (0.7 m/s), stroll, walk (1.35), brisk, jog, run (3.8) or sprint (6.5). Stride, cadence, arm swing, bounce and lean all change with it, the feet stay planted on the ground while they carry weight, and the trailing foot rolls onto its toes as a real one does.
 - **Stand:** a pause with something to do (wave, point, clap, talk with the hands, shrug, nod, look at a phone, take a call, cheer, bow and more), which way to face (degrees, a point, or the camera) and for how long. **While** gives a walk a gesture of its own, like reading a phone on the way.
 - **Timing works itself out:** the card says how long the whole thing takes; move a stop or change a speed and everything after it moves with it. Move the person with the gizmo and the whole route comes too.
+- **Speaking out loud:** **Speaks in** (under Speaking, for a person or character) picks a voice, and their lines are said out loud on an audio track of their own, one clip a line, starting as the line does; their mouth follows it, each line's pace set from how long the voice takes to say it. A line can have its own voice, or stay silent. Change a line, its time or its voice and it is said again. The voices are Phonon voices made on your own computer: Sound, Voices in the palette (or Get voices under Speaks in) downloads them once, about 80 MB, with the runtime they need, into `~/.riptide/voices`, and from then on they work offline. The window plays each voice to hear it first, and Remove takes them off again. Agents use `list_voices` and `speak_lines`.
 - **Agents:** the `direct_person` tool gives a plan in one call: `{do: "walk", to: [x, z]}`, `{do: "wave", face: "camera"}`, `{do: "run", to: [x, z]}`.
 - **Presenter:** a world to start from (cube button, World) for talking-head videos: a woman telling a story to a hand-held camera in a living room, head and chest, the room soft behind her, a soft key and a rim light, her hands moving on her Directions and her mouth on her words.
 - **2D figures:** Walk across, Stroll across, Brisk walk across, Jog across, Run across and Sprint across step at the same paces, feet planted, from where the figure stands across the canvas for the length of the film; Walk and Run do it on the spot.
@@ -280,6 +281,7 @@ Design tools: `group_layers` (group, or make a frame with auto layout, padding, 
 `heal_spots` (heal or clone spots, list or clear them) and `local_adjust` (brush, radial and linear adjustments),
 `clean_audio` (clean up a voice or a music bed, or set noise reduction, hum, EQ, level, de-essing and loudness, on a track,
 a video clip's sound or the whole export) and `measure_loudness` (LUFS, peak and loudest moment),
+`list_voices` and `speak_lines` (people and toons say their lines out loud in a voice, their mouths following it),
 `pen_path` (a shape or line from points, straight or smoothed), `get_path_points` and `set_path_points` (edit a line point by
 point) and `export_svg` (write the frame or chosen layers as an SVG file).
 Hand-drawn tools (the ink pad's own pen, so what an agent draws looks and animates like what you draw): `draw` (strokes
@@ -305,6 +307,8 @@ frame; **Keep size** only re-centres it. **Rotate** swaps width and height.
   (Female_Adult_01, 04, 05, 08, 10; Male_Adult_01, 03, 05, 06, 08, 10, 12); having no specular maps, they are given an
   even roughness.
 - Classic people: MakeHuman's body via MPFB2, CC0. Cars: made by `tools/make_cars.py` from numbers alone.
+- Voices: the Phonon 31m model and its voices, Apache 2.0, downloaded when Voices is first used (not shipped with Riptide),
+  and run with its own runtime (ptts, MIT or Apache 2.0).
 
 ## Contributing
 

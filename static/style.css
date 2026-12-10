@@ -889,3 +889,18 @@ body.gdemo #stage{box-shadow:inset 0 0 0 2px var(--accent)}
 .updbar{margin-top:10px;height:4px;border-radius:2px;background:#ffffff14;overflow:hidden}
 .updbar i{display:block;width:30%;height:100%;border-radius:2px;background:var(--accent);animation:updbar 1.3s ease-in-out infinite}
 @keyframes updbar{0%{transform:translateX(-100%)}100%{transform:translateX(340%)}}
+
+/* voices: the Voices window (Sound, Voices), and who speaks in which voice in the scene editor */
+.modal.voices .updstate{display:flex;flex-direction:column;gap:10px}
+.modal.voices .vhow{margin:14px 0 4px}
+.vbar{height:6px;border-radius:3px;background:#ffffff14;overflow:hidden}
+.vbar i{display:block;height:100%;border-radius:3px;background:var(--accent);transition:width .3s}
+.formnote.vnum{margin:0}
+.vlist{display:grid;grid-template-columns:repeat(auto-fill,minmax(118px,1fr));gap:8px;max-height:220px;overflow:auto;padding:2px}
+.vchip{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:7px 10px;border-radius:var(--r);background:#ffffff0d;border:1px solid #ffffff14;color:var(--text);font:inherit;font-size:12px;cursor:pointer;min-width:0}
+.vchip span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.vchip i{font-style:normal;font-size:10px;color:var(--dim)}
+.vchip:hover{border-color:var(--accent)}.vchip.on{border-color:var(--accent);background:#ffffff1a}
+.sced .f.vline{flex-direction:column;align-items:stretch;gap:5px}.sced .f.vline>span{width:auto;color:var(--text);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sced .insp .vline + .vline{margin-top:10px}
+.sced .insp .note .tb.small{margin-left:6px}

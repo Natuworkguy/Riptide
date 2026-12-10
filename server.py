@@ -26,6 +26,7 @@ import footage
 import ruffle
 import native
 import updater
+import voices
 from launch import open_link
 import render_host as render_host_module
 from render_host import RenderError, RenderHost
@@ -398,6 +399,37 @@ def cutout_mask():
 def cutout_status():
     cutout.ready()
     return jsonify(cutout.status())
+
+
+@app.get("/api/voices/status")
+def voices_status():
+    # the Phonon voices people speak their lines in (voices.py): downloaded only when asked, then offline
+    return jsonify(voices.status())
+
+
+@app.post("/api/voices/download")
+def voices_download():
+    return jsonify(voices.download())
+
+
+@app.post("/api/voices/remove")
+def voices_remove():
+    try:
+        return jsonify(voices.remove())
+    except voices.VoiceError as exc:
+        return jsonify({"error": str(exc)}), 409
+
+
+@app.post("/api/voices/say")
+def voices_say():
+    # a line said in one of the voices, as a WAV; 409 when the voices are not downloaded yet
+    a = request.get_json(silent=True) or {}
+    if not voices.downloaded():
+        return jsonify({"error": "The voices are not downloaded yet.", **voices.status()}), 409
+    try:
+        return Response(voices.say(a.get("text", ""), a.get("voice", "")), mimetype="audio/wav")
+    except voices.VoiceError as exc:
+        return jsonify({"error": str(exc)}), 400
 
 
 @app.get("/api/ruffle/status")

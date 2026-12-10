@@ -422,7 +422,9 @@ async def add_world(scene: Literal["wave", "bigsun", "afterglow", "goldfield", "
     man and the woman blink on their own now and then unless "blink" is false. They talk with lip sync: "say" is what
     they say, as text ("say": "Hello there", from "sayAt" seconds, or "say": [{"t": seconds, "text": ..., "rate":
     letters a second, 14 by default}, ...]), their mouths shaped from the letters, and "voice" ("mix" for the
-    soundtrack, or an audio track's id) opens their mouths as that voice is loud: give both for the best of each, and "poseKeys": [{"t": seconds, "pose": {...}}] eases from pose to pose, eyes included. For any other person use a rigged model (add_model with a Mixamo .fbx or a
+    soundtrack, or an audio track's id) opens their mouths as that voice is loud: give both for the best of each. "speaker" (one of list_voices) has them say their
+    lines out loud in that voice, on a track of their own, their mouths following it (a line's own "voice" picks another,
+    "none" keeps it silent): call speak_lines after setting it. "poseKeys": [{"t": seconds, "pose": {...}}] eases from pose to pose, eyes included. For any other person use a rigged model (add_model with a Mixamo .fbx or a
     .glb), placed as {"type": "model", "asset": its asset id, "clip": an animation it has, "outfit": a finish}.
     A "car" is a real-looking car: "model" "sedan" | "hatch" | "suv" | "taxi" | "classic" (the old block car), "color",
     "lights" false to switch its lights off (parked), "beams" true to light the road ahead; key its "at" and it drives,
@@ -712,6 +714,25 @@ async def clean_audio(track: str | None = None, layer: str | None = None,
     if reset:
         args["reset"] = True
     return await acall("clean_audio", args, timeout=120)
+
+
+@mcp.tool()
+async def list_voices() -> dict:
+    """The voices people and toons in the 3D worlds can say their lines out loud in: Phonon voices made on the user's
+    computer, offline. They are downloaded once by the user, from Sound, Voices in the editor; until then the list is
+    empty and "ready" is false."""
+    return await acall("list_voices", {}, timeout=30)
+
+
+@mcp.tool()
+async def speak_lines(person: str | None = None, layer: str | None = None, voice: str | None = None) -> dict:
+    """Have a person or toon in a 3D world say their "say" lines out loud, in their "speaker" voice (or each line's own
+    "voice"), on an audio track of their own with their mouth following it; their lines' pace is set from the voice.
+    person is an id or name (everyone in the world by default), layer the world (the open or first one by default).
+    voice sets "speaker" first ("" takes it away, leaving lip sync alone). Lines change? Call it again: a line already
+    said comes back at once. Needs the voices downloaded (list_voices)."""
+    args = {k: v for k, v in dict(person=person, layer=layer, voice=voice).items() if v is not None}
+    return await acall("speak_lines", args, timeout=300)
 
 
 @mcp.tool()

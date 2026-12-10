@@ -667,8 +667,10 @@ material.sheenRoughness = mix( .75, .35, hairAmt );`)
   // A gesture says, U seconds into it (of DUR), where each hand goes: metres from the middle of the chest, as if
   // standing square, x out to that hand's own side, y up, z ahead (so one list serves both hands, mirrored); which
   // way its elbow points (pole); how the wrist turns (degrees), the forearm twists (+ palm up) and the fingers curl
-  // (0 open to 1 a fist; the index and thumb on their own if given). It can also turn the head and spine, lift the
-  // shoulders, crouch and hold a phone. The arms reach there with two bones, the elbow bending in the plane the pole
+  // (0 relaxed to 1 a fist, below 0 straighter, about flat at -0.25; the index and thumb on their own if given, and
+  // thumbBase turning the thumb's root itself). Or aim = {fingers, palm} says which way the fingers point and the palm
+  // faces, mirrored as "at" is, and the forearm rolls and the wrist bends to suit. It can also turn the head and
+  // spine, lift the shoulders, crouch and hold a phone. The arms reach there with two bones, the elbow bending in the plane the pole
   // gives, laid over whatever the body is doing (walking, standing) by its weight.
   const sn = (u, hz, p = 0) => Math.sin(u * TAU * hz + p);
   const env = (u, dur, a = .35, b = .35) => clamp(Math.min(u / a, (dur - u) / b), 0, 1);
@@ -677,8 +679,13 @@ material.sheenRoughness = mix( .75, .35, hairAmt );`)
     wave: { label: 'Wave', len: 2.4, R: u => ({ at: [.27 + .06 * sn(u, 2.1), .42, .1], pole: [1, -1.3, -.3], wrist: [0, 0, 18 * sn(u, 2.1, .6)], twist: 70, curl: .08, thumb: .15 }),
       head: u => [-3, 0, 4] },
     point: { label: 'Point', len: 2, R: () => ({ at: [.19, .13, .56], pole: [.6, -1, -.2], curl: .95, index: 0, thumb: .8, twist: -10 }), head: () => [0, -4, 0] },
-    clap: { label: 'Clap', len: 2.5, both: u => { const c = Math.max(0, sn(u, 2.3)); return { at: [.025 + .1 * c, -.1 + .02 * c, .29], pole: [1, -1, -.4], curl: .12, thumb: .1, twist: 15, wrist: [-10, 0, 0] }; },
-      head: u => [-4, 0, 0] },
+    // palms flat together in front of the chest, fingers forward and up, thumbs up beside them; between claps the
+    // hands open a little like a book, a touch higher
+    clap: { label: 'Clap', len: 2.5, both: u => {
+      const c = ((1 + Math.cos(u * TAU * 2.6)) / 2) ** .7, a = deg(12 * c), r = deg(-10);
+      return { at: [.021 + .045 * c, -.15 + .015 * c, .27], pole: [1, -1, -.3], curl: -.25, thumb: 0, thumbBase: [0, 35, 35],
+        aim: { fingers: [.87 * Math.sin(a), .5, .87 * Math.cos(a)], palm: [-Math.cos(a) * Math.cos(r), Math.sin(r), Math.sin(a) * Math.cos(r)] } };
+    }, head: u => [-4, 0, 0] },
     talk: { label: 'Talk with the hands', len: 3, L: (u, s) => ({ at: [.17 + .05 * beat(u, s), -.25 + .06 * beat(u, s + 2), .23 + .05 * beat(u, s + 4)], pole: [1, -1, -.6], curl: .3 + .15 * beat(u, s + 6), twist: 35 + 30 * beat(u, s + 8), wrist: [-10, 0, 0] }),
       R: (u, s) => ({ at: [.16 + .06 * beat(u, s + 1), -.22 + .07 * beat(u, s + 3), .25 + .05 * beat(u, s + 5)], pole: [1, -1, -.6], curl: .3 + .15 * beat(u, s + 7), twist: 35 + 30 * beat(u, s + 9), wrist: [-10, 0, 0] }),
       head: (u, s) => [3 * beat(u * 1.6, s + 11), 6 * beat(u * .7, s + 12), 3 * beat(u * .9, s + 13)] },
@@ -746,19 +753,49 @@ material.sheenRoughness = mix( .75, .35, hairAmt );`)
     const aw = pq.clone().multiply(armQ), fL = Hd.clone().sub(E).normalize().applyQuaternion(aw.clone().invert());
     const rb = hand.position.clone().normalize();
     const ang = Math.atan2(rb.y * fL.z - rb.z * fL.y, rb.y * fL.y + rb.z * fL.z);
-    const foreQ = new T.Quaternion().setFromAxisAngle(X1, ang).multiply(new T.Quaternion().setFromAxisAngle(rb, deg(side * -(+spec.twist || 0))));
-    arm.quaternion.slerp(armQ, w); fore.quaternion.slerp(foreQ, w);
+    // (a body whose elbow doesn't hinge about its own x, like the classic ones, gets the last of the way straight)
+    const bend = new T.Quaternion().setFromAxisAngle(X1, ang), fix = new T.Quaternion().setFromUnitVectors(rb.clone().applyQuaternion(bend), fL);
+    let foreQ = fix.multiply(bend).multiply(new T.Quaternion().setFromAxisAngle(rb, deg(side * -(+spec.twist || 0))));
     const wr = spec.wrist || [0, 0, 0];
-    hand.quaternion.slerp(q4(+wr[0] || 0, side * (+wr[1] || 0), side * (+wr[2] || 0)), w);
+    let handQ = q4(+wr[0] || 0, side * (+wr[1] || 0), side * (+wr[2] || 0));
+    if (spec.aim) [foreQ, handQ] = aimHand(c, n, side, spec.aim, cq, pq.clone().multiply(armQ), foreQ, rb, hand);
+    arm.quaternion.slerp(armQ, w); fore.quaternion.slerp(foreQ, w);
+    hand.quaternion.slerp(handQ, w);
     // the fingers: curled as it says, the index and thumb on their own if given
     const curlOf = i => i === 0 && spec.index != null ? spec.index : spec.curl ?? .3;
     FINGERS.forEach((f, i) => {
-      const k = 8 + 78 * clamp(curlOf(i), 0, 1) + i * 3, spread = (i - 1.5) * (4 - 3 * clamp(curlOf(i), 0, 1));
+      const k = 8 + 78 * clamp(curlOf(i), -.5, 1) + i * 3 * clamp(1 + 10 * curlOf(i), 0, 1), spread = (i - 1.5) * (4 - 3 * clamp(curlOf(i), 0, 1));
       const qs = [q4(0, 0, -side * k * .75).multiply(q4(spread, 0, 0)), q4(0, 0, -side * k), q4(0, 0, -side * k * .8)];
       qs.forEach((q, j) => { const x = bone(`${n}Hand${f}${j + 1}`); if (x) x.quaternion.slerp(q, w); });
     });
-    const th = clamp(spec.thumb ?? .2, 0, 1), tq = [q4(0, side * (10 + 20 * th), -side * (6 + 22 * th)), q4(0, 0, -side * (10 + 35 * th)), q4(0, 0, -side * (12 + 40 * th))];
+    const th = clamp(spec.thumb ?? .2, -2, 1), tb = spec.thumbBase, tq = [tb ? q4(+tb[0] || 0, side * (+tb[1] || 0), side * (+tb[2] || 0)) : q4(0, side * (10 + 20 * th), -side * (6 + 22 * th)), q4(0, 0, -side * (10 + 35 * th)), q4(0, 0, -side * (12 + 40 * th))];
     tq.forEach((q, j) => { const x = bone(`${n}HandThumb${j + 1}`); if (x) x.quaternion.slerp(q, w); });
+  }
+  // AIM = {fingers, palm}: which way the fingers point and the palm faces, in the chest's frame mirrored as AT is
+  // (x out to the hand's own side). The forearm rolls to carry the turn along its length, as a real one does, and
+  // the wrist only bends; given the arm's world turn AW and the forearm's FORE, the forearm's and hand's new turns.
+  const handFrames = new WeakMap();
+  function handFrame(c, n, side) {
+    let m = handFrames.get(c); if (!m) handFrames.set(c, m = {});
+    if (m[n]) return m[n];
+    const at = x => c.group.getObjectByName('mixamorig' + n + 'Hand' + x)?.position;
+    const i1 = at('Index1'), p1 = at('Pinky1'), m1 = at('Middle1'), h = c.group.getObjectByName('mixamorig' + n + 'Hand');
+    if (!i1 || !p1 || !m1 || !h) return m[n] = null;
+    const f = m1.clone().normalize(), across = i1.clone().sub(p1), palm = f.clone().cross(across).multiplyScalar(side).normalize();
+    return m[n] = { F: frameOf(f, palm), rest: h.quaternion.clone() };
+  }
+  const frameOf = (f, p) => { const e1 = f.clone().normalize(), e2 = p.clone().addScaledVector(e1, -p.dot(e1)).normalize(); return new T.Matrix4().makeBasis(e1, e2, e1.clone().cross(e2)); };
+  function aimHand(c, n, side, aim, cq, aw, fore, rb, hand) {
+    const hf = handFrame(c, n, side); if (!hf) return [fore, hand.quaternion.clone()];
+    const v = a => new T.Vector3(side * (+a?.[0] || 0), +a?.[1] || 0, +a?.[2] || 0).applyQuaternion(cq);
+    const fw = v(aim.fingers || [0, 0, 1]), pw = v(aim.palm || [-1, 0, 0]);
+    // the hand's turn in the world, then under the forearm as it stands, then measured from the hand's rest
+    const Qh = new T.Quaternion().setFromRotationMatrix(frameOf(fw, pw).multiply(hf.F.clone().transpose()));
+    const local = aw.clone().multiply(fore).invert().multiply(Qh), rel = local.clone().multiply(hf.rest.clone().invert());
+    // the part of that turn about the forearm's own length goes to the forearm, the rest bends the wrist
+    const p = new T.Vector3(rel.x, rel.y, rel.z).projectOnVector(rb);
+    const roll = new T.Quaternion(p.x, p.y, p.z, rel.w); if (roll.lengthSq() < 1e-12) roll.identity(); else roll.normalize();
+    return [fore.clone().multiply(roll), roll.clone().invert().multiply(rel).multiply(hf.rest)];
   }
   // a phone in the right hand, screen to the palm's side
   const phoneGeo = once('phone', () => new T.BoxGeometry(.072, .148, .009)), phoneMat = new T.MeshPhysicalMaterial({ color: 0x0c0d10, roughness: .25, metalness: .3, clearcoat: 1 });

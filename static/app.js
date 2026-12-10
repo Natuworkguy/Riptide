@@ -2,7 +2,7 @@
 const $ = s => document.querySelector(s);
 const cv = $('#c'), ctx = cv.getContext('2d');
 // status line in the footer (replaces pop-up toasts)
-let stT; function status(m) { const s = $('#status'); s.textContent = m; s.classList.add('show'); clearTimeout(stT); stT = setTimeout(() => s.classList.remove('show'), 3500); }
+let stT; function status(m) { const s = $('#status'); s.textContent = m; if (s.classList.contains('show')) { s.classList.remove('show'); void s.offsetWidth; } s.classList.add('show'); clearTimeout(stT); stT = setTimeout(() => s.classList.remove('show'), 3500); }
 
 // ---------- easing ----------
 const P = Math.pow, PI = Math.PI;
@@ -1887,7 +1887,9 @@ const BLENDS = [['source-over', 'Normal'], ['multiply', 'Multiply'], ['screen', 
   ['color-dodge', 'Color dodge'], ['color-burn', 'Color burn'], ['hard-light', 'Hard light'], ['soft-light', 'Soft light'], ['difference', 'Difference'],
   ['exclusion', 'Exclusion'], ['hue', 'Hue'], ['saturation', 'Saturation'], ['color', 'Color'], ['luminosity', 'Luminosity'], ['lighter', 'Add']];
 const fmt = v => +(+v).toFixed(2);
-let propsFor = null;
+let propsFor = null, propsTab = null;
+// another layer or tab in the inspector: its rows rise into place (style.css, not when calm)
+let swapT; function swapIn(el) { el.classList.remove('swap'); void el.offsetWidth; el.classList.add('swap'); clearTimeout(swapT); swapT = setTimeout(() => el.classList.remove('swap'), 320); }
 // the align bar: one layer aligns to the canvas, several to each other; centre moves the whole selection
 function alignHTML(n) {
   const b = (how, icon, tip) => `<button class="ib" data-align="${how}" title="${tip}">${ICON[icon]}</button>`, rel = n > 1 ? 'the selection' : 'the canvas';
@@ -2021,7 +2023,8 @@ function renderProps() {
     if (typeof Reactive !== 'undefined' && !still) h += Reactive.panelHTML(L);
   } else h += presetsHTML(L);
   const other = propsFor !== L.id;
-  Pn.innerHTML = h; propsFor = L.id; drawCurves();
+  if (propsFor !== L.id || propsTab !== tab) swapIn(Pn);
+  Pn.innerHTML = h; propsFor = L.id; propsTab = tab; drawCurves();
   if (other) Pn.scrollTop = 0;                               // another layer starts at its top
 }
 let tab = 'props';
@@ -2337,6 +2340,12 @@ const PRESETS = {
     'Spin in': (a, o) => { a('rotation', 0, o.rotation - 180, 'back'); a('rotation', .8, o.rotation); a('scale', 0, 0, 'back'); a('scale', .8, o.scale); },
     'Elastic': (a, o) => { a('scale', 0, 0, 'elastic'); a('scale', 1.1, o.scale); },
     'Squash': (a, o) => { a('sx', 0, 1.6 * o.sx, 'spring'); a('sy', 0, .3 * o.sy, 'spring'); a('sx', .9, o.sx); a('sy', .9, o.sy); a('opacity', 0, 0); a('opacity', .15, o.opacity); },
+    'Swoop in': (a, o) => { a('x', 0, o.x - 320, 'expoOut'); a('x', .9, o.x); a('y', 0, o.y + 120, 'sineOut'); a('y', .9, o.y); a('rotation', 0, o.rotation - 12, 'expoOut'); a('rotation', .9, o.rotation); a('opacity', 0, 0, 'sineOut'); a('opacity', .35, o.opacity); },
+    'Whip in': (a, o) => { a('x', 0, o.x + 600, 'expoOut'); a('x', .45, o.x); a('blur', 0, 30, 'expoOut'); a('blur', .45, o.blur); a('opacity', 0, 0, 'sineOut'); a('opacity', .12, o.opacity); },
+    'Bloom': (a, o) => { a('scale', 0, o.scale * .6, 'expoOut'); a('scale', .9, o.scale); a('blur', 0, 18, 'quartOut'); a('blur', .7, o.blur); a('opacity', 0, 0, 'sineOut'); a('opacity', .5, o.opacity); },
+    'Bounce in': (a, o) => { [[0, 0], [.3, 1.18], [.45, .92], [.6, 1.04], [.75, 1]].forEach(([t, k]) => a('scale', t, o.scale * k, 'sineInOut')); a('opacity', 0, 0, 'sineOut'); a('opacity', .15, o.opacity); },
+    'Tilt in': (a, o) => { a('rotation', 0, o.rotation - 25, 'spring'); a('rotation', .9, o.rotation); a('y', 0, o.y + 60, 'expoOut'); a('y', .7, o.y); a('opacity', 0, 0, 'sineOut'); a('opacity', .3, o.opacity); },
+    'Glitch in': (a, o) => { [[0, 0, 0], [.05, 1, 16], [.1, 0, -12], [.15, 1, 8], [.2, .35, -5], [.26, 1, 0]].forEach(([t, v, d]) => { a('opacity', t, v * o.opacity, 'step'); a('x', t, o.x + d, 'step'); }); },
     'Typewriter': (a, o, L) => { if (L.type !== 'text') return 'Text layers only'; a('reveal', 0, 0, 'linear'); a('reveal', Math.min(2.5, String(o.text).length * .055), 1); },
     'Retype': (a, o, L) => { if (L.type !== 'text') return 'Text layers only'; if (!o.retype) return 'Set Retype to first';
       const s = String(o.text), t = String(o.retype); let n = 0; while (n < s.length && n < t.length && s[n] === t[n]) n++;
@@ -2370,6 +2379,9 @@ const PRESETS = {
       a('gradMorph', 0, 0, 'easeInOut'); a('gradMorph', 1.2, 100); },
     'Color shift': (a, o) => { const nxt = PALETTE[(PALETTE.indexOf(o.fill) + 1) % PALETTE.length]; a('fill', 0, o.fill, 'sineInOut'); a('fill', .5, nxt, 'sineInOut'); a('fill', 1, o.fill); },
     'Spin 360': (a, o) => { a('rotation', 0, o.rotation, 'expoInOut'); a('rotation', 1, o.rotation + 360); },
+    'Wobble': (a, o) => { [[0, 0], [-25, -5], [20, 3], [-15, -3], [10, 2], [-5, -1], [0, 0]].forEach(([d, r], i) => { a('x', i * .12, o.x + d, 'sineInOut'); a('rotation', i * .12, o.rotation + r, 'sineInOut'); }); },
+    'Nod': (a, o) => { [0, 14, 0, 10, 0].forEach((d, i) => a('y', i * .18, o.y + d, 'sineInOut')); },
+    'Sway': (a, o) => { [0, 4, -4, 3, -3, 0].forEach((d, i) => a('rotation', i * .7, o.rotation + d, 'sineInOut')); },
   },
   Exit: {
     'Fade out': (a, o) => { a('opacity', 0, o.opacity, 'sineIn'); a('opacity', .5, 0); },
@@ -2380,6 +2392,12 @@ const PRESETS = {
     'Blur out': (a, o) => { a('blur', 0, o.blur, 'quartOut'); a('blur', .7, 40); a('opacity', 0, o.opacity, 'sineIn'); a('opacity', .7, 0); },
     'Fall': (a, o) => { a('y', 0, o.y, 'easeIn'); a('y', .9, S.h + 400); a('rotation', 0, o.rotation, 'easeIn'); a('rotation', .9, o.rotation + 35); },
     'Spin out': (a, o) => { a('rotation', 0, o.rotation, 'backIn'); a('rotation', .7, o.rotation + 180); a('scale', 0, o.scale, 'backIn'); a('scale', .7, 0); },
+    'Swoop out': (a, o) => { a('x', 0, o.x, 'expoIn'); a('x', .8, o.x + 320); a('y', 0, o.y, 'sineIn'); a('y', .8, o.y - 120); a('rotation', 0, o.rotation, 'expoIn'); a('rotation', .8, o.rotation + 12); a('opacity', .45, o.opacity, 'sineIn'); a('opacity', .8, 0); },
+    'Whip out': (a, o) => { a('x', 0, o.x, 'expoIn'); a('x', .4, o.x - 600); a('blur', 0, o.blur, 'expoIn'); a('blur', .4, 30); a('opacity', .28, o.opacity, 'sineIn'); a('opacity', .4, 0); },
+    'Bloom out': (a, o) => { a('scale', 0, o.scale, 'sineIn'); a('scale', .7, o.scale * 1.3); a('blur', 0, o.blur, 'sineIn'); a('blur', .7, 18); a('opacity', 0, o.opacity, 'sineIn'); a('opacity', .7, 0); },
+    'Shrink': (a, o) => { a('scale', 0, o.scale, 'expoIn'); a('scale', .6, 0); a('rotation', 0, o.rotation, 'expoIn'); a('rotation', .6, o.rotation + 90); },
+    'Fold up': (a, o) => { a('sy', 0, o.sy, 'expoIn'); a('sy', .5, 0); },
+    'Glitch out': (a, o) => { [[0, 1, 0], [.06, .35, 6], [.11, 1, -10], [.16, 0, 14], [.21, 1, -6], [.27, 0, 0]].forEach(([t, v, d]) => { a('opacity', t, v * o.opacity, 'step'); a('x', t, o.x + d, 'step'); }); },
     'Vaporize': (a, o) => { a('vapor', 0, 0, 'sineIn'); a('vapor', 1.4, 100); },
     'Erase': (a, o, L) => { if (L.type === 'text') { a('reveal', 0, 1, 'linear'); a('reveal', .6, 0); }
       // a drawn line is erased the way the pen drew it: from its start, along its own path
@@ -2387,7 +2405,7 @@ const PRESETS = {
   },
   '3D': {
     'Flip': (a, o, L) => { if (L.type === 'camera') return 'Not for a camera'; a('rotY', 0, o.rotY, 'expoInOut'); a('rotY', .9, o.rotY + 180); },
-    'Swing in': (a, o, L) => { if (L.type === 'camera') return 'Not for a camera'; a('rotX', 0, o.rotX + 90, 'backOut'); a('rotX', .8, o.rotX); a('opacity', 0, 0, 'sineOut'); a('opacity', .3, o.opacity); },
+    'Swing in': (a, o, L) => { if (L.type === 'camera') return 'Not for a camera'; a('rotX', 0, o.rotX + 90, 'back'); a('rotX', .8, o.rotX); a('opacity', 0, 0, 'sineOut'); a('opacity', .3, o.opacity); },
     'Turn in': (a, o, L) => { if (L.type === 'camera') return 'Not for a camera'; a('rotY', 0, o.rotY - 90, 'expoOut'); a('rotY', .8, o.rotY); a('opacity', 0, 0, 'sineOut'); a('opacity', .3, o.opacity); },
     'Fly in': (a, o, L) => { if (L.type === 'camera') return 'Not for a camera'; a('z', 0, o.z + 2400, 'expoOut'); a('z', 1, o.z); a('opacity', 0, 0, 'sineOut'); a('opacity', .4, o.opacity); },
     'Fly out': (a, o, L) => { if (L.type === 'camera') return 'Not for a camera'; a('z', 0, o.z, 'expoIn'); a('z', .8, o.z - 900); a('opacity', .4, o.opacity, 'sineIn'); a('opacity', .8, 0); },
@@ -2424,7 +2442,7 @@ const PRESETS = {
       for (const [j, v] of Object.entries(Figure.POSES.sit)) { a(j, 0, o[j], 'sineInOut'); a(j, .8, v); }
       a('y', 0, o.y, 'sineInOut'); a('y', .8, o.y + Math.abs(o.h) * .21 * (o.scale || 1)); },
     'Cheer': (a, o, L) => { if (L.type !== 'figure') return 'Figures only';
-      for (const [j, v] of Object.entries(Figure.POSES.cheer)) { a(j, 0, o[j], 'backOut'); a(j, .5, v); } },
+      for (const [j, v] of Object.entries(Figure.POSES.cheer)) { a(j, 0, o[j], 'back'); a(j, .5, v); } },
     'T-pose': (a, o, L) => { if (L.type !== 'figure') return 'Figures only'; for (const [j, v] of Object.entries(Figure.POSES.tpose)) a(j, 0, v); },
   },
   Music: {
@@ -3974,7 +3992,7 @@ function jumpMarker(d) {
   const ms = (S.markers || []).map(m => m.t), t = d > 0 ? ms.find(x => x > time + 1e-4) : ms.filter(x => x < time - 1e-4).at(-1);
   if (t == null) return status('No marker that way'); if (playing) togglePlay(); seek(t);
 }
-const EASE_CYCLE = ['linear', 'easeInOut', 'easeOut', 'easeIn', 'expoOut', 'expoInOut', 'backOut', 'elastic', 'bounce', 'step'];
+const EASE_CYCLE = ['linear', 'easeInOut', 'easeOut', 'easeIn', 'expoOut', 'expoInOut', 'back', 'elastic', 'bounce', 'step'];
 function cycleEase(d) {
   const L = cur(); if (!L || !selKey) return status('Select a keyframe first');
   const ks = selKey.prop ? (L.keys[selKey.prop] || []).filter(k => near(k.t, selKey.t)) : keysAt(L, selKey.t); if (!ks.length) return;
@@ -4577,6 +4595,7 @@ const MODES = { video: ['Video', 'Animate and edit on a timeline', 'alt+1'], ima
 function setMode(m) {
   m = MODES[m] ? m : 'video';
   const was = document.body.classList.contains('mode-model');
+  if ((S.mode || 'video') !== m) { const a = $('#app'); a.classList.remove('modeswap'); void a.offsetWidth; a.classList.add('modeswap'); setTimeout(() => a.classList.remove('modeswap'), 380); }
   S.mode = m === 'video' ? undefined : m;
   document.body.classList.toggle('mode-image', m === 'image');
   document.body.classList.toggle('mode-model', m === 'model');
@@ -5001,6 +5020,8 @@ const LIVE = (() => {
         gestures: Object.fromEntries(Object.entries(Actors.GESTURES).map(([k, g]) => [k, g.label])), body: Object.keys(Motion.BODY),
         beat: '{do: a pace, to: [x, z] m, speed?, act?: a gesture on the way, look?: [x,y,z] | "camera"} or {do: stand | turn | sit | dance | a gesture, for?: s, face?: degrees | [x, z] | "camera", look?}',
         figure_presets: Object.keys(PRESETS.Figure),
+        moods: typeof People === 'undefined' ? undefined : Object.fromEntries(People.moodList()),
+        face: 'a real-looking person (body man, woman or rb-*) takes mood, moods [{t, mood}] and eyes ("camera", another person\'s id or name, or "ahead"); any beat takes mood; hands "still" keeps the hands down while talking',
         note: 'direct_person gives a person, toon or blocky in a 3D world a plan of beats: no keyframes, feet planted at any pace; the 2D figure steps with its presets' },
     }),
     render_frame: async a => { const t = Math.max(0, Math.min(S.dur, beatTime(a.time ?? time))); await Reactive.ready(); await Fonts.ready(S.layers); await seekVideos(t);
@@ -5313,7 +5334,8 @@ const LIVE = (() => {
 // collapsible inspector sections (remembered per section name)
 const closedSecs = new Set();
 document.addEventListener('click', e => { const h = e.target.closest('.sech'); if (!h || h.classList.contains('nocollapse')) return;
-  const s = h.parentElement, k = h.textContent; s.classList.toggle('closed'); closedSecs[s.classList.contains('closed') ? 'add' : 'delete'](k); });
+  const s = h.parentElement, k = h.textContent; s.classList.toggle('closed'); closedSecs[s.classList.contains('closed') ? 'add' : 'delete'](k);
+  if (!s.classList.contains('closed')) { s.classList.add('opening'); setTimeout(() => s.classList.remove('opening'), 260); } });
 new MutationObserver(() => document.querySelectorAll('.sech').forEach(h => { if (closedSecs.has(h.textContent)) h.parentElement.classList.add('closed'); }))
   .observe($('#props'), { childList: true });
 // ---------- this window's work, kept across a reload ----------

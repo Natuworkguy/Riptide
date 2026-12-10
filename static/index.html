@@ -18,6 +18,9 @@
   if (nav?.type === 'reload' || nav?.type === 'back_forward' || sessionStorage.getItem('riptide.open') || Date.now() - seen < 120e3)
     document.documentElement.classList.add('warm');
 } catch { /* a first start */ } })();
+// calm: the interface without its motion, when the computer asks for less motion or Settings says so (settings.js)
+(() => { let m = 'auto'; try { m = localStorage.getItem('riptide.motion') || 'auto'; } catch { /* private window */ }
+  document.documentElement.classList.toggle('calm', m === 'calm' || (m === 'auto' && matchMedia('(prefers-reduced-motion: reduce)').matches)); })();
 </script>
 </head>
 <body class="booting">
@@ -190,6 +193,7 @@
 <script src="blocky.js"></script>
 <script src="toon.js"></script>
 <script src="motion.js"></script>
+<script src="people.js"></script>
 <script src="filmlook.js"></script>
 <script src="blocks.js"></script>
 <script src="liquid.js"></script>

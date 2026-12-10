@@ -785,6 +785,17 @@ const GUIDEBOOK = (() => {
           { do: 'walk', to: [-.5, 1.5] }, { do: 'wave', face: 'camera' }, { do: 'stroll', to: [1.5, -.5] }, { do: 'phone', for: 2 }, { do: 'run', to: [5, -3] }] });
         L.p.objects.push({ type: 'camera', name: 'Camera', at: [0, 1.5, 9], lookAt: id, aim: 1, lens: 40 }); World.ensureIds(L.p.objects);
         L.p.shots = [{ t: 0, cam: L.p.objects.at(-1).id }]; refresh(); } }),
+    G('faces', 'people', 'Faces, eye contact and gestures', 'Expressions, eyes that look back and hands that talk.', 2, 1, 'face facial expression emotion smile sad angry surprised laugh eyes eye contact look at camera gaze stare gesture thumbs up yawn talking hands lifelike realistic person',
+      [['In the scene editor, + Add, Person, and select them. Pick a real-looking <b>Body</b> (man, woman or one of the others).', '#stage'],
+       ['Under <b>Face and eyes</b>, pick an <b>Expression</b>: a smile, surprise, thinking, sad, angry and more.', '#props'],
+       ['<b>Looks at</b>: The camera gives eye contact, the head turning part of the way. Pick another person and they look at them instead.', '#props'],
+       ['<b>Gesture</b> does one standing (thumbs up, laugh, check the watch). In <b>Directions</b>, each beat has an <b>Expression</b> of its own.', '#props'],
+       ['Type what they <b>Says</b>: their brows lift on each new phrase and their hands move with the words.', '#stage']],
+      { hl: true, demo: () => { S.dur = 9; const w = world('studio'), L = lay(w); L.p.objects = (L.p.objects || []).filter(o => o.type !== 'person' && o.type !== 'camera');
+        const { id } = LIVE.ops.direct_person({ layer: w, person: 'Mia', add: { body: 'woman', height: 1.7, say: 'Wait, really? That is the best news I have heard all week!', sayAt: 1.2 }, at: [0, 0, 0], face: 0,
+          mood: 'interested', eyes: 'camera', beats: [{ do: 'stand', for: 1.2, mood: 'surprised' }, { do: 'stand', for: 3.4, mood: 'grin' }, { do: 'thumbsup', mood: 'grin' }, { do: 'laugh' }] });
+        L.p.objects.push({ type: 'camera', name: 'Camera', at: [.3, 1.45, 2], lookAt: id, aim: 1.3, lens: 40 }); World.ensureIds(L.p.objects);
+        L.p.shots = [{ t: 0, cam: L.p.objects.at(-1).id }]; refresh(); } }),
     G('presenter', 'people', 'A talking-head video', 'A real-looking person telling a story to the camera.', 2, 1, 'talking head presenter vlog story to camera person speaking lip sync face cam host interview',
       [['Make the canvas tall: in <b>Composition</b>, Preset, Story / Reel (1080 × 1920).', '#asize', () => S.h > S.w, () => resizeComp(1080, 1920)],
        ['Cube button, World, <b>Presenter</b>: a woman talking to a hand-held camera in a living room, the room soft behind her.', '#add3d', has('world'), () => addWorld('presenter')],

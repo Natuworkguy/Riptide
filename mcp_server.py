@@ -565,7 +565,8 @@ async def studio_lights(lights: Literal["soft", "beauty", "strips", "top", "dram
 @mcp.tool()
 async def direct_person(beats: list[dict], person: str | None = None, layer: str | None = None,
                         add: dict | None = None, at: list[float] | None = None, face: float | None = None,
-                        start: float | None = None, append: bool = False) -> dict:
+                        start: float | None = None, append: bool = False, mood: str | None = None,
+                        moods: list[dict] | None = None, eyes: str | None = None, hands: str | None = None) -> dict:
     """Direct a person in a 3D world like an actor, with no keyframes: give the beats in order and Riptide works out
     the timing, the steps (feet planted, stride and pace matched to the speed), the turns and the blends between them.
     Works for a "person", a "toon" or a "blocky". person is its id or name (the first one in the world by default; with
@@ -583,11 +584,22 @@ async def direct_person(beats: list[dict], person: str | None = None, layer: str
         turns on the spot; {"do": "sit"} or {"do": "dance"} for "for" seconds.
       A gesture, done standing: "wave", "point", "clap", "talk", "shrug", "nod", "shake", "lookaround", "think",
         "phone", "call", "photo", "hips", "crossarms", "cheer", "beckon", "salute", "facepalm", "scared", "crouch",
-        "bow" (list_capabilities gives the full list). "for" sets how long (its own length by default).
+        "bow", "thumbsup", "peace", "ok", "stop", "fistpump", "count", "present", "welcome", "scratch", "wipebrow",
+        "covermouth", "laugh", "yawn", "stretch", "rubhands", "cold", "watch", "headtilt", "sigh", "drink" (a coffee
+        cup in the hand) (list_capabilities gives the full list). "for" sets how long (its own length by default).
       Any standing beat takes "face" (degrees, [x, z] or "camera") and "look".
+      Any beat takes "mood": the expression worn through it, eased in as it starts.
+    The real-looking people (bodies "man", "woman" and the rb- ones) also have a face: mood is the expression they
+    wear ("neutral", "smile", "grin", "laugh", "confident", "interested", "thinking", "unsure", "surprised",
+    "worried", "scared", "sad", "tired", "angry", "disgust", "smirk", "yawn"; "" for none); moods changes it over
+    time, [{"t": seconds, "mood": ...}]. A gesture brings its own face while it lasts (a cheer grins, a yawn yawns).
+    eyes is what they look at: "camera" for eye contact (the head turns part of the way, the eyes the rest), another
+    person's id or name, or "ahead" (the default: small natural eye movements). While they say lines ("say") their
+    brows lift on phrases and questions and their hands move with the words; hands "still" keeps the hands down.
     In the editor the same plan is the person's Directions: click the ground to add a stop, drag a point to move it.
     Returns the person's id and when the plan starts and ends; render or preview to see it."""
-    args = dict(beats=beats, person=person, layer=layer, add=add, at=at, face=face, start=start)
+    args = dict(beats=beats, person=person, layer=layer, add=add, at=at, face=face, start=start, mood=mood, moods=moods,
+                eyes=eyes, hands=hands)
     args = {k: v for k, v in args.items() if v is not None}
     if append:
         args["append"] = True

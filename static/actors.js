@@ -667,7 +667,8 @@ material.sheenRoughness = mix( .75, .35, hairAmt );`)
   // A gesture says, U seconds into it (of DUR), where each hand goes: metres from the middle of the chest, as if
   // standing square, x out to that hand's own side, y up, z ahead (so one list serves both hands, mirrored); which
   // way its elbow points (pole); how the wrist turns (degrees), the forearm twists (+ palm up) and the fingers curl
-  // (0 relaxed to 1 a fist, below 0 straighter, about flat at -0.25; the index and thumb on their own if given, and
+  // (0 relaxed to 1 a fist, below 0 straighter, about flat at -0.25; the index and thumb on their own if given, or each
+  // finger from index to little as "fingers": [4 curls], and
   // thumbBase turning the thumb's root itself). Or aim = {fingers, palm} says which way the fingers point and the palm
   // faces, mirrored as "at" is, and the forearm rolls and the wrist bends to suit. It can also turn the head and
   // spine, lift the shoulders, crouch and hold a phone. The arms reach there with two bones, the elbow bending in the plane the pole
@@ -762,7 +763,7 @@ material.sheenRoughness = mix( .75, .35, hairAmt );`)
     arm.quaternion.slerp(armQ, w); fore.quaternion.slerp(foreQ, w);
     hand.quaternion.slerp(handQ, w);
     // the fingers: curled as it says, the index and thumb on their own if given
-    const curlOf = i => i === 0 && spec.index != null ? spec.index : spec.curl ?? .3;
+    const curlOf = i => spec.fingers?.[i] ?? (i === 0 && spec.index != null ? spec.index : spec.curl ?? .3);
     FINGERS.forEach((f, i) => {
       const k = 8 + 78 * clamp(curlOf(i), -.5, 1) + i * 3 * clamp(1 + 10 * curlOf(i), 0, 1), spread = (i - 1.5) * (4 - 3 * clamp(curlOf(i), 0, 1));
       const qs = [q4(0, 0, -side * k * .75).multiply(q4(spread, 0, 0)), q4(0, 0, -side * k), q4(0, 0, -side * k * .8)];
@@ -799,9 +800,17 @@ material.sheenRoughness = mix( .75, .35, hairAmt );`)
   }
   // a phone in the right hand, screen to the palm's side
   const phoneGeo = once('phone', () => new T.BoxGeometry(.072, .148, .009)), phoneMat = new T.MeshPhysicalMaterial({ color: 0x0c0d10, roughness: .25, metalness: .3, clearcoat: 1 });
+  // a cup of coffee: a paper cup with a lid, held round its middle
+  const cupGeo = once('cup', () => new T.CylinderGeometry(.04, .031, .11, 24)), lidGeo = once('cupLid', () => new T.CylinderGeometry(.042, .042, .012, 24));
+  const cupMat = new T.MeshPhysicalMaterial({ color: 0xf1ece2, roughness: .55, sheen: .2 }), lidMat = new T.MeshPhysicalMaterial({ color: 0x1b1b1d, roughness: .35, clearcoat: .6 });
   function holdProp(g, kind) {
-    if (kind !== 'phone') return;
     const hand = g.getObjectByName('mixamorigRightHand'); if (!hand) return;
+    if (kind === 'cup') {
+      const cup = new T.Group(), body = new T.Mesh(cupGeo, cupMat), lid = new T.Mesh(lidGeo, lidMat);
+      lid.position.y = .06; cup.add(body, lid); cup.position.set(-.035, -.075, .03); cup.rotation.set(0, 0, deg(-6));
+      cup.traverse(n => { if (n.isMesh) n.castShadow = true; }); hand.add(cup); return;
+    }
+    if (kind !== 'phone') return;
     const m = new T.Mesh(phoneGeo, phoneMat); m.position.set(-.012, -.085, .035); m.rotation.set(deg(-8), 0, deg(4)); m.castShadow = true; hand.add(m);
   }
   // Set the skeleton of G for O at T: walking, running or standing on legs reached to the feet, or another move
@@ -954,7 +963,9 @@ material.sheenRoughness = mix( .75, .35, hairAmt );`)
     if (real) {
       World.poseHook?.(real, P, t);
       blinkLids(real, blinkAt(P, t));
-      shapeMouth(real, mouthAt(P, t), t);
+      const mouth = mouthAt(P, t);
+      shapeMouth(real, mouth, t);
+      World.faceHook?.(real, P, t, mouth);
       g.add(real);
       // on a board: side-on to it, both going up together in a trick
       if (SKATE.includes(P.move)) { const b = boardFor(P, t); real.position.y = b.position.y; g.add(b); }

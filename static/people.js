@@ -84,24 +84,22 @@ const People = (() => {
   }
 
   // ----- talking: when each line is said and where its words start -----
-  const linesOf = P => typeof P.say === 'string' ? (P.say.trim() ? [{ t: +P.sayAt || 0, text: P.say, rate: P.sayRate }] : []) : Array.isArray(P.say) ? P.say.filter(l => l && l.text) : [];
+  const linesOf = P => typeof P.say === 'string' ? (P.say.trim() ? [{ t: +P.sayAt || 0, text: P.say, rate: P.sayRate, vox: P.sayVox }] : []) : Array.isArray(P.say) ? P.say.filter(l => l && l.text) : [];
   const spoken = new Map();
   function speech(P) {
     const lines = linesOf(P); if (!lines.length) return [];
     const key = JSON.stringify(lines); if (spoken.has(key)) return spoken.get(key);
     const out = [];
     for (const line of lines) {
-      // the same pace as the lips (actors.js): a letter, digit or space takes 1/rate, any other mark a quarter second
-      const rate = clamp(+line.rate || 14, 4, 30), text = String(line.text);
-      let at = +line.t || 0, word = '', start = 0, phrase = true; const t0 = at, words = [];
-      const end = (stop) => { if (!word) return; const long = word.replace(/[^a-z]/gi, '').length;
-        const amp = phrase ? 1 : long >= 7 ? .6 : /^[A-Z]{2,}$/.test(word) ? .9 : 0; if (amp) words.push([start, amp]); word = ''; phrase = !!stop; };
-      for (const ch of text) {
-        const letter = /[a-z0-9']/i.test(ch);
-        if (letter) { if (!word) start = at; word += ch; } else end(/[.!?;:,]/.test(ch));
-        at += /[a-z0-9 ]/i.test(ch) ? 1 / rate : .25;
+      // the same timing as the lips (actors.js): the voice's own when the line was said, else its pace
+      const words = [], text = String(line.text); let phrase = true;
+      for (const x of Actors.wordsOf(line)) {
+        const bare = x.w.replace(/[^a-z0-9']/gi, ''); if (!bare) { if (x.stop) phrase = true; continue; }
+        const long = bare.replace(/[^a-z]/gi, '').length;
+        const amp = phrase ? 1 : long >= 7 ? .6 : /^[A-Z]{2,}$/.test(bare) ? .9 : 0; if (amp) words.push([x.s0, amp]);
+        phrase = x.stop > 0;
       }
-      end(true);
+      const t0 = +line.t || 0, at = Actors.lineEnd(line);
       // a question ends on raised brows
       if (/\?\s*$/.test(text)) words.push([Math.max(t0, at - .45), 1]);
       out.push({ t0, t1: at, words });

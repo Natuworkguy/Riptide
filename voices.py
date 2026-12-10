@@ -7,6 +7,11 @@ runs `download()`, which installs the runtime (the ptts package, pinned) into ~/
 model's files, pinned to one revision and each checked against the size and hash the hub lists for it, into
 ~/.riptide/voices/phonon-31m-en, saying how far it has got as it goes. From then on it works offline. What a voice
 says is kept in ~/.riptide/voices/said, so a line already said is not made again.
+
+The model comes with one voice of its own. Phonon's voice catalog has many more, each a small file: the editor lists
+the catalog's English voices with what each sounds like (`catalog()`), and More voices fetches them (`more()`), pinned
+and checked the same way, into ~/.riptide/voices/catalog, next to a voices.jsonl of the ones that are here. The model
+looks voices up there, so they work offline too.
 """
 from __future__ import annotations
 
@@ -28,6 +33,8 @@ REVISION = "92741c5b07d085ff840e26fea8ce43110b87852f"
 MODEL = "Phonon 31m"
 RUNTIME = "ptts==0.8.4"
 PIP = (RUNTIME, "numpy")
+CATALOG_REPO = "gradium/phonon-voices"
+CATALOG_REVISION = "a0637bef1714e5a42545a52932fedd71ed9ed522"
 LANG = "en"
 LONGEST = 600                # characters a line may have
 CHUNK = 1 << 20
@@ -78,26 +85,57 @@ def downloaded() -> bool:
         return False
 
 
+def catalog_dir() -> Path:
+    return folder() / "catalog"
+
+
+def _local_catalog() -> list[dict]:
+    """The catalog voices on this computer, as the catalog lists them."""
+    out = []
+    try:
+        lines = (catalog_dir() / "voices.jsonl").read_text(encoding="utf-8").splitlines()
+    except OSError:
+        return out
+    for line in lines:
+        try:
+            v = json.loads(line)
+        except ValueError:
+            continue
+        if isinstance(v, dict) and isinstance(v.get("name"), str):
+            out.append(v)
+    return out
+
+
 def voice_names() -> list[str]:
-    """The model's own voices, by name, from its voices folder (and "default" for its default voice)."""
+    """The voices to speak in, by name: the model's own ("default" for its default voice), then the catalog voices
+    fetched with More voices."""
     if _tts is not None:
-        return list(_tts.voices)
-    d = model_dir()
-    names = sorted({p.stem for p in (d / "voices").glob("*.safetensors")} | {p.stem for p in (d / "embeddings").glob("*.safetensors")})
-    if (d / "default-voice.safetensors").exists() and "default" not in names:
-        names.append("default")
+        names = list(_tts.voices)
+    else:
+        d = model_dir()
+        names = sorted({p.stem for p in (d / "voices").glob("*.safetensors")} | {p.stem for p in (d / "embeddings").glob("*.safetensors")})
+        if (d / "default-voice.safetensors").exists() and "default" not in names:
+            names.append("default")
+    for v in _local_catalog():
+        if v["name"] not in names:
+            names.append(v["name"])
     return names
 
 
+def _about() -> dict:
+    """What each catalog voice on this computer sounds like, in the catalog's words."""
+    return {v["name"]: str(v.get("description") or "") for v in _local_catalog()}
+
+
 def _size_on_disk() -> int:
-    return sum(p.stat().st_size for p in model_dir().rglob("*") if p.is_file()) if model_dir().exists() else 0
+    return sum(p.stat().st_size for d in (model_dir(), catalog_dir()) if d.exists() for p in d.rglob("*") if p.is_file())
 
 
 def status() -> dict:
     ready = downloaded()
     return {"ready": ready, "loaded": _tts is not None, "busy": STATE["busy"], "step": STATE["step"], "error": STATE["error"],
             "done": STATE["done"], "total": STATE["total"], "model": MODEL, "voices": voice_names() if ready else [],
-            "size": _size_on_disk() if ready else 0}
+            "about": _about() if ready else {}, "size": _size_on_disk() if ready else 0}
 
 
 # ----- getting it -----
@@ -120,19 +158,20 @@ def _wanted(listing: list[dict]) -> list[dict]:
     return [files[p] for p in need + sorted(extra)]
 
 
-def _safe(rel: str) -> Path:
-    target = (model_dir() / rel).resolve()
-    if model_dir().resolve() not in target.parents:
-        raise VoiceError("The voice model listed a file outside its folder, so it was not used.")
+def _safe(rel: str, root: Path | None = None) -> Path:
+    root = (root or model_dir()).resolve()
+    target = (root / rel).resolve()
+    if root not in target.parents:
+        raise VoiceError("The voices listed a file outside their folder, so it was not used.")
     return target
 
 
-def _fetch(f: dict) -> None:
+def _fetch(f: dict, root: Path | None = None, base: str = "") -> None:
     rel, size = f["path"], int(f.get("size") or 0)
     lfs = f.get("lfs") or {}
     want_sha = lfs.get("oid") or lfs.get("sha256")
     size = int(lfs.get("size") or size)
-    target = _safe(rel)
+    target = _safe(rel, root)
     if target.exists() and target.stat().st_size == size and not want_sha:
         STATE["done"] += size
         return
@@ -147,7 +186,7 @@ def _fetch(f: dict) -> None:
     target.parent.mkdir(parents=True, exist_ok=True)
     part = target.with_name(target.name + ".part")
     h, got = hashlib.sha256(), 0
-    url = f"{hub()}/{REPO}/resolve/{REVISION}/{urllib.parse.quote(rel)}"
+    url = f"{base or hub() + '/' + REPO}/resolve/{CATALOG_REVISION if base else REVISION}/{urllib.parse.quote(rel)}"
     with _get(url, timeout=120) as r, part.open("wb") as out:
         while True:
             block = r.read(CHUNK)
@@ -226,7 +265,7 @@ def remove() -> dict:
             raise VoiceError("The voices are still downloading.")
         with _said_lock:
             _tts = None
-            for d in (model_dir(), folder() / "said"):
+            for d in (model_dir(), catalog_dir(), folder() / "said"):
                 if d.exists():
                     shutil.rmtree(d)
     return status()
@@ -243,7 +282,10 @@ def _load():
         os.environ.setdefault("HF_HUB_OFFLINE", "1")   # the model is all here: never reach out for it
         import ptts  # pylint: disable=import-outside-toplevel
         quant = "q8_0" if (model_dir() / "model.q8.gguf").exists() else None
-        _tts = ptts.TTS(str(model_dir()), quant=quant, lang=LANG)
+        # the catalog voices on this computer: where the model looks up a voice it does not have
+        local = catalog_dir() / "voices.jsonl"
+        more = {"voice_catalog": str(local)} if local.exists() and _local_catalog() else {}
+        _tts = ptts.TTS(str(model_dir()), quant=quant, lang=LANG, **more)
     return _tts
 
 
@@ -273,8 +315,8 @@ def say(text: str, voice: str = "") -> bytes:
         return kept.read_bytes()
     with _said_lock:
         tts = _load()
-        if voice and voice not in tts.voices:
-            raise VoiceError(f"There is no voice called {voice}. The voices are: {', '.join(tts.voices)}.")
+        if voice and voice not in tts.voices and voice not in voice_names():
+            raise VoiceError(f"There is no voice called {voice}. The voices are: {', '.join(voice_names())}.")
         try:
             samples = tts.synth(text, voice=voice or None)
         except Exception as exc:  # noqa: BLE001 -- said to the editor
@@ -285,3 +327,138 @@ def say(text: str, voice: str = "") -> bytes:
     part.write_bytes(data)
     part.replace(kept)
     return data
+
+
+# ----- more voices, from Phonon's voice catalog -----
+_catalog_base = ""            # where the catalog lives on the hub: a model repo, or a dataset one
+
+
+def _catalog_get(path: str):
+    """A file or listing of the catalog, from wherever the hub keeps it."""
+    global _catalog_base
+    import urllib.error  # pylint: disable=import-outside-toplevel
+    bases = [_catalog_base] if _catalog_base else [f"{hub()}/{CATALOG_REPO}", f"{hub()}/datasets/{CATALOG_REPO}"]
+    last: Exception | None = None
+    for base in bases:
+        api = base.replace(hub() + "/datasets/", hub() + "/api/datasets/") if "/datasets/" in base else base.replace(hub() + "/", hub() + "/api/models/")
+        url = f"{api}/tree/{CATALOG_REVISION}?recursive=true" if path == "" else f"{base}/resolve/{CATALOG_REVISION}/{urllib.parse.quote(path)}"
+        try:
+            with _get(url) as r:
+                data = r.read()
+            _catalog_base = base
+            return data
+        except urllib.error.HTTPError as exc:
+            last = exc
+            if exc.code not in (401, 403, 404):
+                break
+    raise VoiceError(f"Could not reach the voice catalog ({last}).")
+
+
+def _english(v: dict) -> bool:
+    lang = str(v.get("language") or v.get("lang") or "en").lower()
+    return lang == "en" or lang.startswith(("en-", "en_", "english"))
+
+
+def _catalog_fetch() -> dict:
+    listing = json.loads(_catalog_get(""))
+    files = {f["path"]: f for f in listing if isinstance(f, dict) and f.get("type") == "file"}
+    if "voices.jsonl" not in files:
+        raise VoiceError("The voice catalog had no list of its voices.")
+    raw = _catalog_get("voices.jsonl")
+    want = (files["voices.jsonl"].get("lfs") or {}).get("oid")
+    if want and hashlib.sha256(raw).hexdigest() != want:
+        raise VoiceError("The voice catalog's list was not the file expected, so it was not used.")
+    voices, seen = [], set()
+    for line in raw.decode("utf-8", "replace").splitlines():
+        try:
+            v = json.loads(line)
+        except ValueError:
+            continue
+        if not isinstance(v, dict) or not isinstance(v.get("name"), str) or not _english(v):
+            continue
+        rel = next((v[k] for k in ("filename", "file", "path") if isinstance(v.get(k), str)), "")
+        if not rel or rel not in files or v["name"] in seen:
+            continue
+        f = files[rel]
+        seen.add(v["name"])
+        voices.append({"name": v["name"], "description": str(v.get("description") or ""), "file": rel,
+                       "size": int((f.get("lfs") or {}).get("size") or f.get("size") or 0), "entry": v, "listed": f})
+    return {"revision": CATALOG_REVISION, "base": _catalog_base, "voices": voices}
+
+
+def _catalog_index(refresh: bool = False) -> dict:
+    """The catalog's English voices, looked up once and kept, so the list opens offline too."""
+    global _catalog_base
+    index = catalog_dir() / "index.json"
+    if not refresh:
+        try:
+            data = json.loads(index.read_text(encoding="utf-8"))
+            if data.get("revision") == CATALOG_REVISION and isinstance(data.get("voices"), list):
+                _catalog_base = _catalog_base or str(data.get("base") or "")
+                return data
+        except (OSError, ValueError):
+            pass
+    try:
+        data = _catalog_fetch()
+    except OSError as exc:
+        raise VoiceError(f"Could not look up more voices ({exc}). That needs the internet once.") from exc
+    catalog_dir().mkdir(parents=True, exist_ok=True)
+    index.write_text(json.dumps(data), encoding="utf-8")
+    return data
+
+
+def catalog() -> dict:
+    """The English voices of Phonon's catalog: each one's name, what it sounds like, its size and whether it is here."""
+    data = _catalog_index()
+    have = {v["name"] for v in _local_catalog()} | set(voice_names() if downloaded() else [])
+    voices = [{"name": v["name"], "description": v["description"], "size": v["size"], "have": v["name"] in have} for v in data["voices"]]
+    return {"voices": voices, "missing": sum(1 for v in voices if not v["have"]),
+            "size": sum(v["size"] for v in voices if not v["have"])}
+
+
+def _more(names: list[str] | None) -> None:
+    global _tts
+    try:
+        data = _catalog_index()
+        local = {v["name"]: v for v in _local_catalog()}
+        pick = [v for v in data["voices"] if (v["name"] in names if names is not None else v["name"] not in local)]
+        STATE["total"] = sum(v["size"] for v in pick)
+        STATE["done"] = 0
+        STATE["step"] = f"Downloading {len(pick)} more voice{'s' if len(pick) != 1 else ''}"
+        root = catalog_dir()
+        base = data.get("base") or _catalog_base or f"{hub()}/{CATALOG_REPO}"
+        try:
+            for v in pick:
+                _fetch(v["listed"], root, base)
+                local[v["name"]] = v["entry"]
+        finally:
+            # the ones that came down, as the catalog lists them, for the model to look up
+            part = root / "voices.jsonl.part"
+            part.write_text("".join(json.dumps(e) + "\n" for e in local.values()), encoding="utf-8")
+            part.replace(root / "voices.jsonl")
+            with _said_lock:
+                _tts = None     # loaded again with them on the next line said
+        STATE["step"] = ""
+        STATE["error"] = ""
+    except OSError as exc:
+        STATE["error"] = f"Could not download the voices ({exc}). They need the internet once."
+        STATE["step"] = ""
+    except Exception as exc:  # noqa: BLE001 -- said to the editor, which shows it
+        STATE["error"] = str(exc)
+        STATE["step"] = ""
+    finally:
+        STATE["busy"] = False
+
+
+def more(names: list[str] | None = None) -> dict:
+    """Start fetching catalog voices in the background: NAMES, or every English one that is not here yet."""
+    if not downloaded():
+        raise VoiceError("Download the voices first.")
+    with _lock:
+        if STATE["busy"]:
+            raise VoiceError("The voices are still downloading.")
+        if names is not None:
+            names = [str(n) for n in names if isinstance(n, str)][:200]
+        STATE.update(busy=True, error="", done=0, total=0, step="Looking up more voices")
+        threading.Thread(target=_more, args=(names,), daemon=True).start()
+    return status()

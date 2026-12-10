@@ -3094,6 +3094,8 @@ function clipGain(c, at) {
 }
 function syncAudio(force) {
   const live = new Set();
+  // playing here, or in the 3D view's own Play
+  const on = playing || (typeof SceneEd !== 'undefined' && SceneEd.playing);
   if (tracks().some(T => T.duck) && S.layers.some(L => L.type === 'video' && !DUCKENV.has(L.p.asset))) duckReady();
   for (const [T, c] of allClips()) {
     const src = SND[c.sound]; if (!src) continue;
@@ -3104,7 +3106,7 @@ function syncAudio(force) {
     const at = time - c.start;
     const vol = Math.max(0, Math.min(1, (T.volume ?? 1) * clipGain(c, at) * duckGain(T, time)));
     el.muted = !!T.muted; if (!(typeof AudioFX !== 'undefined' && AudioFX.bind(el, 't:' + T.id, T.fx, vol))) el.volume = vol;
-    if (!playing || at < 0 || at >= c.len) { if (!el.paused) el.pause(); continue; }
+    if (!on || at < 0 || at >= c.len) { if (!el.paused) el.pause(); continue; }
     const want = c.in + at;
     if (force || Math.abs(el.currentTime - want) > .08) { try { el.currentTime = want; } catch {} }
     if (el.paused) el.play().catch(() => {});

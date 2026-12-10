@@ -36,10 +36,17 @@ const R3D = (() => {
   const solid = L => L.type === 'shape3d' || L.type === 'model';
   const is3d = L => solid(L) || (!!L.p.three && L.type !== 'camera');
   const wants = L => is3d(L) && ok();
+  // the camera that films at T: with a default camera, it films unless a shorter camera clip cuts in over it there;
+  // without one, the top camera on screen
   function cameraLayer(t) {
+    const D = S.defaultCam ? S.layers.find(L => L.id === S.defaultCam && L.type === 'camera') : null;
+    if (D) { const whole = L => lin(L) <= 1e-3 && lout(L) >= S.dur - 1e-3;
+      for (let i = S.layers.length - 1; i >= 0; i--) { const L = S.layers[i]; if (L.type === 'camera' && L !== D && !whole(L) && visibleAt(L, t)) return L; }
+      if (visibleAt(D, t)) return D; }
     for (let i = S.layers.length - 1; i >= 0; i--) { const L = S.layers[i]; if (L.type === 'camera' && visibleAt(L, t)) return L; }
     return null;
   }
+
   function cameraState(t) {
     const C = cameraLayer(t);
     return C ? { ...CAMERA0, ...state(C, t) } : { ...CAMERA0, x: S.w / 2, y: S.h / 2 };

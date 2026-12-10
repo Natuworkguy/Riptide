@@ -303,7 +303,9 @@ const Sketch = (() => {
     pointer,
     key(e) {
       const k = e.key.toLowerCase();
-      if (e.shiftKey && !e.metaKey && !e.ctrlKey && { r: 'rect', c: 'circle', p: 'poly', u: 'push' }[k]) { setTool({ r: 'rect', c: 'circle', p: 'poly', u: 'push' }[k]); return true; }
+      // in Model mode ⇧R does the last move again, so a rectangle is ⇧B there
+      const keys = typeof Modeler !== 'undefined' && Modeler.on ? { b: 'rect', c: 'circle', p: 'poly', u: 'push' } : { r: 'rect', c: 'circle', p: 'poly', u: 'push' };
+      if (e.shiftKey && !e.metaKey && !e.ctrlKey && !e.altKey && keys[k]) { setTool(keys[k]); return true; }
       if (!st.tool) return false;
       if (k === 'enter' && st.tool === 'poly') { closePoly(); return true; }
       if (k === 'backspace' && st.tool === 'poly' && st.pts.length) { st.pts.pop(); SceneEd.redraw(); return true; }
@@ -336,5 +338,7 @@ const Sketch = (() => {
   });
   // typed sizes go in through the inspector's own fields (data-k), as every prop's do
 
-  return { toMesh, loopOf, setTool, get state() { return st; } };
+  // the rectangle's key as it is now: ⇧B in Model mode (where ⇧R does the last move again), ⇧R elsewhere
+  const retip = () => { const b = bar?.querySelector('[data-sk="rect"]'); if (b) b.title = TOOLS[0][2].replace('⇧R', typeof Modeler !== 'undefined' && Modeler.on ? '⇧B' : '⇧R'); };
+  return { toMesh, loopOf, setTool, retip, get state() { return st; } };
 })();

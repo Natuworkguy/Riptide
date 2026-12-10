@@ -2,7 +2,7 @@
 // Cameras placed in a 3D world, and the cuts between them. A camera prop stands and turns like any prop (keyed, it
 // flies along a smooth path through its keys), looks at a prop or the way it travels, has its own lens, focus and
 // depth of field, and a hand-held shake. The world's shot list cuts from one to the next at times on the timeline,
-// as an edit does; before the first cut, and in a cut to none, the world's own camera films.
+// as an edit does; before the first cut the default camera films (the world's own, unless a camera prop is made the default).
 const Shots = (() => {
   const T = window.RiptideThree, M = World.M;
 
@@ -28,6 +28,16 @@ const Shots = (() => {
   const sel = (k, v, opts, none) => `<select data-k="${k}"><option value="">${none}</option>${opts.map(([id, n]) => `<option value="${id}"${v === id ? ' selected' : ''}>${esc(n)}</option>`).join('')}</select>`;
   const shotsOf = L => (L.p.shots ||= []);
   const fmtT = t => `${(+t).toFixed(2)}s`;
+  // every camera prop in the world, by id and name
+  const cameras = L => { const out = []; const walk = list => { for (const P of list || []) { if (P.type === 'camera') out.push(P); walk(P.children); } }; walk(L.p.objects); return out; };
+  const isDefault = (L, P) => !!P && L.p.defaultCam === P.id;
+  // the default camera films whenever no cut says otherwise: from the start, and with no cuts at all
+  function setDefault(L, id) {
+    if (id) L.p.defaultCam = id; else delete L.p.defaultCam;
+    SceneEd.record();
+    const P = id && cameras(L).find(c => c.id === id);
+    status(P ? `${P.name || 'This camera'} is the default camera: it films unless a cut says otherwise` : "The world's own camera films unless a cut says otherwise");
+  }
   function cutTo(L, cam) {
     const t = Math.round(time * 1000) / 1000, list = shotsOf(L), at = list.find(s => Math.abs(s.t - t) < .005);
     if (at) at.cam = cam; else list.push({ t, cam });
@@ -46,7 +56,7 @@ const Shots = (() => {
           <label class="f"><span>Faces</span><select data-k="face"><option value="">Its turn</option><option value="travel"${P.face === 'travel' ? ' selected' : ''}>The way it travels</option></select></label>`;
       }
       if (P.type !== 'camera') return h;
-      const cuts = shotsOf(L).filter(s => s.cam === P.id).map(s => fmtT(s.t)).join(', ');
+      const cuts = shotsOf(L).filter(s => s.cam === P.id).map(s => fmtT(s.t)).join(', '), dft = isDefault(L, P);
       return `<div class="hd">Camera</div>
         <label class="f"><span>Lens mm</span><input type="number" step="1" data-k="lens" value="${+P.lens || 35}"></label>
         <label class="f"><span>Looks at</span>${sel('lookAt', P.lookAt, props(L, P.id), 'Where it is turned')}</label>
@@ -58,14 +68,18 @@ const Shots = (() => {
         <label class="f"><span>Focus m</span><input type="number" step=".1" data-k="focus" value="${+P.focus || 0}" title="0: what it looks at, or focuses on"></label>
         <label class="f"><span>Depth of field</span><input type="number" step="5" data-k="dof" value="${+P.dof || 0}" title="0: the world's"></label>
         <label class="f"><span>Hand-held</span><input type="number" step="5" min="0" max="100" data-k="shake" value="${+P.shake || 0}"></label>
-        <p class="note">${cuts ? `Cut to at ${cuts}.` : 'Not in the edit yet.'} Key its place and turn to fly it; three keys or more make a smooth path. Following a prop, it keeps Offset from it and trails it by Lag.</p>
-        <div class="acts"><button class="tb small" data-shot="cut">Cut to it here</button><button class="tb small" data-shot="look">Look through it</button></div>`;
+        <p class="note">${dft ? 'The default camera: it films unless a cut says otherwise.' : cuts ? `Cut to at ${cuts}.` : 'Not in the edit yet.'}${dft && cuts ? ` Also cut to at ${cuts}.` : ''} Key its place and turn to fly it; three keys or more make a smooth path. Following a prop, it keeps Offset from it and trails it by Lag.</p>
+        <div class="acts"><button class="tb small${dft ? ' on' : ''}" data-shot="default" title="${dft ? 'Stop using it as the default camera' : 'Film through it whenever no cut says otherwise'}">${dft ? '★ Default camera' : 'Make it the default'}</button>
+          <button class="tb small" data-shot="cut">Cut to it here</button><button class="tb small" data-shot="look">Look through it</button></div>`;
     },
     worldInspector(L) {
       const list = shotsOf(L), names = Object.fromEntries((function all(arr, out = []) { for (const P of arr || []) { out.push([P.id, P.name || 'Camera']); all(P.children, out); } return out; })(L.p.objects));
-      return `<div class="hd">Shots</div>${list.length ? list.map((s, i) => `<div class="shotrow"><span class="t">${fmtT(s.t)}</span><span class="n">${esc(s.cam ? names[s.cam] || 'A camera since deleted' : "The world's camera")}</span>
+      const cams = cameras(L), dft = cams.find(c => c.id === L.p.defaultCam);
+      const pick = cams.length ? `<div class="hd">Default camera</div><p class="note">It films whenever no cut says otherwise.</p>
+        <div class="acts wrap"><button class="tb small${dft ? '' : ' on'}" data-defcam="">The world's camera</button>${cams.map(c => `<button class="tb small${dft === c ? ' on' : ''}" data-defcam="${c.id}">${esc(c.name || 'Camera')}</button>`).join('')}</div>` : '';
+      return pick + `<div class="hd">Shots</div>${list.length ? list.map((s, i) => `<div class="shotrow"><span class="t">${fmtT(s.t)}</span><span class="n">${esc(s.cam ? names[s.cam] || 'A camera since deleted' : "The world's camera")}</span>
         <button class="eye" data-shotgo="${s.t}" title="Go there">↦</button><button class="eye" data-shotdel="${i}" title="Remove this cut">✕</button></div>`).join('')
-        : '<p class="note">Add cameras (+ Add, Camera), then Cut to it here at each moment the edit should cut. Before the first cut the world\'s own camera films.</p>'}
+        : `<p class="note">Add cameras (+ Add, Camera), then Cut to it here at each moment the edit should cut. Before the first cut the ${dft ? 'default' : "world's own"} camera films.</p>`}
         <div class="acts"><button class="tb small" data-shot="world">Cut to the world's camera here</button></div>`;
     },
     click(b) {
@@ -73,12 +87,15 @@ const Shots = (() => {
       if (b.dataset.shotgo != null) { time = +b.dataset.shotgo; render(); SceneEd.refreshUI(); return true; }
       if (b.dataset.shotdel != null) { shotsOf(L).splice(+b.dataset.shotdel, 1); SceneEd.record(); return true; }
       if (b.dataset.shot === 'world') { cutTo(L, ''); return true; }
+      if (b.dataset.defcam != null) { setDefault(L, b.dataset.defcam); return true; }
       if (!P || P.type !== 'camera') return false;
       if (b.dataset.shot === 'cut') { cutTo(L, P.id); return true; }
-      if (b.dataset.shot === 'look') { if (!shotsOf(L).some(s => s.cam === P.id)) cutTo(L, P.id); else { const s = shotsOf(L).find(x => x.cam === P.id); time = s.t; render(); }
+      if (b.dataset.shot === 'default') { setDefault(L, isDefault(L, P) ? '' : P.id); return true; }
+      if (b.dataset.shot === 'look') { if (World.shotAt(L.p, World.worldTime ? World.worldTime(L, time) : time) === P.id) { /* it films here already */ }
+        else if (!shotsOf(L).some(s => s.cam === P.id)) cutTo(L, P.id); else { const s = shotsOf(L).find(x => x.cam === P.id); time = s.t; render(); }
         SceneEd.setView('film'); return true; }
       return false;
     },
   });
-  return { cutTo };
+  return { cutTo, setDefault, cameras };
 })();

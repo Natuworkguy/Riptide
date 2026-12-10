@@ -35,6 +35,36 @@ const SceneEd = (() => {
   let gnd = 0, snap = true;
   // pinned: the editor is Model mode's workspace, under the main bar, and stays open until the mode changes
   let pinned = false;
+  // the box round what is picked: round what you can see of it, where it is now (a part's hidden guides, a light's
+  // bulb or a camera's frame, are left out, so the box is never off to one side of the thing)
+  const _b = () => new T.Box3();
+  function boxOf(n) {
+    n.updateWorldMatrix(true, true); const b = _b(), t = _b();
+    n.traverseVisible(o => {
+      if (o.userData?.guide || o.userData?.bulb || o.isLine || o.isPoints || o.isSprite) return;
+      let bb = null;
+      if (o.isSkinnedMesh || o.isInstancedMesh) { o.computeBoundingBox(); bb = o.boundingBox; }
+      else if (o.geometry) { if (!o.geometry.boundingBox) o.geometry.computeBoundingBox(); bb = o.geometry.boundingBox; }
+      if (bb && !bb.isEmpty()) { t.copy(bb).applyMatrix4(o.matrixWorld); b.union(t); }
+    });
+    return b.isEmpty() ? null : b;
+  }
+  // The move handles in Riptide's colours: one arrow on each axis (none on its far side, which looked like a stray
+  // arrow), and the squares for moving along two axes at once small and see-through, next to the arrows
+  function tidyGizmo(gz) {
+    try {
+      const AX = { X: 0xe5484d, Y: 0x57d26a, Z: 0x3e8bff }, PL = { XY: 0x3e8bff, YZ: 0xe5484d, XZ: 0x57d26a }, c = new T.Vector3();
+      const tr = gz._gizmo?.gizmo?.translate; if (!tr) return;
+      for (const o of tr.children.slice()) {
+        if (!o.isMesh || !o.material) continue;
+        if (AX[o.name]) { o.geometry.computeBoundingBox(); o.geometry.boundingBox.getCenter(c);
+          if (c.x + c.y + c.z < -.2) { tr.remove(o); continue; }
+          o.material.color.setHex(AX[o.name]); }
+        else if (PL[o.name]) { o.material.color.setHex(PL[o.name]); o.material.opacity = .38; o.geometry.scale(.8, .8, .8); }
+        else if (o.name === 'XYZ') { o.material.opacity = .5; o.geometry.scale(.8, .8, .8); }
+      }
+    } catch (e) { console.warn('Plain move handles', e); }
+  }
   const found = () => selId && !isLay(selId) ? World.findPart(objs(), selId) : null;
   const sel = () => found()?.P || null;
   const nameOf = P => P.name || (P.type === 'camera' ? 'Camera' : P.type === 'model' ? 'Model' : P.type === 'light' ? `${P.light === 'spot' ? 'Spot' : 'Point'} light` : P.type === 'truss' ? 'Lattice' : P.type === 'label' ? 'Screen'
@@ -59,13 +89,13 @@ const SceneEd = (() => {
     canvas = wrap.querySelector('canvas'); g2 = canvas.getContext('2d');
     cam = new T.PerspectiveCamera(40, 1, 5, 4e6);
     orbit = new T.OrbitControls(cam, canvas); orbit.enableDamping = false; orbit.addEventListener('change', () => { dirty = true; });
-    gizmo = new T.TransformControls(cam, canvas); gizmo.setSize(.9);
+    gizmo = new T.TransformControls(cam, canvas); gizmo.setSize(.9); tidyGizmo(gizmo);
     gizmo.addEventListener('dragging-changed', e => { orbit.enabled = !e.value; holding = e.value; if (B) B.hold = e.value;
       if (!e.value) { if (snap && gizmo.mode === 'translate') drop(); writeBack(); refresh(); renderInsp(); } });
     gizmo.addEventListener('objectChange', () => { writeBack(); dirty = true; renderInsp(true); });
     gizmo.addEventListener('change', () => { dirty = true; });
     grid = new T.GridHelper(40 * M, 40, 0x6f7480, 0x3a3d45); grid.material.transparent = true; grid.material.opacity = .45;
-    box = new T.BoxHelper(new T.Object3D(), 0x5b98ff);
+    box = new T.Box3Helper(new T.Box3(), 0x5b98ff); box.material.depthTest = false; box.material.transparent = true; box.material.opacity = .85; box.renderOrder = 3;
     wrap.addEventListener('click', onClick);
     wrap.querySelector('.scrub').addEventListener('input', e => { time = +e.target.value; render(); dirty = true; footer(); });
     wrap.querySelector('.insp').addEventListener('change', onInsp);
@@ -201,7 +231,7 @@ const SceneEd = (() => {
     else if (node && gizmo.object !== node) gizmo.attach(node); else if (!node && gizmo.object) gizmo.detach();
     const helpers = [];
     // no grid or gizmo in a view drawn as filmed (path traced)
-    if (!film && !shooting && !extras.some(x => x.helpers && !x.helpers())) { grid.position.set(0, staged.ground + 1, 0); helpers.push(grid); if (node) { box.setFromObject(node); helpers.push(box); if (view !== 'ghost') helpers.push(gizmo.getHelper()); } }
+    if (!film && !shooting && !extras.some(x => x.helpers && !x.helpers())) { grid.position.set(0, staged.ground + 1, 0); helpers.push(grid); if (node) { const b = boxOf(node); if (b) { box.box.copy(b); helpers.push(box); } if (view !== 'ghost') helpers.push(gizmo.getHelper()); } }
     if (!film && !shooting) for (const x of extras) x.overlay?.(helpers, B);
     for (const x of helpers) B.scene.add(x);
     // the frame: as filmed (in the film view, or with a mode such as path tracing), else lit plainly and fast
@@ -352,7 +382,7 @@ const SceneEd = (() => {
   function renderTree() {
     const rows = [];
     const walk = (list, depth) => { for (const P of list || []) { rows.push(`<div class="row${P.id === selId ? ' on' : ''}${P.hidden ? ' off' : ''}" data-id="${P.id}" style="padding-left:${10 + depth * 14}px">
-      <span class="ty">${P.type === 'light' ? '☀' : P.type === 'group' ? '▾' : '◆'}</span><span class="n">${esc(nameOf(P))}</span>${P.keys && Object.values(P.keys).some(k => k?.length) ? '<i class="kd" title="Keyframed"></i>' : ''}
+      <span class="ty">${P.type === 'light' ? '☀' : P.type === 'group' ? '▾' : P.type === 'camera' ? '⌖' : '◆'}</span><span class="n">${esc(nameOf(P))}</span>${P.type === 'camera' && L.p.defaultCam === P.id ? '<i class="dft" title="The default camera: it films unless a cut says otherwise">Default</i>' : ''}${P.keys && Object.values(P.keys).some(k => k?.length) ? '<i class="kd" title="Keyframed"></i>' : ''}
       <button class="eye" data-eye="${P.id}" title="${P.hidden ? 'Show' : 'Hide'}  H">${P.hidden ? '○' : '●'}</button></div>`); walk(P.children, depth + 1); } };
     walk(objs(), 0);
     const lays = layers3d();
@@ -456,6 +486,8 @@ const SceneEd = (() => {
     const tgt = orbit.target, up = P.type === 'light' ? 2.5 : P.turn && P.type === 'truss' ? .5 : (P.size?.[1] || .5) / 2;
     P.at = [r3(tgt.x / M), r3(up), r3(tgt.z / M)];
     const host = sel()?.type === 'group' ? (sel().children ||= []) : objs();
+    // a second camera is Camera 2, so a cut list and the default camera can tell them apart
+    if (P.type === 'camera') { let n = 0; const walk = list => { for (const Q of list || []) { if (Q.type === 'camera') n++; walk(Q.children); } }; walk(objs()); if (n) P.name = `Camera ${n + 1}`; }
     host.push(P); World.ensureIds(objs()); selId = P.id; renderTree(); renderInsp(); dirty = true; refresh();
   }
   function act(a, btn) {

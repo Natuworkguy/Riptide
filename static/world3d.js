@@ -753,11 +753,13 @@ const World = (() => {
     }
     return { m, P: parts[parts.length - 1] };
   }
-  // the camera prop the shot list cuts to at T, if any
+  // the camera prop that films at T: the one the shot list last cut to, or before any cut the world's default camera
+  // (a cut to none goes back to the world's own camera)
   function shotAt(o, t) {
     const list = Array.isArray(o.shots) ? o.shots : []; let cur = null;
     for (const s of list) if (+s.t <= t + 1e-6 && (!cur || +s.t >= +cur.t)) cur = s;
-    return cur?.cam ? cur.cam : null;
+    if (!cur) return o.defaultCam && findPart(o.objects, o.defaultCam)?.P?.type === 'camera' ? o.defaultCam : null;
+    return cur.cam ? cur.cam : null;
   }
   // a camera prop as the camera: where it stands, what it looks at, its lens, focus and the shake of a hand holding it
   function propCamera(o, id, tw) {

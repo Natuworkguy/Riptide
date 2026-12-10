@@ -23,6 +23,8 @@ const Modeler = (() => {
   if (!SNAPS.some(([v]) => v === step)) step = .01;
 
   let on = false, bar = null, strip = null, tag = null, welcome = null, fine = null, axes = null, timer = 0, view = 'persp', dropWas = true, said = '', saidAt = 0;
+  let typing = null, last = null, chip = null, sheet = null, gtag = null, ghostList = [], ghostKey = '[]', ghostGrp = null;
+  const MAC = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent), ALT = MAC ? '⌥' : 'Alt ';
   const ed = () => SceneEd.api;
   const parts = () => SceneEd.layer?.p.objects || S.model?.p.objects || [];
   const sel = () => on ? SceneEd.selected : null;
@@ -153,11 +155,14 @@ const Modeler = (() => {
       v.set(x, y, z).project(a.cam); if (v.z > 1 || Math.abs(v.x) > .92 || Math.abs(v.y) > .92) return false; }
     return true;
   }
-  function look(v = view) {
+  // goals ({ size, at } in metres, at = [middle across, bottom, middle front to back]) are framed with the parts
+  function look(v = view, goals = null) {
     const a = ed(); if (!a?.cam || !a.orbit) return;
     view = v; stage();
     a.B?.props?.updateWorldMatrix(true, true);
     const b = new T.Box3(); for (const P of parts()) { if (P.hidden) continue; const n = a.findNode(P.id); if (n) b.expandByObject(n, true); }
+    for (const g of goals || []) { const [w, h, d] = g.size, [x, y, z] = g.at, gy = ground();
+      b.expandByPoint(new T.Vector3((x - w / 2) * M, gy + y * M, (z - d / 2) * M)); b.expandByPoint(new T.Vector3((x + w / 2) * M, gy + (y + h) * M, (z + d / 2) * M)); }
     const c = b.isEmpty() ? new T.Vector3(0, ground() + 25, 0) : b.getCenter(new T.Vector3());
     const r = b.isEmpty() ? 120 : Math.max(40, b.getSize(new T.Vector3()).length());
     const dir = new T.Vector3(...({ persp: [1, .72, 1.5], front: [0, 0, 1], side: [1, 0, 0], top: [0, 1, .0001] }[v])).normalize();
@@ -172,6 +177,148 @@ const Modeler = (() => {
     g.setTranslationSnap(step ? step * M : null); g.setRotationSnap(step ? 15 * DEG : null);
   }
 
+  // ----- moves typed on the keyboard: G, R or S, then X, Y or Z for the line, then a number, then Return -----
+  const OPN = { move: 'Move', turn: 'Turn', size: 'Stretch' }, AX = ['X', 'Y', 'Z'], GIZ = { move: 'translate', turn: 'rotate', size: 'scale' };
+  const AXN = ['across', 'up', 'front to back'];
+  function setTool(op) { const g = ed()?.gizmo; if (!g) return; g.setMode(GIZ[op]); for (const b of SceneEd.wrap.querySelectorAll('[data-tool]')) b.classList.toggle('on', b.dataset.tool === g.mode); }
+  function startType(op, dup = false) {
+    const P = sel(); if (!P) return say('Pick a shape first');
+    if (typing) endType(true);
+    setTool(op); typing = { op, axis: null, num: '', P, orig: structuredClone(P), dup }; chipPaint();
+  }
+  function restore(t) { const P = t.P; for (const k of Object.keys(P)) if (!(k in t.orig)) delete P[k]; Object.assign(P, structuredClone(t.orig)); }
+  // the change, from where it was: a move in the units shown, a turn in degrees, a stretch in times bigger
+  function applyTo(P, t) {
+    const n = parseFloat(t.num); if (!isFinite(n)) return false;
+    if (t.op === 'move') { const ax = t.axis ?? 0, at = (P.at || [0, 0, 0]).map(Number); at[ax] = r4(at[ax] + n * UNITS[unit][0]); P.at = at; }
+    else if (t.op === 'turn') { const ax = t.axis ?? 1, tr = (P.turn || [0, 0, 0]).map(Number); tr[ax] = +((tr[ax] + n) % 360).toFixed(3); P.turn = tr; }
+    else { if (n <= 0) return false; stage(); const b = box(P); if (!b) return false; dims(P, b.size.map((v, i) => t.axis == null || t.axis === i ? v * n : null)); }
+    return true;
+  }
+  const describe = t => t.op === 'move' ? `${t.num} ${UNITS[unit][1]} along ${AX[t.axis ?? 0]}` : t.op === 'turn' ? `${t.num}° round ${AX[t.axis ?? 1]}`
+    : `${t.num} times${t.axis == null ? '' : ' along ' + AX[t.axis]}`;
+  function preview() { const t = typing; if (!t) return; restore(t); applyTo(t.P, t); stage(); SceneEd.redraw(); chipPaint(); paint(); }
+  function endType(ok) {
+    const t = typing; if (!t) return; typing = null; chipPaint();
+    if (!ok || !isFinite(parseFloat(t.num))) { restore(t); stage(); SceneEd.redraw(); SceneEd.refreshUI(); return; }
+    SceneEd.record(); last = { op: t.op, axis: t.axis, num: t.num, dup: t.dup };
+    say(`${t.dup ? 'Copied and moved' : t.op === 'move' ? 'Moved' : t.op === 'turn' ? 'Turned' : 'Stretched'} ${describe(t)}. ⇧R does it again`);
+  }
+  function typeKey(e) {
+    const t = typing, k = e.key, lk = k.toLowerCase();
+    if (e.metaKey || e.ctrlKey) { endType(true); return false; }
+    if (/^(Shift|Alt|Meta|Control|CapsLock)$/.test(k)) return true;
+    if (k === 'Escape') { endType(false); e.stopImmediatePropagation(); return true; }
+    if (k === 'Enter') { endType(true); return true; }
+    if (/^[xyz]$/.test(lk) && !e.altKey) { const a = 'xyz'.indexOf(lk); t.axis = t.axis === a ? null : a; preview(); return true; }
+    if (/^[0-9.]$/.test(k)) { t.num += k; preview(); return true; }
+    if (k === '-') { t.num = t.num.startsWith('-') ? t.num.slice(1) : '-' + t.num; preview(); return true; }
+    if (k === 'Backspace') { t.num = t.num.slice(0, -1); preview(); return true; }
+    if (/^[grs]$/.test(lk) && !e.shiftKey) { restore(t); t.op = { g: 'move', r: 'turn', s: 'size' }[lk]; setTool(t.op); preview(); return true; }
+    endType(true); return false;   // anything else: keep what is typed, and the key does what it does
+  }
+  function chipPaint() {
+    if (!chip) return; const t = typing; chip.hidden = !t; if (!t) return;
+    const ax = t.axis ?? (t.op === 'move' ? 0 : t.op === 'turn' ? 1 : null), u = t.op === 'move' ? ' ' + UNITS[unit][1] : t.op === 'turn' ? '°' : '';
+    const ask = t.op === 'move' ? 'Type how far' : t.op === 'turn' ? 'Type the degrees' : 'Type how many times bigger, like 2 or 0.5';
+    chip.innerHTML = `<b>${t.dup ? 'Copy, then move' : OPN[t.op]}</b><span class="mtax">${[0, 1, 2].map(i => `<kbd class="a${i}${i === ax ? ' on' : ''}">${AX[i]}</kbd>`).join('')}</span>
+      <span class="mtnum">${t.op === 'size' ? '×' : ''}${html(t.num || '…')}${t.num ? u : ''}</span>
+      <em>${t.num ? 'Return to apply, Esc to cancel' : `${ask}. X, Y or Z picks the line. Esc cancels`}</em>`;
+  }
+  // the same again on what is picked: a copy and a move, made into a row
+  function repeat() {
+    if (!last) return say('Nothing to repeat yet. Type a move first: G, then X, then how far, then Return');
+    let P = sel(); if (!P) return say('Pick a shape first');
+    if (last.dup) P = dupe(P); if (!P) return;
+    applyTo(P, last); stage(); SceneEd.record(); say(`Again: ${describe(last)}`);
+  }
+  function dupe(P) {
+    const f = P && World.findPart(parts(), P.id); if (!f) return null;
+    const c = clone(P); f.list.splice(f.list.indexOf(P) + 1, 0, c); World.ensureIds(parts()); SceneEd.select(c.id); SceneEd.record(); return c;
+  }
+  function dupMove() { if (!sel()) return say('Pick a shape to copy first'); if (dupe(sel())) { startType('move', true); say('A copy, right on top: press X, Y or Z, type how far, then Return'); } }
+  // one snap step at a time with the arrows (ten with Shift); up and down with Option or Alt
+  function nudge(ax, dir, big) {
+    const P = sel(); if (!P) return;
+    const d = (step || UNITS[unit][0]) * (big ? 10 : 1), at = (P.at || [0, 0, 0]).map(Number); at[ax] = r4(at[ax] + dir * d); P.at = at;
+    stage(); SceneEd.record(); say(`Moved ${fmt(d)} ${UNITS[unit][1]} ${ax === 1 ? (dir > 0 ? 'up' : 'down') : AXN[ax]}`);
+  }
+  // the view turned round what it looks at, like the number pad in other modellers
+  function orbit(dh, dv) {
+    const a = ed(); if (!a?.cam || !a.orbit) return;
+    const off = a.cam.position.clone().sub(a.orbit.target);
+    if (view !== 'persp' || a.cam.fov < 30) { off.multiplyScalar(Math.sin(7 * DEG) / Math.sin(20 * DEG)); a.cam.fov = 40; a.cam.updateProjectionMatrix(); }
+    const sp = new T.Spherical().setFromVector3(off); sp.theta += dh * DEG; sp.phi = Math.min(Math.PI / 2 - .02, Math.max(.05, sp.phi - dv * DEG));
+    a.cam.position.copy(a.orbit.target).add(new T.Vector3().setFromSpherical(sp)); a.orbit.update(); view = 'persp'; SceneEd.redraw(); paint();
+  }
+  function cycle(d) {
+    const L = parts().filter(P => !P.hidden && P.type !== 'light'); if (!L.length) return;
+    const i = L.indexOf(sel()), P = L[((i < 0 ? (d > 0 ? -1 : 0) : i) + d + L.length) % L.length]; SceneEd.select(P.id); say(`${named(P)} picked`);
+  }
+  function showAll() { let n = 0; const walk = L => L.forEach(P => { if (P.hidden) { delete P.hidden; n++; } walk(P.children || []); }); walk(parts());
+    SceneEd.record(); say(n ? `${n} hidden shape${n > 1 ? 's' : ''} shown again` : 'Nothing is hidden'); }
+  function panel(which) { const c = 'm-no-' + which, now = document.body.classList.toggle(c);
+    say(now ? `${which === 'insp' ? 'The right panel is hidden. N' : 'The parts list is hidden. T'} brings it back` : `${which === 'insp' ? 'The right panel' : 'The parts list'} is back`); }
+  function nextSnap() { const i = SNAPS.findIndex(x => x[0] === step), v = SNAPS[(i + 1) % SNAPS.length]; snapTo(v[0]);
+    const el = strip?.querySelector('[data-mo="snap"]'); if (el) el.value = String(v[0]); say(v[0] ? `Moves snap to ${v[1]}` : 'Snapping is off'); }
+  function nextUnit() { const ks = Object.keys(UNITS), u = ks[(ks.indexOf(unit) + 1) % ks.length]; api.setUnit(u); say(`Sizes in ${UNITS[u][1]}`); }
+  function toggleLock() { lock = !lock; keep('lock', lock ? '1' : '0'); SceneEd.refreshUI(); say(lock ? 'Keep proportions is on: one size changes all three' : 'Keep proportions is off: each size on its own'); }
+  function onFloor(where) { const P = sel(); if (!P) return say('Pick a shape first'); stage(); place(P, where === 'floor' ? [null, 0, null] : [0, null, 0]); SceneEd.record();
+    say(where === 'floor' ? `${named(P)} is on the floor` : `${named(P)} is in the middle`); }
+
+  // ----- every key, on a card (? opens it) -----
+  const KEYS = [
+    ['Make', [['⇧ A', 'Add any shape'], ['⇧ D', 'Copy it, then move the copy'], ['M', 'Mirror left to right'], ['⇧ M', 'Mirror front to back'], ['X', 'Delete']]],
+    ['Move exactly', [['G', 'Move'], ['R', 'Turn'], ['S', 'Stretch'], ['X  Y  Z', 'Then the line to move along'], ['30  ↵', 'Then how far, and Return'], ['⇧ R', 'The last one again']]],
+    ['Nudge', [['←  →  ↑  ↓', 'One snap step'], ['⇧ arrows', 'Ten steps'], [`${ALT}↑  ${ALT}↓`, 'Up and down'], ['D', 'Down to the floor'], ['C', 'To the middle']]],
+    ['Combine and shape', [['J', 'Join it to the next shape you click'], ['K', 'Cut the next shape you click out of it'], ['O', 'Keep only the overlap'], ['Tab', 'Points and faces']]],
+    ['Sketch and pull', [['⇧ B', 'Draw a rectangle'], ['⇧ C', 'Draw a circle'], ['⇧ P', 'Draw a polygon'], ['⇧ U', 'Push or pull a face']]],
+    ['Look', [['1  3  7', 'Front, side, top'], ['0', 'All round'], ['4  6  8  2', 'Turn the view'], ['9', 'From the other side'], ['F', 'Frame what is picked'], ['Home', 'Frame everything']]],
+    ['Pick and tidy', [['[  ]', 'Pick the one before or after'], ['H', 'Hide it'], [`${ALT}H`, 'Show everything again'], ['L', 'Keep proportions on or off'], ['⇧ S', 'Next snap step'], ['U', 'Next unit'], ['N', 'Hide the right panel'], ['T', 'Hide the parts list']]],
+  ];
+  function keySheet(show = !sheet) {
+    if (!show) { sheet?.remove(); sheet = null; return; }
+    if (sheet || !SceneEd.wrap) return;
+    sheet = document.createElement('div'); sheet.className = 'mkeysheet';
+    sheet.innerHTML = `<div class="mkshead"><b>Keys in Model mode</b><span class="msp"></span><button class="tb small" data-ks="learn">Practise them</button><button class="ib" data-ks="x" title="Close (Esc)" aria-label="Close">✕</button></div>
+      <div class="mksgrid">${KEYS.map(([h, ks]) => `<section><h4>${h}</h4>${ks.map(([k, t]) => `<div class="mksrow"><span class="mkcaps">${k.split(/\s{2,}/).map(x => `<kbd>${html(x)}</kbd>`).join('')}</span><span>${t}</span></div>`).join('')}</section>`).join('')}</div>
+      <p class="mksfoot">Try it: pick a shape, press <kbd>G</kbd> <kbd>X</kbd> <kbd>3</kbd> <kbd>0</kbd> <kbd>↵</kbd> and it moves exactly 30 ${UNITS[unit][1]} along the red line.</p>`;
+    sheet.addEventListener('click', e => { const k = e.target.closest('[data-ks]')?.dataset.ks; if (k === 'x') keySheet(false); if (k === 'learn') { keySheet(false); Guides.coach.start('model-keys', 'model'); } });
+    SceneEd.wrap.querySelector('.vp').appendChild(sheet);
+  }
+
+  // ----- goals drawn in the view, for the guides: see-through shapes to build to -----
+  const GEO = {};
+  const geoOf = kind => GEO[kind] ||= ({ sphere: () => new T.SphereGeometry(.5, 28, 18), cylinder: () => new T.CylinderGeometry(.5, .5, 1, 36), cone: () => new T.ConeGeometry(.5, 1, 36),
+    torus: () => new T.TorusGeometry(.4, .1, 14, 40), capsule: () => new T.CapsuleGeometry(.25, .5, 6, 20) }[kind] || (() => new T.BoxGeometry(1, 1, 1)))();
+  function ghosts(list = []) { const k = JSON.stringify(list); if (k === ghostKey) return; ghostKey = k; ghostList = list; ghostGrp = null; SceneEd.redraw(); }
+  function ghostGroup() {
+    if (ghostGrp || !ghostList.length) return ghostGrp;
+    const grp = new T.Group();
+    for (const gh of ghostList) {
+      const g = geoOf(gh.kind).clone(), tr = gh.turn || [0, 0, 0];
+      g.rotateX(tr[0] * DEG); g.rotateY(tr[1] * DEG); g.rotateZ(tr[2] * DEG); g.computeBoundingBox();
+      const bb = g.boundingBox, sz = bb.getSize(new T.Vector3()), c = bb.getCenter(new T.Vector3()); g.translate(-c.x, -c.y, -c.z);
+      const st = gh.state || 'now', col = st === 'done' ? 0x4ade80 : st === 'later' ? 0xa7adbb : 0x7fd1a8;
+      const fill = new T.Mesh(g, new T.MeshBasicMaterial({ color: col, transparent: true, opacity: st === 'now' ? .22 : st === 'done' ? .1 : .05, depthWrite: false }));
+      const edge = new T.LineSegments(new T.EdgesGeometry(g, 25), new T.LineBasicMaterial({ color: col, transparent: true, opacity: st === 'later' ? .3 : .95, depthWrite: false }));
+      fill.renderOrder = edge.renderOrder = 3;
+      const one = new T.Group(); one.add(fill, edge); one.userData.gh = gh;
+      one.scale.set(...gh.size.map((v, i) => Math.max(1e-4, v) * M / Math.max(1e-6, [sz.x, sz.y, sz.z][i])));
+      grp.add(one);
+    }
+    return ghostGrp = grp;
+  }
+  // the label over the goal being built now
+  function placeGhostTag() {
+    if (!gtag) return; const a = ed(), gh = ghostList.find(x => (x.state || 'now') === 'now' && x.label);
+    if (!gh || !a?.cam) { gtag.hidden = true; return; }
+    const top = new T.Vector3(gh.at[0] * M, ground() + (gh.at[1] + gh.size[1]) * M, gh.at[2] * M).project(a.cam), vp = gtag.parentElement;
+    if (top.z > 1) { gtag.hidden = true; return; }
+    gtag.hidden = false; if (gtag.textContent !== gh.label) gtag.textContent = gh.label;
+    gtag.style.left = Math.round((top.x + 1) / 2 * vp.clientWidth) + 'px'; gtag.style.top = Math.round((1 - top.y) / 2 * vp.clientHeight) + 'px';
+  }
+
   // ----- the bar, the line at the bottom, the size over what is picked -----
   function build() {
     const W = SceneEd.wrap; if (bar && W.contains(bar)) return;
@@ -182,8 +329,8 @@ const Modeler = (() => {
         ${b('more', 'More', 'More shapes, lights and groups  ⇧A')}</div></div>
       <div class="mgrp"><em>Change it</em><div class="seg mtools"><button data-tool="translate" title="Move  G">Move</button><button data-tool="rotate" title="Turn  R">Turn</button><button data-tool="scale" title="Stretch  S">Stretch</button></div></div>
       <div class="mgrp"><em>Shape it</em><div class="mrow">${b('edit', 'Points and faces', 'Pick faces or points and pull them  Tab')}${b('sculpt', 'Sculpt', 'Push and pull it like clay with a brush')}</div></div>
-      <div class="mgrp"><em>Combine</em><div class="mrow">${b('join', 'Join', 'Make two shapes one: pick one, Join, click the other')}${b('cut', 'Cut', 'Cut one shape out of another: pick the one to keep, Cut, click the one to cut away')}${b('overlap', 'Overlap', 'Keep only where two shapes overlap')}</div></div>
-      <div class="mgrp"><em>Copy</em><div class="mrow">${b('mirror', 'Mirror', 'A mirrored copy on the other side of the middle line')}${b('dup', 'Duplicate', 'A copy beside it  ⌘D')}${b('del', 'Delete', 'Delete  ⌫')}</div></div>
+      <div class="mgrp"><em>Combine</em><div class="mrow">${b('join', 'Join', 'Make two shapes one: pick one, Join, click the other  J')}${b('cut', 'Cut', 'Cut one shape out of another: pick the one to keep, Cut, click the one to cut away  K')}${b('overlap', 'Overlap', 'Keep only where two shapes overlap  O')}</div></div>
+      <div class="mgrp"><em>Copy</em><div class="mrow">${b('mirror', 'Mirror', 'A mirrored copy on the other side of the middle line  M')}${b('dup', 'Duplicate', 'A copy beside it  ⌘D, or ⇧D for a copy you move by typing')}${b('del', 'Delete', 'Delete  X')}</div></div>
       <div class="mgrp mex"><em>Sketch and pull</em><div class="mrow msketch"></div></div>
       <div class="mgrp mex"><em>Import and look</em><div class="mrow mextras"></div></div>
       <span class="msp"></span>
@@ -192,10 +339,16 @@ const Modeler = (() => {
     strip.innerHTML = `<div class="mnext"><b>Next</b><span></span></div><span class="msp"></span>
       <label class="mopt"><span>Units</span><select data-mo="unit">${Object.entries(UNITS).map(([k, [, l]]) => `<option value="${k}"${k === unit ? ' selected' : ''}>${l}</option>`).join('')}</select></label>
       <label class="mopt"><span>Snap</span><select data-mo="snap">${SNAPS.map(([v, l]) => `<option value="${v}"${v === step ? ' selected' : ''}>${l}</option>`).join('')}</select></label>
+      <button class="tb small" data-m="keys" title="Every key in Model mode  ?">Keys</button>
       <button class="tb small" data-m="learn" title="Step-by-step modeling guides">Learn modeling</button>
+      <button class="tb small" data-m="image" title="Put a picture of what you made, cut out with no background, into your image">Put in my image</button>
       <button class="tb small primary" data-m="video" title="Put what you made into your video's 3D world">Put in my video</button>`;
     tag = document.createElement('div'); tag.className = 'msize-tag'; tag.hidden = true;
-    W.append(bar, strip); W.querySelector('.vp').appendChild(tag);
+    chip = document.createElement('div'); chip.className = 'mtype'; chip.hidden = true;
+    gtag = document.createElement('div'); gtag.className = 'mghost-tag'; gtag.hidden = true;
+    W.append(bar, strip); W.querySelector('.vp').append(tag, chip, gtag);
+    // a click in the view keeps what was typed, then does what it does
+    W.addEventListener('pointerdown', e => { if (typing && !e.target.closest('.mtype')) endType(true); if (sheet && !e.target.closest('.mkeysheet, [data-m="keys"]')) keySheet(false); }, true);
     bar.addEventListener('click', onBar); strip.addEventListener('click', onBar);
     strip.addEventListener('change', e => { const s = e.target.dataset.mo; if (s === 'unit') { unit = e.target.value; keep('unit', unit); SceneEd.refreshUI(); paint(); }
       if (s === 'snap') { snapTo(e.target.value); say(step ? `Moves snap to ${SNAPS.find(x => x[0] === step)[1]}, turns to 15°` : 'Snapping is off: moves and turns are free'); } });
@@ -214,7 +367,9 @@ const Modeler = (() => {
       UI.menu(t, [{ value: 0, label: 'Left to right', hint: 'across the red line' }, { value: 2, label: 'Front to back', hint: 'across the blue line' }], null, v => mirror(v)); }
     else if (m === 'dup' || m === 'del') { if (!sel()) return say('Pick a shape first'); SceneEd.wrap.querySelector(`.insp [data-act="${m}"]`)?.click(); }
     else if (m === 'learn') Guides.open('path:model');
+    else if (m === 'keys') keySheet();
     else if (m === 'video') toVideo();
+    else if (m === 'image') toImage();
     paint();
   }
   // every kind there is: the shapes first, then lights and groups, then the rest (furniture, nature, products…)
@@ -319,8 +474,10 @@ const Modeler = (() => {
     if (!on) return '';
     const n = parts().filter(x => !x.hidden).length, k = (...ks) => ks.map(x => `<kbd>${x}</kbd>`).join('');
     return `<div class="hd">Model</div><p class="note">${n ? `${n} shape${n > 1 ? 's' : ''}. Click one to pick it, then type its size here.` : 'Nothing here yet. Add a shape from the bar up top.'}</p>
-      <div class="mkeys"><div>${k('G')} ${k('R')} ${k('S')}<span>Move, turn, stretch</span></div><div>${k('Tab')}<span>Points and faces</span></div><div>${k('F')}<span>Frame what is picked</span></div>
-      <div>${k('1')} ${k('3')} ${k('7')} ${k('0')}<span>Front, side, top, all round</span></div><div>${k('⇧', 'A')}<span>More shapes</span></div><div>${k('⌘', 'D')}<span>Duplicate</span></div></div>
+      <div class="mkeys"><div>${k('⇧', 'A')}<span>Add a shape</span></div><div>${k('G')} ${k('X')} ${k('3')}${k('0')} ${k('↵')}<span>Move 30 along X</span></div>
+      <div>${k('R')} ${k('S')}<span>Turn, stretch, the same way</span></div><div>${k('⇧', 'D')}<span>Copy, then move it</span></div><div>${k('⇧', 'R')}<span>Do it again</span></div>
+      <div>${k('J')} ${k('K')} ${k('O')}<span>Join, cut, overlap</span></div><div>${k('1')} ${k('3')} ${k('7')} ${k('0')}<span>Front, side, top, all round</span></div>
+      <div>${k('?')}<span>Every key</span></div></div>
       <p class="note">Each small square of the grid is 10 cm and each big one a metre. The red line runs left to right, the blue one front to back.</p>`;
   }
 
@@ -385,7 +542,8 @@ const Modeler = (() => {
   }
   function exportMenu(anchor) {
     UI.menu(anchor, [{ value: 'stl', label: 'STL, to 3D print', hint: 'mm' }, { value: 'obj', label: 'OBJ, for other 3D apps', hint: 'm' },
-      { value: 'glb', label: 'GLB, with colours and finishes', hint: 'm' }, { value: 'video', label: 'Put it in my video', hint: '' }], null, v => v === 'video' ? toVideo() : save(v));
+      { value: 'glb', label: 'GLB, with colours and finishes', hint: 'm' }, { value: 'image', label: 'Put it in my image', hint: '' }, { value: 'video', label: 'Put it in my video', hint: '' }], null,
+      v => v === 'video' ? toVideo() : v === 'image' ? toImage() : save(v));
   }
   // into the video: a copy of what is made, as one group in the 3D world (a studio when there is none)
   function toVideo() {
@@ -400,6 +558,54 @@ const Modeler = (() => {
     status(`Your model is in ${W.name}, as one group. Edit scene there to place it, light it and film it`);
   }
 
+  // into the image: a picture of what is made, seen as it is on screen, with no floor or background behind it (cut
+  // out), as an image layer you can move, size and finish like any photo
+  let alphaR = null;
+  async function toImage() {
+    const a = ed(), L = workshop(), keepers = parts().filter(P => !P.hidden && P.type !== 'light');
+    if (!keepers.length) return say('Nothing to put in yet: add a shape first');
+    if (!a?.cam) return say('The 3D view is not ready yet');
+    say('Making a picture of it…');
+    let url;
+    try {
+      if (!alphaR) { alphaR = new T.WebGLRenderer({ alpha: true, antialias: true, premultipliedAlpha: false, preserveDrawingBuffer: true });
+        alphaR.setClearColor(0, 0); alphaR.outputColorSpace = World.renderer?.outputColorSpace || alphaR.outputColorSpace;
+        alphaR.toneMapping = World.renderer?.toneMapping ?? alphaR.toneMapping; alphaR.toneMappingExposure = World.renderer?.toneMappingExposure ?? 1; }
+      const { B } = World.stage(L, state(L, time), time);
+      // only the parts and the lights: the floor, sky and guides are set aside for the moment
+      const off = [], keepBg = B.scene.background, keepFog = B.scene.fog;
+      for (const c of B.scene.children) if (c !== B.props) c.traverse(n => { if (n.visible && (n.isMesh || n.isLine || n.isPoints || n.isSprite)) { n.visible = false; off.push(n); } });
+      B.props.traverse(n => { if (n.visible && (n.userData.guide || n.userData.bulb || n.isPoints)) { n.visible = false; off.push(n); } });
+      B.scene.background = null; B.scene.fog = null;
+      try {
+        // the same view as on screen, drawn large, then trimmed to what is drawn
+        B.scene.updateMatrixWorld(true);
+        const box = new T.Box3(); for (const P of keepers) { const n = a.findNode(P.id); if (n) box.expandByObject(n, true); }
+        const c = box.getCenter(new T.Vector3()), r = Math.max(1, box.getBoundingSphere(new T.Sphere()).radius);
+        const cam = a.cam.clone(); cam.aspect = 1; cam.near = Math.max(.1, r / 100); cam.far = r * 400;
+        const dir = new T.Vector3().subVectors(a.cam.position, a.orbit.target).normalize();
+        cam.position.copy(c).addScaledVector(dir, r * 1.08 / Math.sin(cam.fov * DEG / 2)); cam.lookAt(c); cam.updateProjectionMatrix();
+        const N = 1600; alphaR.setSize(N, N, false); alphaR.render(B.scene, cam);
+        const cv = document.createElement('canvas'); cv.width = cv.height = N; const g = cv.getContext('2d', { willReadFrequently: true }); g.drawImage(alphaR.domElement, 0, 0);
+        const d = g.getImageData(0, 0, N, N).data; let x0 = N, y0 = N, x1 = -1, y1 = -1;
+        for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) if (d[(y * N + x) * 4 + 3] > 8) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+        if (x1 < 0) throw new Error('nothing was drawn');
+        const pad = 6, w = x1 - x0 + 1 + pad * 2, h = y1 - y0 + 1 + pad * 2, out = document.createElement('canvas'); out.width = w; out.height = h;
+        out.getContext('2d').drawImage(cv, x0 - pad, y0 - pad, w, h, 0, 0, w, h);
+        url = out.toDataURL('image/png');
+      } finally {
+        for (const n of off) n.visible = true; B.scene.background = keepBg; B.scene.fog = keepFog; SceneEd.redraw();
+      }
+    } catch (e) { return say(`Could not make the picture: ${e.message || e}`); }
+    const im = new Image(); im.src = url; try { await im.decode(); } catch { return say('Could not make the picture'); }
+    const id = 'a' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), name = (S.model?.name || 'Model').replace(/[^\w .-]/g, '') || 'Model';
+    S.assets[id] = { name: name + '.png', src: url, w: im.naturalWidth, h: im.naturalHeight }; im._src = url; IMG[id] = im;
+    setMode('image');
+    // put in at a size that fits, keeping the canvas as it is (an empty image is not resized to the picture)
+    (typeof _addImageLayer === 'function' ? _addImageLayer : addImageLayer)(id);
+    status(`Your model is in your image as ${name}, cut out with no background. Move it, size it and finish it like any picture`);
+  }
+
   // ----- in and out of the mode -----
   function enter() {
     if (on) return relink();
@@ -411,14 +617,15 @@ const Modeler = (() => {
     build();
     const ex = SceneEd.wrap.querySelector('header .extras'), sk = ex?.querySelector('.seg.sketch');
     if (sk) bar.querySelector('.msketch').appendChild(sk); if (ex) bar.querySelector('.mextras').appendChild(ex);
-    dropWas = SceneEd.drop; SceneEd.drop = false; snapTo(step);
+    dropWas = SceneEd.drop; SceneEd.drop = false; snapTo(step); Sketch?.retip?.();
     look('persp'); showWelcome();
     // a project opened or an undo while here swaps S.model for another: follow it
-    clearInterval(timer); timer = setInterval(() => { if (!on) return; if (SceneEd.layer !== workshop()) relink(); paint(); }, 350); paint();
+    clearInterval(timer); timer = setInterval(() => { if (!on) return; if (SceneEd.layer !== workshop()) relink(); if (typing && sel() !== typing.P) endType(true); paint(); }, 350); paint();
   }
   function leave() {
     if (!on) return;
-    on = false; clearInterval(timer); hideWelcome();
+    endType(true); keySheet(false); document.body.classList.remove('m-no-insp', 'm-no-outl');
+    on = false; clearInterval(timer); hideWelcome(); if (gtag) gtag.hidden = true;
     if (Mesh.state.editing) { Mesh.state.sculpt = null; Mesh.stopEdit(); }
     Mesh.state.pending = null; if (Sketch?.state?.tool) Sketch.setTool(Sketch.state.tool);
     const g = ed()?.gizmo; g?.setTranslationSnap(null); g?.setRotationSnap(null);
@@ -426,7 +633,7 @@ const Modeler = (() => {
     const ex = bar?.querySelector('.extras'), sk = bar?.querySelector('.msketch .seg.sketch'), at = SceneEd.wrap?.querySelector('header [data-act="add"]');
     if (ex && sk) ex.appendChild(sk); if (ex && at) at.after(ex);
     if (tag) tag.hidden = true;
-    SceneEd.pin(false); SceneEd.close(true);
+    SceneEd.pin(false); SceneEd.close(true); Sketch?.retip?.();
   }
   function relink() { if (!on) return; SceneEd.relink(workshop()); paint(); }
 
@@ -455,23 +662,63 @@ const Modeler = (() => {
       // just over the floor: a hair close up, more from far off, where depth is coarser
       const lift = Math.max(.15, far * M * .002);
       fine.scale.setScalar(s); fine.position.set(0, ground() + lift, 0); axes.position.set(0, ground() + lift * 1.6, 0); hs.push(fine, axes);
-      placeTag();
+      const gg = ghostGroup();
+      if (gg) { for (const one of gg.children) { const gh = one.userData.gh; one.position.set(gh.at[0] * M, ground() + (gh.at[1] + gh.size[1] / 2) * M, gh.at[2] * M); } hs.push(gg); }
+      placeTag(); placeGhostTag();
     },
     inspectorTop, emptyInspector,
     click: btn => inspectorClick(btn),
     key(e) {
-      if (!on || e.metaKey || e.ctrlKey || e.altKey || Mesh.state.editing) return false;
-      const k = e.key;
-      if (e.shiftKey && k.toLowerCase() === 'a') { addMenu(); return true; }
-      if (e.shiftKey) return false;
+      if (!on || ed()?.view === 'ghost') return false;
+      if (typing) return typeKey(e);
+      const k = e.key, lk = k.toLowerCase(), P = sel(), code = e.code;
+      if (sheet && (k === 'Escape' || k === '?')) { keySheet(false); e.stopImmediatePropagation(); return true; }
+      if (e.metaKey || e.ctrlKey || Mesh.state.editing) return false;
+      if (e.altKey) {
+        if (code === 'KeyH') { showAll(); return true; }
+        if (P && (k === 'ArrowUp' || k === 'ArrowDown')) { nudge(1, k === 'ArrowUp' ? 1 : -1, e.shiftKey); return true; }
+        return false;
+      }
+      if (k === '?') { keySheet(); return true; }
+      const arrows = { ArrowLeft: [0, -1], ArrowRight: [0, 1], ArrowUp: [2, -1], ArrowDown: [2, 1] };
+      if (P && arrows[k]) { nudge(arrows[k][0], arrows[k][1], e.shiftKey); return true; }
+      if (e.shiftKey) {
+        if (code === 'KeyA') { addMenu(); return true; }
+        if (code === 'KeyD') { dupMove(); return true; }
+        if (code === 'KeyR') { repeat(); return true; }
+        if (code === 'KeyM') { if (P) mirror(2); else say('Pick a shape to mirror first'); return true; }
+        if (code === 'KeyS') { nextSnap(); return true; }
+        return false;
+      }
       const v = { 1: 'front', 3: 'side', 7: 'top', 0: 'persp', 5: 'persp' }[k]; if (v) { look(v); return true; }
-      if (k === 'f' && !sel()) { look(view); return true; }
+      const o = { 4: [-15, 0], 6: [15, 0], 8: [0, 15], 2: [0, -15], 9: [180, 0] }[k]; if (o) { orbit(...o); return true; }
+      if ((lk === 'f' && !P) || k === 'Home') { look(view); return true; }
+      if (k === '.' && P) { SceneEd.frame(P.id); return true; }
+      if (/^[grs]$/.test(lk)) { if (!P) { say('Pick a shape first, then G moves it, R turns it and S stretches it'); return false; } startType({ g: 'move', r: 'turn', s: 'size' }[lk]); return true; }
+      if (k === '[' || k === ']') { cycle(k === ']' ? 1 : -1); return true; }
+      if (lk === 'n') { panel('insp'); return true; }
+      if (lk === 't') { panel('outl'); return true; }
+      if (lk === 'l') { toggleLock(); return true; }
+      if (lk === 'u') { nextUnit(); return true; }
+      if (!P) return false;
+      if (lk === 'm') { mirror(0); return true; }
+      if (lk === 'j') { combine('join'); return true; }
+      if (lk === 'k') { combine('cut'); return true; }
+      if (lk === 'o') { combine('overlap'); return true; }
+      if (lk === 'd') { onFloor('floor'); return true; }
+      if (lk === 'c') { onFloor('centre'); return true; }
       return false;
     },
   });
   // the guides' own words for what they watch
-  const api = { enter, leave, relink, exportMenu, add, dims, place, mirror, combine, look, save, toVideo, snapTo, edit, sculpt, box, stage,
+  const api = { enter, leave, relink, exportMenu, add, dims, place, mirror, combine, look, save, toVideo, toImage, snapTo, edit, sculpt, box, stage,
+    ghosts, keySheet, repeat, orbit, show: m => `${fmt(m)} ${UNITS[unit][1]}`, get typing() { return typing ? { op: typing.op, axis: typing.axis, num: typing.num } : null; }, get sheet() { return !!sheet; }, get last() { return last; },
     parts, get on() { return on; }, get unit() { return unit; }, setUnit(u) { if (UNITS[u]) { unit = u; keep('unit', u); const s = strip?.querySelector('[data-mo="unit"]'); if (s) s.value = u; SceneEd.refreshUI(); } },
-    get snap() { return step; }, get view() { return view; }, get selected() { return sel(); } };
+    get snap() { return step; }, get view() { return view; }, get selected() { return sel(); }, get unitM() { return UNITS[unit][0]; }, get unitName() { return UNITS[unit][1]; },
+    // a reload puts the view back as it was: its name (for the next Frame), the camera and the panels
+    aim(w) { if (!on || !w) return; const a = ed(); if (w.view && ['persp', 'front', 'side', 'top'].includes(w.view)) view = w.view;
+      if (a?.cam && w.cam?.length === 3 && w.at?.length === 3) { if (+w.fov) { a.cam.fov = +w.fov; a.cam.updateProjectionMatrix(); }
+        a.cam.position.set(...w.cam); a.orbit.target.set(...w.at); a.orbit.update(); }
+      document.body.classList.toggle('m-no-insp', !!w.noInsp); document.body.classList.toggle('m-no-outl', !!w.noOutl); SceneEd.redraw(); paint(); } };
   return api;
 })();

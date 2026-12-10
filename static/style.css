@@ -18,7 +18,7 @@ button:disabled{opacity:.35;cursor:default}
 ::selection{background:rgba(76,141,255,.4)}
 ::-webkit-scrollbar{width:10px;height:10px}::-webkit-scrollbar-thumb{background:#3a3a3a;border:3px solid transparent;background-clip:padding-box;border-radius:6px}
 ::-webkit-scrollbar-corner{background:transparent}
-#app{position:relative;display:grid;grid-template-columns:var(--lw,232px) minmax(0,1fr) 272px;grid-template-rows:var(--hh) minmax(0,1fr) 260px 34px;gap:1px;height:100vh;height:100dvh;background:#0d0d0d}
+#app{position:relative;display:grid;grid-template-columns:var(--lw,232px) minmax(0,1fr) var(--rw,288px);grid-template-rows:var(--hh) minmax(0,1fr) 260px 34px;gap:1px;height:100vh;height:100dvh;background:#0d0d0d}
 #app>*{background:var(--panel);min-width:0;min-height:0}
 #scrim{display:none}
 .spacer{flex:1}
@@ -99,7 +99,7 @@ aside{overflow-y:auto;overflow-x:hidden}
 .row:has(textarea){height:auto;align-items:flex-start;padding-top:4px}
 .row label{flex:none;width:64px;padding-left:8px;color:var(--dim);font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .row .kf+label{padding-left:0}
-.grid .row:not(.wide) label{width:auto;min-width:16px;max-width:60px;padding-right:8px;flex:0 1 auto}
+.grid .row:not(.wide) label{width:auto;min-width:16px;max-width:none;padding-right:8px;flex:0 1 auto}
 .row label[data-scrub]{cursor:ew-resize}.row label[data-scrub]:hover{color:var(--text)}
 .row input,.row textarea{flex:1;min-width:0;width:100%;background:none;border:0;outline:none;padding:0 8px 0 0;text-align:right;font:12px var(--mono);color:#ddd}
 .row textarea{resize:vertical;text-align:left;font-family:inherit;padding:1px 8px 5px 0;line-height:1.35;min-height:40px}
@@ -114,6 +114,10 @@ button.kf:hover{color:var(--key)}
 .swatch i{width:14px;height:14px;border-radius:2px;box-shadow:inset 0 0 0 1px #ffffff30;flex:none}
 .swatch span{font:12px var(--mono)}
 .selectbtn{justify-content:space-between}
+.selectbtn>span{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+/* Words and names read from the left, in the same type as the labels. */
+.row input[type=text]{text-align:left;font-family:inherit}
+.row input::placeholder,.row textarea::placeholder{color:var(--faint)}
 .selectbtn .ico{color:var(--faint);width:12px;height:12px}
 .row label+.selectbtn,.row label+.swatch{padding-left:0}
 
@@ -341,7 +345,7 @@ canvas#c{display:block;max-width:100%;max-height:100%;box-shadow:0 0 0 1px #2e2e
 
 /* narrower screens */
 @media (max-width:1180px){
-  #app{grid-template-columns:var(--lw,200px) minmax(0,1fr) 248px}
+  #app{grid-template-columns:var(--lw,200px) minmax(0,1fr) var(--rw,248px)}
   :root{--nm:160px}
   .doc,.word,#keyinfo,.field.ro:nth-of-type(2){display:none}
 }
@@ -416,7 +420,9 @@ html[data-resizing=x] body::after{cursor:col-resize}html[data-resizing=y] body::
 #layers,#props,#timeline,#transport{contain:layout paint}
 #stage{contain:strict}
 body.mode-image .colresize{height:calc(100% - var(--hh))}
-@media (max-width:1180px){.colresize{left:var(--lw,200px)}}
+/* the inspector's left edge: dragging it left gives the fields more room */
+.colresize.r{left:auto;right:var(--rw,288px);margin-left:0;margin-right:-4px}
+@media (max-width:1180px){.colresize{left:var(--lw,200px)}.colresize.r{left:auto;right:var(--rw,248px)}}
 @media (max-width:820px){.colresize{display:none}}
 
 /* video */
@@ -550,7 +556,7 @@ body.focus #stage{grid-column:2}
 .row .ib.fix.on{color:var(--accent)}
 .row.fixed input{color:var(--faint)}
 /* A number keeps its digits when buttons crowd its row: the label gives way first. */
-.grid .row input[data-p]{min-width:4.5ch}
+.grid .row input[data-p]{min-width:calc(var(--n,4.5) * 1ch + 9px)}
 .row.fixed .kf{opacity:.35;pointer-events:none}
 @media (hover:none){.row .ib.fix{width:16px;margin-right:3px;opacity:1}}
 
@@ -1046,3 +1052,8 @@ body.mode-model.m-no-insp .sced .insp,body.mode-model.m-no-outl .sced .outl{visi
 @keyframes gcburst{from{transform:translate(0,0) scale(1);opacity:1}to{transform:translate(var(--x),var(--y)) scale(.4);opacity:0}}
 .gcoach.met{animation:gcmet .45s ease-out}
 @keyframes gcmet{40%{transform:scale(1.03)}}
+
+/* Composition: the two sizing choices stay side by side; Rotate moves under them when the column is narrow */
+#board .btnrow:has(#aresize){flex-wrap:wrap}
+#aresize{flex:1 0 auto;flex-wrap:nowrap}
+#board #aswap{flex:1 1 auto;justify-content:center}

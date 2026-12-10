@@ -1,8 +1,12 @@
 // Riptide for the Mac: a real app, with no browser. One native window (AppKit) showing the editor in Apple's own
 // WebKit view; Riptide's server, which does the heavy work (exports, photoreal rendering on Metal), is started when
-// the app opens and stopped when it quits, unless it was already running. Menus, Cmd+Q, full screen, the Dock, file
-// pickers, downloads (exports land in Downloads) and dialogs all behave as in any Mac app. The editor's own row of menus
-// (New, Open, Save, Guides, Help) is in the Mac's menu bar here, not in the window.
+// the app opens (or started again, when the one running is older than Riptide on disk) and keeps running in the
+// background, so the app opens again at once. Menus, Cmd+Q, full screen, the Dock, file pickers, downloads (exports
+// land in Downloads) and dialogs all behave as in any Mac app. The editor's own row of menus (New, Open, Save, Guides,
+// Help) is in the Mac's menu bar here, not in the window, with Settings (Cmd+,) and a Sound menu.
+//
+// Updates: Riptide, Check for Updates gets the new Riptide and rebuilds this app; once it is in, the app opens itself
+// again as the new one. Nothing to type anywhere.
 //
 // install.sh builds it with the compiler from Xcode's command line tools:
 //   swiftc -O -o Riptide.app/Contents/MacOS/Riptide macos/Riptide.swift -framework Cocoa -framework WebKit
@@ -88,6 +92,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
     var waited = 0
     var pending: URL?
     var updatesItem: NSMenuItem?
+    // the launcher is still at work (starting the server, or a newer one in place of an old one): wait for it
+    var launching = false
+    let launchedAt = Date()
 
     func applicationDidFinishLaunching(_ note: Notification) {
         buildMenu()
@@ -118,20 +125,30 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
     func applicationShouldTerminateAfterLastWindowClosed(_ app: NSApplication) -> Bool { true }
 
     func applicationWillTerminate(_ note: Notification) {
-        // the server is stopped only if this app started it
-        server?.terminate()
+        // the launcher, if it is still starting the server (the server itself keeps running in the background)
+        if let p = server, p.isRunning { p.terminate() }
     }
 
     // ----- the server -----
-    func startServer() {
-        if Self.answering() { return }
-        let launcher = (Bundle.main.object(forInfoDictionaryKey: "RiptideLauncher") as? String) ?? "\(NSHomeDirectory())/.local/bin/riptide"
+    // The riptide launcher starts the server when none is running, and starts it again when the one running is older
+    // than Riptide on disk (left running from before an update), so the editor and its server always match.
+    static var launcherPath: String {
+        (Bundle.main.object(forInfoDictionaryKey: "RiptideLauncher") as? String) ?? "\(NSHomeDirectory())/.local/bin/riptide"
+    }
+
+    func startServer(_ arg: String = "--serve", then: (() -> Void)? = nil) {
         let p = Process()
-        p.executableURL = URL(fileURLWithPath: launcher)
-        p.arguments = ["--serve"]
+        p.executableURL = URL(fileURLWithPath: Self.launcherPath)
+        p.arguments = [arg]
         p.standardOutput = FileHandle.nullDevice
         p.standardError = FileHandle.nullDevice
-        do { try p.run(); server = p } catch { NSLog("Riptide: could not start its server: \(error)") }
+        p.terminationHandler = { _ in DispatchQueue.main.async { self.launching = false; then?() } }
+        do {
+            try p.run(); server = p; launching = true
+        } catch {
+            NSLog("Riptide: could not start its server: \(error)")
+            launching = false; then?()
+        }
     }
 
     static func answering() -> Bool {
@@ -147,21 +164,59 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
         return ok
     }
 
-    func poll(_ web: WKWebView) {
+    func poll(_ web: WKWebView, _ target: URL? = nil, tries: Int = 0) {
         DispatchQueue.global().async {
             let up = Self.answering()
             DispatchQueue.main.async {
                 self.waited += 1
-                if up {
-                    web.load(URLRequest(url: self.pending ?? address))
-                    self.pending = nil
-                } else if self.waited > 120 {
-                    web.loadHTMLString(Self.page("Riptide's server did not start. Run <code>riptide --serve</code> in Terminal to see why."), baseURL: nil)
+                if up && !self.launching {
+                    web.load(URLRequest(url: target ?? self.pending ?? address))
+                    if target == nil { self.pending = nil }
+                } else if tries > 150 {
+                    web.loadHTMLString(Self.page("Riptide could not start.<br><br><button onclick=\"window.webkit.messageHandlers"
+                        + ".riptideApp.postMessage({restartServer:true})\">Try again</button>"), baseURL: nil)
                 } else {
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { self.poll(web) }
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { self.poll(web, target, tries: tries + 1) }
                 }
             }
         }
+    }
+
+    // the server is stopped and the one on disk started, then every window loads the editor again
+    func restartServer() {
+        guard !launching else { return }
+        // each window comes back to the page it showed (a window from the waiting page goes to the editor)
+        let pages: [(WKWebView, URL?)] = windows.compactMap { (w: NSWindow) -> (WKWebView, URL?)? in
+            guard let web = w.contentView as? WKWebView else { return nil }
+            let url = web.url.flatMap { $0.host == address.host && $0.port == address.port ? $0 : nil }
+            return (web, url)
+        }
+        for (web, _) in pages { web.loadHTMLString(Self.page("Starting Riptide again…"), baseURL: nil) }
+        startServer("--restart") {
+            for (web, url) in pages { self.poll(web, url) }
+        }
+    }
+
+    // An update is in: when it rebuilt this app, the new app is opened in place of this one, else the editor reloads.
+    func finishUpdate() {
+        if appChanged() { relaunch(); return }
+        for w in windows { (w.contentView as? WKWebView)?.reload() }
+    }
+
+    func appChanged() -> Bool {
+        guard let path = Bundle.main.executablePath,
+              let changed = (try? FileManager.default.attributesOfItem(atPath: path))?[.modificationDate] as? Date else { return false }
+        return changed > launchedAt
+    }
+
+    // opens the app again once this one has quit (the Mac opens no second copy of a running app)
+    func relaunch() {
+        let p = Process()
+        p.executableURL = URL(fileURLWithPath: "/bin/sh")
+        p.arguments = ["-c", "while kill -0 \"$1\" 2>/dev/null; do sleep 0.2; done; /usr/bin/open \"$0\"",
+                       Bundle.main.bundlePath, String(ProcessInfo.processInfo.processIdentifier)]
+        do { try p.run() } catch { NSLog("Riptide: could not open itself again: \(error)"); return }
+        NSApp.terminate(nil)
     }
 
     // ----- windows -----
@@ -173,6 +228,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
         users.add(self, name: "riptideBar")
         users.removeScriptMessageHandler(forName: "riptideMenu")
         users.add(self, name: "riptideMenu")
+        users.removeScriptMessageHandler(forName: "riptideApp")
+        users.add(self, name: "riptideApp")
         if !users.userScripts.contains(where: { $0.source == barScript }) {
             users.addUserScript(WKUserScript(source: barScript, injectionTime: .atDocumentStart, forMainFrameOnly: true))
         }
@@ -210,6 +267,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
     func userContentController(_ controller: WKUserContentController, didReceive message: WKScriptMessage) {
         if message.name == "riptideMenu", let body = message.body as? [String: Any] {
             if let ready = body["update"] as? Bool { updatesItem?.title = ready ? "Update Ready…" : "Check for Updates…" }
+            return
+        }
+        // from the Updates window: start the server again from Riptide on disk, or finish an update
+        if message.name == "riptideApp", let body = message.body as? [String: Any] {
+            if (body["restartServer"] as? Bool) == true { restartServer() }
+            if (body["updated"] as? Bool) == true { finishUpdate() }
             return
         }
         guard message.name == "riptideBar", let web = message.webView as? RiptideWebView,
@@ -367,6 +430,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
             item("About Riptide", #selector(NSApplication.orderFrontStandardAboutPanel(_:)), ""),
             updates,
             .separator(),
+            page("Settings…", "settings", ","),
+            .separator(),
             item("Hide Riptide", #selector(NSApplication.hide(_:)), "h"),
             item("Hide Others", #selector(NSApplication.hideOtherApplications(_:)), "h", [.command, .option]),
             item("Show All", #selector(NSApplication.unhideAllApplications(_:)), ""),
@@ -400,6 +465,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
         menu("View", [
             item("Reload", #selector(reload), "r"),
             item("Enter Full Screen", #selector(NSWindow.toggleFullScreen(_:)), "f", [.command, .control]),
+        ])
+        // sound: people's voices, and cleaning up and measuring what is heard
+        menu("Sound", [
+            page("Voices…", "voices"),
+            page("Say Every Line Again", "sayAll"),
+            .separator(),
+            page("Clean Up Voice…", "cleanVoice"),
+            page("Measure Loudness", "loudness"),
         ])
         // sessions: every project, swapped in this one window (the page does the work; see Sessions in app.js)
         menu("Sessions", [
@@ -464,7 +537,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
     }
 
     static func page(_ text: String) -> String {
-        "<html><body style=\"margin:0;height:100vh;display:grid;place-items:center;background:#121317;color:#9aa0ab;"
+        "<html><body style=\"margin:0;height:100vh;display:grid;place-items:center;text-align:center;background:#121317;color:#9aa0ab;"
             + "font:15px -apple-system,system-ui\"><div>\(text)</div></body></html>"
     }
 

@@ -11,11 +11,14 @@ is closed, so it opens again at once; it writes to a log beside the install.
     riptide --serve          start the server only, opening no window
     riptide riptide://open   the same as riptide, as a link hands it over
     riptide --stop           stop the server started in the background
+    riptide --restart        stop the server running in the background and start it again (an older one too)
     riptide --check-updates  say whether a newer Riptide is out (add --dev or --releases to ask about that one)
     riptide --update         get it, and start Riptide again (--dev follows the dev branch, --releases the releases)
     riptide --uninstall      take Riptide off this machine (your .rip projects stay where you saved them)
 """
 
+import hashlib
+import json
 import os
 import signal
 import socket
@@ -57,6 +60,113 @@ def answering() -> str:
             return "riptide" if b"<title>Riptide" in r.read(4096) else "other"
     except (urllib.error.URLError, OSError):
         return "other"
+
+
+def fingerprint() -> str:
+    """Which Riptide the server-side files on disk are: changes whenever an update or a git pull rewrites them.
+
+    The server takes it when it starts (/api/build), so a server left running from before an update can be told apart
+    from the files now on disk, and started again."""
+
+    h = hashlib.sha1()  # nosec B324 -- telling files apart, not security
+    for p in sorted(APP.glob("*.py")):
+        try:
+            st = p.stat()
+        except OSError:
+            continue
+        h.update(f"{p.name}:{st.st_size}:{int(st.st_mtime)}\n".encode())
+    return h.hexdigest()[:12]
+
+
+def stale() -> bool:
+    """True when the Riptide answering on its port runs older code than the files on disk (or is too old to say)."""
+
+    try:
+        with urllib.request.urlopen(URL + "api/build", timeout=3) as r:  # nosec B310 -- a fixed http://127.0.0.1 address
+            build = json.loads(r.read() or b"{}").get("build")
+    except urllib.error.HTTPError:
+        return True  # a server from before /api/build: older than anything that has it
+    except (urllib.error.URLError, OSError, ValueError):
+        return False  # busy or gone: leave it be
+    return bool(build) and build != fingerprint()
+
+
+def _pid_on_port() -> int | None:
+    """The process listening on Riptide's port, when it is Riptide's server.py (found when it has no server.pid)."""
+
+    try:
+        if os.name == "nt":
+            out = subprocess.run(["netstat", "-ano", "-p", "TCP"], capture_output=True, text=True, timeout=10).stdout  # nosec B603 B607
+            for line in out.splitlines():
+                parts = line.split()
+                if len(parts) >= 5 and parts[1].endswith(f":{PORT}") and parts[3].upper() == "LISTENING":
+                    return int(parts[4])
+            return None
+        out = subprocess.run(["lsof", "-nP", f"-iTCP:{PORT}", "-sTCP:LISTEN", "-t"], capture_output=True, text=True,  # nosec B603 B607
+                             timeout=10).stdout.split()
+        for pid in out:
+            if _is_server(int(pid)):
+                return int(pid)
+    except (OSError, ValueError, subprocess.SubprocessError):
+        pass
+    return None
+
+
+def _is_server(pid: int) -> bool:
+    """Whether the process with this id is a Riptide server.py (a kept id may since belong to something else)."""
+
+    if os.name == "nt":
+        return False  # the port tells, there
+    try:
+        cmd = subprocess.run(["ps", "-o", "command=", "-p", str(pid)], capture_output=True, text=True, timeout=5).stdout  # nosec B603 B607
+    except (OSError, subprocess.SubprocessError):
+        return False
+    return "server.py" in cmd
+
+
+def restart() -> int:
+    """Stop the server running in the background, whichever Riptide it is, and start the one on disk."""
+
+    if answering() == "riptide":
+        pid = _pid_on_port()
+        if not pid:
+            try:
+                kept = int((state_dir() / "server.pid").read_text().strip())
+                pid = kept if _is_server(kept) else None
+            except (OSError, ValueError):
+                pid = None
+        if pid:
+            try:
+                os.kill(pid, signal.SIGTERM)
+            except OSError:
+                pass
+        for _ in range(100):  # up to 10 s for it to let go of the port
+            if not answering():
+                break
+            time.sleep(0.1)
+        if answering():
+            return fail("Riptide's old server did not stop. Restart the computer, then open Riptide again.")
+    return serve(fresh=True)
+
+
+def serve(fresh: bool = False) -> int:
+    """Start the server when nothing answers on its port (a server running older code is started again). 0 once it answers."""
+
+    found = answering()
+    if found == "other":
+        return fail(f"Something else is using port {PORT}, so Riptide cannot start there. Close it and try again.")
+    if found == "riptide" and not fresh and stale():
+        return restart()
+    if not found:
+        proc = start()
+        deadline = time.monotonic() + WAIT_SECONDS
+        while answering() != "riptide":
+            if proc.poll() is not None:
+                return fail(f"Riptide's server stopped as it started. See {state_dir() / 'server.log'}.")
+            if time.monotonic() > deadline:
+                return fail(f"Riptide's server did not start in {WAIT_SECONDS} seconds. See {state_dir() / 'server.log'}.")
+            time.sleep(0.2)
+    return 0
 
 
 def start() -> subprocess.Popen:
@@ -198,6 +308,11 @@ def main(argv: list[str]) -> int:
         return stop()
     if args[:1] == ["--uninstall"]:
         return uninstall()
+    if args[:1] == ["--restart"]:
+        code = restart()
+        if code == 0:
+            print(f"Riptide is running at {URL}")
+        return code
     if args[:1] in (["--check-updates"], ["--update"]):
         import updater  # beside this file; it imports this one
 
@@ -230,18 +345,10 @@ def main(argv: list[str]) -> int:
             print(__doc__)
             return 2
 
-    found = answering()
-    if found == "other":
-        return fail(f"Something else is using port {PORT}, so Riptide cannot start there. Close it and try again.")
-    if not found:
-        proc = start()
-        deadline = time.monotonic() + WAIT_SECONDS
-        while answering() != "riptide":
-            if proc.poll() is not None:
-                return fail(f"Riptide's server stopped as it started. See {state_dir() / 'server.log'}.")
-            if time.monotonic() > deadline:
-                return fail(f"Riptide's server did not start in {WAIT_SECONDS} seconds. See {state_dir() / 'server.log'}.")
-            time.sleep(0.2)
+    # a server left running from before an update is started again, so the editor and its server match
+    code = serve()
+    if code:
+        return code
     if serve_only:
         print(f"Riptide is running at {URL}")
         return 0

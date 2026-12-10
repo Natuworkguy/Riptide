@@ -53,6 +53,70 @@ const GUIDEBOOK = (() => {
   const sketchOne = () => { toModel(); if (mparts('sketch').length) return; const L = MD().parts(); const P = { type: 'sketch', name: 'Sketch', shape: 'rect', w: .3, d: .2, depth: 0, at: [0, 0, 0] };
     if (Sketch?.state?.tool) Sketch.setTool(Sketch.state.tool);   // drawn for you: the tool is put away
     L.push(P); World.ensureIds(L); SceneEd.select(P.id); SceneEd.record(); };
+  // goals drawn in the view (see-through shapes to build to) and the live check under a step: what you made, against
+  // what is wanted, in the units shown
+  const um = () => MD()?.unitM || .01, un = () => MD()?.unitName || 'cm';
+  const n1 = m => String(+(m / um()).toFixed(1));
+  const close = (want, got) => Math.abs(want - got) <= Math.max(.012, Math.abs(want) * .08);
+  const KIND = { box: 'cube', sphere: 'sphere', cylinder: 'cylinder', cone: 'cone', torus: 'ring', capsule: 'capsule' };
+  // a part fills a goal when it is the same kind of shape, about as big, in about the same place
+  const fills = (gh, P) => { const b = mbox(P); return !!b && gh.size.every((v, n) => close(v, b.size[n]))
+    && near(b.mid[0], gh.at[0], .02) && near(b.lift, gh.at[1], .02) && near(b.mid[2], gh.at[2], .02); };
+  const filled = (gh, used = new Set()) => mparts(gh.kind).find(P => !used.has(P.id) && fills(gh, P));
+  // the part nearest a goal: the one to measure it against
+  const nearest = (gh, skip = new Set()) => { let best = null, bd = Infinity;
+    for (const P of mparts(gh.kind)) { if (skip.has(P.id)) continue; const b = mbox(P); if (!b) continue; const d = Math.hypot(b.mid[0] - gh.at[0], b.lift - gh.at[1], b.mid[2] - gh.at[2]); if (d < bd) { bd = d; best = P; } }
+    return best; };
+  const rowsFor = (gh, P = nearest(gh)) => { const b = mbox(P);
+    if (!b) return [[`A ${KIND[gh.kind] || gh.kind}`, false, 'none yet', null]];
+    const sz = gh.size.every((v, n) => close(v, b.size[n])), at = near(b.mid[0], gh.at[0], .02) && near(b.lift, gh.at[1], .02) && near(b.mid[2], gh.at[2], .02);
+    return [['Size', sz, `${b.size.map(n1).join(' × ')} ${un()}`, `${gh.size.map(n1).join(' × ')}`],
+      ['Place', at, `${n1(b.mid[0])}, ${n1(b.lift)}, ${n1(b.mid[2])}`, `${n1(gh.at[0])}, ${n1(gh.at[1])}, ${n1(gh.at[2])}`]]; };
+  // goals in order: those built are ticked off, the first one left is the one to build now
+  const goalsNow = (goals, used = new Set()) => { let now = false;
+    return goals.map(gh => { const P = filled(gh, used); if (P) { used.add(P.id); return { ...gh, state: 'done', by: P.id }; }
+      const st = now ? 'later' : 'now'; now = true; return { ...gh, state: st }; }); };
+  // measured against the nearest part that is not already filling another goal
+  const rowsAmong = (goals, n) => { const st = goalsNow(goals), mine = st[n].by;
+    return rowsFor(goals[n], mine ? mparts(goals[n].kind).find(P => P.id === mine) : nearest(goals[n], new Set(st.map(x => x.by).filter(Boolean)))); };
+  // Build what you see: one step for each goal, shown in place among the rest
+  const challenge = goals => goals.map((gh, n) => [gh.say, q('.sced .vp'),
+    () => goalsNow(goals).slice(0, n + 1).every(x => x.state === 'done'),
+    () => { toModel(); MD().add(gh.kind, { size: gh.size, at: gh.at, name: gh.label }); },
+    { ghost: () => goalsNow(goals).map(({ by, ...x }) => x), check: () => rowsAmong(goals, n), hint: gh.hint,
+      enter: n ? null : () => { toModel(); MD().setUnit('cm'); MD().look('persp', goals); } }]);
+  const TABLE = [
+    { kind: 'box', size: [1.2, .04, .7], at: [0, .71, 0], label: 'Top', say: 'A table. Make the top: a <b>Cube</b> 120 × 4 × 70 cm, lifted <b>71</b> cm, in the middle.', hint: 'Turn off Keep proportions, type W 120, H 4, D 70, then Lift 71. X and Z are 0.' },
+    { kind: 'cylinder', size: [.05, .71, .05], at: [.55, 0, .3], label: 'Leg', say: 'A leg under one corner: a <b>Cylinder</b> 5 × 71 × 5 cm at X <b>55</b>, Z <b>30</b>.', hint: 'Type W 5, H 71, D 5, then Place X 55 and Z 30. Lift stays 0.' },
+    { kind: 'cylinder', size: [.05, .71, .05], at: [-.55, 0, .3], label: 'Leg', say: 'The next leg: pick the first one and press <kbd>M</kbd>. The mirror lands at X <b>-55</b>.', hint: 'M mirrors left to right, across the red line.' },
+    { kind: 'cylinder', size: [.05, .71, .05], at: [.55, 0, -.3], label: 'Leg', say: 'Pick a leg and press <kbd>⇧</kbd><kbd>M</kbd> to mirror it front to back.', hint: '⇧M mirrors across the blue line, front to back.' },
+    { kind: 'cylinder', size: [.05, .71, .05], at: [-.55, 0, -.3], label: 'Leg', say: 'The last leg: mirror one more. Then press <kbd>0</kbd> and look all round it.', hint: 'Pick the leg at the back right and press M.' }];
+  const SNOWMAN = [
+    { kind: 'sphere', size: [.6, .6, .6], at: [0, 0, 0], label: 'Base', say: 'A snowman. The base: a <b>Sphere</b> 60 cm across, on the floor in the middle.', hint: 'With Keep proportions on, type 60 in any size box.' },
+    { kind: 'sphere', size: [.44, .44, .44], at: [0, .5, 0], label: 'Middle', say: 'The middle: a <b>Sphere</b> 44 cm across, lifted <b>50</b> cm so it sinks into the base a little.', hint: 'Size 44, then Lift 50.' },
+    { kind: 'sphere', size: [.3, .3, .3], at: [0, .88, 0], label: 'Head', say: 'The head: a <b>Sphere</b> 30 cm across, lifted <b>88</b> cm.', hint: 'Size 30, then Lift 88. Or pick the middle, ⇧D, Y, 38, Return, then size it.' },
+    { kind: 'cylinder', size: [.36, .02, .36], at: [0, 1.14, 0], label: 'Brim', say: 'A hat brim: a <b>Cylinder</b> 36 × 2 × 36 cm, lifted <b>114</b> cm.', hint: 'Keep proportions off, W 36, H 2, D 36, then Lift 114.' },
+    { kind: 'cylinder', size: [.24, .22, .24], at: [0, 1.16, 0], label: 'Hat', say: 'The top of the hat: a <b>Cylinder</b> 24 × 22 × 24 cm, lifted <b>116</b> cm.', hint: 'W 24, H 22, D 24, then Lift 116.' }];
+  const ROCKET = [
+    { kind: 'cylinder', size: [.3, 1.2, .3], at: [0, .2, 0], label: 'Body', say: 'A rocket. The body: a <b>Cylinder</b> 30 × 120 × 30 cm, lifted <b>20</b> cm.', hint: 'Keep proportions off, W 30, H 120, D 30, then Lift 20.' },
+    { kind: 'cone', size: [.3, .4, .3], at: [0, 1.4, 0], label: 'Nose', say: 'The nose: a <b>Cone</b> 30 × 40 × 30 cm on top, lifted <b>140</b> cm.', hint: 'W 30, H 40, D 30, then Lift 140.' },
+    { kind: 'box', size: [.7, .35, .04], at: [0, 0, 0], label: 'Fins', say: 'Fins across: a <b>Cube</b> 70 × 35 × 4 cm on the floor in the middle.', hint: 'W 70, H 35, D 4. Lift 0, X 0, Z 0.' },
+    { kind: 'box', size: [.04, .35, .7], at: [0, 0, 0], label: 'Fins', say: 'Fins front to back: pick the fins, press <kbd>R</kbd> <kbd>Y</kbd> <kbd>9</kbd> <kbd>0</kbd> and Return after a copy (<kbd>⇧</kbd><kbd>D</kbd>, then Return).', hint: '⇧D makes a copy right on top: press Return to leave it there, then R, Y, 90, Return turns it.' },
+    { kind: 'cylinder', size: [.18, .2, .18], at: [0, 0, 0], label: 'Engine', say: 'The engine under it: a <b>Cylinder</b> 18 × 20 × 18 cm on the floor. Then join it all with <kbd>J</kbd>.', hint: 'W 18, H 20, D 18, Lift 0.' }];
+  // the mug's parts, drawn where they go
+  const MUG = { body: { kind: 'cylinder', size: [.08, .1, .08], at: [0, 0, 0], label: 'Body' }, handle: { kind: 'torus', size: [.05, .06, .012], at: [.04, .02, 0], label: 'Handle' },
+    inside: { kind: 'cylinder', size: [.07, .1, .07], at: [0, .01, 0], label: 'Inside' } };
+  const mug = (...now) => () => [MUG.body, MUG.handle, MUG.inside].map(g => ({ ...g, state: now.includes(g) ? 'now' : 'later' })).filter(g => g.state === 'now');
+  const DIE = { cube: { kind: 'box', size: [.2, .2, .2], at: [0, 0, 0], label: 'Cube' }, ball: { kind: 'sphere', size: [.27, .27, .27], at: [0, -.035, 0], label: 'Ball' } };
+  // the shape picked, or the last of a kind: what a step measures
+  const lastOf = kind => () => (MD()?.selected?.type === kind ? MD().selected : mparts(kind).at(-1));
+  const placed = (kind, size, dx = 0) => () => { const b = mbox(lastOf(kind)()); return b ? [{ kind, size: size || b.size, at: [b.mid[0] + dx, b.lift, b.mid[2]], state: 'now' }] : []; };
+  // the keyboard guide: where the block started, so each step can say how far it has gone
+  const kb = { n: 0, id: null, x: 0, lift: 0 };
+  const kbP = () => mparts('box').find(P => P.id === kb.id) || (MD()?.selected?.type === 'box' ? MD().selected : mparts('box').at(-1));
+  const kbAt = dx => { const b = mbox(kbP()); return b ? { kind: 'box', size: b.size, at: [kb.x + dx, b.lift, b.mid[2]] } : null; };
+  const boxAt = x => mparts('box').some(P => { const b = mbox(P); return !!b && near(b.mid[0], x, .004); });
+  const turnZ = P => { const z = ((+(P?.turn?.[2]) || 0) % 360 + 360) % 360; return z; };
   const animTab = () => { one(); tab = 'anim'; renderProps(); };
   const designTab = () => { one(); tab = 'props'; renderProps(); };
 
@@ -935,17 +999,21 @@ const GUIDEBOOK = (() => {
     G('model-first', 'model', 'Your first model: a mug', 'Shapes on a grid, typed to size, joined and cut into one solid you can 3D print.', 4, 1, 'model modelling modeling 3d print mug first beginner cad shapes grid solid',
       [['Open <b>Mode</b> at the top and pick <b>Model</b>. You get a grid to build on: each small square is 10 cm.', '#mode', inModel, toModel],
        ['Sizes are typed in the units down here. Pick <b>cm</b> for this mug.', q('.sced .mstrip [data-mo="unit"]'), () => MD()?.unit === 'cm', () => MD().setUnit('cm')],
-       ['Click <b>Cylinder</b>. It lands on the grid, standing on the floor. This is the body of the mug.', mb('add:cylinder'), () => mparts('cylinder').length > 0 || mparts('mesh').length > 0, make('cylinder', null, null, 'Body')],
+       ['Click <b>Cylinder</b>. It lands on the grid, standing on the floor. This is the body of the mug, and the green shape shows its size.', mb('add:cylinder'), () => mparts('cylinder').length > 0 || mparts('mesh').length > 0, make('cylinder', null, null, 'Body'),
+         { ghost: mug(MUG.body) }],
        ['On the right, turn off <b>Keep proportions</b>, then type its size: W <b>8</b>, H <b>10</b>, D <b>8</b>. Press Return after each.', q('.sced .msize'),
          () => mparts('cylinder').some(P => sized(P, .08, .1, .08)) || mparts('mesh').length > 0,
-         doTo(() => mparts('cylinder')[0], P => { MD().dims(P, [.08, .1, .08]); MD().place(P, [0, 0, 0]); })],
+         doTo(() => mparts('cylinder')[0], P => { MD().dims(P, [.08, .1, .08]); MD().place(P, [0, 0, 0]); }),
+         { ghost: mug(MUG.body), check: () => rowsFor(MUG.body, mparts('cylinder')[0]), hint: 'Click the tick box to turn Keep proportions off, so each size can be its own. Type a number, then Return.' }],
        ['Now the handle. Click <b>Ring</b> and type W <b>5</b>, H <b>6</b>, D <b>1.2</b>, then Place X <b>4</b> and Lift <b>2</b>. Half of it sticks out of the side.', mb('add:torus'),
          () => mparts('torus').some(P => { const b = mbox(P); return !!b && near(b.mid[0], .04, .01) && b.size[1] < .09; }) || (mparts('mesh').length > 0 && !mparts('torus', true).length),
-         make('torus', [.05, .06, .012], [.04, .02, 0], 'Handle')],
+         make('torus', [.05, .06, .012], [.04, .02, 0], 'Handle'),
+         { ghost: mug(MUG.handle), check: () => rowsFor(MUG.handle, mparts('torus').at(-1)), hint: 'Ring is in the bar up top. Keep proportions off, then W 5, H 6, D 1.2, then X 4 and Lift 2.' }],
        ['Make them one: pick the body, click <b>Join</b>, then click the handle.', mb('join'), () => mparts('mesh').length > 0 && !mparts('torus', true).length,
          () => { const A = mparts('cylinder')[0], B = mparts('torus')[0]; if (A && B) MD().combine('join', A, B); }],
        ['The inside: click <b>Cylinder</b> again and make it W <b>7</b>, H <b>10</b>, D <b>7</b>, X <b>0</b>, Z <b>0</b> and Lift <b>1</b>. It pokes out of the top, so the cut goes all the way through.', mb('add:cylinder'),
-         () => mparts('cylinder').some(P => sized(P, .07, .1, .07, .006)) || mparts('cylinder', true).some(P => P.hidden), make('cylinder', [.07, .1, .07], [0, .01, 0], 'Inside')],
+         () => mparts('cylinder').some(P => sized(P, .07, .1, .07, .006)) || mparts('cylinder', true).some(P => P.hidden), make('cylinder', [.07, .1, .07], [0, .01, 0], 'Inside'),
+         { ghost: mug(MUG.inside), check: () => rowsFor(MUG.inside, mparts('cylinder').at(-1)) }],
        ['Pick the mug, click <b>Cut</b>, then click the inside. It is cut away, and the mug is hollow.', mb('cut'), () => mparts('cylinder', true).some(P => P.hidden) && mparts('mesh').length > 0,
          () => { const A = mparts('mesh')[0], B = mparts('cylinder')[0]; if (A && B) MD().combine('cut', A, B); }],
        ['Look at it from every side: ' + k('1') + ' is the front, ' + k('7') + ' the top and ' + k('0') + ' all round again. Drag to turn it, scroll to zoom.', q('.sced .mviews')],
@@ -955,32 +1023,77 @@ const GUIDEBOOK = (() => {
        ['<b>Snap</b> makes moves land on steps, like 1 cm, and turns land on 15°. Pick <b>Off</b> to move freely.', q('.sced .mstrip [data-mo="snap"]')],
        ['Click <b>Cube</b>.', mb('add:box'), () => mparts('box').length > 0, make('box')],
        ['Turn off <b>Keep proportions</b> and type W <b>20</b>, H <b>5</b>, D <b>10</b> cm: a slab.', q('.sced .msize'), () => mparts('box').some(P => sized(P, .2, .05, .1)),
-         doTo(() => mparts('box').at(-1), P => MD().dims(P, [.2, .05, .1]))],
+         doTo(() => mparts('box').at(-1), P => MD().dims(P, [.2, .05, .1])),
+         { ghost: placed('box', [.2, .05, .1]), check: () => { const b = mbox(mparts('box').at(-1)); return b ? [['Size', [.2, .05, .1].every((v, n) => near(b.size[n], v)), `${b.size.map(n1).join(' × ')} ${un()}`, '20 × 5 × 10']] : []; } }],
        ['With <b>Keep proportions</b> on, typing one size changes all three together. The tag over the shape shows its size as it changes.', q('.sced .msize .check')],
        ['<b>Lift</b> is how far its bottom is off the floor. <b>Drop to floor</b> puts it back down and <b>To the middle</b> centres it on the grid.', q('.sced .msize [data-m="floor"]')],
        ['Drag the arrows on the shape. With snap on, it moves in steps and the numbers on the right follow it.', q('.sced .vp')]]),
     G('model-views', 'model', 'Front, side and top views', 'Look straight on to line things up, then all round again.', 1, 1, 'model views front side top orthographic camera orbit numpad frame look',
-      [['Click <b>Front</b>. You look straight at it, so edges line up exactly.', q('.sced .mviews [data-mv="front"]'), () => MD()?.view === 'front', () => { toModel(); MD().look('front'); }],
-       ['<b>Top</b> looks straight down, like a plan. The keys are ' + k('1') + ' front, ' + k('3') + ' side and ' + k('7') + ' top.', q('.sced .mviews [data-mv="top"]'), () => MD()?.view === 'top', () => MD().look('top')],
-       ['<b>3D</b>, or ' + k('0') + ', goes back all round. Drag to turn the view, right-drag to slide it, scroll to zoom, and ' + k('F') + ' frames what is picked.', q('.sced .mviews [data-mv="persp"]'), () => MD()?.view === 'persp', () => MD().look('persp')]]),
+      [['Click <b>Front</b>. You look straight at it, so edges line up exactly.', q('.sced .mviews [data-mv="front"]'), () => MD()?.view === 'front', () => { toModel(); MD().look('front'); }, { keys: ['1'] }],
+       ['<b>Top</b> looks straight down, like a plan. The keys are ' + k('1') + ' front, ' + k('3') + ' side and ' + k('7') + ' top.', q('.sced .mviews [data-mv="top"]'), () => MD()?.view === 'top', () => MD().look('top'), { keys: ['7'] }],
+       ['<b>3D</b>, or ' + k('0') + ', goes back all round. Drag to turn the view, right-drag to slide it, scroll to zoom, and ' + k('F') + ' frames what is picked.', q('.sced .mviews [data-mv="persp"]'), () => MD()?.view === 'persp', () => MD().look('persp'), { keys: ['0'] }]]),
+    G('model-keys', 'model', 'Model with the keyboard', 'Add, move, copy, turn and look, all from the keys, to the exact centimetre.', 3, 1, 'model keys keyboard shortcuts hotkeys grab move rotate scale typed exact g r s shift d duplicate repeat array nudge cheat sheet',
+      [['Click in the view, then press ' + k('⇧', 'A') + ' and pick <b>Cube</b>. Sizes in this guide are in cm.', q('.sced .vp'), () => mparts('box').length > kb.n, make('box', [.2, .2, .2], null, 'Block'),
+         { keys: ['Shift+A'], enter: () => { toModel(); MD().setUnit('cm'); kb.n = mparts('box').length; }, hint: 'The keys go to the view once you have clicked in it. ⇧A opens the list of shapes, and Cube is at the top.' }],
+       ['Press ' + k('C') + '. The cube jumps to the middle of the grid, where the red and blue lines cross.', q('.sced .vp'),
+         () => { const b = mbox(kbP()); return !!b && near(b.mid[0], 0, .005) && near(b.mid[2], 0, .005); }, doTo(kbP, P => MD().place(P, [0, null, 0])),
+         { keys: ['C'], enter: () => { kb.id = (MD()?.selected?.type === 'box' ? MD().selected : mparts('box').at(-1))?.id ?? null; }, hint: 'C works on the picked shape. Click the cube to pick it first.',
+           check: () => { const b = mbox(kbP()); return b ? [['In the middle', near(b.mid[0], 0, .005) && near(b.mid[2], 0, .005), `X ${n1(b.mid[0])}, Z ${n1(b.mid[2])}`, 'X 0, Z 0']] : []; } }],
+       ['Move it exactly: press ' + k('G') + ' ' + k('X') + ' ' + k('3') + k('0') + ' and Return. It slides 30 cm along the red line, into the green shape.', q('.sced .vp'),
+         () => { const b = mbox(kbP()); return !!b && near(b.mid[0], kb.x + .3, .003); }, doTo(kbP, P => MD().place(P, [kb.x + .3, null, null])),
+         { keys: ['G', 'X', '3', '0', 'Enter'], enter: () => { const b = mbox(kbP()); kb.x = b ? b.mid[0] : 0; }, ghost: () => [kbAt(.3)].filter(Boolean),
+           hint: 'G moves, X picks the red line, then type the distance. The tag in the corner shows what you typed. Esc cancels.',
+           check: () => { const b = mbox(kbP()); return b ? [['Across', near(b.mid[0], kb.x + .3, .003), `${n1(b.mid[0] - kb.x)} cm`, '30 cm']] : []; } }],
+       ['Copy it and move the copy: ' + k('⇧', 'D') + ' ' + k('X') + ' ' + k('3') + k('0') + ' and Return.', q('.sced .vp'), () => boxAt(kb.x + .6),
+         () => { toModel(); const b = mbox(kbP()); MD().add('box', { size: b?.size || [.2, .2, .2], at: [kb.x + .6, b?.lift ?? 0, b?.mid[2] ?? 0], name: 'Block' }); },
+         { keys: ['Shift+D', 'X', '3', '0', 'Enter'], ghost: () => [kbAt(.6)].filter(Boolean), hint: '⇧D copies the picked shape right on top of itself and starts a move, so the copy follows the keys.',
+           check: () => [['A copy 30 cm on', boxAt(kb.x + .6), null, null]] }],
+       ['Make a row: ' + k('⇧', 'R') + ' does the last thing again. Press it twice.', q('.sced .vp'), () => boxAt(kb.x + .9) && boxAt(kb.x + 1.2),
+         () => { toModel(); const b = mbox(kbP()); for (const dx of [.9, 1.2]) if (!boxAt(kb.x + dx)) MD().add('box', { size: b?.size || [.2, .2, .2], at: [kb.x + dx, b?.lift ?? 0, b?.mid[2] ?? 0], name: 'Block' }); },
+         { keys: ['Shift+R', 'Shift+R'], ghost: () => [kbAt(.9), kbAt(1.2)].filter(Boolean).map((x, n) => ({ ...x, state: boxAt(x.at[0]) ? 'done' : n && !boxAt(kb.x + .9) ? 'later' : 'now' })),
+           hint: 'If nothing happens, the last copy was made for you: do one ⇧D X 30 Return yourself first.',
+           check: () => [['Third block', boxAt(kb.x + .9), null, null], ['Fourth block', boxAt(kb.x + 1.2), null, null]] }],
+       ['Turn the picked one: ' + k('R') + ' ' + k('Z') + ' ' + k('4') + k('5') + ' and Return. It tips 45° round the blue line.', q('.sced .vp'),
+         () => mparts('box').some(P => near(turnZ(P), 45, .5)), doTo(() => MD().selected || kbP(), P => { const t = (P.turn || [0, 0, 0]).map(Number); t[2] = 45; P.turn = t; }),
+         { keys: ['R', 'Z', '4', '5', 'Enter'], hint: 'R turns, Z picks the blue line, then the degrees. A minus sign turns the other way.',
+           check: () => { const P = MD()?.selected; return P ? [['Turn round Z', near(turnZ(P), 45, .5), `${Math.round(turnZ(P))}°`, '45°']] : []; } }],
+       ['Lift it with ' + k(mod === '⌘' ? '⌥' : 'Alt', '↑') + '. The arrows alone slide it one snap step, and with ' + k('⇧') + ' ten.', q('.sced .vp'),
+         () => { const b = mbox(MD()?.selected); return !!b && b.lift > kb.lift + .002; }, doTo(() => MD().selected, P => { const b = mbox(P); MD().place(P, [null, (b?.lift || 0) + .05, null]); }),
+         { keys: ['Alt+ArrowUp'], enter: () => { kb.lift = mbox(MD()?.selected)?.lift ?? 0; }, hint: 'Hold Option (Alt on Windows) and tap the up arrow. The step is the Snap size at the top.' }],
+       ['Press ' + k('D') + ' to drop it back down to the floor.', q('.sced .vp'),
+         () => { const b = mbox(MD()?.selected); return !!b && near(b.lift, 0, .002); }, doTo(() => MD().selected, P => MD().place(P, [null, 0, null])), { keys: ['D'] }],
+       ['Look with the keys: ' + k('1') + ' from the front, ' + k('7') + ' from the top, ' + k('0') + ' all round again.', q('.sced .mviews'), null, () => MD().look('persp'), { keys: ['1', '7', '0'] }],
+       ['Every key is on one sheet. Press ' + k('?') + ' to open it, and Esc to close it.', q('.sced .vp'), () => !!MD()?.sheet, () => MD().keySheet(true), { keys: ['?'] }]]),
+    G('play-table', 'model', 'Build what you see: a table', 'See-through shapes show what to make. Fill each one, one at a time.', 3, 1, 'model challenge game play build table goal ghost practice exercise',
+      challenge(TABLE)),
+    G('play-snowman', 'model', 'Build what you see: a snowman', 'Spheres stacked and a hat on top, sized and lifted exactly.', 3, 1, 'model challenge game play build snowman spheres goal ghost practice exercise',
+      challenge(SNOWMAN)),
+    G('play-rocket', 'model', 'Build what you see: a rocket', 'Cylinders, a cone and fins, with a typed turn.', 4, 2, 'model challenge game play build rocket cone fins goal ghost practice exercise',
+      challenge(ROCKET)),
     G('model-mirror', 'model', 'Make half, mirror the rest', 'Build one side and get the other free, matched exactly.', 2, 2, 'model mirror symmetry symmetric symmetrical copy duplicate half',
       [['Add a <b>Sphere</b> and type Place X <b>15</b> cm: it sits to the right of the red line.', mb('add:sphere'), () => mparts('sphere').some(P => near(mbox(P)?.mid[0] ?? 0, .15, .02)),
-         make('sphere', null, [.15, null, 0])],
+         make('sphere', null, [.15, null, 0]),
+         { ghost: () => { const b = mbox(mparts('sphere').at(-1)); return b ? [{ kind: 'sphere', size: b.size, at: [.15, b.lift, 0], state: 'now' }] : []; },
+           check: () => { const b = mbox(mparts('sphere').at(-1)); return b ? [['Place X', near(b.mid[0], .15, .02), `${n1(b.mid[0])} ${un()}`, n1(.15)]] : []; } }],
        ['With it picked, click <b>Mirror</b>, then <b>Left to right</b>. A copy lands the same distance on the other side.', mb('mirror'),
          () => { const s = mparts('sphere').map(P => mbox(P)?.mid[0] ?? 0); return s.some(x => x < -.1) && s.some(x => x > .1); },
-         () => { const P = mparts('sphere').find(P => (mbox(P)?.mid[0] ?? 0) > .1); if (P) { SceneEd.select(P.id); MD().mirror(0); } }],
+         () => { const P = mparts('sphere').find(P => (mbox(P)?.mid[0] ?? 0) > .1); if (P) { SceneEd.select(P.id); MD().mirror(0); } },
+         { keys: ['M'], ghost: () => { const P = mparts('sphere').find(P => (mbox(P)?.mid[0] ?? 0) > .1), b = mbox(P); return b ? [{ kind: 'sphere', size: b.size, at: [-b.mid[0], b.lift, b.mid[2]], state: 'now' }] : []; } }],
        ['<b>Duplicate</b> (' + k('mod', 'D') + ') puts a copy beside it, and <b>Front to back</b> mirrors across the blue line instead.', mb('dup')]]),
     G('model-combine', 'model', 'Join, cut and overlap', 'New shapes from simple ones: a die from a cube and a ball.', 2, 2, 'model boolean booleans union difference intersection join cut subtract overlap combine csg hole',
       [['Add a <b>Cube</b> 20 cm on each side, then a <b>Sphere</b> 27 cm across, and put the sphere on the cube: the same X and Z, and Lift <b>-3.5</b>.', mb('add:sphere'),
          () => mparts('box').some(a => mparts('sphere').some(b => both(a, b))),
-         () => { make('box', [.2, .2, .2], [0, 0, 0], 'Die')(); make('sphere', [.27, .27, .27], [0, -.035, 0], 'Ball')(); }],
+         () => { make('box', [.2, .2, .2], [0, 0, 0], 'Die')(); make('sphere', [.27, .27, .27], [0, -.035, 0], 'Ball')(); },
+         { ghost: () => [DIE.cube, DIE.ball].map(g => ({ ...g, state: filled(g) ? 'done' : 'now' })), check: () => [...rowsFor(DIE.cube).slice(0, 1).map(r => ['Cube ' + r[0].toLowerCase(), ...r.slice(1)]), ...rowsFor(DIE.ball).map(r => ['Ball ' + r[0].toLowerCase(), ...r.slice(1)])],
+           hint: 'Turn Keep proportions on and type 20 for the cube, 27 for the ball. Then the ball\'s Lift is -3.5: its bottom sits under the floor.' }],
        ['Pick the cube, click <b>Overlap</b>, then click the sphere. Only what is inside both is kept: a die with round corners.', mb('overlap'),
          () => mparts('mesh').length > 0 && mparts('sphere', true).some(P => P.hidden),
-         () => { const A = mparts('box').find(a => mparts('sphere').some(b => both(a, b))), B = A && mparts('sphere').find(b => both(A, b)); if (A && B) MD().combine('overlap', A, B); }],
+         () => { const A = mparts('box').find(a => mparts('sphere').some(b => both(a, b))), B = A && mparts('sphere').find(b => both(A, b)); if (A && B) MD().combine('overlap', A, B); },
+         { keys: ['O'], hint: 'O does Overlap too: pick the cube, press O, then click the ball.' }],
        ['<b>Join</b> makes two shapes one, and <b>Cut</b> takes one out of the other, like drilling a hole. What is cut away is hidden, not gone: click its eye in the list on the left to bring it back.', mb('cut')]]),
     G('model-shape', 'model', 'Pull faces and points', 'Pick a face and pull it out, inset it, or bevel its edges.', 3, 2, 'model edit mesh faces face points vertices extrude inset bevel loop cut polygon poly',
       [['Add a <b>Cube</b> and keep it picked.', mb('add:box'), () => !!MD()?.selected && !['group', 'light'].includes(MD().selected.type), make('box')],
-       ['Click <b>Points and faces</b>, or press ' + k('Tab') + '.', mb('edit'), () => !!Mesh.state.editing && !Mesh.state.sculpt, () => { if (!Mesh.state.editing) MD().edit(); }],
+       ['Click <b>Points and faces</b>, or press ' + k('Tab') + '.', mb('edit'), () => !!Mesh.state.editing && !Mesh.state.sculpt, () => { if (!Mesh.state.editing) MD().edit(); }, { keys: ['Tab'] }],
        ['Click the top face to pick it, press ' + k('E') + ' to pull it out, then drag its arrow up.', q('.sced .vp')],
        [k('I') + ' insets a face, ' + k('mod', 'B') + ' bevels it and ' + k('mod', 'R') + ' cuts a loop round the shape. ' + k('1') + ' picks points, ' + k('3') + ' faces.', q('.sced .insp')],
        ['Press ' + k('Tab') + ', or click <b>Points and faces</b> again, when you are done.', mb('edit'), () => !Mesh.state.editing, () => { if (Mesh.state.editing) MD().edit(); }]]),
@@ -1024,7 +1137,8 @@ const GUIDEBOOK = (() => {
     { id: 'design', t: 'Design a thumbnail or poster', d: 'A still that reads at a glance.', g: ['image-mode', 'canvas', 'align', 'gradient', 'colour-vars', 'thumbnail', 'export-image'] },
     { id: 'ui', t: 'Design a card or a screen', d: 'Frames, auto layout, components and the pen, out as SVG.', g: ['canvas', 'frames', 'auto-layout', 'components', 'pen', 'edit-points', 'colour-vars', 'svg-export'] },
     { id: 'world', t: 'Build a 3D world', d: 'A place, props, light and weather, filmed.', g: ['world', 'scene-editor', 'sketch', 'mesh', 'weather', 'lens', 'shots'] },
-    { id: 'model', t: 'Model in 3D', d: 'From a first shape to a 3D print or a video, in plain steps.', g: ['model-first', 'model-exact', 'model-views', 'model-mirror', 'model-combine', 'model-shape', 'model-sculpt', 'model-sketch', 'model-print', 'model-video'] },
+    { id: 'model', t: 'Model in 3D', d: 'From a first shape to a 3D print or a video, in plain steps.', g: ['model-first', 'model-exact', 'model-views', 'model-keys', 'model-mirror', 'model-combine', 'model-shape', 'model-sculpt', 'model-sketch', 'model-print', 'model-video'] },
+    { id: 'model-play', t: 'Build what you see', d: 'See-through goals to fill: a table, a snowman and a rocket. Three stars each, with no help.', g: ['play-table', 'play-snowman', 'play-rocket'] },
   ];
 
   // short, proven ways to work faster, shown on the library's front page

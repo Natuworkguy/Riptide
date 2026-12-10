@@ -38,7 +38,7 @@ const Comp = (() => {
   // what the components were at the last recorded step (after undo or opening a file, the cache is gone)
   function remember() {
     seen = new Map(); order = new Map(); lastS = S;
-    let P; try { P = JSON.parse(hist[hi]); } catch { return; }
+    let P; try { P = fromSnapshot(hist[hi]); } catch { return; }
     for (const M of P.layers || []) if (M.comp && M.type === 'group') {
       const kids = P.layers.filter(L => L.parent === M.id); seen.set(M.id, snap(M)); for (const K of kids) seen.set(K.id, snap(K));
       order.set(M.id, kids.map(K => K.id).join());

@@ -143,7 +143,9 @@ const Mesh = (() => {
     P.type = 'mesh'; P.mesh = m; P.meshRev = 1; if (!P.finish) P.finish = 'plastic';
     return P;
   }
-  function startEdit(P, mode = 'face') { makeEditable(P); state_.editing = P.id; state_.mode = mode; state_.sel.clear(); state_.sculpt = null; changed(P, false); SceneEd.refreshUI(); }
+  // only a shape can be edited or sculpted: a camera, a person, a light or a model from a file stays what it is
+  const shaped = P => !!P && P.type !== 'label' && (P.type === 'mesh' || P.type === 'sketch' || !!World.partGeometry(P)?.attributes?.position);
+  function startEdit(P, mode = 'face') { if (!shaped(P)) return; makeEditable(P); state_.editing = P.id; state_.mode = mode; state_.sel.clear(); state_.sculpt = null; changed(P, false); SceneEd.refreshUI(); }
   function stopEdit() { const P = find(); state_.editing = null; state_.sel.clear(); state_.sculpt = null; ed().gizmo.detach(); if (P) changed(P); SceneEd.refreshUI(); }
   const find = () => state_.editing ? World.findPart(SceneEd.layer?.p.objects, state_.editing)?.P : null;
 
@@ -323,7 +325,7 @@ const Mesh = (() => {
     pointer(type, e) {
       const P = find(), gz = ed().gizmo;
       if (state_.pending && type === 'up') { const id = pickProp(e); const A = World.findPart(SceneEd.layer.p.objects, state_.pending.a)?.P, B2 = id && World.findPart(SceneEd.layer.p.objects, id)?.P;
-        const op = state_.pending.op; state_.pending = null; if (A && B2 && A !== B2) booleanWith(A, B2, op); else say('Pick another prop to do it with'); return true; }
+        const op = state_.pending.op; state_.pending = null; if (A && B2 && A !== B2 && shaped(A) && shaped(B2)) booleanWith(A, B2, op); else say(B2 && !shaped(B2) ? 'Only shapes can be joined or cut: pick a shape' : 'Pick another prop to do it with'); return true; }
       if (state_.pending) return type === 'down';
       if (!P) return false;
       if (state_.sculpt) {
@@ -354,7 +356,7 @@ const Mesh = (() => {
       placePivot(P); SceneEd.refreshUI(); return true;
     },
     inspector(P) {
-      if (['group', 'light', 'model', 'label'].includes(P.type)) return '';
+      if (!shaped(P)) return '';
       const editing = state_.editing === P.id, b = (act, label, title = '') => `<button class="tb small" data-mesh="${act}" title="${title}">${label}</button>`;
       let h = `<div class="hd">Modelling</div>`;
       if (!editing) {

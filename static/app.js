@@ -178,7 +178,7 @@ const LABEL = { w: 'Width', h: 'Height', x: 'X', y: 'Y', rotation: 'Rotate', sca
   gravity: 'Gravity', walls: 'Walls', drag: 'Air drag',
   frame: 'Frame', ffill: 'Fill', fstroke: 'Border', fradius: 'Corners', clip: 'Clip content', layout: 'Auto layout', gap: 'Gap', pad: 'Padding', alignItems: 'Align', hug: 'Hug contents' };
 // a camera's position is the point it looks at, and its rotation turns the whole view
-const CAMERA_LABEL = { x: 'Look at X', y: 'Look at Y', rotation: 'Roll°' };
+const CAMERA_LABEL = { x: 'Aim X', y: 'Aim Y', rotation: 'Roll°' };
 Object.assign(LABEL, World.LABELS, Photo.LABELS);
 const STEP = { echoGap: .01, gradMorph: 1, opacity: .05, scale: .05, sx: .05, sy: .05, reveal: .05, erase: .05, zoom: .05, expo: .05, gamma: .05, straighten: .1, ...World.STEP };
 const PALETTE = ['#7c5cff', '#ff5c8a', '#20c997', '#ffb020', '#3fa9ff', '#ff7a45'];
@@ -1754,11 +1754,41 @@ const ICON = {
 ICON.shape3d = ICON.cube;
 
 // ---------- history ----------
+// Each undo step is the project as text. A picture, sound or model file in it (its data, often megabytes) is kept
+// once, outside the steps, and each step names it, so a long edit of a big photo does not hold a copy of the photo
+// per step (a page that holds too much is closed by the browser, and the Mac app shows it again from scratch).
 let hist = [], hi = -1, dirty = false;
+const BIG = new Map(), BIGMARK = '\uE000';
+function snapshot(P = S) {
+  const put = [];
+  for (const bag of [P.assets, P.sounds, P.fonts]) if (bag && typeof bag === 'object') for (const v of Object.values(bag)) {
+    if (!v || typeof v !== 'object') continue;
+    for (const k of ['src', 'data', 'url']) { const x = v[k]; if (typeof x !== 'string' || x.length < 8192) continue;
+      const key = `${x.length}:${x.slice(-40)}:${x.slice(48, 88)}`; BIG.set(key, x); put.push([v, k, x]); v[k] = BIGMARK + key; }
+  }
+  try { return JSON.stringify(P); } finally { for (const [v, k, x] of put) v[k] = x; }
+}
+// a step back as a project, with its files' data in place again
+function fromSnapshot(str) {
+  const P = JSON.parse(str);
+  for (const bag of [P.assets, P.sounds, P.fonts]) if (bag && typeof bag === 'object') for (const v of Object.values(bag)) {
+    if (!v || typeof v !== 'object') continue;
+    for (const k of ['src', 'data', 'url']) if (typeof v[k] === 'string' && v[k][0] === BIGMARK) v[k] = BIG.get(v[k].slice(1)) ?? '';
+  }
+  return P;
+}
+// the data no step names any more is let go of now and then
+function tidyBig() {
+  if (BIG.size < 2 || (typeof Guides !== 'undefined' && Guides.inDemo)) return;   // a demo's sandbox: your own steps are set aside const used = new Set(), re = /\uE000([^"]+)"/g;
+  for (const h of [...hist, snapshot()]) for (const m of h.matchAll(re)) used.add(m[1]);
+  for (const k of [...BIG.keys()]) if (!used.has(k)) BIG.delete(k);
+}
+let commits = 0;
 function commit() {
-  const s = JSON.stringify(S);
+  const s = snapshot();
   if (hist[hi] === s) return;
   hist = hist.slice(0, hi + 1); hist.push(s); if (hist.length > 150) hist.shift(); hi = hist.length - 1;
+  if (++commits % 25 === 0) tidyBig();
   if (typeof Keep !== 'undefined') Keep.later();
   if (hist.length > 1) setDirty(true);
   updateHistoryButtons();
@@ -1766,12 +1796,12 @@ function commit() {
 function undoRedo(d) {
   const n = hi + d; if (n < 0 || n >= hist.length) return;
   // the mode stays as it is: undo changes the work, not where you are
-  const mode = S.mode; hi = n; S = JSON.parse(hist[hi]); S.mode = mode; if (!cur()) sel = null; selKey = null; selKeys = []; setDirty(true);
+  const mode = S.mode; hi = n; S = fromSnapshot(hist[hi]); S.mode = mode; if (!cur()) sel = null; selKey = null; selKeys = []; setDirty(true);
   refresh(true, false); updateHistoryButtons();
   if (mode === 'model' && typeof Modeler !== 'undefined') Modeler.relink();
 }
 function updateHistoryButtons() { $('#undo').disabled = hi <= 0; $('#redo').disabled = hi >= hist.length - 1; }
-function resetHistory() { hist = [JSON.stringify(S)]; hi = 0; updateHistoryButtons(); if (typeof Keep !== 'undefined') Keep.later(); }
+function resetHistory() { BIG.clear(); hist = [snapshot()]; hi = 0; updateHistoryButtons(); if (typeof Keep !== 'undefined') Keep.later(); }
 
 // ---------- layers panel ----------
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -1787,6 +1817,7 @@ function renderLayers() {
       ${L.type === 'group' ? `<button class="ib fold ${L.closed ? '' : 'open'}" data-act="fold" title="${L.closed ? 'Expand' : 'Collapse'}">${ICON.chev}</button>` : ''}
       <span class="lt" style="color:${iconColor(L)}">${ICON[L.type]}</span>
       <span class="ln">${esc(L.name)}</span>
+      ${L.type === 'camera' && S.defaultCam === L.id ? '<span class="ldft" title="The default camera">Default</span>' : ''}
       ${Object.keys(L.keys).length ? '<span class="lk" title="Animated">' + ICON.key + '</span>' : ''}
       <button class="ib ${L.locked ? 'is-on' : ''}" data-act="lock" title="${L.locked ? 'Unlock' : 'Lock'}">${L.locked ? ICON.lock : ICON.unlock}</button>
       <button class="ib" data-act="vis" title="${L.hidden ? 'Show' : 'Hide'}">${L.hidden ? ICON.eyeOff : ICON.eye}</button>
@@ -1867,6 +1898,8 @@ function alignHTML(n) {
     <div class="btnrow"><button class="tb small" data-center="xy">${ICON.center}<span>Centre on canvas</span></button>
       <button class="tb small" data-center="x" title="Centre horizontally on the canvas">↔</button><button class="tb small" data-center="y" title="Centre vertically on the canvas">↕</button></div></div>`;
 }
+// what only means something in a film, left out of a picture's Design panel
+const MOVING_GROUPS = ['Physics', 'Clip', 'Vertical short', 'Echo', 'Changing words'];
 function renderProps() {
   const L = cur(), Pn = $('#props');
   if (!L) { propsFor = null;
@@ -1881,23 +1914,29 @@ function renderProps() {
       <p class="note">Shift-click or ⌘-click layers to add or remove them. Drag on empty canvas to box-select. ⌘A selects all.</p></div>`;
     return;
   }
-  const o = state(L, time), list = PROPS[L.type];
+  const o = state(L, time), list = PROPS[L.type], still = S.mode === 'image';
+  // a picture has no time: no Animate tab, no in and out, nothing that only moves or plays
+  if (still && tab === 'anim') tab = 'props';
   let h = `<div class="ph ${propsFor !== L.id ? 'enter' : ''}"><span class="lt" style="color:${iconColor(L)}">${ICON[L.type]}</span>
     <input class="pname" data-name value="${esc(L.name)}" spellcheck="false">
     <button class="ib" data-cmd="dup" title="Duplicate (⌘D)">${ICON.dup}</button><button class="ib" data-cmd="del" title="Delete (⌫)">${ICON.trash}</button></div>
-    <div class="tabs"><button class="tab ${tab === 'props' ? 'on' : ''}" data-tab="props">Design</button><button class="tab ${tab === 'anim' ? 'on' : ''}" data-tab="anim">Animate</button></div>`;
+    ${still ? '' : `<div class="tabs"><button class="tab ${tab === 'props' ? 'on' : ''}" data-tab="props">Design</button><button class="tab ${tab === 'anim' ? 'on' : ''}" data-tab="anim">Animate</button></div>`}`;
   if (tab === 'props') {
     const bl = BLENDS.find(b => b[0] === (L.blend || 'source-over'))[1];
     h += `<div class="sec"><div class="sech">Layer</div><div class="grid">
       <div class="row wide"><label>Blend</label><button class="selectbtn" data-menu="blend"><span>${bl}</span>${ICON.chev}</button></div>
-      <div class="row"><label data-scrub="${1 / FPS}">In</label><input data-lt="in" value="${lin(L).toFixed(2)}" inputmode="decimal"><em class="unit">s</em></div>
-      <div class="row"><label data-scrub="${1 / FPS}">Out</label><input data-lt="out" value="${lout(L).toFixed(2)}" inputmode="decimal"><em class="unit">s</em></div>
+      ${still ? '' : `<div class="row"><label data-scrub="${1 / FPS}">In</label><input data-lt="in" value="${lin(L).toFixed(2)}" inputmode="decimal"><em class="unit">s</em></div>
+      <div class="row"><label data-scrub="${1 / FPS}">Out</label><input data-lt="out" value="${lout(L).toFixed(2)}" inputmode="decimal"><em class="unit">s</em></div>`}
       ${L.type === 'video' ? `<div class="row wide"><label data-scrub="${1 / FPS}">Source in</label><input data-lt="vin" value="${(L.p.vin || 0).toFixed(2)}" inputmode="decimal"><em class="unit">s</em></div>` : ''}
       ${L.type === 'image' || L.type === 'video' ? `<div class="btnrow wide"><button class="tb small" data-cmd="flipx">Flip H</button><button class="tb small" data-cmd="flipy">Flip V</button><button class="tb small" data-cmd="fitcanvas" title="Resize the canvas to this image at full resolution">Fit canvas</button></div>` : ''}
       </div></div>` + alignHTML(1);
     for (const [g, keys] of GROUPS) {
       const ks = keys.filter(k => list.includes(k)); if (!ks.length) continue;
+      if (still && MOVING_GROUPS.includes(g)) continue;
       h += `<div class="sec"><div class="sech">${g}</div><div class="grid">`;
+      if (g === 'Camera' && L.type === 'camera') { const dft = S.defaultCam === L.id, many = S.layers.filter(M => M.type === 'camera').length > 1;
+        h += `<div class="btnrow wide"><button class="tb small${dft ? ' on' : ''}" data-cmd="defaultcam" title="${dft ? 'Stop using it as the default camera' : 'Film through it unless a shorter camera clip cuts in'}">${dft ? '★ Default camera' : 'Make it the default camera'}</button></div>
+          <p class="note wide">${dft ? 'It films unless a shorter camera clip cuts in over it.' : many ? 'With no default, the top camera on screen films.' : 'Make it the default and it films even when you add more cameras.'}</p>`; }
       if (g === 'Vertical short') h += `<div class="btnrow wide"><button class="tb small" data-cmd="makeshort" title="A 9:16 frame, black behind, this across the middle and a caption above it">Make a vertical short with this</button></div>`;
       if (g === 'Adjust') h += `<div class="row wide"><label>Look</label><button class="selectbtn" data-menu="look"><span>Apply a look…</span>${ICON.chev}</button></div>`;
       if (g === 'World' && L.type === 'world') { const n = Array.isArray(L.p.objects) ? L.p.objects.length : 0;
@@ -1964,7 +2003,7 @@ function renderProps() {
         else if (k === 'phys') field = `<button class="selectbtn" data-menu="phys"><span>${(Physics.KINDS.find(x => x[0] === (v || 'none')) || Physics.KINDS[0])[1]}</span>${ICON.chev}</button>`;
         else if (k === 'walls') field = `<button class="selectbtn" data-menu="walls"><span>${(Physics.WALLS.find(x => x[0] === v) || Physics.WALLS[0])[1]}</span>${ICON.chev}</button>`;
         else field = `<input data-p="${k}" value="${fmt(v)}" inputmode="decimal" spellcheck="false"${isFixed ? ' disabled' : ''}>`;
-        const wide = ['frame', 'ffill', 'fstroke', 'clip', 'layout', 'alignItems', 'hug', 'fill', 'fill2', 'thing', ...MIDS, 'grad', 'stroke', 'text', 'weight', 'font', 'italic', 'three', 'shape', 'material', 'phys', 'walls', 'sky', 'ground', 'render', 'letterbox', 'hdri', 'floorFinish', ...World.COLORS, 'mask', 'matte', 'lut', 'keyColor', 'chroma', 'minv'].includes(k) ? ' wide' : '';
+        const wide = ['frame', 'ffill', 'fstroke', 'clip', 'layout', 'alignItems', 'hug', 'fill', 'fill2', 'thing', ...MIDS, 'grad', 'stroke', 'text', 'weight', 'font', 'italic', 'three', 'shape', 'material', 'phys', 'walls', 'sky', 'ground', 'render', 'letterbox', 'hdri', 'floorFinish', ...World.COLORS, 'mask', 'matte', 'lut', 'keyColor', 'chroma', 'minv', 'follow', 'fit', 'style', 'hands', 'pov'].includes(k) ? ' wide' : '';
         // Keeping the proportions means nothing once either side is locked.
         const lock = k === 'w' && list.includes('h') && !L.fix?.w && !L.fix?.h ? `<button class="ib aspect ${aspectLocked(L) ? 'on' : ''}" data-cmd="aspect" title="${aspectLocked(L) ? 'Aspect ratio locked: click to unlock' : 'Lock aspect ratio'}">${aspectLocked(L) ? ICON.link : ICON.unlink}</button>` : '';
         const drop = MIDS.includes(k) ? `<button class="ib" data-cmd="delstop" data-k="${k}" title="Take this colour out of the gradient">${ICON.trash}</button>`
@@ -1978,7 +2017,7 @@ function renderProps() {
       if (g === 'Keep one colour') h += `<div class="btnrow wide"><button class="tb small" data-cmd="keephue" title="Pick the colour to keep from anywhere on screen; the rest goes grey">Pick the colour to keep</button></div>`;
       h += '</div></div>';
     }
-    if (typeof Reactive !== 'undefined') h += Reactive.panelHTML(L);
+    if (typeof Reactive !== 'undefined' && !still) h += Reactive.panelHTML(L);
   } else h += presetsHTML(L);
   Pn.innerHTML = h; propsFor = L.id; drawCurves();
 }
@@ -2172,6 +2211,8 @@ Pn.addEventListener('click', e => {
   else if (t.dataset.cmd === 'fitcanvas') fitCanvasToImage(L);
   else if (t.dataset.cmd === 'italic') { L.p.italic = !L.p.italic; refresh(); }
   else if (t.dataset.cmd === 'makeshort') makeShort(L);
+  else if (t.dataset.cmd === 'defaultcam') { if (S.defaultCam === L.id) { delete S.defaultCam; status('No default camera: the top camera on screen films'); }
+    else { S.defaultCam = L.id; status(`${L.name} is the default camera: it films unless a shorter camera clip cuts in`); } refresh(); }
   else if (t.dataset.cmd === 'minv' || t.dataset.cmd === 'chroma' || t.dataset.cmd === 'pfill' || t.dataset.cmd === 'cutout' || t.dataset.cmd === 'fillBehind') {
     L.p[t.dataset.cmd] = !L.p[t.dataset.cmd];
     if (t.dataset.cmd === 'cutout' && L.p.cutout) status('Cutting out the person: the first time, Riptide sets it up and downloads its model (about 170 MB)');
@@ -4409,8 +4450,8 @@ async function exportModelFile(L) {
   } catch (e) { status(`Could not export ${L.name}: ${e.message || e}`); }
 }
 function addCamera(quiet = false) {
-  if (!quiet && S.layers.some(L => L.type === 'camera')) status('There is a camera already: the top one is the one that films');
-  const L = makeLayer('camera', {}, 'Camera'); L.p.x = S.w / 2; L.p.y = S.h / 2;
+  if (!quiet && S.layers.some(L => L.type === 'camera')) status(S.defaultCam ? 'There is a default camera already: it films unless a shorter camera clip cuts in' : 'There is a camera already: the top one films, unless you make one the default');
+  const n = S.layers.filter(M => M.type === 'camera').length, L = makeLayer('camera', {}, n ? `Camera ${n + 1}` : 'Camera'); L.p.x = S.w / 2; L.p.y = S.h / 2;
   if (quiet) return L;
   if (!S.layers.some(M => R3D.is3d(M) || M.type === 'world')) status('Camera added. It films 3D layers: turn a layer to 3D, or add a 3D shape');
   sel = L.id; freshLayer = L.id; refresh();
@@ -4607,6 +4648,8 @@ const panels = (() => {
   const quiet = new URLSearchParams(location.search).get('renderhost') === '1';
   const sp = $('#splash'), done = () => { document.body.classList.remove('booting'); sp?.remove(); if (!quiet) setTimeout(() => Tutorial.offer(), 600); };
   if (quiet) return done();
+  // a reload: no splash (the start of the page shows the editor once its work is back)
+  if (document.documentElement.classList.contains('warm')) { sp?.remove(); return; }
   if (!sp || matchMedia('(prefers-reduced-motion: reduce)').matches) return done();
   setTimeout(() => {
     const from = sp.querySelector('.slogo'), to = $('.brand .mark');
@@ -5292,8 +5335,43 @@ const Keep = (() => {
     if (!on || !ready) return;
     const sounds = {}; for (const sid of Object.keys(S.sounds || {})) if (SND[sid]) sounds[sid] = SND[sid];
     const videos = {}; for (const [vid, b] of Object.entries(VBLOB)) if (S.assets?.[vid]) videos[vid] = b;
-    try { await run('readwrite', st => st.put({ at: Date.now(), project: JSON.stringify(S), name: projectName, dirty, time, sounds, videos, layers: S.layers.length }, id)); }
+    try { await run('readwrite', st => st.put({ at: Date.now(), project: JSON.stringify(S), name: projectName, dirty, time, sounds, videos, layers: S.layers.length, step: stepSig(hist[hi]) }, id)); }
     catch (e) { console.warn('Could not keep this window\'s project', e); }
+    keepSteps();
+  }
+  // The undo steps are kept too, beside the project: up to 60 around where you are. A step names the pictures and
+  // other files in it rather than holding them (see snapshot), so the files they name are kept once, on their own,
+  // and written only when that set changes.
+  const MARKS = /\uE000([^"]+)"/g, stepSig = h => h ? `${h.length}:${h.slice(-96)}` : '';
+  let stepsSaid = '', filesSaid = '', stepsT = 0;
+  function keepSteps(now = false) {
+    if (!on || !ready) return; clearTimeout(stepsT);
+    if (!now) { stepsT = setTimeout(() => keepSteps(true), 1200); return; }
+    try {
+      const from = Math.max(0, hi - 50), to = Math.min(hist.length, hi + 11), steps = hist.slice(from, to);
+      const sig = `${from}:${hi}:${hist.length}:${steps.map(x => x.length).join(',')}:${steps.at(-1)?.slice(-64)}`;
+      if (sig !== stepsSaid) { stepsSaid = sig;
+        run('readwrite', st => st.put({ at: Date.now(), steps, hi: hi - from }, id + '#steps')).catch(e => console.warn('Could not keep the undo steps', e)); }
+      const used = new Set(); for (const h of steps) for (const m of h.matchAll(MARKS)) used.add(m[1]);
+      const names = [...used].sort().join('|');
+      if (names !== filesSaid) { filesSaid = names; const files = {}; for (const k of used) if (BIG.has(k)) files[k] = BIG.get(k);
+        run('readwrite', st => st.put({ at: Date.now(), files }, id + '#files')).catch(e => console.warn('Could not keep the undo steps\' files', e)); }
+    } catch (e) { console.warn('Could not keep the undo steps', e); }
+  }
+  // the kept steps, ending at the project as it was restored
+  async function restoreSteps(project) {
+    const [rec, kept] = await Promise.all([run('readonly', st => st.get(id + '#steps')).catch(() => null), run('readonly', st => st.get(id + '#files')).catch(() => null)]);
+    if (!rec?.steps?.length) return;
+    for (const [k, v] of Object.entries(kept?.files || {})) BIG.set(k, v);
+    const steps = rec.steps.slice();
+    // a step whose files were not kept cannot be undone to: start from the first that can
+    let first = 0; steps.forEach((h, n) => { for (const m of h.matchAll(MARKS)) if (!BIG.has(m[1])) first = n + 1; });
+    let at = Math.max(0, Math.min(steps.length - 1, +rec.hi || 0));
+    if (first > at) return;
+    const now = snapshot();
+    // the project is that step (kept as it was), or a moment newer: then it becomes the step after the last one kept
+    if (project.step && stepSig(steps[at]) === project.step) steps[at] = now; else if (steps[at] !== now) { steps.length = at + 1; steps.push(now); at++; }
+    hist = steps.slice(first); hi = at - first; updateHistoryButtons();
   }
   // every session kept in this browser: its id, name, layer count and when it was last saved
   async function list() {
@@ -5301,40 +5379,114 @@ const Keep = (() => {
     try {
       const out = [];
       await run('readonly', st => { const c = st.openCursor(); c.onsuccess = () => { const k = c.result; if (!k) return;
+        if (/#(steps|files)$/.test(String(k.key))) { k.continue(); return; }   // a session's undo steps, not a session
         const v = k.value || {}; let layers = v.layers;
         if (layers == null) { try { layers = JSON.parse(v.project).layers.length; } catch { layers = null; } }
         out.push({ id: k.key, name: v.name || 'Untitled', at: v.at || 0, layers }); k.continue(); }; return c; });
       return out;
     } catch { return []; }
   }
-  async function forget(key) { try { await run('readwrite', st => st.delete(key)); } catch { /* nothing kept to forget */ } }
-  async function restore() {
+  async function forget(key) { try { await run('readwrite', st => st.delete(key)); await run('readwrite', st => st.delete(key + '#steps')); await run('readwrite', st => st.delete(key + '#files')); } catch { /* nothing kept to forget */ } }
+  async function restore(quiet = false) {
     if (!on || fresh) return false;
     try {
       const old = Date.now() - DAYS * 864e5;
       run('readwrite', st => { const c = st.openCursor(); c.onsuccess = () => { const k = c.result; if (!k) return; if ((k.value?.at || 0) < old) k.delete(); k.continue(); }; return c; }).catch(() => {});
-      const rec = await run('readonly', st => st.get(id));
+      let rec; for (let n = 0; ; n++) { try { rec = await run('readonly', st => st.get(id)); break; } catch (e) { if (n >= 2) throw e; } }
       if (!rec || !rec.project) return false;
       const p = JSON.parse(rec.project);
       for (const [sid, src] of Object.entries(rec.sounds || {})) if (p.sounds?.[sid]) p.sounds[sid].src = src;
       loadText(JSON.stringify({ format: 'riptide', version: 3, project: p }), (rec.name || 'Untitled') + '.rip');
+      if (quiet) { const st = $('#status'); st.textContent = ''; st.classList.remove('show'); }   // a reload says nothing
       for (const [vid, b] of Object.entries(rec.videos || {})) { VBLOB[vid] = b; VURL[vid] = URL.createObjectURL(b); }
       if (Object.keys(rec.videos || {}).length) { assetSig = ''; refresh(true, false); }
-      time = Math.max(0, Math.min(S.dur, +rec.time || 0)); setDirty(!!rec.dirty); refresh(true, false);
-      status(`Restored ${projectName}.rip as it was before the reload`);
+      time = Math.max(0, Math.min(S.dur, +rec.time || 0)); setDirty(!!rec.dirty);
+      try { await restoreSteps(rec); } catch (e) { console.warn('Could not bring back the undo steps', e); }
+      refresh(true, false);
+      if (!quiet) status(`Restored ${projectName}.rip as it was before the reload`);
       return true;
     } catch (e) { console.warn('Could not restore this window\'s project', e); return false; }
   }
   // a moment after a change, and when the page is going away
   function later() { if (!on || !ready) return; clearTimeout(timer); timer = setTimeout(save, 400); }
   // let go of the database as the page goes, so the next page (a session swap) can open it straight away
-  addEventListener('pagehide', () => { clearTimeout(timer); const d = db; save().finally(() => { d?.then(x => x.close()).catch(() => {}); if (db === d) db = null; }); });
+  addEventListener('pagehide', () => { clearTimeout(timer); keepSteps(true); const d = db; save().finally(() => { d?.then(x => x.close()).catch(() => {}); if (db === d) db = null; }); });
   document.addEventListener('visibilitychange', () => { if (document.hidden) { clearTimeout(timer); save(); } });
   return { later, save, restore, list, forget, start() { ready = true; },
     stop() { ready = false; clearTimeout(timer); }, get on() { return on; } };
 })();
 // a promise, or what to use instead if it takes longer than MS
 const within = (ms, p, instead) => Promise.race([Promise.resolve(p).catch(() => instead), new Promise(ok => setTimeout(() => ok(instead), ms))]);
+
+// ---------- where you are in this window, kept across a reload ----------
+// Beside the project (above), each window keeps where you were in it: what is picked, the panel tab, the timeline's
+// zoom, scroll and open rows, the 3D view with its camera, Model mode's panels, and a guide part way through. It goes
+// to this browser's storage a moment after it changes (a page the browser closes on its own loses nothing), and a
+// reload puts it back, so the window comes back as it was, with no splash.
+const KeepView = (() => {
+  const here = new URLSearchParams(location.search), id = here.get('window');
+  const on = !!id && here.get('renderhost') !== '1', KEY = 'riptide.view.' + id, DAYS = 14;
+  let kept = null, said = '', wrote = 0, ready = false;
+  try { const r = JSON.parse(localStorage.getItem(KEY) || 'null'); if (r?.v) kept = r.v; } catch { /* nothing kept */ }
+  // views of windows not seen for two weeks go
+  try { for (let n = localStorage.length - 1; n >= 0; n--) { const k = localStorage.key(n); if (!k?.startsWith('riptide.view.') || k === KEY) continue;
+    const r = JSON.parse(localStorage.getItem(k) || '{}'); if (Date.now() - (r.at || 0) > DAYS * 864e5) localStorage.removeItem(k); } } catch { /* storage blocked */ }
+  const v3 = v => v ? [v.x, v.y, v.z].map(n => +n.toFixed(2)) : null;
+  function grab() {
+    const tl = tlEl(), v = { sel, multi: [...multi], selKey, selKeys, selClip, tab, zoom, rows: [...openRows],
+      tl: tl ? [tl.scrollLeft, tl.scrollTop] : null, props: $('#props')?.scrollTop || 0, list: $('#layerList')?.scrollTop || 0 };
+    if (typeof SceneEd !== 'undefined' && SceneEd.open_) {
+      const a = SceneEd.api, L = SceneEd.layer;
+      v.scene = { id: L.id, model: S.model?.id === L.id, part: SceneEd.selectedId, view: a.view === 'film' ? 'film' : 'free',
+        cam: v3(a.cam?.position), at: v3(a.orbit?.target), fov: a.cam?.fov };
+      if (v.scene.model && typeof Modeler !== 'undefined' && Modeler.on) Object.assign(v.scene, { look: Modeler.view,
+        noInsp: document.body.classList.contains('m-no-insp'), noOutl: document.body.classList.contains('m-no-outl') });
+    }
+    if (typeof Guides !== 'undefined') { v.guide = Guides.coach.where; v.demo = Guides.demoId; }
+    return v;
+  }
+  function write(force = false) {
+    if (!on || !ready) return;
+    let j; try { j = JSON.stringify(grab()); } catch { return; }
+    if (!force && j === said && Date.now() - wrote < 5000) return;
+    said = j; wrote = Date.now();
+    try { localStorage.setItem(KEY, `{"at":${wrote},"v":${j}}`); } catch { /* storage full: the project is still kept */ }
+  }
+  // the 3D view, once the scene editor (or Model mode) has drawn it
+  function aim(w) {
+    if (!w || typeof SceneEd === 'undefined') return;
+    if (w.model) { if (typeof Modeler !== 'undefined' && Modeler.on) Modeler.aim({ view: w.look, cam: w.cam, at: w.at, fov: w.fov, noInsp: w.noInsp, noOutl: w.noOutl }); }
+    else { const L = S.layers.find(l => l.id === w.id && l.type === 'world'); if (!L) return;
+      if (!SceneEd.open_) SceneEd.open(L);
+      const a = SceneEd.api; if (a.cam && w.cam && w.at) { if (+w.fov) { a.cam.fov = +w.fov; a.cam.updateProjectionMatrix(); } a.cam.position.set(...w.cam); a.orbit.target.set(...w.at); a.orbit.update(); }
+      if (w.view === 'film') SceneEd.setView('film'); }
+    if (w.part && SceneEd.api.findNode?.(w.part)) SceneEd.select(w.part);
+    SceneEd.redraw();
+  }
+  function put(v = kept) {
+    if (!on || !v) return;
+    const ids = new Set(S.layers.map(l => l.id));
+    if (v.tab) tab = v.tab;
+    if (+v.zoom >= 1) zoom = Math.min(40, +v.zoom);
+    openRows = new Set((v.rows || []).filter(x => ids.has(x)));
+    if (ids.has(v.sel)) { sel = v.sel; multi = new Set((v.multi || []).filter(x => ids.has(x))); selKey = v.selKey || null; selKeys = Array.isArray(v.selKeys) ? v.selKeys : []; }
+    if (v.selClip != null) selClip = v.selClip;
+    refresh(true, false); try { renderZoom(); } catch { /* no timeline */ }
+    requestAnimationFrame(() => {
+      const tl = tlEl(); if (tl && v.tl) [tl.scrollLeft, tl.scrollTop] = v.tl;
+      const pr = $('#props'); if (pr) pr.scrollTop = +v.props || 0;
+      const ll = $('#layerList'); if (ll) ll.scrollTop = +v.list || 0;
+      try { aim(v.scene); } catch (e) { console.warn('Could not put the 3D view back', e); }
+      if (typeof Guides !== 'undefined') { if (v.demo) Guides.demo(v.demo); else if (v.guide) Guides.coach.resume(v.guide); }
+    });
+  }
+  if (on) {
+    setInterval(() => write(), 700);
+    addEventListener('pagehide', () => write(true));
+    document.addEventListener('visibilitychange', () => { if (document.hidden) write(true); });
+  }
+  return { put, start() { ready = true; write(true); }, get kept() { return kept; }, grab };
+})();
 
 // ---------- sessions: every project worked on, swapped in this one window ----------
 // A session is a window's project, kept by its id (above), whoever made it: you, Flash for a chat, or an agent.
@@ -5429,4 +5581,13 @@ const Sessions = (() => {
 
 blank();
 refresh(true, false); resetHistory(); setDirty(false);
-Keep.restore().finally(() => { Keep.start(); Keep.later(); });
+// A reload (or the Mac app showing this window again) comes back quietly: no splash, the window hidden for the moment
+// it takes to put the project and the view back, then shown as it was.
+const warmStart = document.documentElement.classList.contains('warm');
+try { sessionStorage.setItem('riptide.open', '1'); } catch { /* storage blocked */ }
+const showEditor = () => document.body.classList.remove('booting');
+if (warmStart) setTimeout(showEditor, 4000);   // whatever happens, the editor shows
+// once every script is in (Model mode, the guides and the scene editor come after this file)
+const bringBack = () => Keep.restore(warmStart).then(ok => { if (ok || warmStart) KeepView.put(); }).catch(e => console.warn(e))
+  .finally(() => { Keep.start(); Keep.later(); KeepView.start(); if (warmStart) requestAnimationFrame(() => requestAnimationFrame(showEditor)); });
+if (document.readyState === 'loading') addEventListener('DOMContentLoaded', bringBack, { once: true }); else bringBack();

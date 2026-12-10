@@ -26,6 +26,13 @@ const Guides = (() => {
   const keep = () => { try { localStorage.setItem(KEY, JSON.stringify([...did])); } catch { /* not kept */ } };
   const markDone = (id, on = true) => { on ? did.add(id) : did.delete(id); keep(); };
   const pathProgress = P => P.g.filter(id => did.has(id)).length;
+  // stars for a guide done hands on: three with no help, two with a hint, one with Do it for me (the best is kept)
+  const SKEY = 'riptide.guides.stars';
+  let stars = {};
+  try { stars = JSON.parse(localStorage.getItem(SKEY) || '{}') || {}; } catch { /* not kept */ }
+  const keepStars = (id, n) => { if ((stars[id] || 0) >= n) return; stars[id] = n; try { localStorage.setItem(SKEY, JSON.stringify(stars)); } catch { /* not kept */ } };
+  const starsOf = id => stars[id] ? `<span class="gsstars" title="${stars[id]} of 3 stars">${'★'.repeat(stars[id])}${'☆'.repeat(3 - stars[id])}</span>` : '';
+  const handsOn = g => g.steps.some(s => s[2] || s[4]?.keys || s[4]?.check);
   const nextIn = P => P.g.find(id => !did.has(id)) || null;
 
   // ----- search: the words people bring from other tools are in each guide's tags -----
@@ -124,7 +131,7 @@ const Guides = (() => {
       <div class="gprog wide">${bar(n, P.g.length)}<em>${n} of ${P.g.length} done</em></div>
       <div class="gacts">${next ? `<button class="tb primary" data-coach="${next}" data-in="${P.id}">${svg(I.show)}${n ? 'Continue' : 'Start'}: ${byId[next].t}</button>` : '<span class="gall">All done. Nice work.</span>'}</div>
       <ol class="gsteps path">${P.g.map((gid, i) => { const g = byId[gid]; return `<li class="${did.has(gid) ? 'on' : ''}" style="--h:${HUE[g.cat]}"><em>${did.has(gid) ? svg(I.check) : i + 1}</em>
-        <button class="glink" data-g="${gid}" data-in="${P.id}"><b>${g.t}</b><span>${g.d}</span></button><span class="gfoot">${tags(g)}</span></li>`; }).join('')}</ol>`;
+        <button class="glink" data-g="${gid}" data-in="${P.id}"><b>${g.t}</b><span>${g.d}</span></button><span class="gfoot">${tags(g)}${starsOf(gid)}</span></li>`; }).join('')}</ol>`;
   }
   function guideView(id, inPath) {
     const g = byId[id], c = catOf[g.cat], P = inPath && PATHS.find(x => x.id === inPath);
@@ -195,11 +202,42 @@ const Guides = (() => {
 
   // ----- the coach: a guide shown step by step over the editor itself -----
   const coach = (() => {
-    let g = null, inPath = null, i = 0, card = null, spot = null, raf = 0, met = 0, leaving = 0, lastPoll = 0;
+    let g = null, inPath = null, i = 0, card = null, spot = null, raf = 0, met = 0, leaving = 0, lastPoll = 0, keyAt = 0, helped = 0, t0 = 0, live = '';
+    const MAC = /Mac|iPhone|iPad/.test(navigator.platform || navigator.userAgent);
+    const opts = s => s?.[4] || {};
+    const MD = () => typeof Modeler !== 'undefined' && Modeler.on ? Modeler : null;
+    // a key as the steps name it: G, 3, Enter, Shift+D, Alt+H, ArrowLeft, ?
+    const keyName = e => { if (/^(Shift|Control|Alt|Meta|CapsLock)$/.test(e.key)) return null; if (e.key === '?') return '?';
+      let b = /^Key[A-Z]$/.test(e.code) ? e.code.slice(3) : /^(Digit|Numpad)[0-9]$/.test(e.code) ? e.code.slice(-1) : e.code === 'NumpadDecimal' ? '.' : e.code === 'NumpadEnter' ? 'Enter' : e.key.length === 1 ? e.key.toUpperCase() : e.key;
+      return (e.metaKey || e.ctrlKey ? 'Mod+' : '') + (e.altKey ? 'Alt+' : '') + (e.shiftKey && (/^[A-Z]$/.test(b) || b.length > 1) ? 'Shift+' : '') + b; };
+    const capOf = k => k.replace('Mod+', MAC ? '⌘ ' : 'Ctrl ').replace('Alt+', MAC ? '⌥ ' : 'Alt ').replace('Shift+', '⇧ ').replace('Enter', MAC ? 'Return' : 'Enter')
+      .replace('ArrowLeft', '←').replace('ArrowRight', '→').replace('ArrowUp', '↑').replace('ArrowDown', '↓');
+    function keyWatch(e) {
+      if (!g || !card || met) return; const ks = opts(g.steps[i]).keys; if (!ks) return;
+      const k = keyName(e); if (!k) return;
+      if (k === ks[keyAt]) keyAt++; else if (k === ks[0]) keyAt = 1; else if (keyAt && !/^[0-9.]$/.test(k)) keyAt = 0;
+      paintKeys();
+    }
+    function paintKeys() { card?.querySelectorAll('.gckeys kbd').forEach((el, n) => { el.classList.toggle('on', n < keyAt); el.classList.toggle('next', n === keyAt); }); }
+    // the live check under the step: what you made against what is wanted, row by row
+    function paintLive(o) {
+      const el = card?.querySelector('.gclive'); if (!el || !o.check) return;
+      let rows = []; try { rows = o.check() || []; } catch { rows = []; }
+      const h = rows.map(([label, ok, now, want]) => `<div class="gcrow${ok ? ' ok' : ''}"><i>${ok ? '✓' : ''}</i><span>${label}</span>${now != null ? `<b>${now}</b>` : ''}${want != null && !ok ? `<em>wants ${want}</em>` : ''}</div>`).join('');
+      if (h !== live) { live = h; el.innerHTML = h; }
+    }
+    function paintGhosts(o) { const md = MD(); if (!md?.ghosts) return; let list = []; try { list = o.ghost ? o.ghost() || [] : []; } catch { list = []; } md.ghosts(list); }
+    function burst() {
+      const p = card?.querySelector('p'); if (!p) return; const b = document.createElement('span'); b.className = 'gcburst';
+      const cols = ['#57d26a', '#7fd1a8', '#f2c94c', '#4c8dff', '#ff8fb3'];
+      for (let n = 0; n < 14; n++) { const a = n / 14 * Math.PI * 2, r = 30 + (n % 3) * 14, it = document.createElement('i');
+        it.style.cssText = `--x:${Math.cos(a) * r}px;--y:${Math.sin(a) * r}px;--c:${cols[n % cols.length]}`; b.appendChild(it); }
+      p.style.position = 'relative'; p.appendChild(b); setTimeout(() => b.remove(), 800);
+    }
     const target = s => { try { const w = s?.[1]; const el = typeof w === 'function' ? w() : w ? document.querySelector(w) : null;
       if (!el || !el.getClientRects().length) return null; const r = el.getBoundingClientRect(); return r.width && r.height ? { el, r } : null; } catch { return null; } };
-    function start(id, path = null) {
-      stop(); g = byId[id]; if (!g) return; inPath = path; i = 0;
+    function start(id, path = null, at = 0) {
+      stop(); g = byId[id]; if (!g) return; inPath = path; i = 0; helped = 0; t0 = performance.now();
       // a modelling guide happens in Model mode (the first one teaches the way in)
       if (g.cat === 'model' && g.id !== 'model-first' && !document.body.classList.contains('mode-model') && typeof setMode === 'function') setMode('model');
       card = document.createElement('div'); card.className = 'gcoach'; card.style.setProperty('--h', HUE[g.cat]);
@@ -208,39 +246,48 @@ const Guides = (() => {
       card.addEventListener('click', e => {
         const b = e.target.closest('[data-c]'); if (!b) return; const a = b.dataset.c;
         if (a === 'x') stop(); else if (a === 'back') step(i - 1); else if (a === 'next') step(i + 1);
-        else if (a === 'do') { const s = g.steps[i]; try { s[3]?.(); } catch (err) { console.error(err); }
+        else if (a === 'do') { const s = g.steps[i]; helped = 2; try { s[3]?.(); } catch (err) { console.error(err); }
           if (!s[2]) setTimeout(() => g && step(i + 1), 450); }
+        else if (a === 'hint') { const h = card.querySelector('.gchint'); if (h) { h.hidden = false; b.remove(); helped = Math.max(helped, 1); place(); } }
         else if (a === 'lib') { const id = g.id, p = inPath; stop(); open(p ? 'path:' + p : 'guide:' + id); }
         else if (a === 'after') { const n = b.dataset.g, p = inPath; start(n, p); }
       });
-      addEventListener('keydown', esc1, true);
-      step(0); loop();
+      addEventListener('keydown', esc1, true); addEventListener('keydown', keyWatch, true);
+      step(Math.min(+at || 0, g.steps.length - 1)); loop();
     }
-    const esc1 = e => { if (e.key === 'Escape' && g && !document.querySelector('.modal-wrap, .palette, .menu')) stop(); };
+    const esc1 = e => { if (e.key === 'Escape' && g && !document.querySelector('.modal-wrap, .palette, .menu, .sced .mtype:not([hidden]), .sced .mkeysheet')) stop(); };
     function step(n) {
       if (!g) return;
       if (n >= g.steps.length) return finish();
-      i = Math.max(0, n); met = 0; clearTimeout(leaving);
-      const s = g.steps[i], t = target(s);
+      i = Math.max(0, n); met = 0; keyAt = 0; live = ''; clearTimeout(leaving);
+      const s = g.steps[i], o = opts(s);
+      try { o.enter?.(); } catch (err) { console.error(err); }   // a step can note where things stand as it starts
+      const t = target(s);
       t?.el.scrollIntoView?.({ block: 'nearest', inline: 'nearest' });
       const last = i === g.steps.length - 1;
       card.classList.remove('met', 'fin');
       card.innerHTML = `<div class="gctop"><span class="gcat">${icoOf(g.cat)}</span><b>${g.t}</b><button class="ib" data-c="x" title="Stop (Esc)" aria-label="Stop">${svg(I.x)}</button></div>
         <div class="gcdots">${g.steps.map((_, n) => `<i class="${n < i ? 'on' : n === i ? 'now' : ''}"></i>`).join('')}<em>Step ${i + 1} of ${g.steps.length}</em></div>
         <p>${s[0]}</p>
+        ${o.keys ? `<div class="gckeys" title="Press these keys">${o.keys.map(k => `<kbd>${capOf(k)}</kbd>`).join('')}</div>` : ''}
+        <div class="gclive"></div>${o.hint ? `<p class="gchint" hidden>${o.hint}</p>` : ''}
         <div class="gcacts">${i ? `<button class="tb" data-c="back">Back</button>` : '<span></span>'}<span class="gcgap"></span>
-          ${s[3] ? '<button class="tb" data-c="do">Do it for me</button>' : ''}
-          <button class="tb primary" data-c="next">${last ? 'Finish' : s[2] ? 'Skip' : 'Next'}</button></div>`;
+          ${o.hint ? '<button class="tb" data-c="hint">Hint</button>' : ''}${s[3] ? '<button class="tb" data-c="do">Do it for me</button>' : ''}
+          <button class="tb primary" data-c="next">${last ? 'Finish' : s[2] || o.keys ? 'Skip' : 'Next'}</button></div>`;
+      paintKeys(); paintLive(o); paintGhosts(o);
       place();
     }
     function finish() {
-      markDone(g.id);
+      markDone(g.id); MD()?.ghosts([]);
+      const won = handsOn(g) ? Math.max(1, 3 - helped) : 0, secs = Math.round((performance.now() - t0) / 1000);
+      if (won) keepStars(g.id, won);
+      const starRow = won ? `<div class="gcstars">${[1, 2, 3].map(n => `<i class="${n <= won ? 'on' : ''}">★</i>`).join('')}<em>${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, '0')}${won === 3 ? ', no help at all' : won === 2 ? ', with a hint' : ''}</em></div>` : '';
       const P = inPath && PATHS.find(x => x.id === inPath), at = P ? P.g.indexOf(g.id) : -1, nx = P && P.g[at + 1] ? byId[P.g[at + 1]] : null;
       const rel = !P && GUIDES.find(x => x.cat === g.cat && x.id !== g.id && !did.has(x.id));
       card.classList.add('fin'); spot.classList.add('off');
       card.innerHTML = `<div class="gctop"><span class="gcat">${svg(I.check)}</span><b>${g.t}: done</b><button class="ib" data-c="x" title="Close (Esc)" aria-label="Close">${svg(I.x)}</button></div>
-        <p>${P ? (nx ? `That is ${at + 1} of ${P.g.length} in ${P.t}. Next up:` : `That finishes ${P.t}. You made a whole thing.`) : rel ? 'Want the next one in this topic?' : 'Nice work.'}</p>
-        <div class="gcacts"><button class="tb" data-c="lib">Library</button><span class="gcgap"></span>
+        ${starRow}<p>${won && won < 3 ? 'Do it again with no help for all three stars. ' : ''}${P ? (nx ? `That is ${at + 1} of ${P.g.length} in ${P.t}. Next up:` : `That finishes ${P.t}. You made a whole thing.`) : rel ? 'Want the next one in this topic?' : 'Nice work.'}</p>
+        <div class="gcacts"><button class="tb" data-c="lib">Library</button>${won && won < 3 ? `<button class="tb" data-c="after" data-g="${g.id}">Again</button>` : ''}<span class="gcgap"></span>
           ${nx ? `<button class="tb primary" data-c="after" data-g="${nx.id}">${nx.t}</button>` : rel ? `<button class="tb primary" data-c="after" data-g="${rel.id}">${rel.t}</button>` : ''}</div>`;
       if (!nx && !rel) setTimeout(() => card?.classList.contains('fin') && stop(), 6000);
       place();
@@ -271,13 +318,19 @@ const Guides = (() => {
       raf = requestAnimationFrame(loop); if (!g || !card) return;
       place();
       const now = performance.now(); if (now - lastPoll < 200 || card.classList.contains('fin')) return; lastPoll = now;
-      const s = g.steps[i]; if (!s[2] || met) return;
-      let ok = false; try { ok = !!s[2](); } catch { ok = false; }
-      if (ok) { met = 1; card.classList.add('met'); const p = card.querySelector('p'); if (p) p.insertAdjacentHTML('afterbegin', `<span class="gcok">${svg(I.check)}</span>`);
-        leaving = setTimeout(() => g && step(i + 1), 900); }
+      const s = g.steps[i], o = opts(s); if (met) return;
+      paintLive(o); paintGhosts(o);
+      if (!s[2] && !o.keys) return;
+      let ok = false; try { ok = s[2] ? !!s[2]() : keyAt >= o.keys.length; } catch { ok = false; }
+      if (ok) { met = 1; keyAt = o.keys?.length || 0; paintKeys(); card.classList.add('met'); const p = card.querySelector('p'); if (p) p.insertAdjacentHTML('afterbegin', `<span class="gcok">${svg(I.check)}</span>`);
+        burst(); leaving = setTimeout(() => g && step(i + 1), 1100); }
     }
-    function stop() { cancelAnimationFrame(raf); clearTimeout(leaving); card?.remove(); spot?.remove(); card = spot = null; g = null; removeEventListener('keydown', esc1, true); }
-    return { start, stop, get on() { return !!g; } };
+    function stop() { cancelAnimationFrame(raf); clearTimeout(leaving); card?.remove(); spot?.remove(); card = spot = null; g = null; removeEventListener('keydown', esc1, true); removeEventListener('keydown', keyWatch, true);
+      if (typeof Modeler !== 'undefined') Modeler.ghosts?.([]); }
+    // where the coach is, so a reload can pick the guide up at the same step (with any help already used)
+    const where = () => g && card ? { id: g.id, i, path: inPath, helped, secs: Math.round((performance.now() - t0) / 1000) } : null;
+    function resume(w) { if (!w || !byId[w.id]) return; start(w.id, w.path, w.i); helped = +w.helped || 0; t0 = performance.now() - (+w.secs || 0) * 1000; }
+    return { start, stop, resume, get where() { return where(); }, get on() { return !!g; } };
   })();
 
   // ----- demos: built in a sandbox, so your project is left exactly as it was unless you add the demo to it -----
@@ -290,7 +343,7 @@ const Guides = (() => {
     if (typeof Keep !== 'undefined' && Keep.on) { try { await Keep.save(); } catch { /* the last autosave stands */ } Keep.stop(); }
     box = { g, S, hist, hi, time, sel, dirty };
     S = { w: box.S.w, h: box.S.h, bg: '#ffffff', dur: 5, layers: [], assets: {}, markers: [] };
-    hist = [JSON.stringify(S)]; hi = 0; sel = null; selKey = null; selKeys = []; time = 0;
+    hist = [snapshot()]; hi = 0; sel = null; selKey = null; selKeys = []; time = 0;
     setMode('video'); document.body.classList.add('gdemo');
     try { await g.demo(); } catch (e) { console.error(e); status(`The demo hit a problem: ${e.message}`); }
     sel = null; selKey = null; selKeys = []; time = 0; refresh(true, false); updateHistoryButtons();
@@ -346,5 +399,5 @@ const Guides = (() => {
     ...GUIDES.map(g => ({ label: `Guide: ${g.t}`, group: catOf[g.cat]?.label || 'Guide', run: () => open('guide:' + g.id) })),
     ...PATHS.map(P => ({ label: `Guide path: ${P.t}`, group: 'Guide paths', run: () => open('path:' + P.id) }))];
 
-  return { open, close, demo, leave, items, coach, search, GUIDES, PATHS, get inDemo() { return !!box; }, get done() { return [...did]; } };
+  return { open, close, demo, leave, items, coach, search, GUIDES, PATHS, get inDemo() { return !!box; }, get demoId() { return box?.g.id || null; }, get done() { return [...did]; } };
 })();

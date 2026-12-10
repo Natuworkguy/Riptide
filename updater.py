@@ -12,6 +12,7 @@ then starts the server again. It runs on its own, so it outlives the server it r
 
     python updater.py --check [--dev | --releases]
     python updater.py --apply [--dev | --releases] [--restart PID]
+    python updater.py --restart-server   stop the server running and start the one on disk
 """
 
 import json
@@ -26,6 +27,7 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
+import launch
 from launch import HOST, PORT, answering, state_dir
 from version import __version__
 
@@ -162,7 +164,12 @@ def start_apply(dev: bool, restart_pid: int | None = None) -> dict:
     args = [sys.executable, str(APP / "updater.py"), "--apply", "--dev" if dev else "--releases"]
     if restart_pid:
         args += ["--restart", str(restart_pid)]
-    log = open(state_dir() / "update.log", "ab")  # noqa: SIM115 -- handed to the updater, which keeps it open
+    _detached(args, "update.log")
+    return {"ok": True}
+
+
+def _detached(args: list[str], log_name: str) -> None:
+    log = open(state_dir() / log_name, "ab")  # noqa: SIM115 -- handed to the process, which keeps it open
     kwargs: dict = {"stdout": log, "stderr": subprocess.STDOUT, "stdin": subprocess.DEVNULL, "cwd": tempfile.gettempdir()}
     if os.name == "nt":
         kwargs["creationflags"] = (subprocess.DETACHED_PROCESS | subprocess.CREATE_NEW_PROCESS_GROUP
@@ -170,7 +177,19 @@ def start_apply(dev: bool, restart_pid: int | None = None) -> dict:
     else:
         kwargs["start_new_session"] = True
     subprocess.Popen(args, **kwargs)  # nosec B603 -- this same Python, running this file
+
+
+def start_restart() -> dict:
+    """Start Riptide's server again from the files on disk (after an update the server did not run itself). Answers at once."""
+
+    _detached([sys.executable, str(APP / "updater.py"), "--restart-server"], "update.log")
     return {"ok": True}
+
+
+def restart_server() -> int:
+    time.sleep(0.5)  # the request that asked for it is answered first
+    print(f"[{time.ctime()}] starting Riptide's server again", flush=True)
+    return launch.restart()
 
 
 def apply(dev: bool, restart_pid: int | None = None) -> int:
@@ -209,18 +228,20 @@ def apply(dev: bool, restart_pid: int | None = None) -> int:
             after_commit = ""
     (APP.parent / "riptide-install.json").write_text(json.dumps({"branch": branch, "commit": after_commit}))
     save_settings({"dev": dev})
-    if restart_pid:
+    if restart_pid or answering() == "riptide":
         _status(state="running", step="Starting Riptide again", dev=dev)
-        try:
-            os.kill(restart_pid, 15)
-        except OSError:
-            pass
-        for _ in range(100):  # up to 10 s for the old server to let go of its port
-            if not answering():
-                break
-            time.sleep(0.1)
-        # launch.py --serve starts the new server in the background and waits for it to answer
-        subprocess.run([sys.executable, str(APP / "launch.py"), "--serve"], stdout=sys.stdout,  # nosec B603
+        if restart_pid:
+            try:
+                os.kill(restart_pid, 15)
+            except OSError:
+                pass
+            for _ in range(100):  # up to 10 s for the old server to let go of its port
+                if not answering():
+                    break
+                time.sleep(0.1)
+        # the launcher now on disk (this process still runs the old one) stops any server left running, starts the
+        # new one in the background, and waits for it to answer
+        subprocess.run([sys.executable, str(APP / "launch.py"), "--restart"], stdout=sys.stdout,  # nosec B603
                        stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, timeout=60)
     _status(state="done", step="Updated", commit=after_commit, branch=branch)
     print(f"[{time.ctime()}] updated to {branch} {after_commit[:7]} (http://{HOST}:{PORT}/)", flush=True)
@@ -228,6 +249,8 @@ def apply(dev: bool, restart_pid: int | None = None) -> int:
 
 
 def main(argv: list[str]) -> int:
+    if "--restart-server" in argv:
+        return restart_server()
     dev = True if "--dev" in argv else False if "--releases" in argv else None
     if "--apply" in argv:
         pid = int(argv[argv.index("--restart") + 1]) if "--restart" in argv else None

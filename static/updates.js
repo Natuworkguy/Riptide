@@ -1,6 +1,9 @@
 // Updates: a newer Riptide, from the releases or from the dev branch, found and installed by the server (updater.py).
-// Help, Check for updates opens the window. Dev builds starts ticked for an install made from dev. Riptide looks once a
-// day when it opens (unless that is turned off there), and puts a dot on Help when an update is ready.
+// Help, Check for updates opens the window (in the Mac app: the Riptide menu, or Settings). Dev builds starts ticked for
+// an install made from dev. Riptide looks once a day when it opens (unless that is turned off there), and puts a dot on
+// Help when an update is ready. Everything happens here: the update, starting Riptide again and, in the Mac app, the
+// new app opening in place of the old one. A server left running from before an update (it outlives the window) is
+// found too, and started again.
 const Updates = (() => {
   const api = (path, body) => fetch('/api/update/' + path, body ? { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) } : {})
     .then(r => r.ok ? r.json() : Promise.reject(new Error('no updater')));
@@ -11,11 +14,44 @@ const Updates = (() => {
   const inMacApp = () => document.documentElement.classList.contains('mac-app');
   const dot = on => { document.getElementById('help')?.classList.toggle('dot', !!on); window.webkit?.messageHandlers?.riptideMenu?.postMessage({ update: !!on }); };
   const where = () => inMacApp() ? 'the Riptide menu, Check for Updates' : 'Help, Check for updates';
+  // the Mac app can start the server again and open its new self after an update (an app from before it can't)
+  const macApp = () => window.webkit?.messageHandlers?.riptideApp;
+  const REOPEN = 'riptide.updates.reopen';
+
+  // Start the server again from Riptide on disk: the Mac app does it itself; elsewhere the server hands it to a process
+  // of its own, and this page waits for the new one, then reloads.
+  async function restart() {
+    if (macApp()) { macApp().postMessage({ restartServer: true }); return true; }
+    try { await api('restart', {}); } catch { return false; }
+    const t0 = Date.now();
+    await new Promise(r => setTimeout(r, 1200));
+    while (Date.now() - t0 < 60e3) {
+      try { const b = await fetch('/api/build').then(r => r.json()); if (!b.stale) { location.reload(); return true; } } catch { /* starting */ }
+      await new Promise(r => setTimeout(r, 700));
+    }
+    return false;
+  }
+
+  // a server older than Riptide on disk: the files were updated but the server kept running
+  async function startAgain() {
+    if (typeof dirty !== 'undefined' && dirty) {
+      const ok = await UI.dialog({ title: 'Save first?', body: 'Riptide starts again, and the editor reloads. Save the project now so nothing is lost.', ok: 'Save and start again' });
+      if (!ok) return; await save(); if (dirty) return;
+    }
+    if (!await restart()) UI.alert('Start Riptide again', 'Riptide could not start itself again. Quit Riptide and open it again; if this shows again, restart the computer.');
+  }
 
   // once a day, when Riptide opens: a quiet look, and a dot on Help when there is something new
   async function auto() {
+    // an update the Mac app could not finish itself (an app from before this one): it says how
+    if (localStorage.getItem(REOPEN)) {
+      localStorage.removeItem(REOPEN);
+      if (inMacApp() && !macApp()) UI.alert('Riptide is updated', 'Quit Riptide (Riptide menu, Quit Riptide) and open it again to finish updating the app.');
+    }
     try {
-      const i = await api('info'); if (!i.settings.check || !i.installed) return;
+      const i = await api('info');
+      if (i.stale) { dot(true); status(`Riptide was updated and needs to start again: ${where()}`); return; }
+      if (!i.settings.check || !i.installed) return;
       if (Date.now() - (+localStorage.getItem(KEY) || 0) < DAY) return;
       localStorage.setItem(KEY, String(Date.now()));
       const c = await api('check');
@@ -38,7 +74,17 @@ const Updates = (() => {
   async function open() {
     let info;
     try { info = await api('info'); } catch {
-      return UI.alert('Updates', 'Updates come through Riptide\'s own server. Open Riptide with the riptide command or its app, then look again.');
+      // a server from before the updater, still running from before an update, or no server at all (a plain file server)
+      const there = await fetch('/api/live/status').then(r => r.ok, () => false);
+      if (!there) return UI.alert('Updates', 'Updates need Riptide itself. Open the Riptide app, then look again.');
+      const ok = await UI.dialog({ title: 'Start Riptide again?', body: 'Riptide was updated, but the part that runs in the background is still the one from before. Start it again to finish, then look for updates.', ok: 'Start again' });
+      if (ok) startAgain();
+      return;
+    }
+    if (info.stale) {
+      const ok = await UI.dialog({ title: 'Start Riptide again?', body: 'Riptide was updated. Start it again to finish the update.', ok: 'Start again' });
+      if (ok) startAgain();
+      return;
     }
     const s = { ...info.settings }; let c = null, busy = false, note = '';
     const wrap = document.createElement('div'); wrap.className = 'modal-wrap';
@@ -84,7 +130,13 @@ const Updates = (() => {
         const say = n => { if (n !== note) { note = n; draw(); } };  // redrawn only when it changes, so the bar runs on
         let st = null; try { st = await api('status'); } catch { say('Starting Riptide again…'); }
         if (st?.state === 'failed') { busy = false; c = { error: (st.step || 'The update stopped') + '. ' + (st.error || '') }; draw(); return; }
-        if (st?.state === 'done') { note = 'Updated. Reloading…'; draw(); dot(false); setTimeout(() => location.reload(), 600); return; }
+        if (st?.state === 'done') {
+          dot(false);
+          // the Mac app opens its new self when the update rebuilt it, or reloads; an older app is told how to finish
+          if (macApp()) { note = 'Updated. Opening the new Riptide…'; draw(); setTimeout(() => macApp().postMessage({ updated: true }), 600); return; }
+          if (inMacApp()) localStorage.setItem(REOPEN, '1');
+          note = 'Updated. Reloading…'; draw(); setTimeout(() => location.reload(), 600); return;
+        }
         if (st?.step) say(st.step + '…');
         if (Date.now() - t0 > 30 * 60e3) { busy = false; c = { error: 'The update is taking very long. Its log is update.log, beside Riptide\'s server log.' }; draw(); return; }
         setTimeout(poll, 1500);
@@ -95,5 +147,5 @@ const Updates = (() => {
   }
 
   setTimeout(auto, 4000);
-  return { open, auto };
+  return { open, auto, restart: startAgain };
 })();

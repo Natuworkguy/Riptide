@@ -27,7 +27,7 @@ import ruffle
 import native
 import updater
 import voices
-from launch import open_link
+from launch import fingerprint, open_link
 import render_host as render_host_module
 from render_host import RenderError, RenderHost
 
@@ -37,6 +37,8 @@ EXPORTS = Path(tempfile.gettempdir()) / "riptide-exports"
 EXPORTS.mkdir(exist_ok=True)
 
 PORT = 5173
+# which Riptide this server is (its server-side files when it started); the files on disk may be newer after an update
+BUILD = fingerprint()
 app = Flask(__name__, static_folder=None)
 app.config["MAX_CONTENT_LENGTH"] = 400 * 1024 * 1024  # an 8K PNG frame can be tens of MB
 sessions: dict[str, dict] = {}
@@ -299,9 +301,22 @@ def mcp_proxy():
 
 
 # ---------- updates: is there a newer Riptide, from the releases or the dev branch (updater.py) ----------
+@app.get("/api/build")
+def build():
+    # the launcher and the editor ask: a server older than the files on disk is started again
+    disk = fingerprint()
+    return jsonify(build=BUILD, disk=disk, stale=disk != BUILD)
+
+
 @app.get("/api/update/info")
 def update_info():
-    return jsonify({**updater.info(), "settings": updater.settings(), "status": updater.status()})
+    return jsonify({**updater.info(), "settings": updater.settings(), "status": updater.status(), "stale": fingerprint() != BUILD})
+
+
+@app.post("/api/update/restart")
+def update_restart():
+    # this server stops and the one on disk starts, from a process of its own that outlives this one
+    return jsonify(updater.start_restart())
 
 
 @app.post("/api/update/settings")

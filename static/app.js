@@ -2002,14 +2002,15 @@ function renderProps() {
         else if (k === 'material') field = `<button class="selectbtn" data-menu="material"><span>${R3D.MATERIALS.find(x => x[0] === v)?.[1] || v}</span>${ICON.chev}</button>`;
         else if (k === 'phys') field = `<button class="selectbtn" data-menu="phys"><span>${(Physics.KINDS.find(x => x[0] === (v || 'none')) || Physics.KINDS[0])[1]}</span>${ICON.chev}</button>`;
         else if (k === 'walls') field = `<button class="selectbtn" data-menu="walls"><span>${(Physics.WALLS.find(x => x[0] === v) || Physics.WALLS[0])[1]}</span>${ICON.chev}</button>`;
-        else field = `<input data-p="${k}" value="${fmt(v)}" inputmode="decimal" spellcheck="false"${isFixed ? ' disabled' : ''}>`;
+        else field = `<input data-p="${k}" value="${fmt(v)}" inputmode="decimal" spellcheck="false" style="--n:${digits(fmt(v))}"${isFixed ? ' disabled' : ''}>`;
         const wide = ['frame', 'ffill', 'fstroke', 'clip', 'layout', 'alignItems', 'hug', 'fill', 'fill2', 'thing', ...MIDS, 'grad', 'stroke', 'text', 'weight', 'font', 'italic', 'three', 'shape', 'material', 'phys', 'walls', 'sky', 'ground', 'render', 'letterbox', 'hdri', 'floorFinish', ...World.COLORS, 'mask', 'matte', 'lut', 'keyColor', 'chroma', 'minv', 'follow', 'fit', 'style', 'hands', 'pov'].includes(k) ? ' wide' : '';
         // Keeping the proportions means nothing once either side is locked.
         const lock = k === 'w' && list.includes('h') && !L.fix?.w && !L.fix?.h ? `<button class="ib aspect ${aspectLocked(L) ? 'on' : ''}" data-cmd="aspect" title="${aspectLocked(L) ? 'Aspect ratio locked: click to unlock' : 'Lock aspect ratio'}">${aspectLocked(L) ? ICON.link : ICON.unlink}</button>` : '';
         const drop = MIDS.includes(k) ? `<button class="ib" data-cmd="delstop" data-k="${k}" title="Take this colour out of the gradient">${ICON.trash}</button>`
           : NOCOLOR.includes(k) && v ? `<button class="ib" data-cmd="nocolor" data-k="${k}" title="${k === 'fstroke' ? 'No border' : 'No fill'}">${ICON.trash}</button>` : '';
         const pin = fx ? `<button class="ib fix ${isFixed ? 'on' : ''}" data-fix="${fx}" title="${isFixed ? `${FIX_NAME[fx]} locked: click to unlock` : `Lock ${FIX_NAME[fx].toLowerCase()}`}">${isFixed ? ICON.lock : ICON.unlock}</button>` : '';
-        h += `<div class="row${wide}${isFixed ? ' fixed' : ''}" data-row="${k}">${kb}<label ${field.startsWith('<input') && !isFixed ? `data-scrub="${STEP[k] || 1}"` : ''}>${(L.type === 'camera' && CAMERA_LABEL[k]) || (k === 'gradMorph' && o.grad === 'radial' ? 'To linear %' : LABEL[k])}</label>${field}${drop}${pin}${lock}</div>`;
+        const lab = (L.type === 'camera' && CAMERA_LABEL[k]) || (k === 'gradMorph' && o.grad === 'radial' ? 'To linear %' : LABEL[k]);
+        h += `<div class="row${wide}${isFixed ? ' fixed' : ''}" data-row="${k}">${kb}<label ${field.startsWith('<input') && !isFixed ? `data-scrub="${STEP[k] || 1}"` : ''}${String(lab).length > 9 ? ` title="${esc(lab)}"` : ''}>${lab}</label>${field}${drop}${pin}${lock}</div>`;
       }
       if (g === 'Mask' && (o.mask || 'none') !== 'none') h += `<div class="btnrow wide"><button class="tb small${maskEditing === L.id ? ' on' : ''}" data-cmd="maskedit">${maskEditing === L.id ? 'Done editing' : 'Edit on canvas'}</button>${o.mask === 'pen' ? '<button class="tb small" data-cmd="maskclear">Clear points</button>' : ''}</div>`;
       if (g === 'Green screen' && o.chroma) h += `<div class="btnrow wide"><button class="tb small" data-cmd="keypick" title="Pick the screen's colour from anywhere on screen">Pick the colour from the canvas</button></div>`;
@@ -2019,7 +2020,9 @@ function renderProps() {
     }
     if (typeof Reactive !== 'undefined' && !still) h += Reactive.panelHTML(L);
   } else h += presetsHTML(L);
+  const other = propsFor !== L.id;
   Pn.innerHTML = h; propsFor = L.id; drawCurves();
+  if (other) Pn.scrollTop = 0;                               // another layer starts at its top
 }
 let tab = 'props';
 
@@ -2158,10 +2161,13 @@ function maskDrag(d, px, py) {
     setProp(L, 'mw', Math.max(2, Math.round(Math.abs(lx - d.fx)))); setProp(L, 'mh', Math.max(2, Math.round(Math.abs(ly - d.fy)))); }
   else { setProp(L, 'mx', Math.round(d.mx0 + lx - d.lx0)); setProp(L, 'my', Math.round(d.my0 + ly - d.ly0)); }
 }
+// how many characters a number's field keeps for itself; its label has the rest of the row
+function digits(v) { return Math.max(3, String(v ?? '').length); }
 function renderPropsValues() {
   const L = cur(); if (!L || tab !== 'props') return; const o = state(L, time);
   document.querySelectorAll('#props [data-p]').forEach(i => { const k = i.dataset.p;
-    if (i !== document.activeElement && k !== 'text' && !TEXT_P.includes(k)) i.value = fmt(Physics.SCENE.includes(k) ? S[k] ?? SCENE_DEFAULTS[k] : o[k]); });
+    if (i !== document.activeElement && k !== 'text' && !TEXT_P.includes(k)) { i.value = fmt(Physics.SCENE.includes(k) ? S[k] ?? SCENE_DEFAULTS[k] : o[k]);
+      const n = digits(i.value); if (i.style.getPropertyValue('--n') != n) i.style.setProperty('--n', n); } });
   document.querySelectorAll('#props [data-color]').forEach(b => { const k = b.dataset.color, v = o[k] || (NOCOLOR.includes(k) ? '' : o.fill), linked = !L.keys[k]?.length && varName(L.p[k]);
     b.classList.toggle('linked', !!linked); b.querySelector('i').style.background = v || 'transparent'; b.querySelector('span').textContent = linked ? '--' + linked : v ? v.toUpperCase() : 'None'; });
   document.querySelectorAll('#props [data-key]').forEach(b => { const k = b.dataset.key, here = L.keys[k]?.some(x => near(x.t, time));
@@ -4593,7 +4599,7 @@ addImageLayer = function (id, x, y) {
 };
 
 // ---------- resizable panels ----------
-// A splitter is a handle you drag to set one size: the layers column's width (its right edge) and the layer list's
+// A splitter is a handle you drag to set one size: the layers column's width (its right edge), the inspector's width (its left edge) and the layer list's
 // height (the bar under it). Sizes are CSS custom properties, clamped, remembered, and reset with a double-click.
 // While dragging, <html data-resizing="x|y"> shows the cursor everywhere and blocks text selection; nothing else on the
 // page changes, so the layout cannot shift under the pointer. The size comes from the pointer's distance from where the
@@ -4604,6 +4610,7 @@ const panels = (() => {
   const save = () => localStorage.setItem(KEY, JSON.stringify(pref));
   const sizes = {
     lw: { el: () => root, prop: '--lw', min: 170, max: () => Math.min(560, innerWidth - $('#props').offsetWidth - 320), now: () => $('#layers').offsetWidth },
+    rw: { el: () => root, prop: '--rw', min: 248, sign: -1, max: () => Math.min(520, innerWidth - $('#layers').offsetWidth - 360), now: () => $('#props').offsetWidth },
     lh: { el: () => $('#layerList'), prop: '--lh', min: 56, max: () => Math.max(56, $('#layers').clientHeight - 90), now: () => $('#layerList').offsetHeight },
   };
   const clamp = (k, v) => Math.round(Math.max(sizes[k].min, Math.min(sizes[k].max(), v)));
@@ -4618,7 +4625,7 @@ const panels = (() => {
       e.preventDefault(); e.stopPropagation();
       const start = axis === 'x' ? e.clientX : e.clientY, from = sizes[key].now();
       let raf = 0, pos = start;
-      const frameUpdate = () => { raf = 0; pref[key] = clamp(key, from + pos - start); apply(); };
+      const frameUpdate = () => { raf = 0; pref[key] = clamp(key, from + (pos - start) * (sizes[key].sign || 1)); apply(); };
       const move = ev => { pos = axis === 'x' ? ev.clientX : ev.clientY; raf ||= requestAnimationFrame(frameUpdate); };
       const end = () => {
         for (const [t, f] of evs) handle.removeEventListener(t, f);
@@ -4636,6 +4643,7 @@ const panels = (() => {
   }
   splitter($('#rsLayers'), 'lw', 'x');
   splitter($('#rsList'), 'lh', 'y');
+  splitter($('#rsProps'), 'rw', 'x');
   addEventListener('resize', apply);
   apply();
   return { apply };

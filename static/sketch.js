@@ -296,7 +296,7 @@ const Sketch = (() => {
     SceneEd.redraw();
   }
   SceneEd.extras.push({
-    mount(el) { bar = document.createElement('div'); bar.className = 'seg sketch'; bar.innerHTML = TOOLS.map(([k, l, t]) => `<button data-sk="${k}" title="${t}">${l}</button>`).join(''); el.appendChild(bar); },
+    mount(el) { if (el.querySelector('.seg.sketch')) return; bar = document.createElement('div'); bar.className = 'seg sketch'; bar.innerHTML = TOOLS.map(([k, l, t]) => `<button data-sk="${k}" title="${t}">${l}</button>`).join(''); el.appendChild(bar); },
     // a flat sketch shows its pull arrow alone; drawing and pulling keep the move gizmo away
     ownsGizmo: () => !!st.tool && st.tool !== 'push' || !!st.push?.live || (SceneEd.selected?.type === 'sketch' && !solid(SceneEd.selected)),
     overlay(helpers) { overlay(helpers); },

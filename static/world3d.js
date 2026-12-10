@@ -832,6 +832,7 @@ const World = (() => {
     return null;
   }
   const members = (W, t) => { const i = S.layers.indexOf(W), out = [];
+    if (i < 0) return out;   // a world outside the stack (Model mode's workshop) holds only its own props
     for (let j = i + 1; j < S.layers.length; j++) { const L = S.layers[j]; if (L.type === 'world') break;
       if ((L.type === 'shape3d' || L.type === 'model') && visibleAt(L, t) && !L.hidden) out.push(L); }
     return out; };

@@ -29,10 +29,12 @@ const SceneEd = (() => {
   const wt = () => World.worldTime(L, time);
   // the 3D shapes and models above the world, up to the next world: layers of their own, picked as 'L:' + their id
   const isLay = id => typeof id === 'string' && id.startsWith('L:');
-  const layers3d = () => { const out = []; for (let j = S.layers.indexOf(L) + 1; j < S.layers.length; j++) { const x = S.layers[j];
+  const layers3d = () => { const out = [], i = S.layers.indexOf(L); if (i < 0) return out; for (let j = i + 1; j < S.layers.length; j++) { const x = S.layers[j];
     if (x.type === 'world') break; if (x.type === 'shape3d' || x.type === 'model') out.push(x); } return out; };
   const selLayer = () => isLay(selId) ? S.layers.find(x => x.id === selId.slice(2)) || null : null;
   let gnd = 0, snap = true;
+  // pinned: the editor is Model mode's workspace, under the main bar, and stays open until the mode changes
+  let pinned = false;
   const found = () => selId && !isLay(selId) ? World.findPart(objs(), selId) : null;
   const sel = () => found()?.P || null;
   const nameOf = P => P.name || (P.type === 'camera' ? 'Camera' : P.type === 'model' ? 'Model' : P.type === 'light' ? `${P.light === 'spot' ? 'Spot' : 'Point'} light` : P.type === 'truss' ? 'Lattice' : P.type === 'label' ? 'Screen'
@@ -133,7 +135,7 @@ const SceneEd = (() => {
             : '• Or turn on hardware acceleration in this browser\'s settings, then reload.',
     ].join('\n'));
   }
-  function close() { if (!wrap || wrap.hidden) return; unlockCursor(); stopPlay(); gizmo.detach(); wrap.hidden = true; cancelAnimationFrame(raf); L = null; refresh(); }
+  function close(force = false) { if (!wrap || wrap.hidden || (pinned && !force)) return; unlockCursor(); stopPlay(); gizmo.detach(); wrap.hidden = true; cancelAnimationFrame(raf); L = null; refresh(); }
 
   // ----- the viewport -----
   function loop() {
@@ -182,12 +184,12 @@ const SceneEd = (() => {
     catch { ghost.wantLock = false; }
   }
   function unlockCursor() { ghost.wantLock = false; if (locked()) document.exitPointerLock(); }
-  function hint() { wrap.querySelector('.vp .hint').textContent = view === 'ghost'
+  function hint() { wrap.querySelector('.vp .hint').textContent = pinned && view !== 'ghost' ? 'Drag to look around · right-drag to pan · scroll to zoom · F frames what is picked' : view === 'ghost'
     ? `Ghost view · WASD to fly · Q/E down/up · ${locked() || ghost.wantLock ? 'move the mouse' : 'drag'} to look · Shift for speed · scroll to change speed (${ghost.speed.toFixed(1)}×) · Esc to leave`
     : 'Drag to orbit · right-drag to pan · scroll to zoom · click a prop to pick it'; }
   function draw(w, h, pr) {
     World.showGuides = view !== 'film' && !extras.some(x => x.helpers && !x.helpers());
-    const remote = !!World.remote?.on, guides = World.showGuides;
+    const remote = !!World.remote?.on && S.layers.includes(L), guides = World.showGuides;
     const o = state(L, time), staged = World.stage(L, o, time); World.showGuides = false; B = staged.B; B.hold = holding; gnd = staged.ground;
     if (remote) { B.scene.updateMatrixWorld(true); return drawRemote(o, staged, guides); }
     const R = World.renderer, film = view === 'film', W = canvas.width, H = canvas.height;
@@ -357,7 +359,7 @@ const SceneEd = (() => {
     if (lays.length) { rows.push('<div class="hd">3D layers</div>');
       for (const Y of lays) rows.push(`<div class="row${'L:' + Y.id === selId ? ' on' : ''}${Y.hidden ? ' off' : ''}" data-id="L:${Y.id}" style="padding-left:10px" title="A layer of its own: its shape and look are in its Design panel">
         <span class="ty">${Y.type === 'model' ? '▣' : '◇'}</span><span class="n">${esc(Y.name)}</span>${Object.values(Y.keys || {}).some(k => k?.length) ? '<i class="kd" title="Keyframed"></i>' : ''}</div>`); }
-    wrap.querySelector('.tree').innerHTML = rows.join('') || '<div class="empty">No props yet. Add one from + Add.</div>';
+    wrap.querySelector('.tree').innerHTML = rows.join('') || `<div class="empty">${pinned ? 'Nothing yet. Add a shape from the bar up top.' : 'No props yet. Add one from + Add.'}</div>`;
   }
 
   // ----- the inspector: the picked prop, or the world -----
@@ -400,13 +402,15 @@ const SceneEd = (() => {
       const k = i.dataset.k, v = k === 'at' ? cur(P, 'at', P.at || [0, 0, 0]) : k === 'turn' ? cur(P, 'turn', P.turn || [0, 0, 0]) : k === 'scale' ? cur(P, 'scale', [].concat(P.scale ?? 1)) : null;
       if (v) i.value = r3(k === 'scale' && v.length === 1 ? v[0] : v[+i.dataset.i]); } return; }
     el.dataset.for = P?.id || '';
+    if (!P && pinned) { el.innerHTML = extras.map(x => x.emptyInspector?.(L) || '').join(''); return; }
     if (!P) { el.innerHTML = `<div class="hd">World</div><p class="note">Pick a prop in the viewport or the outliner to move, turn and change it. The world's sky, ground, air and lens are in its layer's Design panel.</p>
       <div class="acts"><button class="tb small" data-act="add">+ Add a prop</button></div>` + extras.map(x => x.worldInspector?.(L) || '').join(''); return; }
     const at = cur(P, 'at', P.at || [0, 0, 0]), turn = cur(P, 'turn', P.turn || [0, 0, 0]), sc = [].concat(cur(P, 'scale', P.scale ?? 1)), s3 = sc.length === 1 ? [sc[0], sc[0], sc[0]] : sc;
     const t = P.type || 'group', dflt = World.partDefaults?.[t]?.(P) || {}, size = P.size || dflt.size || [1, 1, 1];
     let h = `<div class="hd">${esc(nameOf(P))}</div><label class="f wide"><span>Name</span><input data-k="name" value="${esc(P.name || '')}" placeholder="${esc(nameOf(P))}"></label>`;
-    h += vec('at', at, 'Position m', .01) + vec('turn', turn, 'Turn °', 1) + vec('scale', s3, 'Scale', .01);
-    if (!['group', 'light', 'model', 'mesh', 'sketch', 'camera', 'car', 'person', 'fx', 'liquid'].includes(t)) {
+    for (const x of extras) h += x.inspectorTop?.(P) || '';
+    if (!pinned) h += vec('at', at, 'Position m', .01) + vec('turn', turn, 'Turn °', 1) + vec('scale', s3, 'Scale', .01);
+    if (!pinned && !['group', 'light', 'model', 'mesh', 'sketch', 'camera', 'car', 'person', 'fx', 'liquid'].includes(t)) {
       const lab = t === 'cylinder' || t === 'cone' ? ['Diameter', 'Height', ''] : t === 'torus' ? ['Ring', '', 'Tube'] : t === 'label' ? ['Width', 'Height', ''] : t === 'capsule' ? ['Diameter', 'Length', ''] : ['Width', 'Height', 'Depth'];
       h += `<div class="vec"><div class="vh"><span>Size m</span></div><div class="v3">${[0, 1, 2].map(i => lab[i] ? `<input data-k="size" data-i="${i}" type="number" step=".01" title="${lab[i]}" value="${r3(+size[i] || 1)}">` : '<span></span>').join('')}</div></div>`;
     }
@@ -421,7 +425,7 @@ const SceneEd = (() => {
       h += `<label class="f wide"><span>Finish</span><select data-k="finish">${fins.map(f => `<option value="${esc(f)}"${(P.finish || dflt.finish || 'plastic') === f ? ' selected' : ''}>${esc(World.finishName?.(f) || f)}</option>`).join('')}</select></label>
         <label class="f"><span>Colour</span><input data-k="color" type="color" value="${P.color || dflt.color || '#' + World.lin(World.FINISH_LOOKS[P.finish || 'plastic']?.color || '#cccccc').getHexString(T.SRGBColorSpace)}"></label>${num('glow', P.glow || 0, .1, 'Glow')}`;
     }
-    h += vec('spin', P.spin || [0, 0, 0], 'Spin °/s', 1).replace(/<button class="key[^>]*>◆<\/button>/, '') + num('bob', P.bob || 0, .01, 'Bob m');
+    if (!pinned) h += vec('spin', P.spin || [0, 0, 0], 'Spin °/s', 1).replace(/<button class="key[^>]*>◆<\/button>/, '') + num('bob', P.bob || 0, .01, 'Bob m');
     h += `<div class="acts"><button class="tb small" data-act="dup" title="Ctrl D">Duplicate</button><button class="tb small" data-act="wrap">Group it</button>
       ${t === 'group' && P.children?.length ? '<button class="tb small" data-act="ungroup">Ungroup</button>' : ''}<button class="tb small" data-act="del" title="Delete">Delete</button></div>`;
     for (const x of extras) h += x.inspector?.(P) || '';
@@ -492,13 +496,15 @@ const SceneEd = (() => {
     for (const b of wrap.querySelectorAll('[data-view]')) b.classList.toggle('on', b.dataset.view === view); }
   function onKey(e) {
     if (!wrap || wrap.hidden) return;
+    if (pinned && (document.querySelector('.modal-wrap, .palette') || (e.altKey && /^Digit[0-9]$/.test(e.code))
+      || ((e.metaKey || e.ctrlKey) && !/^[zdy]$/i.test(e.key) && !(typeof Mesh !== 'undefined' && Mesh.state?.editing && /^[br]$/i.test(e.key))))) return;
     if (e.target.closest?.('input, textarea, select')) { if (e.key === 'Escape') e.target.blur(); return; }
     if (extras.some(x => x.key?.(e))) { e.preventDefault(); e.stopPropagation(); return; }
     const k = e.key.toLowerCase(), mod = e.metaKey || e.ctrlKey; let used = true;
     if (view === 'ghost' && !mod && /^(Key[WASDQE]|Shift(Left|Right))$/.test(e.code)) { ghost.keys.add(e.code); e.preventDefault(); e.stopPropagation(); return; }
     if (k === 'escape' && view === 'ghost') setView('free');
     else if (k === 'v' && !mod) setView(view === 'ghost' ? 'free' : 'ghost');
-    else if (k === 'escape') { if (selId) select(null); else close(); }
+    else if (k === 'escape') { if (selId) select(null); else if (!pinned) close(); }
     else if ((k === 'g' || k === 'w') && !mod) gizmo.setMode('translate');
     else if ((k === 'r' || k === 'e') && !mod) gizmo.setMode('rotate');
     else if (k === 's' && !mod) gizmo.setMode('scale');
@@ -508,7 +514,7 @@ const SceneEd = (() => {
     else if (k === 'f' && selId) { const n = findNode(selId); if (n) { const b3 = new T.Box3().setFromObject(n), c = b3.getCenter(new T.Vector3()), r = Math.max(30, b3.getSize(new T.Vector3()).length());
       cam.position.sub(orbit.target).setLength(r * 1.6).add(c); orbit.target.copy(c); orbit.update(); dirty = true; } }
     else if (k === ' ') playing ? stopPlay() : startPlay();
-    else if (mod && k === 'z') { undoRedo(e.shiftKey ? 1 : -1); L = S.layers.find(x => x.id === L.id) || L; renderTree(); renderInsp(); dirty = true; }
+    else if (mod && (k === 'z' || k === 'y')) { undoRedo(k === 'y' || e.shiftKey ? 1 : -1); relink(); }
     else used = false;
     if (used) { e.preventDefault(); e.stopPropagation(); tools(); }
     else e.stopPropagation();
@@ -517,6 +523,11 @@ const SceneEd = (() => {
     wrap.querySelector('[data-act="play"]').textContent = playing ? 'Pause' : 'Play'; }
   function startPlay() { playing = true; lastT = performance.now(); footer(); }
   function stopPlay() { playing = false; if (wrap) footer(); render(); }
+  // after an undo the project is a new copy: the same world in it (or the one given), what was picked if it is still there
+  function relink(layer) { if (!L) return; L = layer || S.layers.find(x => x.id === L.id) || (S.model?.id === L.id ? S.model : L);
+    if (selId && !isLay(selId) && !World.findPart(objs(), selId)) { selId = null; gizmo.detach(); } renderTree(); renderInsp(); dirty = true; }
+  // Model mode: the editor pinned under the main bar, its own bar in place of the header
+  function pin(on) { if (!wrap) build(); pinned = !!on; wrap.classList.toggle('pinned', pinned); wrap.querySelector('.outl .hd').textContent = pinned ? 'Parts' : 'Scene'; if (L) hint(); }
 
   return { open, close, get layer() { return L; }, get open_() { return !!L; }, redraw() { dirty = true; }, extras, refreshUI() { if (L) { renderTree(); renderInsp(); dirty = true; } },
     select, get selected() { return sel(); }, get selectedId() { return selId; },
@@ -524,6 +535,12 @@ const SceneEd = (() => {
     get api() { return { cam: view === 'film' ? null : cam, canvas, gizmo, orbit, B, findNode, view }; },
     setView: v => setView(v), add: (kind, spec, label) => { if (spec) ADD.push([kind, label || kind, spec]); }, get time() { return wt(); },
     record() { refresh(); renderTree(); renderInsp(); dirty = true; },
+    pin, relink, get pinned() { return pinned; }, get wrap() { return wrap; }, get ground() { return gnd; },
+    get kinds() { return ADD.map(([k, l]) => [k, l]); }, addKind: kind => add(kind),
+    get drop() { return snap; }, set drop(v) { snap = !!v; wrap?.querySelector('[data-act="snap"]')?.classList.toggle('on', snap); },
+    frame(id) { const n = id ? findNode(id) : B?.props; if (!n || !cam) return; const b3 = new T.Box3().setFromObject(n); if (b3.isEmpty()) return;
+      const c = b3.getCenter(new T.Vector3()), r = Math.max(30, b3.getSize(new T.Vector3()).length());
+      cam.position.sub(orbit.target).setLength(r * 1.6).add(c); orbit.target.copy(c); orbit.update(); dirty = true; },
     // where a new prop goes: on the ground, where the view looks
     spot() { const t = orbit?.target; return t ? [r3(t.x / M), 0, r3(t.z / M)] : [0, 0, 0]; } };
 })();

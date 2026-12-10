@@ -159,7 +159,7 @@ const Mesh = (() => {
   }
   // the gizmo moving what is picked: every picked point by how the pivot moved since the drag began
   function hookGizmo() {
-    const gz = ed().gizmo; if (gz.userData.meshHooked) return; gz.userData.meshHooked = true;
+    const gz = ed().gizmo; if (gz.meshHooked) return; gz.meshHooked = true;   // the gizmo is a controller, not an Object3D: it has no userData
     gz.addEventListener('dragging-changed', e => { const P = find(); if (!P || gz.object !== state_.pivot) return;
       if (e.value) { state_.pivot.updateMatrix(); state_.start = { m: state_.pivot.matrix.clone().invert(), pts: selPoints(P).map(i => [i, V(P.mesh, i)]) }; }
       else { state_.start = null; changed(P); } });

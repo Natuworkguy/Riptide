@@ -54,7 +54,7 @@ let barScript = """
   if (document.documentElement) mark(); else document.addEventListener('DOMContentLoaded', mark);
   const send = () => {
     // the bar on top: the scene editor's while it is open over the editor, else the main one
-    const bar = document.querySelector('.sced:not([hidden]) > header') || document.getElementById('top');
+    const bar = document.querySelector('body:not(.mode-model) .sced:not([hidden]) > header') || document.getElementById('top');
     if (!bar || !window.webkit?.messageHandlers?.riptideBar) return;
     const r = bar.getBoundingClientRect(), rects = [];
     for (const el of bar.querySelectorAll('*')) {
@@ -71,10 +71,12 @@ let barScript = """
   addEventListener('load', () => {
     send();
     // the bar on top: the scene editor's while it is open over the editor, else the main one
-    const bar = document.querySelector('.sced:not([hidden]) > header') || document.getElementById('top');
+    const bar = document.querySelector('body:not(.mode-model) .sced:not([hidden]) > header') || document.getElementById('top');
     if (bar) new MutationObserver(soon).observe(bar, { subtree: true, childList: true, attributes: true, characterData: true });
     // the scene editor opening or closing changes which bar is on top
     new MutationObserver(soon).observe(document.body, { subtree: true, attributes: true, attributeFilter: ['hidden'] });
+    // so does Model mode, which keeps the main bar on top over a pinned scene editor
+    new MutationObserver(soon).observe(document.body, { attributes: true, attributeFilter: ['class'] });
     addEventListener('resize', soon);
     document.fonts?.ready.then(soon);
     // full screen moves the whole bar sideways (the room for the window's buttons goes), so where its buttons are
@@ -462,7 +464,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
             item("Paste", #selector(NSText.paste(_:)), "v"),
             item("Select All", #selector(NSText.selectAll(_:)), "a"),
         ])
+        // what the editor is for right now: a video, one picture, or 3D things (the Mode button at the top does the same)
         menu("View", [
+            page("Video Mode", "modeVideo"),
+            page("Image Mode", "modeImage"),
+            page("Model Mode", "modeModel"),
+            .separator(),
             item("Reload", #selector(reload), "r"),
             item("Enter Full Screen", #selector(NSWindow.toggleFullScreen(_:)), "f", [.command, .control]),
         ])
@@ -491,6 +498,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
         let helpItems: [NSMenuItem] = [
             page("Guide Library", "guides", String(format: "%C", unichar(NSF1FunctionKey)), []),
             page("Tutorial", "tutorial"),
+            page("Learn 3D Modeling", "learnModel"),
             .separator(),
             page("Keyboard Shortcuts", "keys"),
             page("Search Commands…", "palette", "p"),

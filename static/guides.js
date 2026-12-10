@@ -8,7 +8,7 @@ const Guides = (() => {
   const byId = Object.fromEntries(GUIDES.map(g => [g.id, g]));
   const catOf = Object.fromEntries(CATS.map(([id, label, icon]) => [id, { id, label, icon }]));
   const HUE = { start: '#4c8dff', animate: '#e8b84a', text: '#c678dd', draw: '#d97757', edit: '#4fb3a9', colour: '#e06c75', fx: '#a78bfa',
-    audio: '#56b6c2', three: '#61afef', people: '#98c379', photo: '#ff8fb3', design: '#f0a35e', export: '#7aa2f7', agents: '#b4b4b4', speed: '#e5c07b' };
+    audio: '#56b6c2', three: '#61afef', people: '#98c379', photo: '#ff8fb3', design: '#f0a35e', export: '#7aa2f7', agents: '#b4b4b4', speed: '#e5c07b', model: '#7fd1a8' };
   const LEVEL = ['', 'Beginner', 'Intermediate', 'Advanced'];
   const svg = (d, cls = '') => `<svg class="gico ${cls}" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
   const I = {
@@ -200,6 +200,8 @@ const Guides = (() => {
       if (!el || !el.getClientRects().length) return null; const r = el.getBoundingClientRect(); return r.width && r.height ? { el, r } : null; } catch { return null; } };
     function start(id, path = null) {
       stop(); g = byId[id]; if (!g) return; inPath = path; i = 0;
+      // a modelling guide happens in Model mode (the first one teaches the way in)
+      if (g.cat === 'model' && g.id !== 'model-first' && !document.body.classList.contains('mode-model') && typeof setMode === 'function') setMode('model');
       card = document.createElement('div'); card.className = 'gcoach'; card.style.setProperty('--h', HUE[g.cat]);
       spot = document.createElement('div'); spot.className = 'gspot';
       document.body.append(spot, card);
@@ -293,7 +295,7 @@ const Guides = (() => {
     try { await g.demo(); } catch (e) { console.error(e); status(`The demo hit a problem: ${e.message}`); }
     sel = null; selKey = null; selKeys = []; time = 0; refresh(true, false); updateHistoryButtons();
     showBar(g); status(`Demo: ${g.t}. Your project is safe and unchanged.`);
-    setTimeout(() => { if (box?.g === g && !playing && S.mode !== 'image') togglePlay(); }, 120);
+    setTimeout(() => { if (box?.g === g && !playing && !S.mode) togglePlay(); }, 120);
   }
   function showBar(g) {
     dbar?.remove(); dbar = document.createElement('div'); dbar.className = 'gdemobar'; dbar.style.setProperty('--h', HUE[g.cat]);

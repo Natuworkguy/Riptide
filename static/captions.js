@@ -34,9 +34,11 @@ const Captions = (() => {
     const per = 1 / clamp(+rate || RATE, .5, 8), avg = words.reduce((s, w) => s + weight(w), 0) / Math.max(1, words.length);
     let at = a; return words.map(w => { const d = per * weight(w) / avg, out = { w, t: at, end: at + d }; at += d + pauseAfter(w); return out; });
   }
-  // a character's line, timed letter by letter the way its mouth moves (as people and characters do: a letter, a
-  // digit or a space takes 1/rate of a second, anything else a quarter second), in world time
+  // a character's line, timed the way its mouth moves (actors.js): word by word to its voice when it was said in one,
+  // else letter by letter at its pace (a letter, a digit or a space takes 1/rate of a second, anything else a quarter
+  // second), in world time
   function spoken(line) {
+    if (typeof Actors !== 'undefined' && Actors.wordsOf) return Actors.wordsOf(line).map(x => ({ w: x.w, t: x.t, end: x.end }));
     const rate = clamp(+line.rate || 14, 4, 30), text = String(line.text);
     const out = []; let at = +line.t || 0, cur = null;
     for (const ch of text) {
@@ -48,7 +50,7 @@ const Captions = (() => {
     if (cur) { cur.end = at; out.push(cur); }
     return out;
   }
-  const linesOf = P => typeof P.say === 'string' ? (P.say.trim() ? [{ t: +P.sayAt || 0, text: P.say, rate: P.sayRate }] : []) : Array.isArray(P.say) ? P.say.filter(l => l && l.text) : [];
+  const linesOf = P => typeof P.say === 'string' ? (P.say.trim() ? [{ t: +P.sayAt || 0, text: P.say, rate: P.sayRate, vox: P.sayVox }] : []) : Array.isArray(P.say) ? P.say.filter(l => l && l.text) : [];
   // timeline time at which a world reaches world time W (its speed can be keyed, so search)
   function toTimeline(L, W) {
     const wt = t => World.worldTime(L, t);

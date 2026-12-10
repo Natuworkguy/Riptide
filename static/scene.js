@@ -97,7 +97,7 @@ const SceneEd = (() => {
     grid = new T.GridHelper(40 * M, 40, 0x6f7480, 0x3a3d45); grid.material.transparent = true; grid.material.opacity = .45;
     box = new T.Box3Helper(new T.Box3(), 0x5b98ff); box.material.depthTest = false; box.material.transparent = true; box.material.opacity = .85; box.renderOrder = 3;
     wrap.addEventListener('click', onClick);
-    wrap.querySelector('.scrub').addEventListener('input', e => { time = +e.target.value; render(); dirty = true; footer(); });
+    wrap.querySelector('.scrub').addEventListener('input', e => { time = +e.target.value; hear(true); render(); dirty = true; footer(); });
     wrap.querySelector('.insp').addEventListener('change', onInsp);
     wrap.querySelector('.insp').addEventListener('input', e => { if (e.target.type === 'color' || e.target.type === 'range') onInsp(e, false); });
     let down = null;
@@ -172,7 +172,8 @@ const SceneEd = (() => {
     raf = requestAnimationFrame(loop);
     if (!L || wrap.hidden) return;
     if (view === 'ghost') fly();
-    if (playing) { const now = performance.now(); time += (now - lastT) / 1000; lastT = now; if (time > S.dur) time = loop_ ? 0 : (stopPlay(), S.dur); footer(); dirty = true; }
+    // the sound plays along: voices said for its people, music, everything on the audio tracks
+    if (playing) { const now = performance.now(); time += (now - lastT) / 1000; lastT = now; let wrapped = false; if (time > S.dur) { if (loop_) { time = 0; wrapped = true; } else { stopPlay(); time = S.dur; } } hear(wrapped); footer(); dirty = true; }
     const vp = wrap.querySelector('.vp'), w = vp.clientWidth, h = vp.clientHeight, pr = Math.min(2, devicePixelRatio || 1);
     if (canvas.width !== Math.round(w * pr) || canvas.height !== Math.round(h * pr)) { canvas.width = Math.round(w * pr); canvas.height = Math.round(h * pr); dirty = true; }
     // drawn on the server, a picture that is still clearing up asks for itself again
@@ -553,15 +554,17 @@ const SceneEd = (() => {
   }
   function footer() { const s = wrap.querySelector('.scrub'); s.max = S.dur; s.value = time; wrap.querySelector('.tm').textContent = `${time.toFixed(2)}s / ${S.dur.toFixed(2)}s`;
     wrap.querySelector('[data-act="play"]').textContent = playing ? 'Pause' : 'Play'; }
-  function startPlay() { playing = true; lastT = performance.now(); footer(); }
-  function stopPlay() { playing = false; if (wrap) footer(); render(); }
+  function startPlay() { playing = true; lastT = performance.now(); if (time >= S.dur - 1e-3) time = 0; hear(true); footer(); }
+  function stopPlay() { playing = false; hear(); if (wrap) footer(); render(); }
+  // the project's sound, started, kept in step or stopped with this view's own Play
+  function hear(force) { if (typeof syncAudio === 'function') syncAudio(force); }
   // after an undo the project is a new copy: the same world in it (or the one given), what was picked if it is still there
   function relink(layer) { if (!L) return; L = layer || S.layers.find(x => x.id === L.id) || (S.model?.id === L.id ? S.model : L);
     if (selId && !isLay(selId) && !World.findPart(objs(), selId)) { selId = null; gizmo.detach(); } renderTree(); renderInsp(); dirty = true; }
   // Model mode: the editor pinned under the main bar, its own bar in place of the header
   function pin(on) { if (!wrap) build(); pinned = !!on; wrap.classList.toggle('pinned', pinned); wrap.querySelector('.outl .hd').textContent = pinned ? 'Parts' : 'Scene'; if (L) hint(); }
 
-  return { open, close, get layer() { return L; }, get open_() { return !!L; }, redraw() { dirty = true; }, extras, refreshUI() { if (L) { renderTree(); renderInsp(); dirty = true; } },
+  return { open, close, get layer() { return L; }, get open_() { return !!L; }, get playing() { return playing && !!L; }, redraw() { dirty = true; }, extras, refreshUI() { if (L) { renderTree(); renderInsp(); dirty = true; } },
     select, get selected() { return sel(); }, get selectedId() { return selId; },
     // for tools that work in the viewport
     get api() { return { cam: view === 'film' ? null : cam, canvas, gizmo, orbit, B, findNode, view }; },

@@ -892,37 +892,182 @@ material.sheenRoughness = mix( .75, .35, hairAmt );`)
     }
   }
   // ----- talking -----
-  // A person talks from "say": what they say, as text ({"t": when it starts, "text", "rate": letters a second, 14
-  // by default}, or a list of them, or a plain string from "sayAt" seconds), its mouth shapes worked out from the
-  // letters: the jaw drops for open vowels, the corners spread for "ee" and draw in for "oo", the lips meet for m, b
-  // and p. With "voice" (the soundtrack, "mix", or one of the project's tracks) the mouth opens as that voice is
-  // loud, on the same frames every time: the text, if there is any, still shapes it.
-  // A person who speaks in one of the voices (voices.js) has each line's pace set from how long the voice takes to
-  // say it ("sayRate" for a plain string), and "voice" on the track their lines are said on.
-  const VISEMES = { a: [.85, .35, 0], e: [.55, .7, 0], i: [.4, .85, 0], y: [.4, .8, 0], o: [.65, 0, .85], u: [.35, 0, 1], w: [.25, 0, 1],
-    m: [0, .1, 0], b: [0, .1, 0], p: [0, .1, 0], f: [.15, .35, 0], v: [.15, .35, 0], ' ': [.12, .2, 0] };
-  const visemeOf = ch => VISEMES[ch] || (/[a-z0-9]/.test(ch) ? [.32, .35, 0] : null);   // other letters: half open
+  // A person talks from "say": what they say, as text ({"t": when it starts, "text", "rate": letters a second, 14 by
+  // default}, or a list of them, or a plain string from "sayAt" seconds). The words are read as sounds (the usual
+  // letter pairs as one sound, silent letters left out, numbers said as words), each with its mouth shape: the jaw
+  // drops for open vowels, the corners spread for "ee" and draw in for "oo", the lips press for m, b and p, and the
+  // lower lip tucks under the top teeth for f and v. One shape runs into the next as a real mouth's does, the lips a
+  // little ahead of the sound, and the mouth rests, slightly parted, between phrases.
+  // A line said in one of the voices (voices.js) carries "vox" ("sayVox" for a plain string): when each of its words
+  // starts and ends, and how loud the voice is every 20 ms, both worked out from the sound itself. The mouth keeps to
+  // those, word by word, and opens as the voice gets loud. A line without it is paced at its rate. With "voice" (the
+  // soundtrack, "mix", or one of the project's tracks) and no said line, the mouth opens as that voice is loud.
+  // [open, wide, round, tuck, press]
+  const SHAPE = {
+    rest: [.03, .15, 0, 0, 0], a: [.62, .45, 0, 0, 0], ah: [.7, .25, .12, 0, 0], e: [.45, .62, 0, 0, 0], ee: [.26, .92, 0, 0, 0],
+    i: [.34, .66, 0, 0, 0], o: [.52, .05, .78, 0, 0], oo: [.22, 0, 1, 0, 0], uh: [.42, .3, .12, 0, 0], er: [.3, .12, .5, 0, 0],
+    m: [0, .25, 0, 0, 1], f: [.1, .38, 0, 1, 0], th: [.22, .42, 0, 0, 0], s: [.08, .65, 0, 0, 0], sh: [.18, .1, .75, 0, 0],
+    t: [.18, .45, 0, 0, 0], k: [.3, .35, 0, 0, 0], l: [.32, .42, 0, 0, 0], r: [.22, .08, .55, 0, 0], w: [.12, 0, 1, 0, 0],
+    y: [.22, .78, 0, 0, 0], h: [.38, .35, 0, 0, 0],
+  };
+  // how long each sound lasts, against the others
+  const LONG = { a: 1, ah: 1.05, e: .9, ee: 1, i: .8, o: 1, oo: 1, uh: .8, er: 1, m: .75, f: .8, th: .7, s: .85, sh: .85, t: .5, k: .55, l: .55, r: .55, w: .5, y: .45, h: .45 };
+  // words English does not spell as it says them
+  const WORDS = { the: 'th uh', a: 'uh', i: 'a ee', you: 'y oo', your: 'y o r', to: 't oo', too: 't oo', two: 't oo', do: 't oo', of: 'uh f',
+    is: 'i s', was: 'w uh s', are: 'ah r', one: 'w uh t', once: 'w uh t s', what: 'w uh t', who: 'h oo', said: 's e t', says: 's e s',
+    have: 'h a f', give: 'k i f', live: 'l i f', there: 'th e r', their: 'th e r', they: 'th e ee', here: 'h ee r', where: 'w e r',
+    were: 'w er', my: 'm a ee', by: 'm a ee', hi: 'h a ee', oh: 'o oo', ok: 'o oo k e ee', okay: 'o oo k e ee', yes: 'y e s',
+    no: 't o oo', go: 'k o oo', so: 's o oo', how: 'h ah oo', now: 't ah oo', know: 't o oo', come: 'k uh m', some: 's uh m',
+    love: 'l uh f', done: 't uh t', does: 't uh s', could: 'k oo t', would: 'w oo t', should: 'sh oo t', our: 'ah oo r',
+    people: 'm ee m l', because: 'm ee k uh s', been: 'm i t', any: 'e t ee', many: 'm e t ee', eye: 'a ee', eyes: 'a ee s',
+    friend: 'f r e t t', great: 'k r e ee t', busy: 'm i s ee', woman: 'w oo m uh t', women: 'w i m i t', hello: 'h e l o oo',
+    water: 'w ah t er', very: 'f e r ee', only: 'o oo t l ee', also: 'ah l s o oo', put: 'm oo t', full: 'f oo l', pull: 'm oo l',
+    push: 'm oo sh', "i'm": 'a ee m', "i'll": 'a ee l', "i've": 'a ee f', "i'd": 'a ee t', "you're": 'y o r', "we're": 'w ee r',
+    "they're": 'th e r', "it's": 'i t s', "that's": 'th a t s', "let's": 'l e t s', "can't": 'k a t t', "won't": 'w o oo t t',
+    "don't": 't o oo t t', "isn't": 'i s uh t t', "didn't": 't i t uh t t', "what's": 'w uh t s', "there's": 'th e r s' };
+  const PAIRS = [['tch', 'sh'], ['igh', 'a ee'], ['ough', 'o'], ['augh', 'ah'], ['eigh', 'e ee'], ['th', 'th'], ['sh', 'sh'], ['ch', 'sh'],
+    ['ph', 'f'], ['wh', 'w'], ['ck', 'k'], ['ng', 'k'], ['qu', 'k w'], ['gh', ''], ['ee', 'ee'], ['ea', 'ee'], ['ie', 'ee'], ['ei', 'ee'],
+    ['oo', 'oo'], ['ou', 'ah oo'], ['ow', 'o oo'], ['oi', 'o ee'], ['oy', 'o ee'], ['ai', 'e ee'], ['ay', 'e ee'], ['au', 'ah'], ['aw', 'ah'],
+    ['oa', 'o oo'], ['ew', 'oo'], ['ue', 'oo'], ['ui', 'oo'], ['er', 'er'], ['ir', 'er'], ['ur', 'er'], ['ar', 'ah r'], ['or', 'o r']];
+  const ONE = { a: 'a', b: 'm', c: 'k', d: 't', e: 'e', f: 'f', g: 'k', h: 'h', i: 'i', j: 'sh', k: 'k', l: 'l', m: 'm', n: 't', o: 'o', p: 'm',
+    q: 'k', r: 'r', s: 's', t: 't', u: 'uh', v: 'f', w: 'w', x: 'k s', y: 'ee', z: 's' };
+  const LONGV = { a: 'e ee', e: 'ee', i: 'a ee', o: 'o oo', u: 'oo' };
+  const UNITS = 'zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen'.split(' ');
+  const TENS = ',,twenty,thirty,forty,fifty,sixty,seventy,eighty,ninety'.split(',');
+  function numWords(n) {
+    if (n < 20) return UNITS[n];
+    if (n < 100) return TENS[Math.floor(n / 10)] + (n % 10 ? ' ' + UNITS[n % 10] : '');
+    if (n < 1000) return UNITS[Math.floor(n / 100)] + ' hundred' + (n % 100 ? ' ' + numWords(n % 100) : '');
+    if (n < 1e6) return numWords(Math.floor(n / 1000)) + ' thousand' + (n % 1000 ? ' ' + numWords(n % 1000) : '');
+    if (n < 1e9) return numWords(Math.floor(n / 1e6)) + ' million' + (n % 1e6 ? ' ' + numWords(n % 1e6) : '');
+    return String(n).split('').map(d => UNITS[+d]).join(' ');
+  }
+  // one word's sounds
+  function soundsOf(word) {
+    const lw = word.toLowerCase().replace(/[’‘]/g, "'").replace(/^[^a-z0-9']+|[^a-z0-9']+$/g, '');
+    if (WORDS[lw]) return WORDS[lw].split(' ');
+    const out = [];
+    for (const part of lw.match(/[0-9]+|[a-z]+/g) || []) {
+      if (/^[0-9]/.test(part)) { for (const w of numWords(Math.min(+part, 1e12)).split(' ')) out.push(...soundsOf(w)); continue; }
+      if (WORDS[part]) { out.push(...WORDS[part].split(' ')); continue; }
+      let w = part.replace(/^kn/, 'n').replace(/^wr/, 'r').replace(/^ps/, 's').replace(/dge$/, 'j').replace(/([bcdfgklmnprstvz])\1/g, '$1');
+      // a silent e at the end, which makes a lone vowel before it long: make, time, home, cute
+      let long = -1;
+      if (w.length > 2 && /[^aeiou]e$/.test(w)) { w = w.slice(0, -1); if (/[aeiou][^aeiouwy]$/.test(w) && !/[aeiou]{2}[^aeiou]$/.test(w)) long = w.length - 2; }
+      for (let i = 0; i < w.length;) {
+        const ch = w[i];
+        if (i === long) { out.push(...LONGV[ch].split(' ')); i++; continue; }
+        const pair = PAIRS.find(([p]) => w.startsWith(p, i));
+        if (pair) { if (pair[1]) out.push(...pair[1].split(' ')); i += pair[0].length; continue; }
+        const next = w[i + 1] || '';
+        if (ch === 'y') { const short = i === w.length - 1 && (w.length <= 3 || /^[^aeiou]+y$/.test(w)); out.push(...(i === 0 && w.length > 1 ? ['y'] : short ? ['a', 'ee'] : ['ee'])); }
+        else if (ch === 'c') out.push(/[eiy]/.test(next) ? 's' : 'k');
+        else if (ch === 'g') out.push(i > 0 && /[eiy]/.test(next) ? 'sh' : 'k');
+        else out.push(...ONE[ch].split(' '));
+        i++;
+      }
+    }
+    return out.filter(Boolean);
+  }
+  // a line's words: as written (with their marks), their sounds, and how strongly a mark after them stops the voice
+  const stopOf = w => /[.!?…]["'’”)\]]*$/.test(w) ? 3 : /[;:]["'’”)\]]*$/.test(w) ? 2 : /[,\u2013\u2014-]["'’”)\]]*$/.test(w) ? 1 : 0;
+  function wordsIn(text) { return [...String(text).matchAll(/\S+/g)].map(m => ({ w: m[0], at: m.index, sounds: soundsOf(m[0]), stop: stopOf(m[0]) })); }
+  const weightOf = W => W.sounds.reduce((a, k) => a + (LONG[k] || .6), 0);
+  const tidy = text => String(text).replace(/\s+/g, ' ').trim();
+  // A said line's timing, from the sound the voice made: the words laid along the speech in proportion to their
+  // sounds, each pause the voice makes (90 ms or more of quiet) put at the word gap that fits it best (a full stop
+  // before a comma before any other), and the voice's loudness every 20 ms. RMS is the sound's loudness every 10 ms;
+  // FROM and TO, in seconds, where the speech starts and ends in it. Times are from where the speech starts.
+  function align(text, rms, from, to) {
+    text = tidy(text); const W = wordsIn(text); if (!W.length || !rms?.length) return null;
+    const hz = 100, a = Math.max(0, Math.floor(from * hz)), b = Math.min(rms.length, Math.max(a + 1, Math.ceil(to * hz))), seg = rms.slice(a, b);
+    const sorted = [...seg].sort((x, y) => x - y), peak = sorted[Math.floor(sorted.length * .95)] || sorted.at(-1) || 1e-6, gate = Math.max(.006, peak * .12);
+    const span = seg.length / hz;
+    const gaps = []; let run = -1;
+    for (let i = 0; i <= seg.length; i++) { const quiet = i < seg.length && seg[i] < gate; if (quiet && run < 0) run = i; else if (!quiet && run >= 0) { if (i - run >= 9 && run > 0 && i < seg.length) gaps.push([run / hz, i / hz]); run = -1; } }
+    const w = W.map(x => x.sounds.length ? Math.max(.3, weightOf(x)) : 0), total = w.reduce((x, y) => x + y, 0) || 1;
+    const frac = []; let c = 0; for (let k = 0; k < W.length - 1; k++) { c += w[k]; frac.push(c / total); }
+    // each pause, longest first, to the word gap nearest where it falls, keeping their order
+    const taken = new Map();   // word gap -> [quiet starts, quiet ends]
+    for (const g of [...gaps].sort((x, y) => (y[1] - y[0]) - (x[1] - x[0]))) {
+      const at = (g[0] + g[1]) / 2 / span; let best = -1, score = Infinity;
+      frac.forEach((f, k) => {
+        if (taken.has(k)) return;
+        const bonus = [0, .05, .08, .12][W[k].stop], d = Math.abs(at - f);
+        if (d > .25 + bonus || d - bonus >= score) return;
+        for (const [k2, g2] of taken) if ((k2 < k) !== (g2[0] < g[0])) return;
+        best = k; score = d - bonus;
+      });
+      if (best >= 0) taken.set(best, g);
+    }
+    const marks = [[-1, 0, 0], ...[...taken].sort((x, y) => x[0] - y[0]).map(([k, g]) => [k, g[0], g[1]]), [W.length - 1, span, span]];
+    const words = [];
+    for (let m = 0; m + 1 < marks.length; m++) {
+      const [k0, , start] = marks[m], [k1, end] = marks[m + 1];
+      let sum = 0; for (let k = k0 + 1; k <= k1; k++) sum += w[k];
+      let at = start;
+      for (let k = k0 + 1; k <= k1; k++) { const d = sum ? (end - start) * w[k] / sum : 0; words.push([Math.round(at * 1000) / 1000, Math.round((at + d) * 1000) / 1000]); at += d; }
+    }
+    const env = []; for (let i = 0; i < seg.length; i += 2) env.push(Math.round(clamp(((seg[i] + (seg[i + 1] ?? seg[i])) / 2) / peak, 0, 1) * 99));
+    return { text, hz: 50, env, words };
+  }
   function linesOf(P) {
-    if (typeof P.say === 'string') return P.say.trim() ? [{ t: +P.sayAt || 0, text: P.say, rate: P.sayRate }] : [];
+    if (typeof P.say === 'string') return P.say.trim() ? [{ t: +P.sayAt || 0, text: P.say, rate: P.sayRate, vox: P.sayVox }] : [];
     return Array.isArray(P.say) ? P.say.filter(l => l && l.text) : [];
   }
-  // the mouth the text asks for at T: [open, wide, round], and whether a line is being said
-  function textMouth(P, t) {
-    for (const line of linesOf(P)) {
-      const rate = clamp(+line.rate || 14, 4, 30), text = String(line.text).toLowerCase();
-      let at = +line.t || 0;
-      if (t < at) continue;
-      const marks = [];
-      for (const ch of text) { const v = visemeOf(ch); if (v) { marks.push([at, v]); at += 1 / rate; } else { marks.push([at, [0, .1, 0]]); at += .25; } }
-      if (t > at + .15) continue;
-      marks.push([at, [0, .1, 0]]);
-      // from one shape to the next, eased, each shape a little ahead of its own sound
-      const i = marks.findIndex(([m], k) => k + 1 < marks.length && t < marks[k + 1][0]);
-      if (i < 0) return { m: [0, .1, 0], on: true };
-      const [a0, va] = marks[i], [a1, vb] = marks[i + 1], f = clamp((t - a0) / Math.max(.001, a1 - a0), 0, 1), e = f * f * (3 - 2 * f);
-      return { m: va.map((v, k) => v + (vb[k] - v) * e), on: true };
+  // a line laid out in time: its words (when each is said, and when it and its marks are over), the mouth shapes and
+  // when each is made, and the voice's loudness if it was said
+  const timedCache = new Map();
+  function timed(line) {
+    const text = String(line.text), t = +line.t || 0, rate = clamp(+line.rate || 14, 4, 30), vox = line.vox;
+    const said = vox && Array.isArray(vox.words) && vox.text === tidy(text) ? vox : null;
+    const key = `${t}|${rate}|${said ? said.words.length + ':' + said.env?.length + ':' + said.words.at(-1)?.[1] : ''}|${text}`;
+    let L = timedCache.get(key); if (L) return L;
+    const W = wordsIn(text);
+    if (said && said.words.length === W.length) {
+      W.forEach((x, k) => { x.s0 = t + said.words[k][0]; x.s1 = t + said.words[k][1]; x.t = x.s0; x.end = x.s1; });
+      L = { t0: t, t1: t + Math.max(said.words.at(-1)?.[1] || 0, (said.env?.length || 0) / (said.hz || 50)), words: W, env: said.env, hz: said.hz || 50 };
+    } else {
+      // paced: a letter, digit or space takes 1/rate, any other mark a quarter of a second
+      const at = [t]; for (const ch of text) at.push(at.at(-1) + (/[a-z0-9 ]/.test(ch.toLowerCase()) ? 1 / rate : .25));
+      const ci = []; { let j = 0; for (const ch of text) { ci.push(j); j += ch.length; } }   // characters by code unit
+      const atUnit = u => { const k = ci.findIndex(x => x >= u); return at[k < 0 ? at.length - 1 : k]; };
+      for (const x of W) {
+        const i0 = x.at, i1 = x.at + x.w.length, lead = x.w.search(/[a-z0-9]/i), tail = x.w.length - [...x.w].reverse().join('').search(/[a-z0-9]/i);
+        x.t = atUnit(i0); x.end = atUnit(i1);
+        x.s0 = lead < 0 ? x.t : atUnit(i0 + lead); x.s1 = lead < 0 ? x.t : atUnit(i0 + tail);
+      }
+      L = { t0: t, t1: at.at(-1), words: W, env: null, hz: 50 };
     }
-    return { m: [0, 0, 0], on: false };
+    // the mouth shapes: each sound at its time within its word; between phrases, the mouth rests
+    const marks = [], spoken = W.filter(x => x.sounds.length && x.s1 > x.s0);
+    spoken.forEach((x, k) => {
+      const total = weightOf(x) || 1; let at = x.s0;
+      if (!k) marks.push([x.s0 - .12, SHAPE.rest]);
+      for (const s of x.sounds) { marks.push([at, SHAPE[s] || SHAPE.t]); at += (x.s1 - x.s0) * (LONG[s] || .6) / total; }
+      const next = spoken[k + 1];
+      if (!next || next.s0 - x.s1 > .16) { marks.push([x.s1 + .08, SHAPE.rest]); if (next) marks.push([Math.max(x.s1 + .09, next.s0 - .1), SHAPE.rest]); }
+    });
+    L.marks = marks;
+    if (timedCache.size > 300) timedCache.delete(timedCache.keys().next().value);
+    timedCache.set(key, L); return L;
+  }
+  // the shape the mouth is in at T in a line, or null when the line is not being said
+  const ease = f => f * f * (3 - 2 * f);
+  function lineShape(L, t) {
+    const m = L.marks; if (!m.length || t < m[0][0] || t > m.at(-1)[0] + .05) return null;
+    let i = 0; while (i + 1 < m.length && m[i + 1][0] <= t) i++;
+    const [a0, va] = m[i], [a1, vb] = m[Math.min(i + 1, m.length - 1)];
+    // each shape held a moment, then eased into the next
+    const f = a1 > a0 ? clamp((t - a0) / (a1 - a0), 0, 1) : 1, e = ease(clamp((f - .3) / .7, 0, 1));
+    const out = va.map((v, k) => v + (vb[k] - v) * e);
+    if (L.env) {
+      // the voice's loudness opens the jaw on the loud sounds and lets it ease on the soft ones; lips that meet still meet
+      const x = (t - L.t0) * L.hz, j = Math.floor(x), fr = x - j, at = k => (L.env[clamp(k, 0, L.env.length - 1)] || 0) / 99;
+      const lvl = x < 0 || j >= L.env.length ? 0 : at(j) * (1 - fr) + at(j + 1) * fr;
+      out[0] = clamp(out[0] * (.5 + .65 * lvl), 0, 1);
+    }
+    return out;
   }
   function voiceLevel(P, t) {
     if (!P.voice || typeof Reactive === 'undefined') return null;
@@ -933,27 +1078,40 @@ material.sheenRoughness = mix( .75, .35, hairAmt );`)
     return clamp((at(i) * (1 - f) + at(i + 1) * f) * 1.5, 0, 1);
   }
   function mouthAt(P, t) {
-    // a little smoothing either side, as a real mouth cannot jump
-    let o = 0, w = 0, r = 0, on = false;
-    for (const d of [-.035, 0, .035]) { const x = textMouth(P, t + d); o += x.m[0]; w += x.m[1]; r += x.m[2]; on = on || x.on; }
-    o /= 3; w /= 3; r /= 3;
-    const v = voiceLevel(P, t);
-    if (v != null) { o = on ? Math.min(1, o * .5 + v * .8) : v; if (!on) { w = .3; r = 0; } }
-    return { open: o, wide: w, round: r, talking: on || (v != null && v > .05) };
+    // the lips a little ahead of the sound; smoothed a touch either side, as a real mouth cannot jump
+    const lines = linesOf(P).map(timed), lead = t + .04;
+    let acc = null, wsum = 0, said = false;
+    for (const [d, wt] of [[-.03, .25], [0, .5], [.03, .25]]) {
+      let sh = null;
+      for (const L of lines) { sh = lineShape(L, lead + d); if (sh) { if (L.env) said = true; break; } }
+      sh ||= SHAPE.rest.map((v, k) => k ? v : 0);
+      acc = acc ? acc.map((v, k) => v + sh[k] * wt) : sh.map(v => v * wt); wsum += wt;
+    }
+    const [open, wide, round, tuck, press] = acc.map(v => v / wsum);
+    const on = lines.some(L => t >= L.t0 - .05 && t <= L.t1 + .1);
+    const m = { open, wide, round, tuck, press, talking: on };
+    // a voice on a track and no said line: the mouth opens as it is loud, the text, if there is any, still shaping it
+    const v = said ? null : voiceLevel(P, t);
+    if (v != null) { m.open = on ? Math.min(1, m.open * .5 + v * .8) : v; if (!on) { m.wide = .3; m.round = 0; m.tuck = m.press = 0; } m.talking = on || v > .05; }
+    return m;
   }
+  // what a line's words are and when each is said, for the brows and hands (people.js) and captions
+  const wordsOf = line => timed(line).words.map(x => ({ w: x.w, t: x.t, end: x.end, s0: x.s0, s1: x.s1, stop: x.stop }));
+  const lineEnd = line => timed(line).t1;
   // the photographed people's jaw, lips and mouth corners moved to the shape; a small nod as they talk
   function shapeMouth(g, m, t) {
     if (!m.talking && m.open < .01) return;
     const bone = {}; g.traverse(n => { if (n.isBone && /^face_|^mixamorigHead$/.test(n.name)) bone[n.name] = n; });
     if (!bone.face_MJaw) return;
+    const tuck = m.tuck || 0, press = m.press || 0;
     bone.face_MJaw.quaternion.multiply(new T.Quaternion().setFromEuler(new T.Euler(deg(15 * m.open), 0, 0)));
     for (const [side, s] of [['L', 1], ['R', -1]]) {
-      const c = bone[`face_${side}MouthCorner`]; if (c) { c.position.x += s * (.006 * m.wide - .007 * m.round); c.position.z += .003 * m.round; c.position.y -= .002 * m.open; }
-      const u = bone[`face_${side}Upperlip`]; if (u) { u.position.z += .003 * m.round; u.position.y += .0015 * m.open; u.position.x -= s * .002 * m.round; }
-      const lo = bone[`face_${side}MouthBottom`]; if (lo) { lo.position.z += .003 * m.round; lo.position.x -= s * .002 * m.round; }
+      const c = bone[`face_${side}MouthCorner`]; if (c) { c.position.x += s * (.006 * m.wide - .009 * m.round); c.position.z += .004 * m.round - .001 * press; c.position.y -= .002 * m.open; }
+      const u = bone[`face_${side}Upperlip`]; if (u) { u.position.z += .004 * m.round; u.position.y += .0015 * m.open - .0008 * press + .0008 * tuck; u.position.x -= s * .002 * m.round; }
+      const lo = bone[`face_${side}MouthBottom`]; if (lo) { lo.position.z += .004 * m.round - .0025 * tuck; lo.position.x -= s * .002 * m.round; lo.position.y += .0025 * tuck + .0008 * press; }
     }
-    if (bone.face_MUpperLip) { bone.face_MUpperLip.position.z += .004 * m.round; bone.face_MUpperLip.position.y += .002 * m.open; }
-    if (bone.face_MBottomLip) bone.face_MBottomLip.position.z += .004 * m.round;
+    if (bone.face_MUpperLip) { bone.face_MUpperLip.position.z += .005 * m.round; bone.face_MUpperLip.position.y += .002 * m.open - .001 * press + .001 * tuck; }
+    if (bone.face_MBottomLip) { bone.face_MBottomLip.position.z += .005 * m.round - .0035 * tuck; bone.face_MBottomLip.position.y += .004 * tuck + .001 * press; }
     if (m.talking && bone.mixamorigHead) bone.mixamorigHead.quaternion.multiply(new T.Quaternion().setFromEuler(new T.Euler(deg(1.6 * Math.sin(t * 5.3) * (.4 + m.open)), deg(1.2 * Math.sin(t * 2.1)), 0)));
   }
   World.custom.person = (P, t = 0) => {
@@ -1026,10 +1184,11 @@ material.sheenRoughness = mix( .75, .35, hairAmt );`)
       if (P.type === 'person') return `<div class="hd">Person</div><label class="f"><span>Body</span>${opt('body', P.body || 'man', BODY_CHOICES)}</label>
         <label class="f"><span>Does</span>${opt('move', P.move || 'idle', MOVES)}</label>
         <label class="f"><span>Height m</span><input type="number" step=".01" data-k="height" value="${+P.height || 1.75}"></label>
-        ${isPhoto(P.body) ? `<label class="f"><span>Says</span><textarea data-k="say" rows="2" placeholder="Words to lip sync">${Array.isArray(P.say) ? '' : (P.say || '').replace(/</g, '&lt;')}</textarea></label>
+        ${isPhoto(P.body) ? `<label class="f"><span>Says</span><textarea data-k="say" rows="2" placeholder="Words they say">${Array.isArray(P.say) ? '' : (P.say || '').replace(/</g, '&lt;')}</textarea></label>
         ${Array.isArray(P.say) ? `<p class="note">${P.say.length} line${P.say.length > 1 ? 's' : ''} to say, set by an agent.</p>` : ''}
         <label class="f"><span>From s</span><input type="number" step=".1" data-k="sayAt" value="${+P.sayAt || 0}"></label>
-        <label class="f"><span>Voice</span>${opt('voice', P.voice || '', [['', 'None (the words alone)'], ['mix', 'The soundtrack'], ...(S.audioTracks || []).map(T => [T.id, T.name || 'A track'])])}</label>` : ''}
+        ${typeof Voices !== 'undefined' ? Voices.box(P) : ''}
+        ${P.speaker ? '' : `<label class="f"><span>Mouth follows</span>${opt('voice', P.voice || '', [['', 'The words alone'], ['mix', 'The soundtrack'], ...(S.audioTracks || []).map(T => [T.id, T.name || 'A track'])])}</label>`}` : ''}
         ${isPhoto(P.body) ? `<label class="f"><span>Blinks</span>${opt('blink', P.blink === false || P.blink === 'off' ? 'off' : '', [['', 'Now and then'], ['off', 'Never']])}</label>` : ''}
         <label class="f"><span>Outfit</span>${opt('outfit', P.outfit || '', [['', 'Clothes'], ['holo', 'Holographic shards'], ['chrome', 'Chrome'], ['glow', 'Glowing'], ['gold', 'Gold']])}</label>
         ${/^(classic|mannequin)/.test(P.body || '') ? color('skin', P.skin || '#c8906e', 'Skin') + color('shirt', P.shirt || '#2f5d8a', 'Top') + color('pants', P.pants || '#2b2b33', 'Trousers') + color('hairColor', P.hairColor || '#1c140e', 'Hair') + color('shoes', P.shoes || '#1a1a1a', 'Shoes')
@@ -1053,5 +1212,5 @@ material.sheenRoughness = mix( .75, .35, hairAmt );`)
   // the inspector's values come back as text: what they mean
   const was = World.custom.car;
   World.custom.car = (P, t) => was({ ...P, lights: P.lights === 'off' || P.lights === false ? false : true, beams: P.beams === '1' || P.beams === true }, t);
-  return { pose, person, realPerson, travelled, MOVES, mouthAt, blinkAt, GESTURES, strideOf: (h, r, v) => strideOf({ hipsY: .896 * h / 1.75 }, r, v), isPhoto, BODY_CHOICES };
+  return { pose, person, realPerson, travelled, MOVES, mouthAt, wordsOf, lineEnd, soundsOf, align, blinkAt, GESTURES, strideOf: (h, r, v) => strideOf({ hipsY: .896 * h / 1.75 }, r, v), isPhoto, BODY_CHOICES };
 })();

@@ -435,6 +435,24 @@ def voices_remove():
         return jsonify({"error": str(exc)}), 409
 
 
+@app.get("/api/voices/catalog")
+def voices_catalog():
+    # the English voices of Phonon's catalog, to fetch more of them (looked up once, then kept)
+    try:
+        return jsonify(voices.catalog())
+    except voices.VoiceError as exc:
+        return jsonify({"error": str(exc)}), 502
+
+
+@app.post("/api/voices/more")
+def voices_more():
+    a = request.get_json(silent=True) or {}
+    try:
+        return jsonify(voices.more(a.get("names") if isinstance(a.get("names"), list) else None))
+    except voices.VoiceError as exc:
+        return jsonify({"error": str(exc)}), 409
+
+
 @app.post("/api/voices/say")
 def voices_say():
     # a line said in one of the voices, as a WAV; 409 when the voices are not downloaded yet

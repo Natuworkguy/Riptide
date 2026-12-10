@@ -4076,6 +4076,15 @@ function comboOf(e) {
 }
 const BINDINGS = new Map(); for (const c of COMMANDS) if (c.run) for (const k of c.keys) BINDINGS.set(k, c);
 const ALWAYS = new Set(['mod+s', 'mod+shift+s', 'mod+o', 'mod+e', 'mod+shift+e', 'mod+p', 'mod+shift+p']);  // work even while typing
+// The Mac app shows the bar's row of menus (New, Open, Save, Guides, Help) in the Mac's own menu bar, which runs each
+// item here by name. Like the bar's buttons, none runs while one of Riptide's own windows is open over the editor.
+const MENU_ITEMS = { new: () => newFile(), open: () => openFile(), save: () => save(false), saveAs: () => save(true),
+  import: () => assetInput.click(), export: () => $('#export').click(), frame: () => exportStill({ img: 'png', q: 1, scale: 1 }),
+  guides: () => Guides.open(), tutorial: () => Tutorial.resume(), keys: () => cheatSheet(), palette: () => palette(), updates: () => Updates.open() };
+window.riptideMenu = name => {
+  const run = MENU_ITEMS[name]; if (!run || document.querySelector('.modal-wrap, .palette')) return false;
+  run(); return true;
+};
 
 addEventListener('keydown', e => {
   if (e.repeat && /^(mod\+[sopei]|mod\+shift)/.test(comboOf(e))) return;

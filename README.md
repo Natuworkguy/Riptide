@@ -141,7 +141,9 @@ menu) entry with Riptide's icon (and a Riptide app in Applications on a Mac), an
 On a Mac, Riptide is a real app: the installer builds it (macos/Riptide.swift) with Xcode's command line tools
 (`xcode-select --install` if you do not have them) into `~/Applications/Riptide.app`, a native window with Apple's own
 WebKit, menus, full screen and Cmd+Q, no browser involved. It starts Riptide's server when it opens and stops it when it
-quits; exports land in Downloads; windows Flash or an agent opens for a project open in the app too.
+quits; exports land in Downloads; windows Flash or an agent opens for a project open in the app too. The editor's row
+of menus is in the Mac's menu bar there, not in the window: New, Open, Save, Save As, Import and Export under File (same
+shortcuts), the guide library, tutorial, shortcuts and command search under Help, and Check for Updates in the Riptide menu.
 
 Elsewhere Riptide is a desktop app too: each of these opens it in a window of its own, with no address bar or tabs, and
 starts its server if it is not running. Nothing to set up: the window is Chrome, Edge, Brave or Chromium in app mode with a profile
@@ -169,11 +171,12 @@ To go back to releases, untick Dev builds in the Updates window, or run the norm
 
 ### Updates
 
-Help, **Check for updates** opens the Updates window: the version you have, and what an update brings (the new
+Help, **Check for updates** (in the Mac app, the Riptide menu's **Check for Updates…**) opens the Updates window: the version you have, and what an update brings (the new
 version number, or the list of new changes on dev). **Update now** gets it and starts Riptide again, and the editor
 reloads (it asks you to save first). **Dev builds** follows the dev branch, where every change lands before a
 release; it starts ticked for an install made from dev, and unticking it switches back to the releases. Riptide also
-looks once a day when it opens and puts a dot on Help when an update is ready (untick it there to stop).
+looks once a day when it opens and puts a dot on Help when an update is ready (in the Mac app, the menu item reads
+**Update Ready…**; untick it there to stop).
 
 From a terminal, the same:
 

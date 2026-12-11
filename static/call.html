@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="referrer" content="no-referrer">
+<meta name="robots" content="noindex">
+<title>Video call from Flash</title>
+<link rel="stylesheet" href="/call/_/call.css">
+</head>
+<body>
+<main>
+  <section data-screen="wait" class="card">
+    <h1>Video call</h1>
+    <p class="dim">One moment.</p>
+  </section>
+
+  <section data-screen="gone" class="card" hidden>
+    <h1>This call is over</h1>
+    <p class="dim">It has ended, or this link is not quite right. If someone is still trying to reach you, ask them for the link again.</p>
+  </section>
+
+  <section data-screen="join" class="card" hidden>
+    <h1>Flash is video calling you</h1>
+    <p class="for" hidden></p>
+    <p class="dim">Flash is an AI assistant. It hears what you say as words, and answers in a computer voice. Your camera shows to whoever runs this Riptide, and you can turn it off.</p>
+    <p class="note" data-note="insecure" hidden>This page is not on a secure (https) address, so your browser keeps your camera and microphone from it. You can still see Flash and type to it.</p>
+    <div class="row">
+      <button class="btn primary" data-a="join">Join the call</button>
+      <button class="btn" data-a="join-quiet">Join without camera</button>
+    </div>
+  </section>
+
+  <section data-screen="call" class="call" hidden>
+    <div class="stage">
+      <video class="flash" autoplay playsinline></video>
+      <video class="me" autoplay playsinline muted hidden></video>
+      <div class="state"></div>
+    </div>
+    <p class="note" data-note="hearing" hidden></p>
+    <div class="lines" aria-live="polite"></div>
+    <form class="type">
+      <input name="t" autocomplete="off" placeholder="Type to Flash" maxlength="2000">
+      <button class="btn" type="submit">Send</button>
+    </form>
+    <div class="row">
+      <button class="btn" data-a="mic">Mute</button>
+      <button class="btn" data-a="cam">Camera off</button>
+      <button class="btn danger" data-a="end">Hang up</button>
+    </div>
+  </section>
+
+  <section data-screen="ended" class="card" hidden>
+    <h1>The call has ended</h1>
+    <p class="dim why"></p>
+  </section>
+</main>
+<script src="/call/_/call.js"></script>
+</body>
+</html>

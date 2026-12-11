@@ -282,6 +282,31 @@ if it is not running (`riptide --serve`: no window of its own) and gives you tha
 Work Flash does for the chat goes to that window without asking which (opened first if it is not open yet), and its
 answers end with the link.
 
+### Video calls from Flash
+
+Flash has no way of its own to make a video call: an extension has to bring one, and this one does. With it
+installed, Flash's `video_call` tool works (Flash asks you before every call it places). Ask Flash to call someone,
+and the call opens in the chat's Riptide window, which shows who it is with, the link to the call, what each side has
+said, and the other side's camera.
+
+- **Their side:** they open the call's link in any browser and press Join. No app, no account. The link is the
+  call's id too, so Flash can send it to them (by email or a message, with tools for that) and you can copy it from
+  the call's panel. It opens that one call and nothing else, even on a Riptide that has a password or token.
+- **Flash's face:** a glowing shape that moves as it talks, or the project open in that window, playing. Pick it under
+  Face in the call's panel.
+- **Flash's voice:** the Phonon voices (Sound, Voices in the palette, or Settings), whichever you pick under Voice. Without them, their
+  browser says Flash's words in a voice of its own. The words show on their screen as they are said.
+- **What they say:** their browser turns their speech into words where it can, and they can always type. Flash gets
+  it as text, once they finish a sentence.
+- **Listen in** plays the call on this computer too. **Hang up** ends it; so does closing the window.
+
+Where the link works: on this computer only, unless Riptide listens on your network (`riptide server`) or
+`RIPTIDE_PUBLIC_URL` is set to an address that reaches it from wherever they are. Browsers keep the camera and
+microphone from a page that is not on https (this computer aside), so for someone on another computer to talk rather
+than type, serve Riptide over https and set `RIPTIDE_PUBLIC_URL` to that address. The two browsers connect straight to
+each other: on the same network that just works, and across networks `RIPTIDE_ICE_SERVERS` names servers that help
+them find each other (a JSON list, as browsers take it: `[{"urls": "stun:your.server:3478"}]`).
+
 ## Guide library
 **Guides** in the header (or **F1**) opens the guide library: 172 short guides in 15 topics (getting started, animation, text, drawing and Inkline, video editing, colour, effects, sound, 3D, characters, photo editing, design, export, agents and shortcuts), and 15 paths that string them together towards one finished thing, such as a video intro, an edited photo, a clean voice recording, a card or screen design, a graded clip, a 3D product shot or an Inkline explainer.
 

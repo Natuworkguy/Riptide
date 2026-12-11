@@ -1,0 +1,31 @@
+/* The page the other side of a video call from Flash answers on (call.html). */
+:root{--bg:#0e0f12;--card:#17191e;--line:#2a2d34;--text:#eceef2;--dim:#9aa0ab;--accent:#4c8dff;--danger:#e5534b;color-scheme:dark}
+*{box-sizing:border-box}
+html,body{margin:0;min-height:100%;background:var(--bg);color:var(--text);font:15px/1.5 Inter,system-ui,sans-serif;-webkit-font-smoothing:antialiased}
+main{max-width:880px;margin:0 auto;padding:24px 16px calc(24px + env(safe-area-inset-bottom))}
+[hidden]{display:none!important}
+h1{font-size:22px;line-height:1.25;margin:0;font-weight:600}
+p{margin:0}
+.card{display:flex;flex-direction:column;gap:14px;margin-top:12vh;padding:24px;background:var(--card);border:1px solid var(--line);border-radius:14px}
+.dim{color:var(--dim)}
+.for{font-weight:500}
+.note{padding:10px 12px;border-radius:10px;background:#2a2412;color:#f0d68a;font-size:14px}
+.row{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+.btn{height:40px;padding:0 16px;border-radius:10px;border:1px solid var(--line);background:#22252c;color:var(--text);font:inherit;font-weight:500;cursor:pointer}
+.btn:hover{background:#2a2e36}
+.btn.primary{background:var(--accent);border-color:var(--accent);color:#fff}
+.btn.danger{background:var(--danger);border-color:var(--danger);color:#fff}
+.btn.off{background:#3a2a2a;border-color:#5a3a3a}
+.call{display:flex;flex-direction:column;gap:14px}
+.stage{position:relative;aspect-ratio:16/9;background:#000;border-radius:14px;overflow:hidden;border:1px solid var(--line)}
+.stage video.flash{width:100%;height:100%;object-fit:contain;display:block}
+.stage video.me{position:absolute;right:12px;bottom:12px;width:24%;max-width:200px;aspect-ratio:4/3;object-fit:cover;border-radius:10px;border:1px solid #ffffff33;background:#111;transform:scaleX(-1)}
+.stage .state{position:absolute;left:12px;top:12px;padding:4px 10px;border-radius:8px;background:#000000a0;font-size:13px;color:#ddd}
+.stage .state:empty{display:none}
+.lines{display:flex;flex-direction:column;gap:8px;max-height:30vh;overflow:auto;padding:12px;background:var(--card);border:1px solid var(--line);border-radius:12px}
+.lines:empty{display:none}
+.line b{margin-right:6px}
+.line.flash b{color:#9bb8ff}
+.type{display:flex;gap:10px}
+.type input{flex:1;min-width:0;height:40px;padding:0 12px;border-radius:10px;border:1px solid var(--line);background:#121418;color:var(--text);font:inherit}
+.type input:focus{outline:1px solid var(--accent);border-color:var(--accent)}

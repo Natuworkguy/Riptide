@@ -21,7 +21,7 @@ jobs:
         with:
           node-version: "22"
       - name: Python compiles
-        run: python -m py_compile server.py mcp_server.py version.py launch.py updater.py voices.py flash/send.py native/*.py
+        run: python -m py_compile server.py mcp_server.py version.py launch.py updater.py voices.py calls.py flash/send.py flash/call.py native/*.py
       - name: JavaScript parses
         run: for f in static/*.js; do node --check "$f"; done
 

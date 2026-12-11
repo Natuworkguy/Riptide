@@ -3759,7 +3759,10 @@ async function newFile() {
   sel = null; selKey = null; selKeys = []; time = 0; refresh(true, false); resetHistory(); setDirty(false); setMode('video');
 }
 $('#new').onclick = newFile; $('#open').onclick = openFile; $('#save').onclick = () => save(false);
-addEventListener('beforeunload', e => { if (dirty) { e.preventDefault(); e.returnValue = ''; } });
+// a reload or a swap that Riptide makes itself keeps the work first (Keep, below), so it asks nothing
+let leaving = false;
+addEventListener('beforeunload', e => { if (dirty && !leaving) { e.preventDefault(); e.returnValue = ''; } });
+async function reloadKept(href) { try { await within(2000, Keep.save()); } catch { /* the last autosave stands */ } leaving = true; if (href) location.href = href; else location.reload(); }
 // drop files anywhere: images, video and audio are imported (placed where you drop them on the viewer), a .rip (or old .wob) opens.
 // Images dragged straight from another web page arrive as a URL and are fetched.
 const isMedia = f => /^(image|audio|video)\//.test(f.type) || !!R3D.modelFormat(f.name) || Swf.isSwf(f);
@@ -5550,9 +5553,9 @@ const Sessions = (() => {
       await fetch('/api/live/op', { method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ window: id, op: 'hand_over', args: {}, timeout: 4 }) }).catch(() => {});
     }
-    location.href = url(id);
+    reloadKept(url(id));
   }
-  async function fresh() { await within(2000, Keep.save()); location.href = url(crypto.randomUUID().slice(0, 8)); }
+  async function fresh() { reloadKept(url(crypto.randomUUID().slice(0, 8))); }
   let opening = false;
   async function open(anchor = $('#docname')) {
     if (opening) return; opening = true;

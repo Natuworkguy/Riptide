@@ -219,6 +219,31 @@ Chrome or Chromium. An install from before this sets itself up the first time th
 Playwright into its own environment and drives Chrome, Edge, Brave or Chromium if one is installed, or downloads
 Chromium if none is. So a browser that has WebGL switched off (Brave can, for privacy) still gets 3D.
 
+### Settings, and a Riptide server elsewhere
+
+Settings are kept in the browser: each browser, and each computer, has its own (new project size, motion, where 3D is
+drawn, the server it works with and the rest). Updates are the exception, as they belong to the Riptide the window
+came from.
+
+Settings, **Server** lets a window work with another Riptide server, such as one you run in the cloud: pick
+**Another Riptide server**, type its address and, when it asks for them, a user name and password, then **Connect**.
+Riptide checks that a Riptide answers there and takes the password, then the window reloads (keeping its work) and
+works with it: exports, voices, 3D drawn on the server, cut outs and footage run there. Projects, settings, the address
+and the password stay in this browser. The link agents use to drive the window, and updates, stay with the Riptide on
+this computer. **This computer** goes back.
+
+To run a server for other computers, give it an address to listen on and a password:
+
+    RIPTIDE_USER=me RIPTIDE_PASSWORD='something long' .venv/bin/python server.py --host 0.0.0.0 --port 8080
+
+With a password, every request needs it (opening the server's own page in a browser asks for it, and MCP clients
+send it, as `RIPTIDE_USER` and `RIPTIDE_PASSWORD` for `mcp_server.py`). With no user name set, any user name does. A
+server listening beyond this computer with no password says so when it starts, since anyone who can reach it could use
+it. Put it behind https (a reverse proxy in front of it does that), so the password is not sent in the clear;
+in the Mac app, use an https address, as plain http only reaches servers on your own network. Riptide's own editor (http://127.0.0.1:5173)
+on any computer may use it from the browser; `--allow-origin https://...` adds another address the editor is served
+from.
+
 ## Flash extension
 
 This repository is also a Flash extension: it lets Flash send the pictures and 3D models it makes to Riptide, as

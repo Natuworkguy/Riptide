@@ -129,8 +129,9 @@ class RenderHost:
     """A windowless browser running Riptide's renderer, on a thread of its own (Playwright's sync API stays on the
     thread that started it). Jobs are handled one at a time, newest view first."""
 
-    def __init__(self, url: str):
+    def __init__(self, url: str, key: str = ""):
         self.url = url.rstrip("/")
+        self.key = key        # lets its browser into its own server when that asks for a password; sent to no one else
         self.jobs: queue.Queue = queue.Queue()
         self.thread: threading.Thread | None = None
         self.error = ""
@@ -192,6 +193,8 @@ class RenderHost:
         browser = self._launch(pw, full)
         page = browser.new_page(viewport={"width": 1280, "height": 720})
         page.on("crash", lambda *_: setattr(self, "ready", False))
+        if self.key:
+            page.route(self.url.rstrip("/") + "/**", lambda route: route.continue_(headers={**route.request.headers, "x-riptide-internal": self.key}))
         page.goto(self.url + "/?renderhost=1", wait_until="load")
         page.wait_for_function("window.RenderHostReady === true", timeout=READY_SECONDS * 1000)
         return browser, page

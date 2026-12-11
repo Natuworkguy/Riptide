@@ -1,6 +1,6 @@
 // Server: which Riptide server this window works with. Out of the box it is the one this page came from, on this
-// computer. Settings, Server can point it at another Riptide, such as one running in the cloud, with a user name and
-// password when that server asks for them. The choice is kept in this browser, like every other setting.
+// computer. Settings, Server can point it at another Riptide, such as one running in the cloud, with its password or
+// token when that server asks for one (sent as a bearer token), and a user name only if it has one (then HTTP Basic). The choice is kept in this browser, like every other setting.
 // Work that runs on a server goes to the chosen one: exports, voices, 3D worlds drawn on the server, cut outs and
 // footage. Some things stay with the server this page came from: the link agents use to drive this window, updates
 // (they update the Riptide this window is made of) and the editor's own files.
@@ -22,7 +22,8 @@ const Server = (() => {
   const onThisNetwork = u => { try { return /^(localhost|127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|\[::1\])|\.local$/i.test(new URL(u).hostname); } catch { return false; } };
   function heads(given, user, pass) {
     const h = new Headers(given || {}); h.set('X-Riptide', '1');
-    if (user || pass) h.set('Authorization', 'Basic ' + btoa(unescape(encodeURIComponent(`${user || ''}:${pass || ''}`))));
+    if (user) h.set('Authorization', 'Basic ' + btoa(unescape(encodeURIComponent(`${user}:${pass || ''}`))));
+    else if (pass) h.set('Authorization', 'Bearer ' + pass);
     return h;
   }
   const away = path => !!cur && typeof path === 'string' && path.startsWith('/api/') && !HERE.some(h => path.startsWith(h));
@@ -35,16 +36,22 @@ const Server = (() => {
     if (!away(input)) return own(input, opts);
     const at = cur;
     return own(at.url + input, { ...opts, headers: heads(opts.headers, at.user, at.pass), mode: 'cors', credentials: 'omit' })
-      .then(r => { if (r.status === 401) tell(`The Riptide server at ${host(at.url)} turned down the user name and password. Settings, Server.`); return r; },
+      .then(r => { if (r.status === 401) tell(`The Riptide server at ${host(at.url)} turned down the ${at.user ? 'user name and password' : 'password or token'}. Settings, Server.`); return r; },
         e => { tell(`Couldn't reach the Riptide server at ${host(at.url)}. Settings, Server.`); throw e; });
   };
 
-  // Is there a Riptide at URL that lets this window in? {ok, version, password, mine} or {error}
+  // Is there a Riptide at URL that lets this window in? {ok, version, password, mine} or {error}. PASS is its password
+  // or token; USER only for a server with a user name.
   async function test(url, user, pass) {
     let r;
     try { r = await own(url + '/api/server', { headers: heads(null, user, pass), mode: 'cors', credentials: 'omit', cache: 'no-store' }); }
     catch { return { error: `Nothing answered at ${host(url)}, or it doesn't let this window in. Check the address, and that Riptide's server runs there.` }; }
-    if (r.status === 401) return { error: user || pass ? `${host(url)} turned down that user name and password.` : `${host(url)} wants a user name and password.` };
+    if (r.status === 401) {
+      let named = false; try { named = !!(await r.json()).user; } catch { /* an older Riptide: it always took a user name */ }
+      if (named && !user) return { error: pass ? `${host(url)} has a user name: type it too.` : `${host(url)} wants a user name and password.` };
+      if (!pass) return { error: `${host(url)} wants a password or token.` };
+      return { error: `${host(url)} turned down that ${user ? 'user name and password' : 'password or token'}.` };
+    }
     let j = null; try { j = await r.json(); } catch { /* not Riptide */ }
     if (!r.ok || !j?.riptide) return { error: `${host(url)} answers, but not as a Riptide server. A Riptide older than this one needs updating first.` };
     let mine = ''; try { mine = (await (await own('/api/server', { cache: 'no-store' })).json()).version; } catch { /* an older server here */ }

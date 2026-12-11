@@ -226,23 +226,26 @@ drawn, the server it works with and the rest). Updates are the exception, as the
 came from.
 
 Settings, **Server** lets a window work with another Riptide server, such as one you run in the cloud: pick
-**Another Riptide server**, type its address and, when it asks for them, a user name and password, then **Connect**.
-Riptide checks that a Riptide answers there and takes the password, then the window reloads (keeping its work) and
-works with it: exports, voices, 3D drawn on the server, cut outs and footage run there. Projects, settings, the address
-and the password stay in this browser. The link agents use to drive the window, and updates, stay with the Riptide on
-this computer. **This computer** goes back.
+**Another Riptide server**, type its address and, when it asks for one, its password or token (and a user name only if
+the server has one), then **Connect**. Riptide checks that a Riptide answers there and lets the window in, then the
+window reloads (keeping its work) and works with it: exports, voices, 3D drawn on the server, cut outs and footage run
+there. Projects, settings, the address and the password stay in this browser. The link agents use to drive the window,
+and updates, stay with the Riptide on this computer. **This computer** goes back.
 
-To run a server for other computers, give it an address to listen on and a password:
+To run a server for other computers, give it an address to listen on and a token (a long random one; this makes one):
 
-    RIPTIDE_USER=me RIPTIDE_PASSWORD='something long' .venv/bin/python server.py --host 0.0.0.0 --port 8080
+    python3 -c "import secrets; print(secrets.token_urlsafe(32))"
+    RIPTIDE_TOKEN='the token' .venv/bin/python server.py --host 0.0.0.0 --port 8080
 
-With a password, every request needs it (opening the server's own page in a browser asks for it, and MCP clients
-send it, as `RIPTIDE_USER` and `RIPTIDE_PASSWORD` for `mcp_server.py`). With no user name set, any user name does. A
-server listening beyond this computer with no password says so when it starts, since anyone who can reach it could use
-it. Put it behind https (a reverse proxy in front of it does that), so the password is not sent in the clear;
-in the Mac app, use an https address, as plain http only reaches servers on your own network. Riptide's own editor (http://127.0.0.1:5173)
-on any computer may use it from the browser; `--allow-origin https://...` adds another address the editor is served
-from.
+A token needs no user name, and neither does a password (`RIPTIDE_PASSWORD`) unless you set one with `RIPTIDE_USER`;
+a server can have both a token and a password. Every request then needs one: in the editor, type it under
+**Password or token** and leave **User name** empty; opening the server's own page in a browser asks for it (leave the
+user name empty there too); MCP clients send it, as `RIPTIDE_TOKEN` (or `RIPTIDE_PASSWORD` and `RIPTIDE_USER`) for
+`mcp_server.py`, or as `Authorization: Bearer <token>`. A server listening beyond this computer with neither says so
+when it starts, since anyone who can reach it could use it. Put it behind https (a reverse proxy in front of it does
+that), so the token is not sent in the clear; in the Mac app, use an https address, as plain http only reaches servers
+on your own network. Riptide's own editor (http://127.0.0.1:5173) on any computer may use it from the browser;
+`--allow-origin https://...` adds another address the editor is served from.
 
 ## Flash extension
 

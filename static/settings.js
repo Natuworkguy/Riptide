@@ -40,12 +40,12 @@ const Settings = (() => {
           <div class="ff"><label>Work with</label><div class="seg" data-g="server">${[['here', Server.home === 'this computer' ? 'This computer' : Server.home], ['other', 'Another Riptide server']]
             .map(([v, l]) => `<button data-v="${v}" class="${(v === 'other') === srv.other ? 'on' : ''}">${l}</button>`).join('')}</div></div>
           ${srv.other ? `<div class="ff"><label for="srvUrl">Address</label><input id="srvUrl" class="mfield" data-s="url" value="${html(srv.url)}" placeholder="riptide.example.com" spellcheck="false" autocomplete="url"></div>
-          <div class="ff"><label for="srvUser">User name</label><input id="srvUser" class="mfield" data-s="user" value="${html(srv.user)}" placeholder="If the server asks for one" spellcheck="false" autocomplete="username"></div>
-          <div class="ff"><label for="srvPass">Password</label><input id="srvPass" class="mfield" type="password" data-s="pass" value="${html(srv.pass)}" placeholder="If the server asks for one" autocomplete="current-password"></div>
+          <div class="ff"><label for="srvPass">Password or token</label><input id="srvPass" class="mfield" type="password" data-s="pass" value="${html(srv.pass)}" placeholder="If the server asks for one" autocomplete="current-password"></div>
+          <div class="ff"><label for="srvUser">User name</label><input id="srvUser" class="mfield" data-s="user" value="${html(srv.user)}" placeholder="Only if the server has one" spellcheck="false" autocomplete="username"></div>
           <div class="ff"><label></label><div class="prow"><span class="pnote srvsaid ${srv.said?.error ? 'bad' : ''}">${srv.busy ? 'Connecting…' : html(srv.said ? srv.said.error || srv.said.text : Server.url
-            ? `Connected to ${Server.name}.${Server.bare ? ' The password crosses the internet unprotected over http: use an https address if the server has one.' : ''}` : 'Not connected yet.')}</span>
+            ? `Connected to ${Server.name}.${Server.bare ? ' The password or token crosses the internet unprotected over http: use an https address if the server has one.' : ''}` : 'Not connected yet.')}</span>
             <button class="btn primary" data-go="connect" ${srv.busy ? 'disabled' : ''}>${Server.url ? 'Connect again' : 'Connect'}</button></div></div>` : ''}
-        </div><p class="formnote">${srv.other ? 'Exports, voices and 3D drawn on a server run there. Your projects and settings stay in this browser, and so do the address and password.'
+        </div><p class="formnote">${srv.other ? 'Exports, voices and 3D drawn on a server run there. Your projects and settings stay in this browser, and so do the address and password or token.'
           : `This window works with the Riptide ${Server.home === 'this computer' ? 'on this computer' : `at ${html(Server.home)}`}. Another Riptide server, such as one in the cloud, can do the heavy work instead.`}</p></section>
         <section><h4>Sound</h4><div class="form">
           <div class="ff"><label>Voices</label><div class="prow"><span class="pnote">${voices ? 'Downloaded. People say their lines out loud.' : 'Not downloaded yet.'}</span><button class="btn" data-go="voices">Voices…</button></div></div>

@@ -10,6 +10,8 @@
 
 A browser motion-graphics and image editor with a small Flask backend for video export.
 
+Think of Riptide as one app: a free, open source replacement for Figma, Blender, Jitter, Photoshop, and Unreal Engine in one app with MCP.
+
 ## Video mode
 - Layers: rectangle, ellipse, polygon, star, arc, text, image; move, resize, snap to centre, hide/lock, reorder, duplicate, copy/paste
 - Groups: select layers and press Cmd+G (or right-click > Group) to group them; move, resize, turn, scale, fade or keyframe the group to do it to all of them; expand/collapse it in the layer list; Shift+Cmd+G ungroups, leaving each layer where it shows. Groups do not nest, and 3D layers do not follow their group yet
@@ -128,6 +130,11 @@ Frames, auto layout, components, a pen and SVG export make Riptide a place to la
 - **Edit points:** double-click a pen shape or a drawn line (or press Enter on it). Drag points and handles, Alt-click to switch a point between corner and curve, click a segment to add a point, Delete to remove one.
 - **Components:** select a group or frame and press **Cmd+Alt+K**. **Cmd+Alt+I** makes an instance that follows every change to the component, while anything you change on an instance (its text, a colour) stays its own. The inspector says what an instance changed and has Reset changes and Detach (**Cmd+Alt+B**).
 - **SVG export:** **Cmd+Alt+E** saves the frame at the playhead as SVG, with shapes, lines, text and gradients as real vectors (anything that cannot be a vector goes in as a picture). Right-click to export or copy just the selection; **Cmd+Shift+C** copies it as SVG.
+- **Screens:** the command search has a screen for each size (phone, large phone, tablet, laptop, desktop, watch), and **Shift+N** adds another the size of the last one. Screens line up in a row with a gap, and the canvas grows to fit. Right-click the canvas for Add screen at that spot. Drag a layer onto a screen to put it in and off to take it out; a layer you add while a screen is selected goes into it.
+- **Prototype:** select a layer and use Prototype in the inspector (or right-click, Prototype). An interaction runs on a tap, while hovering, or after a wait, and goes to a screen, goes back, or opens a link, with an instant, dissolve, slide in, push or slide out animation, a direction and a time. Blue arrows on the canvas show where each one goes. The first screen is where the prototype starts; any screen can be made the start.
+- **Present:** **Shift+Enter** plays the prototype in a view of its own. Click what is linked; a click anywhere else flashes what can be clicked. Back (or the Left arrow), Restart (**R**), Hotspots (**H**), and **Esc** to close.
+- **Copy as CSS:** **Cmd+Alt+C** copies the selection's size, fill, gradient, corners, border, shadow, blur, type and layout as CSS. A screen copies with everything in it, placed where it sits.
+- **Shape a blob by hand:** double-click a blob (or press Enter on it, or Edit shape in the inspector) and drag its outline: the part round where you hold it follows, softly, like clay. Shift pulls a wider part, Alt a tighter one, Esc when done. Key its Shape at one time, move the playhead and drag again, and the blob morphs from one shape to the next, eased like any keyframe. Reset makes it round again.
 
 ## Install
 

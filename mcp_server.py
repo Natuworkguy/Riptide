@@ -1395,6 +1395,82 @@ async def export_svg(path: str, layers: list[str] | None = None, at_time: float 
 
 
 @mcp.tool()
+async def shape_blob(layer: str, pushes: list[dict] | None = None, at_time: float | str | None = None,
+                     keyframe: bool = False, reset: bool = False, form: list[float] | None = None) -> dict:
+    """Shape a blob layer by hand, for morphs and transitions. PUSHES is a list of {angle, out, spread}: push the
+    outline OUT pixels outwards (negative pulls it in) at ANGLE degrees in the blob's own frame (0 right, 90 down),
+    over SPREAD degrees of the outline (default 45). RESET makes it round first. FORM sets all 72 outline points
+    instead: 144 numbers, an x and a y offset for each point as parts of the width and height. KEYFRAME keys the
+    shape at AT_TIME (default the playhead); once the shape has keys, every change keys it, and the blob morphs from
+    one keyed shape to the next. See it with see_frames."""
+    a = {"layer": layer, "pushes": pushes, "at_time": at_time, "keyframe": keyframe or None, "reset": reset or None,
+         "form": form}
+    return await acall("shape_blob", {k: v for k, v in a.items() if v is not None})
+
+
+@mcp.tool()
+async def add_screen(size: str = "phone", w: int | None = None, h: int | None = None, name: str | None = None,
+                     fill: str | None = None, radius: float | None = None, x: float | None = None,
+                     y: float | None = None) -> dict:
+    """Add a screen to design an app or site on: a frame on its own, laid out in a row beside the other screens
+    (the canvas grows to fit). SIZE is phone (393x852), phonel (430x932), tablet (834x1194), laptop (1280x832),
+    desktop (1440x1024) or watch (205x251), or give W and H. X, Y place its top left corner. The first screen is
+    where the prototype starts. Put layers in with move_into_screen."""
+    a = {"size": size, "w": w, "h": h, "name": name, "fill": fill, "radius": radius, "x": x, "y": y}
+    return await acall("add_screen", {k: v for k, v in a.items() if v is not None})
+
+
+@mcp.tool()
+async def list_screens() -> dict:
+    """Every screen in reading order, with its box, its layers and their prototype interactions, plus the start
+    screen and interactions on layers that are not in a screen."""
+    return await acall("list_screens")
+
+
+@mcp.tool()
+async def move_into_screen(layers: list[str], screen: str | None = None) -> dict:
+    """Put LAYERS (ids or names) into SCREEN (id or name), where they show now, or take them out of their screens
+    when SCREEN is left out. Groups cannot go into a screen."""
+    a = {"layers": layers}
+    if screen is not None:
+        a["screen"] = screen
+    return await acall("move_into_screen", a)
+
+
+@mcp.tool()
+async def add_interaction(layer: str, on: str = "tap", then: str | None = None, to: str | None = None,
+                          url: str | None = None, transition: str | None = None, direction: str | None = None,
+                          ms: int | None = None, wait: int | None = None) -> dict:
+    """Make LAYER (id or name) do something in the prototype. ON is tap, hover (while the pointer is over it) or
+    after (after WAIT ms on its screen). THEN is go (to the screen TO, id or name), back, or link (opens URL, https,
+    http or mailto). TRANSITION is instant, dissolve, slide (slide in), push or out (slide out); DIRECTION is left,
+    right, up or down, the way the new screen moves; MS is its length (default 300). See it with present in the editor
+    (Shift+Enter)."""
+    a = {"layer": layer, "on": on, "then": then, "to": to, "url": url, "transition": transition,
+         "direction": direction, "ms": ms, "wait": wait}
+    return await acall("add_interaction", {k: v for k, v in a.items() if v is not None})
+
+
+@mcp.tool()
+async def clear_interactions(layer: str) -> dict:
+    """Remove every prototype interaction from LAYER (id or name)."""
+    return await acall("clear_interactions", {"layer": layer})
+
+
+@mcp.tool()
+async def set_start_screen(screen: str) -> dict:
+    """Make SCREEN (id or name) the one the prototype starts on."""
+    return await acall("set_start_screen", {"screen": screen})
+
+
+@mcp.tool()
+async def css_of(layers: list[str]) -> dict:
+    """CSS for LAYERS (ids or names): size, fill, gradient, corners, border, shadow, blur, type and flex layout.
+    A screen gives the CSS of everything in it, placed where it sits."""
+    return await acall("css_of", {"layers": layers})
+
+
+@mcp.tool()
 async def undo() -> dict:
     """Undo the last change in the editor."""
     return await acall("undo")

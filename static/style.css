@@ -1120,3 +1120,24 @@ html:not(.calm) .switch i{transition:background-color var(--t)}
 html:not(.calm) .tb,html:not(.calm) .ib{transition:background-color var(--t),color var(--t),scale .08s ease}
 html:not(.calm) :is(.tb,.btn,.ib,.tool,.seg button,.mitem):active:not(:disabled){scale:.96}
 
+
+/* prototype: interactions in the inspector, and present mode */
+.proto-row + .proto-row { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--line, rgba(255,255,255,.08)); }
+.proto-row + .btnrow, .proto .btnrow + .btnrow { margin-top: 8px; }
+.proto .btnrow { gap: 8px; }
+.proto-row .ib[data-pdel] { flex: none; margin-right: 2px; color: var(--faint); }
+.proto-row .ib[data-pdel]:hover { color: var(--text); }
+.proto-row input[data-purl] { min-width: 0; flex: 1; }
+.proto .tb.small.on { background: var(--accent); color: #fff; }
+#proview { position: fixed; inset: 0; z-index: 200; background: #101012; display: flex; flex-direction: column; }
+#proview .pvbar { display: flex; align-items: center; gap: 8px; padding: 12px 16px; background: #18181b; border-bottom: 1px solid #ffffff14; }
+#proview .pvbar .tb.small { flex: none; }
+#proview .pvbar .tb.small.on { background: var(--accent); color: #fff; }
+#proview .pvbar .tb.small:disabled { opacity: .4; }
+#proview .pvname { margin-left: 8px; color: #bdbdc4; font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#proview .spacer { flex: 1; }
+#proview .pvstage { flex: 1; min-height: 0; position: relative; }
+#proview canvas { position: absolute; left: 0; top: 0; display: block; }
+/* a blob's Shape row: Edit shape and Reset side by side, from the left like the other fields */
+.row .formbtns{display:flex;align-items:center;gap:8px;flex:1;min-width:0;padding:0 3px 0 0}
+.row .formbtns .tb.small{flex:none;height:20px;padding:0 10px}

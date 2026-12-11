@@ -405,9 +405,10 @@ const Design = (() => {
     if (!transparent && !want) body.push(`<rect x="0" y="0" width="${S.w}" height="${S.h}" fill="${escA(col(S.bg))}"/>`);
     layoutFrames(t);
     const open = new Map(), first = new Map(); S.layers.forEach((L, i) => { const G = groupOf(L); if (G?.p.frame && (!want || want.has(G.id)) && !first.has(G.id)) first.set(G.id, i); });
+    S.layers.forEach((L, i) => { if (L.type === 'group' && L.p.frame && (!want || want.has(L.id)) && !first.has(L.id)) first.set(L.id, i); });
     S.layers.forEach((L, i) => {
-      const G = groupOf(L);
-      if (G && first.get(G.id) === i && visibleAt(G, t)) {
+      const G = groupOf(L), B = G || (L.type === 'group' && L.p.frame ? L : null);
+      if (B && first.get(B.id) === i && visibleAt(B, t)) { const G = B;
         const o = state(G, t), R = recorder(); R.roundRect(-o.w / 2, -o.h / 2, o.w, o.h, Math.max(0, Math.min(+o.fradius || 0, Math.abs(o.w) / 2, Math.abs(o.h) / 2)));
         const tr = fm(frameM(G)), a = Math.max(0, Math.min(1, o.opacity));
         if (isColor(o.ffill) || isColor(o.fstroke)) body.push(`<path transform="${tr}" d="${R.d}"${a < .999 ? ` opacity="${r2(a)}"` : ''} fill="${isColor(o.ffill) ? escA(col(o.ffill)) : 'none'}"${isColor(o.fstroke) ? ` stroke="${escA(col(o.fstroke))}" stroke-width="2"` : ''}/>`);

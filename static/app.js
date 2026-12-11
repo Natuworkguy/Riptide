@@ -127,7 +127,7 @@ const PROPS = {
   // a line drawn by hand: SVG path data (pathd) in its own view box (vb), stretched to w × h, drawn on by reveal
   path:    [...FLAT, 'w', 'h', 'pathd', 'vb', 'reveal', 'erase', 'stroke', 'strokeWidth', 'ink', 'pfill', 'fill', ...PHYS],
   // an organic shape: a soft polygon of points sides, pushed out of true by wobble, its outline changing as morph moves
-  blob:    [...FLAT, 'w', 'h', 'points', 'wobble', 'morph', 'seed', 'fill', 'grad', 'mid1', 'mid2', 'mid3', 'fill2', 'gradAngle', 'gradMorph', 'stroke', 'strokeWidth', ...PHYS],
+  blob:    [...FLAT, 'w', 'h', 'points', 'wobble', 'morph', 'seed', 'form', 'fill', 'grad', 'mid1', 'mid2', 'mid3', 'fill2', 'gradAngle', 'gradMorph', 'stroke', 'strokeWidth', ...PHYS],
   text:    [...FLAT, 'text', 'font', 'size', 'weight', 'italic', 'align', 'tcase', 'lineh', 'spacing', 'wordGap', 'reveal', 'retype', 'words', 'wordTimes', 'wordStart', 'wordEvery', 'wordMove', 'wordFill', 'fill', 'grad', 'mid1', 'mid2', 'mid3', 'fill2', 'gradAngle', 'gradMorph', 'stroke', 'strokeWidth', ...PHYS],
   image:   [...FLAT, 'w', 'h', ...CROPP, 'radius', 'stroke', 'strokeWidth', ...FILLP, ...CUTP, ...KEYP, ...DEVP, 'heal', 'local', ...PHYS],
   video:   [...FLAT, 'w', 'h', ...CROPP, 'radius', 'stroke', 'strokeWidth', ...CLIP, ...FILLP, ...CUTP, ...KEYP, ...DEVP, 'local', ...PHYS],
@@ -147,17 +147,17 @@ const PROPS = {
   // a group (see groupOf): draws nothing itself, and moves, turns, scales and fades its layers with its box
   group:   ['x', 'y', 'w', 'h', 'rotation', 'scale', 'sx', 'sy', 'opacity', ...FRAMEP],
 };
-ANIM.push(...World.NUMBERS, ...World.COLORS, 'fitPad', 'followMix', 'wordGap', 'fillBlur', 'fillDim', 'ffill', 'fstroke', 'fradius', 'gap', 'pad');
+ANIM.push(...World.NUMBERS, ...World.COLORS, 'form', 'fitPad', 'followMix', 'wordGap', 'fillBlur', 'fillDim', 'ffill', 'fstroke', 'fradius', 'gap', 'pad');
 const GROUPS = [['Transform', ['x', 'y', 'w', 'h', 'd', 'rotation', 'scale', 'sx', 'sy']], ['Crop', CROPP], ['Frame', FRAMEP],
   ['3D', ['three', 'shape', 'rotX', 'rotY', 'z', 'material', 'lightAngle']], ['Camera', ['follow', 'followMix', 'orbit', 'tilt', 'dolly', 'zoom']], ['Fit around', ['fit', 'fitPad']],
-  ['Drawing', ['pathd', 'vb', 'ink', 'pfill']], ['Style', ['fill', 'grad', 'mid1', 'mid2', 'mid3', 'fill2', 'gradAngle', 'gradMorph', 'stroke', 'strokeWidth', 'radius', 'points', 'wobble', 'morph', 'seed', 'sweep', 'opacity']],
+  ['Drawing', ['pathd', 'vb', 'ink', 'pfill']], ['Style', ['fill', 'grad', 'mid1', 'mid2', 'mid3', 'fill2', 'gradAngle', 'gradMorph', 'stroke', 'strokeWidth', 'radius', 'points', 'wobble', 'morph', 'seed', 'form', 'sweep', 'opacity']],
   ['Text', ['text', 'font', 'weight', 'size', 'lineh', 'italic', 'align', 'tcase', 'spacing', 'wordGap', 'reveal', 'retype']], ['Changing words', ['words', 'wordTimes', 'wordStart', 'wordEvery', 'wordMove', 'wordFill']], ['Pose', ['side', 'limb', 'caps', ...Figure.JOINTS]], ['Physics', PHYS],
   ['Clip', CLIP], ['Vertical short', FILLP], ['Speed lines', ['count', 'lineLen', 'thick', 'hole', 'rush']], ['Shoot through', ['thing', 'cover', 'holeX', 'holeY', 'soft', 'drift', 'glints']], ['Effects', ['blur', 'zblur', 'shadow', 'rgb', 'boil', 'vapor']], ['Echo', ECHO], ['16 mm film', FILM], ['Pixel smear', SMEAR], ['Fluted glass', FLUTE], ['Cut out', CUTP], ['Adjust', ADJUST], ['Green screen', KEYP], ['Mask', MASK],
   ['Grade', Grade.GRADE], ['Develop', Photo.DEV], ['Curves', ['curves']], ['Colour mixer', ['hsl']], ['Healing', ['heal']], ['Local adjustments', ['local']], ['Keep one colour', Grade.KEEP], ['Vignette and LUT', LOOKP]];
 GROUPS.splice(1, 0, ...World.GROUPS);
 const LABEL = { w: 'Width', h: 'Height', x: 'X', y: 'Y', rotation: 'Rotate', scale: 'Scale', sx: 'Stretch X', sy: 'Stretch Y',
   opacity: 'Opacity', radius: 'Corners', fill: 'Fill', grad: 'Gradient', fill2: 'Fill 2', mid1: 'Via', mid2: 'Via 2', mid3: 'Via 3', gradAngle: 'Angle°', gradMorph: 'To radial %', stroke: 'Stroke', strokeWidth: 'Stroke W', blur: 'Blur', shadow: 'Shadow', rgb: 'RGB split',
-  size: 'Font size', text: 'Text', points: 'Points', pathd: 'Path', vb: 'View box', pfill: 'Fill it', ink: 'Ink taper %', boil: 'Boil', vapor: 'Vaporize %', morph: 'Morph', wobble: 'Wobble', seed: 'Seed', weight: 'Weight', reveal: 'Reveal', erase: 'Erased', retype: 'Retype to', sweep: 'Sweep°', spacing: 'Tracking',
+  size: 'Font size', text: 'Text', points: 'Points', pathd: 'Path', vb: 'View box', pfill: 'Fill it', ink: 'Ink taper %', boil: 'Boil', vapor: 'Vaporize %', morph: 'Morph', wobble: 'Wobble', seed: 'Seed', form: 'Shape', weight: 'Weight', reveal: 'Reveal', erase: 'Erased', retype: 'Retype to', sweep: 'Sweep°', spacing: 'Tracking',
   font: 'Font', italic: 'Italic', align: 'Align', tcase: 'Case', lineh: 'Leading',
   words: 'Words', wordGap: 'Word gap %', wordTimes: 'Change at', wordStart: 'First change s', wordEvery: 'Then every s', wordMove: 'Change takes s', wordFill: 'Word colour',
   fit: 'Fit around', fitPad: 'Padding', follow: 'Follow layer', followMix: 'Follow %',
@@ -245,7 +245,11 @@ const NEW_LAYER = { path: { w: 420, h: 300, pathd: 'M8 70 C 18 20, 40 12, 52 40 
   speedlines: () => ({ w: S.w * 1.3, h: S.h * 1.3, fill: '#ffffff', opacity: .7, name: 'Speed lines' }),
   through: () => ({ w: S.w * 1.1, h: S.h * 1.1, fill: '#d9701a', fill2: '#f5a03c', hole: 38, opacity: .94, name: 'Shoot through' }), figure: { w: 210, h: 460, fill: '#e8c39e' }, adjust: () => ({ w: S.w, h: S.h, name: 'Adjustment', fill: '#8b8b98' }),
   world: () => ({ ...World.DEFAULTS, objects: [], w: S.w, h: S.h, name: '3D world', fill: '#d08a3c' }) };
-function newLayer(type) { const N = NEW_LAYER[type], { name, ...p } = (typeof N === 'function' ? N() : N) || {}; const L = makeLayer(type, p, name); sel = L.id; selKey = null; selKeys = []; freshLayer = L.id; refresh(); }
+// with a frame (or something in one) selected, a shape or text goes into the middle of that frame
+const FRAMED_TYPES = new Set(['rect', 'ellipse', 'polygon', 'star', 'arc', 'text', 'path', 'blob', 'figure']);
+function newLayer(type) { const F = frameOfLayer(cur()), N = NEW_LAYER[type], { name, ...p } = (typeof N === 'function' ? N() : N) || {}; const L = makeLayer(type, p, name);
+  if (F && FRAMED_TYPES.has(type) && visibleAt(F, time)) { const o = state(F, time); L.p.x = Math.round(o.x); L.p.y = Math.round(o.y); adopt([L]); }
+  sel = L.id; selKey = null; selKeys = []; freshLayer = L.id; refresh(); }
 
 // ---------- keyframes ----------
 const hex = c => [1, 3, 5].map(i => parseInt(c.slice(i, i + 2), 16));
@@ -258,6 +262,9 @@ const isVar = v => typeof v === 'string' && VAR_RE.test(v);
 const varName = v => isVar(v) ? v.match(VAR_RE)[1] : null;
 const resolveColor = v => isVar(v) ? (S.vars?.[varName(v)] || '#808080') : v;
 function lerp(a, b, k) {
+  // a list of numbers (a blob's hand-made shape) changes number by number; a missing one counts as 0
+  if (Array.isArray(a) || Array.isArray(b)) { const A = Array.isArray(a) ? a : [], B = Array.isArray(b) ? b : [];
+    return Array.from({ length: Math.max(A.length, B.length) }, (_, i) => (+A[i] || 0) + ((+B[i] || 0) - (+A[i] || 0)) * k); }
   a = resolveColor(a); b = resolveColor(b);
   if (isColor(a) && isColor(b)) { const A = hex(a), B = hex(b); return toHex(A.map((v, i) => v + (B[i] - v) * k)); }
   return +a + (+b - +a) * k;
@@ -317,7 +324,7 @@ function toggleKey(L, prop) {
   const ks = L.keys[prop] ||= [];
   const i = ks.findIndex(k => near(k.t, time));
   if (i >= 0) { ks.splice(i, 1); if (!ks.length) { L.p[prop] = val(L, prop, time); delete L.keys[prop]; } }
-  else setKey(L, prop, time, val(L, prop, time));
+  else { const v = val(L, prop, time); setKey(L, prop, time, prop === 'form' && !Array.isArray(v) ? blobForm() : v); }
   refresh();
 }
 const keyTimes = L => [...new Set(Object.values(L.keys).flat().map(k => Math.round(k.t * 1000) / 1000))].sort((a, b) => a - b);
@@ -413,9 +420,12 @@ function wordLine(c, o, t) {
 Physics.init({ keyState, bounds });
 // a blob's outline: 72 points round it, a soft polygon pushed in and out by a few slow waves whose phases the
 // seed picks and morph turns, fitted back into w × h. Morph 0 to 100 is one full change of shape and back to new.
+// Its shape (form) is what was pushed and pulled by hand on top: an x and a y for each of the 72 points, as parts of
+// w and h, so it keeps its shape when resized and morphs from one keyframed shape to the next.
+const BLOB_N = 72, blobForm = () => new Array(BLOB_N * 2).fill(0);
 const rnd = (seed, i) => { const x = Math.sin(seed * 127.1 + i * 311.7) * 43758.5453; return x - Math.floor(x); };
 function blobPoints(o) {
-  const N = 72, sides = Math.max(3, Math.round(o.points || 8)), wob = Math.max(0, Math.min(100, +o.wobble || 0)) / 100, seed = +o.seed || 1;
+  const N = BLOB_N, sides = Math.max(3, Math.round(o.points || 8)), wob = Math.max(0, Math.min(100, +o.wobble || 0)) / 100, seed = +o.seed || 1;
   const turn = (+o.morph || 0) / 100 * 2 * PI, raw = [];
   for (let i = 0; i < N; i++) {
     const a = i / N * 2 * PI - PI / 2, seg = 2 * PI / sides, local = ((a + PI / 2) % seg + seg) % seg - seg / 2;
@@ -424,7 +434,8 @@ function blobPoints(o) {
     raw.push([Math.cos(a) * r, Math.sin(a) * r]);
   }
   const xs = raw.map(p => p[0]), ys = raw.map(p => p[1]), x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
-  return raw.map(([x, y]) => [((x - x0) / (x1 - x0) - .5) * o.w, ((y - y0) / (y1 - y0) - .5) * o.h]);
+  const f = Array.isArray(o.form) && o.form.length >= N * 2 ? o.form : null;
+  return raw.map(([x, y], i) => [((x - x0) / (x1 - x0) - .5 + (f ? +f[i * 2] || 0 : 0)) * o.w, ((y - y0) / (y1 - y0) - .5 + (f ? +f[i * 2 + 1] || 0 : 0)) * o.h]);
 }
 // a path's length in its own units (for drawing it on), measured once by an SVG path element
 const pathLens = new Map();
@@ -997,9 +1008,11 @@ function renderScene(c, t, scale = 1, opt = {}) {
   layoutFrames(t);
   // a frame's box goes down before its first layer, and its clip holds until the frame itself comes up the stack
   const firstKid = new Map(); S.layers.forEach((L, i) => { const G = groupOf(L); if (G?.p.frame && !firstKid.has(G.id)) firstKid.set(G.id, i); });
+  // an empty frame's box goes down where the frame itself is
+  S.layers.forEach((L, i) => { if (L.type === 'group' && L.p.frame && !firstKid.has(L.id)) firstKid.set(L.id, i); });
   const opened = new Set(), base = c.getTransform();
   S.layers.forEach((L, i) => {
-    const G = L.parent != null ? groupOf(L) : null;
+    const G = L.parent != null ? groupOf(L) : L.type === 'group' && L.p.frame ? L : null;
     if (G?.p.frame && firstKid.get(G.id) === i && visibleAt(G, t)) {
       drawFrame(c, G, t); c.save(); opened.add(G.id);
       if (G.p.clip !== false) { frameBox(c, G, t); c.setTransform(base); c.clip(); }
@@ -1233,7 +1246,7 @@ function render(showUI = true) {
   if (hl) { ctx.save(); ctx.strokeStyle = '#4c8dff'; ctx.lineWidth = k; outline3d(ctx, hl); ctx.restore(); }
   else if (showUI && SL.length === 1 && L && L.type === 'camera' && visibleAt(L, time)) cameraMark(ctx, L, k);
   // a picture being cropped, healed or brushed shows that tool's own marks, not its box
-  else if (showUI && SL.length === 1 && L && visibleAt(L, time) && !(typeof PhotoTools !== 'undefined' && PhotoTools.tool?.id === L.id)) {
+  else if (showUI && SL.length === 1 && L && visibleAt(L, time) && !(typeof PhotoTools !== 'undefined' && PhotoTools.tool?.id === L.id) && !(typeof BlobEdit !== 'undefined' && BlobEdit.editing === L.id)) {
     const { o, w, h } = bounds(L, time);
     const sx = o.scale * o.sx, sy = o.scale * o.sy;
     ctx.save(); if (groupOf(L)) groupTransform(ctx, groupOf(L), time); ctx.translate(o.x, o.y); ctx.rotate(o.rotation * PI / 180);
@@ -1347,11 +1360,12 @@ function toGroup(G, t, x, y) { const { o, kx, ky, a } = groupScale(G, t), dx = (
 function fromGroup(G, t, x, y) { const { o, kx, ky, a } = groupScale(G, t), dx = x - o.x, dy = y - o.y;
   return [G.p.ax + (dx * Math.cos(a) + dy * Math.sin(a)) / (kx || 1), G.p.ay + (-dx * Math.sin(a) + dy * Math.cos(a)) / (ky || 1)]; }
 // keeps every group's layers together just under it, forgets links to groups that are gone, drops empty groups
+// (an empty frame stays: a screen starts out empty)
 function tidyGroups() {
   for (const L of S.layers) if (L.parent != null && !groupOf(L)) delete L.parent;
   const out = [];
   for (const L of S.layers) {
-    if (L.type === 'group') { const kids = groupKids(L); if (kids.length) out.push(...kids, L); }
+    if (L.type === 'group') { const kids = groupKids(L); if (kids.length || L.p.frame) out.push(...kids, L); }
     else if (L.parent == null) out.push(L);
   }
   S.layers = out;
@@ -1406,6 +1420,54 @@ function frameSelection(o = {}) {
   status(G.p.layout && G.p.layout !== 'none' ? `${G.name}: auto layout in a ${({ row: 'row', col: 'column', wrap: 'wrapping row' })[G.p.layout]}` : `${G.name}: a frame round ${groupKids(G).length} layer${groupKids(G).length > 1 ? 's' : ''}`);
   return G;
 }
+// Frames hold what is dropped on them, as screens do: a layer let go with its middle over a frame goes into it,
+// on top of what is there, and one dragged off its frame comes out, just above it. Each stays where it shows.
+// Layers of plain groups and components stay where they are, and groups do not go into frames.
+const holds = F => F?.type === 'group' && F.p.frame && F.comp == null && F.inst == null;
+// a layer's box on the canvas, also when it is inside a frame or group: centre and half extents, like box()
+function canvasBox(L, t = time) {
+  const b = box(L, t), G = groupOf(L); if (!G) return b;
+  const [x, y] = toGroup(G, t, b.x, b.y), { kx, ky } = groupScale(G, t);
+  return { x, y, ex: b.ex * Math.abs(kx), ey: b.ey * Math.abs(ky) };
+}
+function frameUnder(px, py, not) {
+  for (let i = S.layers.length - 1; i >= 0; i--) { const F = S.layers[i];
+    if (F === not || !holds(F) || F.locked || F.hidden || !visibleAt(F, time)) continue;
+    const [lx, ly] = local(F, px, py), o = state(F, time); if (Math.abs(lx) <= Math.abs(o.w) / 2 && Math.abs(ly) <= Math.abs(o.h) / 2) return F; }
+  return null;
+}
+function reparent(L, F) {
+  const A = groupOf(L), t = time; if (A === F) return;
+  const P = (x, y) => { if (A) [x, y] = toGroup(A, t, x, y); if (F) [x, y] = fromGroup(F, t, x, y); return [x, y]; };
+  const r = v => Math.round(v * 100) / 100;
+  const xs = (L.keys.x || []).map(k => P(k.v, val(L, 'y', k.t))[0]), ys = (L.keys.y || []).map(k => P(val(L, 'x', k.t), k.v)[1]);
+  [L.p.x, L.p.y] = P(L.p.x, L.p.y).map(r);
+  (L.keys.x || []).forEach((k, i) => k.v = r(xs[i])); (L.keys.y || []).forEach((k, i) => k.v = r(ys[i]));
+  const g = G => G ? groupScale(G, t) : { kx: 1, ky: 1, a: 0 }, a = g(A), b = g(F), deg = (a.a - b.a) * 180 / PI, fx = a.kx / (b.kx || 1), fy = a.ky / (b.ky || 1);
+  if (Math.abs(deg) > 1e-9) { L.p.rotation += deg; (L.keys.rotation || []).forEach(k => k.v += deg); }
+  if (Math.abs(fx - 1) > 1e-9) { L.p.sx *= fx; (L.keys.sx || []).forEach(k => k.v *= fx); }
+  if (Math.abs(fy - 1) > 1e-9) { L.p.sy *= fy; (L.keys.sy || []).forEach(k => k.v *= fy); }
+  S.layers.splice(S.layers.indexOf(L), 1);
+  if (F) { L.parent = F.id; S.layers.splice(S.layers.indexOf(F), 0, L); }
+  else { delete L.parent; S.layers.splice(S.layers.indexOf(A) + 1, 0, L); }
+}
+// moves each of these layers into the frame under its middle, or out of the one it has left; says what moved
+function adopt(ls) {
+  const went = [];
+  for (const L of ls) {
+    if (!S.layers.includes(L) || ['group', 'camera', 'adjust', 'world'].includes(L.type)) continue;
+    const A = groupOf(L); if (A && !holds(A)) continue;
+    const b = canvasBox(L), F = frameUnder(b.x, b.y);
+    if (F === A) continue;
+    reparent(L, F); went.push([L, F, A]);
+  }
+  if (!went.length) return;
+  tidyGroups();
+  const [L, F, A] = went[0], n = went.length;
+  status(F ? `${n > 1 ? n + ' layers' : L.name} into ${F.name}` : `${n > 1 ? n + ' layers' : L.name} out of ${A.name}`);
+}
+// the frame that holds a layer, or the frame itself
+const frameOfLayer = L => !L ? null : holds(L) ? L : holds(groupOf(L)) ? groupOf(L) : null;
 // puts a group's layers in the stack in the order they sit across (x) or down (y), so a layout keeps that order
 function sortKids(G, axis) {
   const kids = groupKids(G), at = kids.map(L => S.layers.indexOf(L)), sorted = [...kids].sort((a, b) => a.p[axis] - b.p[axis]);
@@ -1641,6 +1703,7 @@ function resizeTo(d, px, py, e) {
 cv.addEventListener('pointerup', () => {
   if (!drag) return; const d = drag; drag = null; snapGuides = null; marqueeEl.remove();
   if (d.mode === 'marquee') { refresh(true, false); const n = selLayers().length; if (d.moved && n) status(`${n} layer${n > 1 ? 's' : ''} selected`); return; }
+  if (d.mode === 'move' && d.moved) adopt(d.members.map(m => m.L));
   commit(); refresh();
   // clicking a text layer that was already selected starts editing it
   if (d.mode === 'move' && !d.moved && d.was && d.L.type === 'text') editText(d.L);
@@ -2000,12 +2063,14 @@ function renderProps() {
           field = `<button class="selectbtn" data-menu="${k}"><span>${a ? esc(a.name) : k === 'hdri' ? 'None: the sky above' : 'Its own'}</span>${ICON.chev}</button>`; }
         else if (World.CHOICES[k] || FRAME_CHOICES[k]) field = `<button class="selectbtn" data-menu="${k}"><span>${((World.CHOICES[k] || FRAME_CHOICES[k]).find(x => x[0] === String(v)) || ['', v])[1]}</span>${ICON.chev}</button>`;
         else if (k === 'frame' || k === 'clip' || k === 'hug') field = `<button class="switch ${v ? 'on' : ''}" data-cmd="fsw" data-k="${k}"><span>${v ? 'On' : 'Off'}</span><i></i></button>`;
+        else if (k === 'form') { const shaped = Array.isArray(v) && v.some(n => Math.abs(n) > 1e-4);
+          field = `<span class="formbtns"><button class="tb small${typeof BlobEdit !== 'undefined' && BlobEdit.editing === L.id ? ' on' : ''}" data-cmd="blobedit" title="Drag its outline by hand (Enter, or double-click the blob)">${typeof BlobEdit !== 'undefined' && BlobEdit.editing === L.id ? 'Done' : 'Edit shape'}</button>${shaped ? '<button class="tb small" data-cmd="blobreset" title="Back to round, here">Reset</button>' : ''}</span>`; }
         else if (k === 'shape') field = `<button class="selectbtn" data-menu="shape"><span>${R3D.SHAPES.find(x => x[0] === v)?.[1] || v}</span>${ICON.chev}</button>`;
         else if (k === 'material') field = `<button class="selectbtn" data-menu="material"><span>${R3D.MATERIALS.find(x => x[0] === v)?.[1] || v}</span>${ICON.chev}</button>`;
         else if (k === 'phys') field = `<button class="selectbtn" data-menu="phys"><span>${(Physics.KINDS.find(x => x[0] === (v || 'none')) || Physics.KINDS[0])[1]}</span>${ICON.chev}</button>`;
         else if (k === 'walls') field = `<button class="selectbtn" data-menu="walls"><span>${(Physics.WALLS.find(x => x[0] === v) || Physics.WALLS[0])[1]}</span>${ICON.chev}</button>`;
         else field = `<input data-p="${k}" value="${fmt(v)}" inputmode="decimal" spellcheck="false" style="--n:${digits(fmt(v))}"${isFixed ? ' disabled' : ''}>`;
-        const wide = ['frame', 'ffill', 'fstroke', 'clip', 'layout', 'alignItems', 'hug', 'fill', 'fill2', 'thing', ...MIDS, 'grad', 'stroke', 'text', 'weight', 'font', 'italic', 'three', 'shape', 'material', 'phys', 'walls', 'sky', 'ground', 'render', 'letterbox', 'hdri', 'floorFinish', ...World.COLORS, 'mask', 'matte', 'lut', 'keyColor', 'chroma', 'minv', 'follow', 'fit', 'style', 'hands', 'pov'].includes(k) ? ' wide' : '';
+        const wide = ['frame', 'ffill', 'fstroke', 'clip', 'layout', 'alignItems', 'hug', 'fill', 'fill2', 'thing', ...MIDS, 'grad', 'stroke', 'text', 'weight', 'font', 'italic', 'three', 'shape', 'form', 'material', 'phys', 'walls', 'sky', 'ground', 'render', 'letterbox', 'hdri', 'floorFinish', ...World.COLORS, 'mask', 'matte', 'lut', 'keyColor', 'chroma', 'minv', 'follow', 'fit', 'style', 'hands', 'pov'].includes(k) ? ' wide' : '';
         // Keeping the proportions means nothing once either side is locked.
         const lock = k === 'w' && list.includes('h') && !L.fix?.w && !L.fix?.h ? `<button class="ib aspect ${aspectLocked(L) ? 'on' : ''}" data-cmd="aspect" title="${aspectLocked(L) ? 'Aspect ratio locked: click to unlock' : 'Lock aspect ratio'}">${aspectLocked(L) ? ICON.link : ICON.unlink}</button>` : '';
         const drop = MIDS.includes(k) ? `<button class="ib" data-cmd="delstop" data-k="${k}" title="Take this colour out of the gradient">${ICON.trash}</button>`
@@ -2021,6 +2086,7 @@ function renderProps() {
       h += '</div></div>';
     }
     if (typeof Reactive !== 'undefined' && !still) h += Reactive.panelHTML(L);
+    if (typeof Proto !== 'undefined') h += Proto.panelHTML(L);
   } else h += presetsHTML(L);
   const other = propsFor !== L.id;
   if (propsFor !== L.id || propsTab !== tab) swapIn(Pn);
@@ -2226,6 +2292,8 @@ Pn.addEventListener('click', e => {
     L.p[t.dataset.cmd] = !L.p[t.dataset.cmd];
     if (t.dataset.cmd === 'cutout' && L.p.cutout) status('Cutting out the person: the first time, Riptide sets it up and downloads its model (about 170 MB)');
     refresh(); }
+  else if (t.dataset.cmd === 'blobedit' && typeof BlobEdit !== 'undefined') BlobEdit.editing === L.id ? BlobEdit.leave() : BlobEdit.edit(L);
+  else if (t.dataset.cmd === 'blobreset' && typeof BlobEdit !== 'undefined') BlobEdit.reset(L);
   else if (t.dataset.cmd === 'maskedit') { maskEditing = maskEditing === L.id ? null : L.id; refresh();
     if (maskEditing) status(L.p.mask === 'pen' ? 'Click to place points, drag one to move it, Alt-click one to remove it' : 'Drag the mask to move it, its corners to resize it'); }
   else if (t.dataset.cmd === 'maskclear') { L.p.mpts = []; maskEditing = L.id; refresh(); status('Click on the canvas to place the mask\'s points'); }
@@ -4037,7 +4105,7 @@ const COMMANDS = [
   ['Edit', 'Auto layout (line them up in a row or column)', 'shift+a', () => autoLayout()],
   ['Edit', 'Delete layer, keyframe or audio clip', 'delete|backspace', () => { if (selKey) $('#delKey').click(); else if (selClip && !cur()) deleteClip(); else removeLayer(); }],
   ['Edit', 'Rename layer', 'f2', withL(renameLayer)],
-  ['Edit', 'Edit text (or the points of a line)', 'enter', withL(L => L.type === 'text' ? editText(L) : L.type === 'path' && typeof Design !== 'undefined' ? Design.editPoints(L) : null)],
+  ['Edit', 'Edit text (or the points of a line, or a blob\'s shape)', 'enter', withL(L => L.type === 'text' ? editText(L) : L.type === 'path' && typeof Design !== 'undefined' ? Design.editPoints(L) : L.type === 'blob' && typeof BlobEdit !== 'undefined' ? BlobEdit.edit(L) : null)],
   ['Edit', 'Select all layers', 'mod+a', () => selectAll()],
   ['Edit', 'Deselect', 'escape', () => { if (maskEditing) { maskEditing = null; refresh(); return status('Done editing the mask'); } setSelection([]); selClip = null; refresh(); }],
   ['Add', 'Adjustment layer (grades everything under it)', '', () => newLayer('adjust')],
@@ -4775,7 +4843,9 @@ function layerItems(L) {
     ...(L.type === 'group' || L.parent != null ? [{ label: 'Ungroup', kbd: '⇧⌘G', act: ungroup }] : []),
     { label: L.type === 'group' && L.p.frame ? 'Auto layout' : 'Frame selection', kbd: L.type === 'group' && L.p.frame ? '⇧A' : '⌥⌘G', act: () => L.type === 'group' && L.p.frame ? autoLayout() : frameSelection() },
     ...(typeof Comp !== 'undefined' ? Comp.menu(L) : []),
+    ...(typeof Proto !== 'undefined' ? Proto.menu(L) : []),
     ...(L.type === 'path' && typeof Design !== 'undefined' ? [{ label: 'Edit points', kbd: '↵', act: () => Design.editPoints(L) }] : []),
+    ...(L.type === 'blob' && typeof BlobEdit !== 'undefined' ? [{ label: 'Edit shape', kbd: '↵', act: () => BlobEdit.edit(L) }] : []),
     ...(typeof Design !== 'undefined' ? [{ label: 'Copy as SVG', kbd: '⇧⌘C', act: () => Design.copySVG() }, { label: 'Export selection as SVG', act: () => Design.exportSVG(true) }] : []),
     { label: 'Rename…', act: () => renameLayer(L) },
     '-',
@@ -4823,11 +4893,12 @@ function layerItems(L) {
   ];
 }
 function canvasItems(px, py) {
-  const add = type => () => { newLayer(type); const L = cur(); L.p.x = Math.round(px); L.p.y = Math.round(py); refresh(); };
+  const add = type => () => { setSelection([]); newLayer(type); const L = cur(); L.p.x = Math.round(px); L.p.y = Math.round(py); if (FRAMED_TYPES.has(type)) adopt([L]); refresh(); };
   return [
     { head: 'Canvas', note: `${S.w}×${S.h}` },
     { label: 'Add here', icon: ICON.plus, sub: [['rect', 'Rectangle', 'R'], ['ellipse', 'Ellipse', 'O'], ['polygon', 'Polygon', 'P'], ['star', 'Star', ''], ['blob', 'Blob', ''], ['speedlines', 'Speed lines', ''], ['through', 'Shoot through', ''], ['path', 'Hand-drawn line', ''], ['arc', 'Arc', 'A'], ['text', 'Text', 'T']]
       .map(([t, l, k]) => ({ label: l, icon: ICON[t], kbd: k, act: add(t) })) },
+    ...(typeof Proto !== 'undefined' ? Proto.canvasMenu(px, py) : []),
     { label: 'Paste', kbd: '⌘V', disabled: !clip, act: pasteLayer },
     { label: 'Import media…', icon: ICON.upload, act: () => assetInput.click() },
     '-',

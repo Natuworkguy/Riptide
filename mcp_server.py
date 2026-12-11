@@ -8,7 +8,8 @@ and nothing is written to disk until you save. Run server.py and open http://127
 Two ways to connect:
   * URL (streamable HTTP): http://127.0.0.1:5173/mcp  (served by server.py, nothing else to run)
   * stdio: {"command": "/path/to/riptide/.venv/bin/python", "args": ["/path/to/riptide/mcp_server.py"]}
-Set RIPTIDE_URL if the editor runs somewhere other than http://127.0.0.1:5173.
+Set RIPTIDE_URL if the editor runs somewhere other than http://127.0.0.1:5173, and RIPTIDE_USER and RIPTIDE_PASSWORD
+when that Riptide server asks for them.
 """
 import asyncio
 import base64
@@ -25,6 +26,25 @@ from mcp.server.mcpserver import Image, MCPServer
 from mcp.server.mcpserver.exceptions import ToolError
 
 RIPTIDE = (os.environ.get("RIPTIDE_URL") or os.environ.get("WOBBLE_URL") or "http://127.0.0.1:5173").rstrip("/")
+KEY = ""   # set by server.py when this runs inside it: its own way in
+
+
+def headers() -> dict:
+    """What every call sends: JSON, and the way in when the Riptide server asks for a password."""
+    h = {"Content-Type": "application/json"}
+    if KEY:
+        h["X-Riptide-Internal"] = KEY
+    elif os.environ.get("RIPTIDE_PASSWORD"):
+        pair = f"{os.environ.get('RIPTIDE_USER', '')}:{os.environ['RIPTIDE_PASSWORD']}".encode()
+        h["Authorization"] = "Basic " + base64.b64encode(pair).decode()
+    h["X-Riptide"] = "1"
+    return h
+
+
+def refused(e: urllib.error.HTTPError) -> None:
+    if e.code == 401:
+        raise RiptideError(f"The Riptide server at {RIPTIDE} wants a user name and password: set RIPTIDE_USER and "
+                           "RIPTIDE_PASSWORD (or check them).") from None
 
 mcp = MCPServer(
     "riptide",
@@ -70,11 +90,12 @@ def must_pick() -> None:
 def post(path: str, body: dict | None, timeout: float = 60) -> Any:
     """What the Riptide server answers to BODY at PATH (a GET with no body)."""
     data = None if body is None else json.dumps(body).encode()
-    req = urllib.request.Request(f"{RIPTIDE}{path}", data=data, headers={"Content-Type": "application/json"})
+    req = urllib.request.Request(f"{RIPTIDE}{path}", data=data, headers=headers())
     try:
         with urllib.request.urlopen(req, timeout=timeout + 5) as r:
             found = json.loads(r.read())
     except urllib.error.HTTPError as e:
+        refused(e)
         try:
             found = json.loads(e.read())
         except Exception:
@@ -90,11 +111,12 @@ def call(op: str, args: dict | None = None, timeout: float = 60) -> Any:
     must_pick()
     body = json.dumps({"op": op, "args": {k: v for k, v in (args or {}).items() if v is not None}, "timeout": timeout,
                        "window": WINDOW}).encode()
-    req = urllib.request.Request(f"{RIPTIDE}/api/live/op", data=body, headers={"Content-Type": "application/json"})
+    req = urllib.request.Request(f"{RIPTIDE}/api/live/op", data=body, headers=headers())
     try:
         with urllib.request.urlopen(req, timeout=timeout + 5) as r:
             data = json.loads(r.read())
     except urllib.error.HTTPError as e:
+        refused(e)
         try:
             data = json.loads(e.read())
         except Exception:

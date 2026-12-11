@@ -2,12 +2,24 @@
 
 Projects are .rip files saved by the browser; the server only handles exports:
 MP4 (H.264/AAC), WebM (VP9/Opus), MOV (ProRes) and GIF through ffmpeg, or a zip of PNG frames (no ffmpeg needed).
+
+On its own it listens on this computer only. To run it for other computers too, such as in the cloud, give it an
+address to listen on and, best, a user name and password (the editor's Settings, Server, then connects to it):
+
+    RIPTIDE_USER=me RIPTIDE_PASSWORD=... python server.py --host 0.0.0.0 --port 8080
+
+--user and --password do the same as the two variables (a password typed on the command line shows in the list of
+running programs, so the variable is better). --allow-origin lets an editor served from another address use it;
+Riptide's own editor on any computer (http://127.0.0.1:5173) always may.
 """
+import argparse
 import base64
+import hmac
 import json
 import mimetypes
 import os
 import queue
+import secrets
 import shutil
 import subprocess
 import tempfile
@@ -40,6 +52,59 @@ PORT = 5173
 # which Riptide this server is (its server-side files when it started); the files on disk may be newer after an update
 BUILD = fingerprint()
 app = Flask(__name__, static_folder=None)
+
+# ---------- who may use this server ----------
+# With a password (RIPTIDE_PASSWORD, or --password), every request needs it: HTTP Basic, which a browser asks for
+# itself when the server's own page is opened, and which the editor sends when it works with this server from
+# another one (Settings, Server). The user name is checked only when one is set. This server's own helpers (its
+# windowless browser for 3D, its MCP server) use a key made fresh each time it starts.
+USER = os.environ.get("RIPTIDE_USER", "")
+PASSWORD = os.environ.get("RIPTIDE_PASSWORD", "")
+INTERNAL = secrets.token_urlsafe(32)
+# pages served from these addresses may use this server from the browser (CORS): Riptide's own editor on any
+# computer, and any added with --allow-origin or RIPTIDE_ORIGINS (comma separated)
+ORIGINS = {"http://127.0.0.1:5173", "http://localhost:5173"} | {o.strip().rstrip("/") for o in os.environ.get("RIPTIDE_ORIGINS", "").split(",") if o.strip()}
+
+
+def _same(a: str, b: str) -> bool:
+    return hmac.compare_digest(a.encode(), b.encode())
+
+
+def _let_in() -> bool:
+    """Whether this request may use the server."""
+
+    if not PASSWORD:
+        return True
+    if _same(request.headers.get("X-Riptide-Internal", ""), INTERNAL):
+        return True
+    a = request.authorization
+    return bool(a and a.type == "basic" and _same(a.password or "", PASSWORD) and (not USER or _same(a.username or "", USER)))
+
+
+@app.before_request
+def gate():
+    if request.method == "OPTIONS":
+        return Response(status=204)     # the browser asks first whether another page may call this; it carries no password
+    if _let_in():
+        return None
+    r = jsonify(error="This Riptide server wants its user name and password.")
+    r.status_code = 401
+    if not request.headers.get("X-Riptide"):
+        # someone opening this server's own page: the browser asks for the user name and password
+        r.headers["WWW-Authenticate"] = 'Basic realm="Riptide", charset="UTF-8"'
+    return r
+
+
+@app.after_request
+def cors(r):
+    origin = (request.headers.get("Origin") or "").rstrip("/")
+    if origin in ORIGINS and origin != request.host_url.rstrip("/"):
+        r.headers["Access-Control-Allow-Origin"] = origin
+        r.headers["Access-Control-Allow-Headers"] = "Authorization, Content-Type, X-Riptide"
+        r.headers["Access-Control-Allow-Methods"] = "GET, POST, DELETE, OPTIONS"
+        r.headers["Access-Control-Max-Age"] = "600"
+        r.headers.add("Vary", "Origin")
+    return r
 app.config["MAX_CONTENT_LENGTH"] = 400 * 1024 * 1024  # an 8K PNG frame can be tens of MB
 sessions: dict[str, dict] = {}
 # quality -> (x264 crf, x264 preset, vp9 crf); lower crf = better quality, bigger file
@@ -61,6 +126,13 @@ ALPHA = {
 @app.get("/")
 def index():
     return send_from_directory(STATIC, "index.html")
+
+
+@app.get("/api/server")
+def server_info():
+    # the editor asks before it works with this server from another one (Settings, Server)
+    from version import __version__
+    return jsonify(riptide=True, version=__version__, password=bool(PASSWORD))
 
 
 # ---------- live bridge: lets the MCP server (mcp_server.py) drive the editors open in a browser ----------
@@ -277,6 +349,8 @@ MCP_HEADERS = ("content-type", "accept", "mcp-session-id", "mcp-protocol-version
 def start_mcp():
     import uvicorn
     import mcp_server
+    # it calls this server back on this computer, with the key that lets it in when there is a password
+    mcp_server.RIPTIDE, mcp_server.KEY = render_host.url, INTERNAL
     config = uvicorn.Config(mcp_server.http_app(), host="127.0.0.1", port=MCP_PORT, log_level="warning", lifespan="on")
     threading.Thread(target=uvicorn.Server(config).run, name="riptide-mcp", daemon=True).start()
 
@@ -344,7 +418,7 @@ def update_status():
 
 
 # ---------- 3D drawn here: worlds rendered by the server's own windowless browser (render_host.py) ----------
-render_host = RenderHost(f"http://127.0.0.1:{PORT}")
+render_host = RenderHost(f"http://127.0.0.1:{PORT}", key=INTERNAL)
 native_renderer = native.Renderer()
 
 
@@ -614,9 +688,34 @@ def finish_export(sid):
     return send_file(BytesIO(data), mimetype=mime, download_name=f"riptide.{fmt}")
 
 
+def options(argv=None):
+    a = argparse.ArgumentParser(description="Riptide's server. On its own it listens on this computer only.")
+    a.add_argument("--host", default="127.0.0.1", help="the address to listen on: 0.0.0.0 for every network this computer is on")
+    a.add_argument("--port", type=int, default=PORT)
+    a.add_argument("--user", default=None, help="the user name it asks for (or RIPTIDE_USER); with no user name, any will do")
+    a.add_argument("--password", default=None, help="the password it asks for (RIPTIDE_PASSWORD is better: this shows in the list of programs)")
+    a.add_argument("--allow-origin", action="append", default=[], metavar="URL",
+                   help="an address the editor is served from that may use this server from the browser (Riptide's own always may)")
+    return a.parse_args(argv)
+
+
 if __name__ == "__main__":
+    opt = options()
+    PORT = opt.port
+    USER = USER if opt.user is None else opt.user
+    PASSWORD = PASSWORD if opt.password is None else opt.password
+    ORIGINS |= {o.strip().rstrip("/") for o in opt.allow_origin if o.strip()}
+    local = opt.host in ("127.0.0.1", "localhost", "::1")
+    # its own helpers reach it on this computer
+    render_host.url = f"http://{opt.host if opt.host not in ('0.0.0.0', '::', '') else '127.0.0.1'}:{PORT}"
+    MCP_PORT = PORT + 1
     start_mcp()
     from version import __version__
     print(f" * Riptide {__version__}")
     print(f" * MCP endpoint: http://127.0.0.1:{PORT}/mcp")
-    app.run(host="127.0.0.1", port=PORT, debug=False, threaded=True)
+    if not local:
+        print(f" * Listening on {opt.host}:{PORT}, for other computers too")
+        if not PASSWORD:
+            print(" * WARNING: no password. Anyone who can reach this address can use this Riptide, export on it and update it."
+                  " Set RIPTIDE_PASSWORD, and put it behind https.")
+    app.run(host=opt.host, port=PORT, debug=False, threaded=True)

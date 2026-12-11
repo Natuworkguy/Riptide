@@ -34,6 +34,14 @@ HOST, PORT = "127.0.0.1", 5173
 URL = f"http://{HOST}:{PORT}/"
 APP = Path(__file__).resolve().parent
 WAIT_SECONDS = 30
+# A Mac app opened from the Finder has only the system's folders on its PATH, so the tools Riptide uses from elsewhere
+# (ffmpeg for export, git and a newer Python for updates) would go unfound: the usual places for them are added after
+# them, for this process and everything it starts.
+if sys.platform == "darwin":
+    _have = os.environ.get("PATH", "").split(os.pathsep)
+    _more = [d for d in ("/opt/homebrew/bin", "/usr/local/bin", "/opt/local/bin") if d not in _have and os.path.isdir(d)]
+    if _more:
+        os.environ["PATH"] = os.pathsep.join([p for p in _have if p] + _more)
 
 
 def state_dir() -> Path:

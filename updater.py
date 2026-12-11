@@ -192,6 +192,13 @@ def restart_server() -> int:
     return launch.restart()
 
 
+def base_python() -> str:
+    """The Python this Riptide's environment was made from (or this one): 3.10 or newer, as Riptide runs on it."""
+
+    base = getattr(sys, "_base_executable", "") or ""
+    return base if base and os.path.isfile(base) and os.access(base, os.X_OK) else sys.executable
+
+
 def apply(dev: bool, restart_pid: int | None = None) -> int:
     """Run the installer for the branch chosen, then start the server again. Writes its steps to update-status.json."""
 
@@ -210,7 +217,9 @@ def apply(dev: bool, restart_pid: int | None = None) -> int:
             cmd = ["bash", str(script)] + (["--dev"] if dev else [])
         _status(state="running", step=f"Getting Riptide from {branch}", dev=dev)
         print(f"[{time.ctime()}] updating from {before['branch']} {before['commit'][:7]} to {branch}", flush=True)
-        r = subprocess.run(cmd, stdout=sys.stdout, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, timeout=1800)  # nosec B603 B607
+        # the installer uses the Python this Riptide runs on: the one it finds by itself may be older (macOS's own)
+        env = {**os.environ, "RIPTIDE_PYTHON": base_python()}
+        r = subprocess.run(cmd, stdout=sys.stdout, stderr=subprocess.STDOUT, stdin=subprocess.DEVNULL, timeout=1800, env=env)  # nosec B603 B607
         if r.returncode != 0:
             _status(state="failed", step="The installer stopped", error=f"It exited with {r.returncode}. See {state_dir() / 'update.log'}.")
             return 1

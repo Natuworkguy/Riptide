@@ -49,18 +49,31 @@ for arg in "$@"; do
 done
 
 # ---------- Python ----------
+# 3.10 or newer. First the one an update from inside Riptide runs on (RIPTIDE_PYTHON), then each python on the PATH
+# by name, then where the python.org installer and the usual package managers put one on a Mac (an app opened from
+# the Finder has only the system's folders on its PATH, and the python3 there is older), then Riptide's own environment.
+MAC=""; [ "$(uname -s)" = "Darwin" ] && MAC=1
+new_enough() { [ -n "$1" ] && command -v "$1" >/dev/null 2>&1 && "$1" -c 'import sys; sys.exit(sys.version_info < (3, 10))' 2>/dev/null; }
 PYTHON=""
-for candidate in python3 python; do
-    if command -v "$candidate" >/dev/null 2>&1 && "$candidate" -c 'import sys; sys.exit(sys.version_info < (3, 10))' 2>/dev/null; then
-        PYTHON="$candidate"; break
-    fi
+for candidate in "${RIPTIDE_PYTHON:-}" python3 python3.14 python3.13 python3.12 python3.11 python3.10 python \
+    /opt/homebrew/bin/python3 /usr/local/bin/python3 /Library/Frameworks/Python.framework/Versions/Current/bin/python3 \
+    /opt/local/bin/python3 "$HOME/.pyenv/shims/python3" "$VENV/bin/python"; do
+    if new_enough "$candidate"; then PYTHON="$candidate"; break; fi
 done
 if [ -z "$PYTHON" ]; then
-    say "Riptide needs Python 3.10 or newer. Install it (for example: sudo apt install python3 python3-venv) and run this again."
+    if [ -n "$MAC" ]; then
+        say "Riptide needs Python 3.10 or newer, and the python3 that comes with macOS is older. Install a newer one (from python.org, or: brew install python) and run this again."
+    else
+        say "Riptide needs Python 3.10 or newer. Install it (for example: sudo apt install python3 python3-venv) and run this again."
+    fi
     exit 1
 fi
 if ! "$PYTHON" -c 'import venv, ensurepip' >/dev/null 2>&1; then
-    say "Python's venv module is missing. Install it (for example: sudo apt install python3-venv) and run this again."
+    if [ -n "$MAC" ]; then
+        say "The Python found ($PYTHON) has no venv module. Install Python from python.org and run this again."
+    else
+        say "Python's venv module is missing. Install it (for example: sudo apt install python3-venv) and run this again."
+    fi
     exit 1
 fi
 
@@ -238,7 +251,7 @@ say ""
 say "Riptide is installed ($BRANCH)."
 if ! command -v ffmpeg >/dev/null 2>&1; then
     say "ffmpeg is not installed: MP4, WebM and GIF export need it (stills and PNG sequences do not)."
-    say "  Install it with your package manager, for example: sudo apt install ffmpeg"
+    if [ -n "$MAC" ]; then say "  Install it, for example: brew install ffmpeg"; else say "  Install it with your package manager, for example: sudo apt install ffmpeg"; fi
 fi
 case ":$PATH:" in
     *":$BIN:"*) ;;

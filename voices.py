@@ -333,17 +333,22 @@ def say(text: str, voice: str = "") -> bytes:
 _catalog_base = ""            # where the catalog lives on the hub: a model repo, or a dataset one
 
 
-def _catalog_get(path: str):
-    """A file or listing of the catalog, from wherever the hub keeps it."""
+def _api(base: str) -> str:
+    """The hub's API address for a repo's address: /api/models/owner/name, or /api/datasets/owner/name."""
+    if "/datasets/" in base:
+        return base.replace(hub() + "/datasets/", hub() + "/api/datasets/")
+    return base.replace(hub() + "/", hub() + "/api/models/")
+
+
+def _catalog_get(path: str) -> bytes:
+    """A file of the catalog, pinned to its revision, from wherever the hub keeps it: a model repo or a dataset one."""
     global _catalog_base
     import urllib.error  # pylint: disable=import-outside-toplevel
     bases = [_catalog_base] if _catalog_base else [f"{hub()}/{CATALOG_REPO}", f"{hub()}/datasets/{CATALOG_REPO}"]
     last: Exception | None = None
     for base in bases:
-        api = base.replace(hub() + "/datasets/", hub() + "/api/datasets/") if "/datasets/" in base else base.replace(hub() + "/", hub() + "/api/models/")
-        url = f"{api}/tree/{CATALOG_REVISION}?recursive=true" if path == "" else f"{base}/resolve/{CATALOG_REVISION}/{urllib.parse.quote(path)}"
         try:
-            with _get(url) as r:
+            with _get(f"{base}/resolve/{CATALOG_REVISION}/{urllib.parse.quote(path)}") as r:
                 data = r.read()
             _catalog_base = base
             return data
@@ -351,24 +356,69 @@ def _catalog_get(path: str):
             last = exc
             if exc.code not in (401, 403, 404):
                 break
+    if isinstance(last, urllib.error.HTTPError) and last.code == 404:
+        raise VoiceError("The voice catalog had no list of its voices.")
     raise VoiceError(f"Could not reach the voice catalog ({last}).")
+
+
+def _catalog_files(paths: list[str]) -> dict[str, dict]:
+    """The size and hash the hub lists for each of PATHS in the catalog. Asked for by name, a few hundred at a time;
+    a hub that does not answer that is read whole instead, every page of it (one page holds only part of a big repo)."""
+    import urllib.error  # pylint: disable=import-outside-toplevel
+    api = _api(_catalog_base or f"{hub()}/{CATALOG_REPO}")
+    found: dict[str, dict] = {}
+    try:
+        for i in range(0, len(paths), 200):
+            form = urllib.parse.urlencode([("paths", p) for p in paths[i:i + 200]] + [("expand", "false")]).encode()
+            req = urllib.request.Request(f"{api}/paths-info/{CATALOG_REVISION}", data=form, method="POST", headers={
+                "User-Agent": "Riptide", "Content-Type": "application/x-www-form-urlencoded"})
+            with urllib.request.urlopen(req, timeout=60) as r:  # nosec B310 -- the hub's https address, or a test stand-in
+                answer = json.loads(r.read())
+            if not isinstance(answer, list):
+                raise ValueError("not a list")
+            for f in answer:
+                if isinstance(f, dict) and f.get("type") == "file" and isinstance(f.get("path"), str):
+                    found[f["path"]] = f
+        if found:
+            return found
+    except (urllib.error.HTTPError, ValueError, TypeError):
+        pass
+    found = {}
+    url, pages = f"{api}/tree/{CATALOG_REVISION}?recursive=true", 0
+    while url and pages < 500:
+        with _get(url) as r:
+            listing, link = json.loads(r.read()), r.headers.get("Link", "")
+        if not isinstance(listing, list):
+            raise VoiceError("The voice catalog's list of files was not what was expected.")
+        for f in listing:
+            if isinstance(f, dict) and f.get("type") == "file" and isinstance(f.get("path"), str):
+                found[f["path"]] = f
+        pages += 1
+        url = next((u for u, rel in _links(link) if rel == "next" and u.startswith(hub() + "/")), "")
+    return found
+
+
+def _links(header: str) -> list[tuple[str, str]]:
+    """A Link header's addresses, each with its rel."""
+    out = []
+    for part in header.split(","):
+        bits = part.split(";")
+        url = bits[0].strip()
+        if url.startswith("<") and url.endswith(">"):
+            rel = next((b.split("=", 1)[1].strip().strip('"') for b in bits[1:] if b.strip().startswith("rel=")), "")
+            out.append((url[1:-1], rel))
+    return out
 
 
 def _english(v: dict) -> bool:
     lang = str(v.get("language") or v.get("lang") or "en").lower()
-    return lang == "en" or lang.startswith(("en-", "en_", "english"))
+    return lang in ("en", "eng") or lang.startswith(("en-", "en_", "eng-", "english"))
 
 
 def _catalog_fetch() -> dict:
-    listing = json.loads(_catalog_get(""))
-    files = {f["path"]: f for f in listing if isinstance(f, dict) and f.get("type") == "file"}
-    if "voices.jsonl" not in files:
-        raise VoiceError("The voice catalog had no list of its voices.")
+    # the list of voices is fetched by its own name, as the model itself finds it
     raw = _catalog_get("voices.jsonl")
-    want = (files["voices.jsonl"].get("lfs") or {}).get("oid")
-    if want and hashlib.sha256(raw).hexdigest() != want:
-        raise VoiceError("The voice catalog's list was not the file expected, so it was not used.")
-    voices, seen = [], set()
+    entries, seen = [], set()
     for line in raw.decode("utf-8", "replace").splitlines():
         try:
             v = json.loads(line)
@@ -377,12 +427,26 @@ def _catalog_fetch() -> dict:
         if not isinstance(v, dict) or not isinstance(v.get("name"), str) or not _english(v):
             continue
         rel = next((v[k] for k in ("filename", "file", "path") if isinstance(v.get(k), str)), "")
-        if not rel or rel not in files or v["name"] in seen:
+        rel = rel[2:] if rel.startswith("./") else rel
+        if not rel or v["name"] in seen:
             continue
-        f = files[rel]
         seen.add(v["name"])
+        entries.append((v, rel))
+    if not entries:
+        raise VoiceError("The voice catalog listed no English voices.")
+    files = _catalog_files(["voices.jsonl"] + sorted({rel for _, rel in entries}))
+    want = ((files.get("voices.jsonl") or {}).get("lfs") or {}).get("oid")
+    if want and hashlib.sha256(raw).hexdigest() != want:
+        raise VoiceError("The voice catalog's list was not the file expected, so it was not used.")
+    voices = []
+    for v, rel in entries:
+        f = files.get(rel)
+        if not f:
+            continue            # a voice the catalog lists but does not hold
         voices.append({"name": v["name"], "description": str(v.get("description") or ""), "file": rel,
                        "size": int((f.get("lfs") or {}).get("size") or f.get("size") or 0), "entry": v, "listed": f})
+    if not voices:
+        raise VoiceError("The voice catalog's voices were not where its list says.")
     return {"revision": CATALOG_REVISION, "base": _catalog_base, "voices": voices}
 
 

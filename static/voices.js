@@ -208,7 +208,7 @@ const Voices = (() => {
     const moreBox = () => {
       if (!ready()) return '';
       if (!cat) return '<p class="formnote">Looking up more voices…</p>';
-      if (cat.error) return `<p class="formnote">${html(cat.error)} <button class="tb small" data-more-look>Try again</button></p>`;
+      if (cat.error) return `<div class="vretry"><p class="formnote">${html(cat.error)}</p><button class="tb small" data-more-look>Try again</button></div>`;
       const left = missing();
       if (!left.length) return `<p class="formnote">You have all ${cat.voices.length} English voices of the catalog.</p>`;
       return `<p class="formnote">${left.length} more English voice${left.length > 1 ? 's' : ''}, ${MB(left.reduce((a, v) => a + (v.size || 0), 0))} MB in all, each with its own sound. Get them all, or one at a time.</p>

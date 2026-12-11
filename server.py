@@ -36,6 +36,7 @@ from pathlib import Path
 
 from flask import Flask, Response, abort, jsonify, request, send_file, send_from_directory
 
+import calls
 import cutout
 import footage
 import ruffle
@@ -52,6 +53,7 @@ EXPORTS = Path(tempfile.gettempdir()) / "riptide-exports"
 EXPORTS.mkdir(exist_ok=True)
 
 PORT = 5173
+LISTEN_HOST = "127.0.0.1"   # where it listens (riptide server listens on every network)
 # which Riptide this server is (its server-side files when it started); the files on disk may be newer after an update
 BUILD = fingerprint()
 app = Flask(__name__, static_folder=None)
@@ -106,11 +108,27 @@ def _let_in() -> bool:
     return bool(PASSWORD) and _same(a.password or "", PASSWORD) and (not USER or _same(a.username or "", USER))
 
 
+def _call_guest() -> bool:
+    """The other side of a video call (calls.py), let in by the call's key alone: its page, the same for every call
+    with nothing of anyone's in it, and that call's own messages."""
+
+    path = request.path
+    if request.method == "GET" and (path.startswith("/call/_/") or path.count("/") == 2 and path.startswith("/call/")):
+        return True
+    parts = path.split("/")
+    if len(parts) in (5, 6) and parts[:3] == ["", "api", "call"] and parts[4] == "guest" and parts[5:] in ([], ["info"]):
+        given = request.args.get("k", "")
+        if not given and request.method == "POST":
+            given = str((request.get_json(force=True, silent=True) or {}).get("k") or "")
+        return calls.guest_ok(parts[3], given)
+    return False
+
+
 @app.before_request
 def gate():
     if request.method == "OPTIONS":
         return Response(status=204)     # the browser asks first whether another page may call this; it carries no password
-    if _let_in():
+    if _let_in() or _call_guest():
         return None
     # user: whether it has a user name, so the editor can say what it wants
     r = jsonify(error="This Riptide server wants its user name and password." if USER else "This Riptide server wants its password or token.",
@@ -363,6 +381,79 @@ def live_open():
                 return jsonify(ok=True, window={"id": wid, "name": live_tabs[wid]["name"]})
         time.sleep(0.2)
     return jsonify(ok=False, error="The new Riptide window did not open in time. Open http://127.0.0.1:5173 yourself."), 504
+
+
+# ---------- video calls Riptide holds for Flash (calls.py, static/calls.js, flash/call.py) ----------
+def _call_answer(fn, *a):
+    try:
+        return jsonify(ok=True, **fn(*a))
+    except calls.CallError as exc:
+        return jsonify(ok=False, error=str(exc)), 404
+
+
+@app.post("/api/call")
+def call_new():
+    """A new call, ringing, to be held in the window named: its id, key and link."""
+    body = request.get_json(silent=True) or {}
+    base, local_only = calls.public_base(request.host_url, LISTEN_HOST, PORT)
+    return jsonify(ok=True, **calls.create(str(body.get("to") or ""), str(body.get("window") or ""), base, local_only))
+
+
+@app.get("/api/call/<cid>")
+def call_info(cid):
+    return _call_answer(calls.info, cid)
+
+
+@app.post("/api/call/<cid>/state")
+def call_state(cid):
+    body = request.get_json(silent=True) or {}
+    return _call_answer(calls.set_status, cid, str(body.get("status") or ""), str(body.get("why") or ""))
+
+
+def _call_box(cid, side):
+    if request.method == "POST":
+        body = request.get_json(force=True, silent=True) or {}
+        return _call_answer(lambda: (calls.post(cid, side, body.get("msg")), {})[1])
+    try:
+        after, wait = int(request.args.get("after", 0)), float(request.args.get("wait", calls.WAIT_MOST))
+    except ValueError:
+        abort(400, "after and wait are numbers")
+    return _call_answer(calls.take, cid, side, after, wait)
+
+
+@app.route("/api/call/<cid>/host", methods=["GET", "POST"])
+def call_host(cid):
+    return _call_box(cid, "host")
+
+
+@app.route("/api/call/<cid>/guest", methods=["GET", "POST"])
+def call_guest(cid):
+    return _call_box(cid, "guest")
+
+
+@app.get("/api/call/<cid>/guest/info")
+def call_guest_info(cid):
+    return _call_answer(calls.guest_info, cid)
+
+
+def _guest_page(r):
+    # the call's key is in the page's address: sent nowhere else, and the page kept nowhere
+    r.headers["Referrer-Policy"] = "no-referrer"
+    r.headers["Cache-Control"] = "no-store"
+    r.headers["X-Frame-Options"] = "DENY"
+    return r
+
+
+@app.get("/call/<cid>")
+def call_page(cid):
+    return _guest_page(send_from_directory(STATIC, "call.html"))
+
+
+@app.get("/call/_/<name>")
+def call_page_file(name):
+    if name not in ("call.js", "call.css"):
+        abort(404)
+    return _guest_page(send_from_directory(STATIC, name))
 
 
 # ---------- MCP over HTTP at /mcp ----------
@@ -736,6 +827,7 @@ if __name__ == "__main__":
     if opt.token is not None:
         GIVEN_TOKEN, TOKEN = opt.token, _made(opt.token)
     ORIGINS |= {o.strip().rstrip("/") for o in opt.allow_origin if o.strip()}
+    LISTEN_HOST = opt.host
     local = opt.host in ("127.0.0.1", "localhost", "::1")
     # its own helpers reach it on this computer
     render_host.url = f"http://{opt.host if opt.host not in ('0.0.0.0', '::', '') else '127.0.0.1'}:{PORT}"

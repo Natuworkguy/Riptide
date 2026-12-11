@@ -2,11 +2,12 @@
 // computer. Settings, Server can point it at another Riptide, such as one running in the cloud, with its password or
 // token when that server asks for one (sent as a bearer token), and a user name only if it has one (then HTTP Basic). The choice is kept in this browser, like every other setting.
 // Work that runs on a server goes to the chosen one: exports, voices, 3D worlds drawn on the server, cut outs and
-// footage. Some things stay with the server this page came from: the link agents use to drive this window, updates
+// footage. Some things stay with the server this page came from: the link agents use to drive this window, the video
+// calls it holds for Flash, updates
 // (they update the Riptide this window is made of) and the editor's own files.
 const Server = (() => {
   const KEY = 'riptide.server';
-  const HERE = ['/api/live/', '/api/update/', '/api/build', '/api/ruffle/'];
+  const HERE = ['/api/live/', '/api/call', '/api/update/', '/api/build', '/api/ruffle/'];
   const read = () => { try { const v = JSON.parse(localStorage.getItem(KEY) || 'null'); return v && typeof v.url === 'string' && v.url ? v : null; } catch { return null; } };
   // a windowless browser drawing for its own server always works with that one
   let cur = new URLSearchParams(location.search).get('renderhost') === '1' ? null : read();

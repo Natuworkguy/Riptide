@@ -5395,7 +5395,7 @@ const LIVE = (() => {
       if (msg.notice === 'wants') { Sessions.wants(msg.window, msg.name, msg.by); return; }
       const { id, op, args } = msg; let result;
       $('#live').classList.add('busy');
-      try { if (!ops[op]) throw new Error(`Unknown operation "${op}"`); if (playing && op !== 'get_project') togglePlay(); result = await ops[op](args || {}); }
+      try { if (!ops[op]) throw new Error(`Unknown operation "${op}"`); if (playing && op !== 'get_project' && !op.startsWith('call_')) togglePlay(); result = await ops[op](args || {}); }
       catch (e) { result = { ok: false, error: e.message }; }
       $('#live').classList.remove('busy');
       fetch(`/api/live/result/${id}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(result ?? { ok: true }) });

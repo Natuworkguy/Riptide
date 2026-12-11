@@ -34,7 +34,7 @@ def headers() -> dict:
     h = {"Content-Type": "application/json"}
     if KEY:
         h["X-Riptide-Internal"] = KEY
-    elif os.environ.get("RIPTIDE_TOKEN"):
+    elif os.environ.get("RIPTIDE_TOKEN") and os.environ["RIPTIDE_TOKEN"].strip().lower() != "random":
         h["Authorization"] = "Bearer " + os.environ["RIPTIDE_TOKEN"]
     elif os.environ.get("RIPTIDE_PASSWORD"):
         pair = f"{os.environ.get('RIPTIDE_USER', '')}:{os.environ['RIPTIDE_PASSWORD']}".encode()

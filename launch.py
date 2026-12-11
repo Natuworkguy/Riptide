@@ -9,6 +9,9 @@ is closed, so it opens again at once; it writes to a log beside the install.
     riptide                  open the editor in its own window
     riptide --tab            open it in a browser tab instead (RIPTIDE_OPEN=tab does the same, always)
     riptide --serve          start the server only, opening no window
+    riptide server           run a Riptide server for other computers, such as in the cloud: on every network, port
+                             8080, until stopped (RIPTIDE_TOKEN=random locks it with a new token it prints;
+                             riptide server --help for the rest)
     riptide riptide://open   the same as riptide, as a link hands it over
     riptide --stop           stop the server started in the background
     riptide --restart        stop the server running in the background and start it again (an older one too)
@@ -280,6 +283,28 @@ def app_window(url: str) -> bool:
     return True
 
 
+def server(args: list[str]) -> int:
+    """`riptide server`: server.py in this window, for other computers to use, until stopped."""
+
+    import argparse  # pylint: disable=import-outside-toplevel
+
+    where = argparse.ArgumentParser(prog="riptide server", add_help=False)
+    where.add_argument("--host")
+    where.add_argument("--port", type=int)
+    given, _ = where.parse_known_args(args)
+    port = given.port or 8080
+    args = (["--host", "0.0.0.0"] if given.host is None else []) + (["--port", str(port)] if given.port is None else []) + args
+    if "-h" not in args and "--help" not in args:
+        with socket.socket() as s:
+            s.settimeout(0.5)
+            if s.connect_ex(("127.0.0.1", port)) == 0:
+                return fail(f"Something is already using port {port}. Stop it, or pick another port: riptide server --port {port + 1}")
+    try:
+        return subprocess.call([sys.executable, str(APP / "server.py"), *args], cwd=APP)  # nosec B603 -- this same Python, running server.py
+    except KeyboardInterrupt:
+        return 0
+
+
 def fail(message: str) -> int:
     print(message, file=sys.stderr)
     if os.name == "nt" and sys.executable.lower().endswith("pythonw.exe"):
@@ -316,6 +341,8 @@ def main(argv: list[str]) -> int:
         return stop()
     if args[:1] == ["--uninstall"]:
         return uninstall()
+    if args[:1] == ["server"]:
+        return server(args[1:])
     if args[:1] == ["--restart"]:
         code = restart()
         if code == 0:

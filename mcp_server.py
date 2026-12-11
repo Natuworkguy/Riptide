@@ -8,7 +8,7 @@ and nothing is written to disk until you save. Run server.py and open http://127
 Two ways to connect:
   * URL (streamable HTTP): http://127.0.0.1:5173/mcp  (served by server.py, nothing else to run)
   * stdio: {"command": "/path/to/riptide/.venv/bin/python", "args": ["/path/to/riptide/mcp_server.py"]}
-Set RIPTIDE_URL if the editor runs somewhere other than http://127.0.0.1:5173, and RIPTIDE_USER and RIPTIDE_PASSWORD
+Set RIPTIDE_URL if the editor runs somewhere other than http://127.0.0.1:5173, and RIPTIDE_TOKEN, or RIPTIDE_PASSWORD (with RIPTIDE_USER)
 when that Riptide server asks for them.
 """
 import asyncio
@@ -34,6 +34,8 @@ def headers() -> dict:
     h = {"Content-Type": "application/json"}
     if KEY:
         h["X-Riptide-Internal"] = KEY
+    elif os.environ.get("RIPTIDE_TOKEN"):
+        h["Authorization"] = "Bearer " + os.environ["RIPTIDE_TOKEN"]
     elif os.environ.get("RIPTIDE_PASSWORD"):
         pair = f"{os.environ.get('RIPTIDE_USER', '')}:{os.environ['RIPTIDE_PASSWORD']}".encode()
         h["Authorization"] = "Basic " + base64.b64encode(pair).decode()
@@ -43,8 +45,8 @@ def headers() -> dict:
 
 def refused(e: urllib.error.HTTPError) -> None:
     if e.code == 401:
-        raise RiptideError(f"The Riptide server at {RIPTIDE} wants a user name and password: set RIPTIDE_USER and "
-                           "RIPTIDE_PASSWORD (or check them).") from None
+        raise RiptideError(f"The Riptide server at {RIPTIDE} wants its token or password: set RIPTIDE_TOKEN, or "
+                           "RIPTIDE_PASSWORD (and RIPTIDE_USER if it has a user name), or check them.") from None
 
 mcp = MCPServer(
     "riptide",

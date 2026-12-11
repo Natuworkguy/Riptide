@@ -4,12 +4,13 @@ Projects are .rip files saved by the browser; the server only handles exports:
 MP4 (H.264/AAC), WebM (VP9/Opus), MOV (ProRes) and GIF through ffmpeg, or a zip of PNG frames (no ffmpeg needed).
 
 On its own it listens on this computer only. To run it for other computers too, such as in the cloud, give it an
-address to listen on and, best, a user name and password (the editor's Settings, Server, then connects to it):
+address to listen on and a token or password (the editor's Settings, Server, then connects to it):
 
-    RIPTIDE_USER=me RIPTIDE_PASSWORD=... python server.py --host 0.0.0.0 --port 8080
+    RIPTIDE_TOKEN=... python server.py --host 0.0.0.0 --port 8080
 
---user and --password do the same as the two variables (a password typed on the command line shows in the list of
-running programs, so the variable is better). --allow-origin lets an editor served from another address use it;
+A token or a password needs no user name; RIPTIDE_USER adds one to the password. --token, --password and --user do
+the same as the variables (one typed on the command line shows in the list of running programs, so the variable is
+better). --allow-origin lets an editor served from another address use it;
 Riptide's own editor on any computer (http://127.0.0.1:5173) always may.
 """
 import argparse
@@ -54,12 +55,15 @@ BUILD = fingerprint()
 app = Flask(__name__, static_folder=None)
 
 # ---------- who may use this server ----------
-# With a password (RIPTIDE_PASSWORD, or --password), every request needs it: HTTP Basic, which a browser asks for
-# itself when the server's own page is opened, and which the editor sends when it works with this server from
-# another one (Settings, Server). The user name is checked only when one is set. This server's own helpers (its
-# windowless browser for 3D, its MCP server) use a key made fresh each time it starts.
+# It can be locked with a password (RIPTIDE_PASSWORD, or --password), a token (RIPTIDE_TOKEN, or --token), or both.
+# Either needs no user name; the password asks for one only when one is set (RIPTIDE_USER, or --user). It comes as a
+# bearer token (Authorization: Bearer ...), which is what the editor sends when its user name is left empty
+# (Settings, Server), or as HTTP Basic, which a browser asks for itself when the server's own page is opened (leave
+# the user name empty there too, unless the server has one). This server's own helpers (its windowless browser for
+# 3D, its MCP server) use a key made fresh each time it starts.
 USER = os.environ.get("RIPTIDE_USER", "")
 PASSWORD = os.environ.get("RIPTIDE_PASSWORD", "")
+TOKEN = os.environ.get("RIPTIDE_TOKEN", "")
 INTERNAL = secrets.token_urlsafe(32)
 # pages served from these addresses may use this server from the browser (CORS): Riptide's own editor on any
 # computer, and any added with --allow-origin or RIPTIDE_ORIGINS (comma separated)
@@ -73,12 +77,20 @@ def _same(a: str, b: str) -> bool:
 def _let_in() -> bool:
     """Whether this request may use the server."""
 
-    if not PASSWORD:
+    if not (PASSWORD or TOKEN):
         return True
     if _same(request.headers.get("X-Riptide-Internal", ""), INTERNAL):
         return True
+    kind, _, given = (request.headers.get("Authorization") or "").strip().partition(" ")
+    if kind.lower() == "bearer":
+        given = given.strip()
+        return bool(given) and (bool(TOKEN) and _same(given, TOKEN) or bool(PASSWORD) and not USER and _same(given, PASSWORD))
     a = request.authorization
-    return bool(a and a.type == "basic" and _same(a.password or "", PASSWORD) and (not USER or _same(a.username or "", USER)))
+    if not (a and a.type == "basic"):
+        return False
+    if TOKEN and _same(a.password or "", TOKEN):
+        return True
+    return bool(PASSWORD) and _same(a.password or "", PASSWORD) and (not USER or _same(a.username or "", USER))
 
 
 @app.before_request
@@ -87,7 +99,9 @@ def gate():
         return Response(status=204)     # the browser asks first whether another page may call this; it carries no password
     if _let_in():
         return None
-    r = jsonify(error="This Riptide server wants its user name and password.")
+    # user: whether it has a user name, so the editor can say what it wants
+    r = jsonify(error="This Riptide server wants its user name and password." if USER else "This Riptide server wants its password or token.",
+                user=bool(USER))
     r.status_code = 401
     if not request.headers.get("X-Riptide"):
         # someone opening this server's own page: the browser asks for the user name and password
@@ -132,7 +146,7 @@ def index():
 def server_info():
     # the editor asks before it works with this server from another one (Settings, Server)
     from version import __version__
-    return jsonify(riptide=True, version=__version__, password=bool(PASSWORD))
+    return jsonify(riptide=True, version=__version__, password=bool(PASSWORD or TOKEN), user=bool(USER))
 
 
 # ---------- live bridge: lets the MCP server (mcp_server.py) drive the editors open in a browser ----------
@@ -692,8 +706,9 @@ def options(argv=None):
     a = argparse.ArgumentParser(description="Riptide's server. On its own it listens on this computer only.")
     a.add_argument("--host", default="127.0.0.1", help="the address to listen on: 0.0.0.0 for every network this computer is on")
     a.add_argument("--port", type=int, default=PORT)
-    a.add_argument("--user", default=None, help="the user name it asks for (or RIPTIDE_USER); with no user name, any will do")
+    a.add_argument("--user", default=None, help="a user name to ask for with the password (or RIPTIDE_USER); with none, only the password counts")
     a.add_argument("--password", default=None, help="the password it asks for (RIPTIDE_PASSWORD is better: this shows in the list of programs)")
+    a.add_argument("--token", default=None, help="a token it takes with no user name (RIPTIDE_TOKEN is better, for the same reason)")
     a.add_argument("--allow-origin", action="append", default=[], metavar="URL",
                    help="an address the editor is served from that may use this server from the browser (Riptide's own always may)")
     return a.parse_args(argv)
@@ -704,6 +719,7 @@ if __name__ == "__main__":
     PORT = opt.port
     USER = USER if opt.user is None else opt.user
     PASSWORD = PASSWORD if opt.password is None else opt.password
+    TOKEN = TOKEN if opt.token is None else opt.token
     ORIGINS |= {o.strip().rstrip("/") for o in opt.allow_origin if o.strip()}
     local = opt.host in ("127.0.0.1", "localhost", "::1")
     # its own helpers reach it on this computer
@@ -715,7 +731,9 @@ if __name__ == "__main__":
     print(f" * MCP endpoint: http://127.0.0.1:{PORT}/mcp")
     if not local:
         print(f" * Listening on {opt.host}:{PORT}, for other computers too")
-        if not PASSWORD:
-            print(" * WARNING: no password. Anyone who can reach this address can use this Riptide, export on it and update it."
-                  " Set RIPTIDE_PASSWORD, and put it behind https.")
+        if not (PASSWORD or TOKEN):
+            print(" * WARNING: no password or token. Anyone who can reach this address can use this Riptide, export on it and"
+                  " update it. Set RIPTIDE_TOKEN or RIPTIDE_PASSWORD, and put it behind https.")
+    if PASSWORD or TOKEN:
+        print(f" * Locked: {' and '.join(w for w, on in (('a token', TOKEN), ('a password' + (' with a user name' if USER else ''), PASSWORD)) if on)}")
     app.run(host=opt.host, port=PORT, debug=False, threaded=True)

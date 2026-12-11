@@ -232,10 +232,13 @@ window reloads (keeping its work) and works with it: exports, voices, 3D drawn o
 there. Projects, settings, the address and the password stay in this browser. The link agents use to drive the window,
 and updates, stay with the Riptide on this computer. **This computer** goes back.
 
-To run a server for other computers, give it an address to listen on and a token (a long random one; this makes one):
+To run a server for other computers, install Riptide there as above, then:
 
-    python3 -c "import secrets; print(secrets.token_urlsafe(32))"
-    RIPTIDE_TOKEN='the token' .venv/bin/python server.py --host 0.0.0.0 --port 8080
+    RIPTIDE_TOKEN=random riptide server
+
+It listens on every network, on port 8080 (`--port` and `--host` change that), until stopped with Ctrl+C.
+`RIPTIDE_TOKEN=random` locks it with a new URL safe token each time it starts, and prints it; set `RIPTIDE_TOKEN` to
+that token (or any long secret) to keep the same one. `riptide server --help` lists the rest.
 
 A token needs no user name, and neither does a password (`RIPTIDE_PASSWORD`) unless you set one with `RIPTIDE_USER`;
 a server can have both a token and a password. Every request then needs one: in the editor, type it under

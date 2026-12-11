@@ -3,14 +3,16 @@
 Projects are .rip files saved by the browser; the server only handles exports:
 MP4 (H.264/AAC), WebM (VP9/Opus), MOV (ProRes) and GIF through ffmpeg, or a zip of PNG frames (no ffmpeg needed).
 
-On its own it listens on this computer only. To run it for other computers too, such as in the cloud, give it an
-address to listen on and a token or password (the editor's Settings, Server, then connects to it):
+On its own it listens on this computer only. `riptide server` runs it for other computers too, such as in the cloud,
+listening on every network on port 8080, locked with a token or password (the editor's Settings, Server, then connects
+to it):
 
-    RIPTIDE_TOKEN=... python server.py --host 0.0.0.0 --port 8080
+    RIPTIDE_TOKEN=random riptide server
 
-A token or a password needs no user name; RIPTIDE_USER adds one to the password. --token, --password and --user do
-the same as the variables (one typed on the command line shows in the list of running programs, so the variable is
-better). --allow-origin lets an editor served from another address use it;
+RIPTIDE_TOKEN=random makes a new URL safe token each time it starts and prints it; any other value is the token. A
+token or a password needs no user name; RIPTIDE_USER adds one to the password. --token, --password and --user do the
+same as the variables (one typed on the command line shows in the list of running programs, so the variable is
+better), and --host and --port pick where it listens. --allow-origin lets an editor served from another address use it;
 Riptide's own editor on any computer (http://127.0.0.1:5173) always may.
 """
 import argparse
@@ -64,6 +66,17 @@ app = Flask(__name__, static_folder=None)
 USER = os.environ.get("RIPTIDE_USER", "")
 PASSWORD = os.environ.get("RIPTIDE_PASSWORD", "")
 TOKEN = os.environ.get("RIPTIDE_TOKEN", "")
+MADE = "random"     # a token of this word asks for a new random one
+
+
+def _made(token: str) -> str:
+    """TOKEN as given, or a new URL safe one when it is the word random."""
+
+    return secrets.token_urlsafe(32) if token.strip().lower() == MADE else token
+
+
+GIVEN_TOKEN = TOKEN
+TOKEN = _made(TOKEN)
 INTERNAL = secrets.token_urlsafe(32)
 # pages served from these addresses may use this server from the browser (CORS): Riptide's own editor on any
 # computer, and any added with --allow-origin or RIPTIDE_ORIGINS (comma separated)
@@ -703,12 +716,13 @@ def finish_export(sid):
 
 
 def options(argv=None):
-    a = argparse.ArgumentParser(description="Riptide's server. On its own it listens on this computer only.")
+    a = argparse.ArgumentParser(prog="riptide server", description="Riptide's server, for other computers too (Settings, Server).")
     a.add_argument("--host", default="127.0.0.1", help="the address to listen on: 0.0.0.0 for every network this computer is on")
     a.add_argument("--port", type=int, default=PORT)
     a.add_argument("--user", default=None, help="a user name to ask for with the password (or RIPTIDE_USER); with none, only the password counts")
     a.add_argument("--password", default=None, help="the password it asks for (RIPTIDE_PASSWORD is better: this shows in the list of programs)")
-    a.add_argument("--token", default=None, help="a token it takes with no user name (RIPTIDE_TOKEN is better, for the same reason)")
+    a.add_argument("--token", default=None, help="a token it takes with no user name (RIPTIDE_TOKEN is better, for the same reason);"
+                   " random makes a new one and prints it")
     a.add_argument("--allow-origin", action="append", default=[], metavar="URL",
                    help="an address the editor is served from that may use this server from the browser (Riptide's own always may)")
     return a.parse_args(argv)
@@ -719,7 +733,8 @@ if __name__ == "__main__":
     PORT = opt.port
     USER = USER if opt.user is None else opt.user
     PASSWORD = PASSWORD if opt.password is None else opt.password
-    TOKEN = TOKEN if opt.token is None else opt.token
+    if opt.token is not None:
+        GIVEN_TOKEN, TOKEN = opt.token, _made(opt.token)
     ORIGINS |= {o.strip().rstrip("/") for o in opt.allow_origin if o.strip()}
     local = opt.host in ("127.0.0.1", "localhost", "::1")
     # its own helpers reach it on this computer
@@ -736,4 +751,8 @@ if __name__ == "__main__":
                   " update it. Set RIPTIDE_TOKEN or RIPTIDE_PASSWORD, and put it behind https.")
     if PASSWORD or TOKEN:
         print(f" * Locked: {' and '.join(w for w, on in (('a token', TOKEN), ('a password' + (' with a user name' if USER else ''), PASSWORD)) if on)}")
+    if TOKEN != GIVEN_TOKEN:
+        print(f" * Token: {TOKEN}")
+        print("   Type it under Password or token in Settings, Server. It is new each time this starts; to keep it, set"
+              " RIPTIDE_TOKEN to it.")
     app.run(host=opt.host, port=PORT, debug=False, threaded=True)

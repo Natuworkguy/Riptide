@@ -981,6 +981,63 @@ async def remove_captions() -> dict:
 
 
 @mcp.tool()
+async def make_short(script: dict | str | None = None, example: Literal["explainer", "breakdown"] | None = None,
+                     voice: str | None = None) -> dict:
+    """Make a short: a tall 1080 x 1920 video of up to three minutes, from a script of narrated beats, in one of two
+    looks. It starts a new project in the window (Undo there brings back the one before). Everything it makes is
+    ordinary layers, cameras, keys, captions and audio clips, so change anything afterwards with the other tools.
+
+    Looks ("look"):
+      "explainer": a fast narrated 3D story in the animated-feature look: smooth people, push-ins and close-ups, a
+        slow-motion moment while a fact sinks in, a word or two of caption at a time big in the middle, a tense music
+        bed, a whoosh on each cut, and with "loop": true a last line that runs back into the first.
+      "breakdown": a robot's failure taken apart like an incident report: security-camera shots and a replay, a
+        recording overlay (corner marks, a blinking dot, the camera and a timecode), the robot's logs typing in, a
+        sensor graph that dips, a red alert, the fall in slow motion, the fix in green, a pulsing bed.
+
+    The script: {"look", "set", "title", "voice", "loop", "rate", "music", "cast": [...], "beats": [...], "objects"}.
+      set: "street" (a road along z, the pavements at x = +-4 to 8), "room", "park", "lab", "warehouse" (an aisle
+        along z, a just-mopped patch round [0, -4.6]).
+      cast: [{"id", "kind": "man" | "woman" | "robot" | "car", "at": [x, z] metres, "face": degrees (0 faces the
+        camera's side, +z; 90 faces +x), "color", "model" (a car's: sedan, hatch, suv, taxi), "body", "height", "mood"}].
+      beats, in order, each said over the picture: {"say": the line (*stars* colour a word), "for": seconds (at least),
+        "on": who the camera is on (else whoever moves, else as before), "shot": one of wide, medium, close, face, low,
+        high, top, side, back, feet, cctv (or a list, one shot each part of the line; left out, the look picks),
+        "who" and "do": what someone does while it is said: walk, run, stroll, sneak, brisk, jog, sprint (with "to":
+        [x, z] and "speed": a name or m/s), a gesture (wave, point, clap, talk, shrug, nod, shake, lookaround, think,
+        phone, call, photo, hips, crossarms, cheer, beckon, salute, facepalm, scared, crouch), stand, sit, dance,
+        turn (with "face"), fall (once: they go over backwards); a car can drive (to, from to jump there first,
+        speed in m/s) or brake (to: where it stops). Also "act" (a gesture while walking), "look" (a point or a cast
+        id), "face", "mood" (smile, grin, surprised, scared, worried, confident...), "after" (seconds into the line),
+        "also": [{"who", "do", ...}] for others at the same time,
+        "slow": true or a % (slow motion through the line; "freeze": true stops it), "big": words big on screen,
+        "hit": true or seconds into the line (a punch in, a flash and a hit sound), "sfx": whoosh, thud, riser, tick,
+        glitch, alarm, and for the breakdown look "log": a line or a list (starting "warn" amber, "error" red,
+        "fix"/"ok"/"patch" green), "graph": {"label", "values": [0..1], "limit"}, "alert": red band words, "ok": green.
+      voice: a downloaded voice to say the lines in ("none" for captions only); left out, the first voice there is.
+        Without downloaded voices the lines are captions timed at the look's speaking rate.
+
+    Give `example` instead of a script for a ready one in that look (short_options shows both). Returns the length,
+    the shots and where each cut falls, and notes (for one, when the lines could not be said)."""
+    a: dict = {}
+    if script is not None:
+        a["script"] = script
+    elif example:
+        a["example"] = example
+    else:
+        a["example"] = "explainer"
+    if voice is not None:
+        a["voice"] = voice
+    return await acall("make_short", a, timeout=600)
+
+
+@mcp.tool()
+async def short_options() -> dict:
+    """What make_short can use: the looks, sets, shots, kinds of cast, gestures, moods, and both example scripts."""
+    return await acall("short_options", {})
+
+
+@mcp.tool()
 async def make_component(layers: list[str], name: str | None = None) -> dict:
     """Make a reusable component: give one group or frame (or a few loose layers, which are grouped first).
     Its instances follow every change made to it, except what is changed on an instance itself."""

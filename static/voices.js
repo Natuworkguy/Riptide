@@ -353,5 +353,5 @@ const Voices = (() => {
   });
 
   setTimeout(look, 1500);
-  return { open, look, sync, speak, box, shareOut, idle: () => jobs, get ready() { return ready(); }, get voices() { return names(); }, paceFor };
+  return { open, look, said, sync, speak, box, shareOut, idle: () => jobs, get ready() { return ready(); }, get voices() { return names(); }, paceFor };
 })();

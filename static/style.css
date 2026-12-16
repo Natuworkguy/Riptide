@@ -1173,3 +1173,19 @@ html:not(.calm) :is(.tb,.btn,.ib,.tool,.seg button,.mitem):active:not(:disabled)
 .callbtns select{height:22px;background:var(--field);border:1px solid var(--line);border-radius:var(--r);color:var(--text);padding:0 4px;max-width:150px}
 .callbtns .tb.small.on{background:var(--accent-soft);color:#fff}
 .callbtns .tb.small.danger{background:var(--danger);color:#fff}
+/* making a short: the two looks side by side, the script, the voice, then the buttons along the right */
+.modal.shorts{width:min(620px,calc(100vw - 32px));max-height:calc(100vh - 48px);overflow:auto}
+.modal.shorts>.formnote{margin:0 0 14px}
+.shlooks{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px;margin:0 0 16px}
+.shlook{display:flex;flex-direction:column;gap:6px;padding:12px;border-radius:var(--r);background:#ffffff0d;border:1px solid #ffffff14;color:var(--text);font:inherit;font-size:12px;text-align:left;cursor:pointer;min-width:0}
+.shlook b{font-weight:600}
+.shlook em{font-style:normal;color:var(--dim);font-size:11px;line-height:1.45}
+.shlook:hover{border-color:var(--accent)}.shlook.on{border-color:var(--accent);background:#ffffff1a}
+.shlab{display:block;font-size:11px;color:var(--dim);margin:0 0 6px}
+.shscript{display:block;width:100%;height:220px;resize:vertical;background:var(--field);border:1px solid var(--line-2);border-radius:var(--r);padding:8px 10px;color:var(--text);font:11px/1.5 'JetBrains Mono',ui-monospace,monospace;outline:none;margin:0 0 10px;box-sizing:border-box}
+.shscript:focus{border-color:var(--accent)}
+.shvoice{display:flex;flex-direction:column;gap:6px;margin:0 0 4px}
+.shvoice label{font-size:11px;color:var(--dim);text-align:left}
+.shvoice .mfield{margin-bottom:10px}
+.shmsg{margin:0 0 12px;color:var(--text)}
+.modal.shorts .mbtns{flex-wrap:wrap;gap:8px;margin-top:8px}

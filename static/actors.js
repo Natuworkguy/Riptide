@@ -803,8 +803,19 @@ material.sheenRoughness = mix( .75, .35, hairAmt );`)
   // a cup of coffee: a paper cup with a lid, held round its middle
   const cupGeo = once('cup', () => new T.CylinderGeometry(.04, .031, .11, 24)), lidGeo = once('cupLid', () => new T.CylinderGeometry(.042, .042, .012, 24));
   const cupMat = new T.MeshPhysicalMaterial({ color: 0xf1ece2, roughness: .55, sheen: .2 }), lidMat = new T.MeshPhysicalMaterial({ color: 0x1b1b1d, roughness: .35, clearcoat: .6 });
-  function holdProp(g, kind) {
+  function holdProp(g, kind, o = {}, t = 0) {
     const hand = g.getObjectByName('mixamorigRightHand'); if (!hand) return;
+    // in place of the phone, a part of the scene's own ("holds": a handheld device, say) at its real size, its face
+    // where the phone's screen is
+    const H = o.holds;
+    if (kind === 'phone' && H && typeof H === 'object' && World.custom[H.type]) {
+      const built = World.custom[H.type](H, t), size = H.type === 'product' && typeof Product !== 'undefined' && Product ? Product.prodSize(H) : [.072, .148, .01];
+      if (!built?.isObject3D) return;
+      built.scale.multiplyScalar(1 / World.M); built.position.y = -size[1] / 2;
+      // in the palm, its face turned up to the eyes (a phone's box has no face to turn)
+      const holder = new T.Group(); holder.add(built); holder.position.set(.02, -.08, 0); holder.rotation.set(deg(-8), deg(90 + (+H.face || 0)), deg(4));
+      holder.traverse(n => { if (n.isMesh) n.castShadow = true; }); hand.add(holder); return;
+    }
     if (kind === 'cup') {
       const cup = new T.Group(), body = new T.Mesh(cupGeo, cupMat), lid = new T.Mesh(lidGeo, lidMat);
       lid.position.y = .06; cup.add(body, lid); cup.position.set(-.035, -.075, .03); cup.rotation.set(0, 0, deg(-6));
@@ -855,7 +866,7 @@ material.sheenRoughness = mix( .75, .35, hairAmt );`)
     // what the hands hold
     const held = [o.act, fw < 1 ? o.fade.from?.act : null].find(a => a && (+a.w || 0) > .25 && GESTURES[a.name]?.prop);
     dress(g, o);
-    if (held) holdProp(g, GESTURES[held.name].prop);
+    if (held) holdProp(g, GESTURES[held.name].prop, o, t);
     const root = new T.Group(); root.add(g);
     root.scale.setScalar(scale);
     return root;

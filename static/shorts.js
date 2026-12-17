@@ -710,5 +710,7 @@ const Shorts = (() => {
       gestures: Object.keys((typeof Actors !== 'undefined' && Actors.GESTURES) || {}), moods: Object.keys((typeof People !== 'undefined' && People.MOODS) || {}), examples: EXAMPLES }),
   });
 
-  return { LOOKS, LOOK_LIST, SETS, SET_LIST, SHOTS, KINDS, EXAMPLES, build, open, check };
+  // the sound makers and the speaking rate, for other films made the same way (launch.js)
+  const audio = { SR, noise, play, env, chain, filt, tone, gainOf, NOTE, SFX, render, soundOf, track, clipOn, speakTime, plain };
+  return { LOOKS, LOOK_LIST, SETS, SET_LIST, SHOTS, KINDS, EXAMPLES, build, open, check, audio };
 })();

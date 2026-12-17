@@ -544,9 +544,9 @@ async def add_world(scene: Literal["wave", "bigsun", "afterglow", "goldfield", "
 
 
 @mcp.tool()
-async def product_studio(product: Literal["perfume", "wine", "dropper", "jar", "can", "tube", "pump", "box"] = "perfume",
+async def product_studio(product: Literal["perfume", "wine", "dropper", "jar", "can", "tube", "pump", "box", "device"] = "perfume",
                          podium: Literal["turntable", "disc", "pillar", "cube", "steps", "arch", "none"] | None = None,
-                         lights: Literal["soft", "beauty", "strips", "top", "dramatic", "window"] | None = None,
+                         lights: Literal["soft", "beauty", "strips", "top", "dramatic", "window", "rim"] | None = None,
                          backdrop: str | None = None, plinth: str | None = None, finish: str | None = None,
                          color: str | None = None, liquid: str | None = None, fill: float | None = None,
                          cap: str | None = None, capFinish: str | None = None, text: str | None = None,
@@ -556,11 +556,13 @@ async def product_studio(product: Literal["perfume", "wine", "dropper", "jar", "
                          tint: str | None = None, name: str | None = None) -> dict:
     """A product shot in one go: a new 3D world with a seamless backdrop, a plinth, the product on it with its label
     printed on, soft lights for a look aimed at it, and a camera framed on it that moves over the project's length.
-    product is what to shoot. podium is what it stands on ("turntable" by default, which turns it; "arch" stands it on
+    product is what to shoot ("device" is a handheld gadget with a mono screen, a dial and buttons: cap is its
+    accent colour, text what its screen shows, ink and paper the screen's colours). podium is what it stands on ("turntable" by default, which turns it; "arch" stands it on
     the floor in front of a flat arch; "none" on the floor). lights: "soft" (key, fill and rim), "beauty" (a big
     top light, a low fill and two rims), "strips" (two tall strips drawing long highlights down glass and metal),
-    "top" (one big soft light from above), "dramatic" (one hard side light and a rim) or "window" (big soft daylight
-    from the side); tint colours them all. backdrop is the backdrop's colour: a dark one (near black) gets a darker,
+    "top" (one big soft light from above), "dramatic" (one hard side light and a rim), "window" (big soft daylight
+    from the side) or "rim" (two hard strips behind it either side, cutting its edges out of a dark backdrop, a top
+    light and a low key); tint colours them all. backdrop is the backdrop's colour: a dark one (near black) gets a darker,
     glossier look and the strips. plinth colours the plinth. finish, color, liquid, fill (%), cap, capFinish, text
     (the label: first line big, the rest small, lines split by \n), ink, paper (the label's colour, "" for none),
     font and size dress the product (see add_world's "Product shots" for the finishes). turn false stops the
@@ -577,7 +579,7 @@ async def product_studio(product: Literal["perfume", "wine", "dropper", "jar", "
 
 
 @mcp.tool()
-async def studio_lights(lights: Literal["soft", "beauty", "strips", "top", "dramatic", "window"] = "soft",
+async def studio_lights(lights: Literal["soft", "beauty", "strips", "top", "dramatic", "window", "rim"] = "soft",
                         tint: str | None = None, layer: str | None = None) -> dict:
     """Light a 3D world for a product shot in one go: the soft lights for a look, aimed at the world's first product
     (or the middle of the set), sized to it, in place of the soft lights it had. lights is the look (see
@@ -1035,6 +1037,64 @@ async def make_short(script: dict | str | None = None, example: Literal["explain
 async def short_options() -> dict:
     """What make_short can use: the looks, sets, shots, kinds of cast, gestures, moods, and both example scripts."""
     return await acall("short_options", {})
+
+
+@mcp.tool()
+async def make_launch(script: dict | str | None = None, example: Literal["terminal", "clean"] | None = None,
+                      voice: str | None = None) -> dict:
+    """Make a launch film: a wide 1920 x 1080 video that launches a product, the kind that opens a launch page or a
+    crowdfunding campaign, from a script of beats. It starts a new project in the window (Undo there brings back the
+    one before). Everything it makes is ordinary layers, 3D worlds, cameras, keys, captions and audio clips, so change
+    anything afterwards with the other tools.
+
+    Looks ("look"):
+      "terminal": the product floating on black under hard rim light, titles typed in monospace over a scrolling log,
+        spec callouts in corner brackets with a line to the part, an x-ray of its insides, cuts through static, a
+        driving synth bed and credits typed like a script. One bright accent colour (orange unless "accent" says).
+      "clean": the product on a white sweep under soft light, quiet titles, thin callout lines, soft cuts and a light
+        plucked bed (blue accent unless "accent" says).
+
+    The script: {"look", "name", "tagline", "accent": "#rrggbb", "product": {...}, "voice", "rate", "music",
+      "captions": true | false, "beats": [...]}.
+      product: what to film, as product_studio's fields: {"kind": "device" (a handheld gadget with a screen, a dial,
+        buttons and insides to x-ray; the default) or perfume, wine, dropper, jar, can, tube, pump, box, "color",
+        "finish", "cap" (a device's accent), "text" (a device's screen: "#Title" an inverted bar, ">item" a picked row,
+        "[64%]" a bar, "~" a wave, lines split by \n), "ink", "paper", "antenna": true}.
+      beats, in order, each with "type", "say" (a line said over it, captioned when there is no voice) and "for"
+        (seconds, at least; else as long as the line and the beat need):
+        "open": a glitch in, the name typed in a corner-bracket frame over a scrolling log, the product booting
+          ("sub": a line under the name);
+        "hero": the product floating, "move": orbit, push, rise or slide ("title": a small label);
+        "spec": a close-up of a part with a callout: "at" (screen, dial, buttons, light, ports, aerial, side, top,
+          front, base, back, or [x, y, z] metres on it), "title" (its first word in the accent colour), "rows":
+          [["Name", "value"], ...] up to four, "side": left or right, "zoom";
+        "inside": an x-ray, "part" (chip, radio, battery, ports) lit and called out, with "title" and "rows";
+        "screen": its screen up close, "screens": a list of what it shows in turn;
+        "use": someone using it, "set" (room, park, street, lab, warehouse), "who" (man, woman, robot), "do" (phone,
+          call, photo), "face" (degrees), "screens";
+        "panel": a floating card of typed lines over the product, "title", "lines", "bar" (a % to fill);
+        "stat": one big number counting up, "big" ("14 h"), "small" (a line under it);
+        "credits": typed like a script, "roles": [["Hardware", "A. Rivera"], ...], "prompt";
+        "end": the name, "sub", "cta" (a call to act in a frame), "date".
+      voice: a downloaded voice to say the lines in ("none" for captions only); left out, the first voice there is.
+
+    Give `example` instead of a script for a ready one in that look (launch_options shows both). Returns the length,
+    each beat's start and length, and notes."""
+    a: dict = {}
+    if script is not None:
+        a["script"] = script
+    else:
+        a["example"] = example or "terminal"
+    if voice is not None:
+        a["voice"] = voice
+    return await acall("make_launch", a, timeout=600)
+
+
+@mcp.tool()
+async def launch_options() -> dict:
+    """What make_launch can use: the looks, kinds of beat, spots for callouts, insides, moves, sets, products, and
+    both example scripts."""
+    return await acall("launch_options", {})
 
 
 @mcp.tool()

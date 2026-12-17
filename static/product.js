@@ -185,6 +185,9 @@ const Product = (() => {
     tube: { label: 'Squeeze tube', size: [.045, .16], finish: 'soft-touch', color: '#f1ede6', liquid: '', fill: 0, cap: '#1d1d1f', capFinish: 'plastic', text: 'GENTLE\nCleanser', ink: '#333333', paper: '' },
     pump: { label: 'Pump bottle', size: [.06, .19], finish: 'frosted', color: '#ffffff', liquid: '#efe3cf', fill: 78, cap: '#e8e2d8', capFinish: 'plastic', text: 'BODY\nLotion', ink: '#3b3b3b', paper: '' },
     box: { label: 'Printed box', size: [.08, .15, .05], finish: 'paper', color: '#1d3b5c', liquid: '', fill: 0, cap: '', capFinish: 'paper', text: 'AURA\nWireless earbuds', ink: '#ffffff', paper: '' },
+    // a pocket gadget: a screen, a dial and two buttons on the front, ports and a status light; its cap is the accent
+    // colour, its text what the screen shows, its ink and paper the screen's colours
+    device: { label: 'Handheld device', size: [.072, .15, .024], finish: 'soft-touch', color: '#1e1f22', liquid: '', fill: 0, cap: '#ff7a1a', capFinish: 'plastic', text: '#READY\n> Scan\nListen\nSend\n[64%]', ink: '#ff8a2a', paper: '#140b04' },
   };
   const KIND_LIST = Object.entries(KINDS).map(([k, v]) => [k, v.label]);
   const val = (P, k) => P[k] === undefined || P[k] === null ? KINDS[P.kind || 'perfume'][k] ?? KINDS.perfume[k] : P[k];
@@ -213,6 +216,70 @@ const Product = (() => {
     const text = val(P, 'text'); if (!text) return;
     const paper = val(P, 'paper'), tex = labelTexture(text, val(P, 'ink'), paper, P.font, (Math.PI * 2 * r) / (y1 - y0), span);
     g.add(mesh(band(r, y0, y1), labelMat(tex, P.kind === 'can' ? 'metal' : paper ? 'paper' : 'gloss', !paper), false));
+  }
+  // ----- a device's screen and insides -----
+  // What the screen shows at T: "screens" [{t, text}] changes it over time, else its text. Each line of the text is a
+  // line on the screen: "#Title" a bar across the top, ">item" the chosen row, "[60%]" a bar filled that far, "~" a
+  // wave; anything else as it is, in a pixel-sharp monospace.
+  const screenAt = (P, t) => { let s = val(P, 'text'); for (const x of Array.isArray(P.screens) ? P.screens : []) if (x && num(x.t, 0) <= t + 1e-6) s = x.text ?? s; return String(s ?? ''); };
+  const screenMats = new Map();
+  function screenTexture(text, ink, bg, aspect) {
+    const W = 512, H = clamp(Math.round(W / Math.max(.2, aspect)), 128, 1024), f = 'JetBrains Mono', ready = typeof Fonts === 'undefined' || Fonts.ensure(f, 700);
+    if (!ready && !fontWait.has(f)) { fontWait.add(f); let n = 0; const iv = setInterval(() => { if (Fonts.ensure(f, 700) || ++n > 40) { clearInterval(iv); fontWait.delete(f); World.version++; if (typeof render === 'function') render(); } }, 250); }
+    return once(`screen|${text}|${ink}|${bg}|${W}|${H}|${ready}`, () => {
+      const cv = document.createElement('canvas'); cv.width = W; cv.height = H; const g = cv.getContext('2d');
+      g.fillStyle = bg || '#000000'; g.fillRect(0, 0, W, H);
+      const lines = String(text).split(/\n|\\n/).slice(0, 9), pad = W * .06, rows = Math.max(4, lines.length), lh = (H - pad * 2) / rows, size = Math.min(lh * .66, W * .085);
+      g.font = `700 ${size}px "${f}", monospace`; g.textBaseline = 'middle';
+      lines.forEach((l, i) => {
+        const y = pad + lh * (i + .5);
+        if (/^#/.test(l) || /^>/.test(l)) { g.fillStyle = ink; g.fillRect(pad * .5, y - lh * .44, W - pad, lh * .88); g.fillStyle = bg; g.fillText(l.slice(1).trim(), pad, y); return; }
+        g.fillStyle = ink;
+        const bar = l.match(/^\[(\d+)%?\]$/);
+        if (bar) { const k = clamp(+bar[1], 0, 100) / 100; g.strokeStyle = ink; g.lineWidth = Math.max(2, lh * .08); g.strokeRect(pad, y - lh * .28, W - pad * 2, lh * .56);
+          g.fillRect(pad + lh * .14, y - lh * .14, (W - pad * 2 - lh * .28) * k, lh * .28); return; }
+        if (l.trim() === '~') { g.strokeStyle = ink; g.lineWidth = Math.max(2, lh * .07); g.beginPath();
+          for (let x = 0; x <= W - pad * 2; x += 4) { const u = x / (W - pad * 2), v = Math.sin(u * 23) * .5 + Math.sin(u * 61 + 1) * .3 + Math.sin(u * 7) * .2; x ? g.lineTo(pad + x, y + v * lh * .4) : g.moveTo(pad + x, y + v * lh * .4); }
+          g.stroke(); return; }
+        g.fillText(l, pad, y);
+      });
+      // the dots of an LCD: a faint grid over it all
+      g.fillStyle = 'rgba(0,0,0,.28)'; for (let y = 0; y < H; y += 4) g.fillRect(0, y, W, 1); for (let x = 0; x < W; x += 4) g.fillRect(x, 0, 1, H);
+      const tx = new T.CanvasTexture(cv); tx.colorSpace = T.SRGBColorSpace; tx.anisotropy = 8; return tx;
+    });
+  }
+  function screenMat(text, ink, bg, aspect, see) {
+    const tex = screenTexture(text, ink, bg, aspect), key = tex.uuid + '|' + see;
+    if (!screenMats.has(key)) screenMats.set(key, new T.MeshBasicMaterial({ map: tex, transparent: see > 0, opacity: 1 - see * .85, depthWrite: !see }));
+    return screenMats.get(key);
+  }
+  // a material see-through by SEE (0 to 1), for the x-ray
+  const faded = new Map();
+  function fade(m, see) {
+    if (!see) return m; const key = m.uuid + '|' + see;
+    if (!faded.has(key)) { const c = m.clone(); c.transparent = true; c.opacity = Math.max(.05, 1 - see * .9); c.depthWrite = false; c.transmission = 0; faded.set(key, c); }
+    return faded.get(key);
+  }
+  // inside: a green board with chips on it, a radio under a metal can, the battery and the port's connector; the one
+  // named in "highlight" lit in the accent colour, outlined; and the shell's outline drawn over it all
+  const PARTS_IN = [['chip', 'The processor'], ['radio', 'The radio module'], ['battery', 'The battery'], ['ports', 'The ports'], ['none', 'Nothing']];
+  function insides(P, g, [w, h, d], see, acc) {
+    const hi = P.highlight || 'chip', glow = World.finish('glow', acc, 1.6), line = once('line|' + acc, () => new T.LineBasicMaterial({ color: lin(acc), transparent: true }));
+    const part = (name, size, at, fin, color) => {
+      const m = mesh(once(`in|${size}`, () => new T.BoxGeometry(...size)), name === hi ? glow : World.finish(fin, color)); m.position.set(...at); g.add(m);
+      if (name === hi) { const e = new T.LineSegments(once(`ine|${size}`, () => new T.EdgesGeometry(new T.BoxGeometry(size[0] * 1.25, size[1] * 1.25, size[2] * 1.25))), line); e.position.set(...at); g.add(e); }
+    };
+    const pcb = mesh(once(`pcb|${w}|${h}`, () => new T.BoxGeometry(w * .86, h * .9, .0016)), World.finish('plastic', '#1d5e36')); pcb.position.set(0, h * .5, .002); g.add(pcb);
+    part('chip', [w * .3, w * .3, .0022], [-w * .12, h * .52, .004], 'plastic', '#16171a');
+    part('radio', [w * .46, h * .13, .003], [w * .05, h * .79, .0045], 'aluminium', '#c9ccd0');
+    part('battery', [w * .74, h * .3, .007], [0, h * .2, -.0055], 'satin', '#8f949b');
+    part('ports', [w * .5, .006, .004], [-w * .04, h * .955, .002], 'steel', '#9aa0a6');
+    // the small parts: resistors and capacitors in rows, the same every time
+    const rnd = World.rng(7), small = once('insmall', () => new T.BoxGeometry(.0028, .0016, .0012)), sm = World.finish('plastic', '#2b2c30');
+    for (let i = 0; i < 26; i++) { const m = mesh(small, sm, false); m.position.set((rnd() - .5) * w * .76, h * (.36 + rnd() * .5), .0035); m.rotation.z = rnd() < .5 ? 0 : Math.PI / 2; g.add(m); }
+    // the shell's outline, the brighter the more it is seen through
+    const o = new T.LineSegments(once(`shellline|${w}|${h}|${d}`, () => new T.EdgesGeometry(new T.BoxGeometry(w, h, d))), once(`shellmat|${acc}|${see}`, () => new T.LineBasicMaterial({ color: lin(acc), transparent: true, opacity: see * .9 })));
+    o.position.y = h / 2; g.add(o);
   }
   const BUILD = {
     perfume(P, g, [w, h, d]) {
@@ -288,6 +355,30 @@ const Product = (() => {
       g.add(mesh(once(`pspout|${R}|${h}`, () => new T.CylinderGeometry(R * .11, R * .11, R * 1.1, 16).rotateZ(Math.PI / 2).translate(R * .9, h * .905, 0)), cm));
       labelOn(g, P, R * 1.006, h * .12, h * .5);
     },
+    device(P, g, [w, h, d], t = 0) {
+      const x = clamp(num(World.keyed(P, 'xray', t, P.xray), 0), 0, 1), see = Math.round(x * 20) / 20, acc = val(P, 'cap'), accM = capMat(P);
+      const shell = fade(body(P), see), r = Math.min(.009, d * .4);
+      g.add(mesh(once(`dev|${w}|${h}|${d}|${r}`, () => new T.RoundedBoxGeometry(w, h, d, 6, r).translate(0, h / 2, 0)), shell, !see));
+      // the screen: a black bezel, the picture lit from within
+      const sw = w * .78, sh = Math.min(h * .4, sw * .9), sy = h * .69, front = d / 2;
+      const bez = mesh(once(`devbez|${w}|${h}`, () => new T.RoundedBoxGeometry(w * .86, sh + w * .1, .002, 3, .003)), fade(World.finish('plastic', '#08080a'), see), false); bez.position.set(0, sy, front); g.add(bez);
+      const scr = mesh(once(`plane|${sw}|${sh}`, () => new T.PlaneGeometry(sw, sh)), screenMat(screenAt(P, t), val(P, 'ink'), val(P, 'paper'), sw / sh, see), false);
+      scr.position.set(0, sy, front + .0012); g.add(scr);
+      // the dial: a ring in the accent colour round a button, and two buttons under it
+      const ring = mesh(once(`devring|${w}`, () => new T.TorusGeometry(w * .2, w * .035, 16, 64)), fade(accM, see)); ring.position.set(0, h * .29, front + .0006); g.add(ring);
+      const mid = mesh(once(`devmid|${w}`, () => new T.CylinderGeometry(w * .11, w * .115, .003, 48).rotateX(Math.PI / 2)), fade(World.finish('plastic', '#2a2b2f'), see)); mid.position.set(0, h * .29, front + .0012); g.add(mid);
+      for (const [i, sx] of [-1, 1].entries()) { const b = mesh(once(`devbtn|${w}`, () => new T.CylinderGeometry(w * .075, w * .08, .003, 32).rotateX(Math.PI / 2)), fade(i ? accM : World.finish('plastic', '#3a3b40'), see));
+        b.position.set(sx * w * .27, h * .1, front + .001); g.add(b); }
+      // the status light, the ports on top, a stripe down each side, and an aerial if it has one
+      const led = mesh(once('devled', () => new T.SphereGeometry(.0016, 12, 8)), World.finish('glow', acc, 2.5), false); led.position.set(w * .36, h * .93, front + .0004); g.add(led);
+      for (const px of [-w * .2, w * .12]) { const p = mesh(once(`devport|${w}`, () => new T.RoundedBoxGeometry(w * .16, .003, d * .32, 2, .0012)), fade(World.finish('rubber', '#050505'), see), false); p.position.set(px, h + .0004, 0); g.add(p); }
+      for (const sx of [-1, 1]) { const s = mesh(once(`devside|${h}|${d}`, () => new T.BoxGeometry(.0008, h * .56, d * .28)), fade(accM, see), false); s.position.set(sx * (w / 2 + .0002), h * .5, 0); g.add(s); }
+      if (P.antenna === true || P.antenna === 'true') {
+        const a = mesh(once(`devant|${w}`, () => new T.CylinderGeometry(.0034, .0042, .055, 24).translate(0, .0275, 0)), fade(World.finish('rubber', '#141416'), see)); a.position.set(w * .3, h, -d * .1); g.add(a);
+        const band = mesh(once(`devantb|${w}`, () => new T.CylinderGeometry(.0044, .0044, .004, 24)), fade(accM, see)); band.position.set(w * .3, h + .006, -d * .1); g.add(band);
+      }
+      if (see > 0) insides(P, g, [w, h, d], see, acc);
+    },
     box(P, g, [w, h, d]) {
       const m = body(P); g.add(mesh(once(`pack|${w}|${h}|${d}`, () => new T.RoundedBoxGeometry(w, h, d, 2, Math.min(.0015, w / 20)).translate(0, h / 2, 0)), m));
       const text = val(P, 'text'); if (!text) return;
@@ -295,9 +386,9 @@ const Product = (() => {
       l.position.set(0, h / 2, d / 2 + .0006); g.add(l);
     },
   };
-  World.custom.product = P => {
+  World.custom.product = (P, t = 0) => {
     const kind = KINDS[P.kind] ? P.kind : 'perfume', g = new T.Group();
-    BUILD[kind](P, g, prodSize({ ...P, kind }));
+    BUILD[kind](P, g, prodSize({ ...P, kind }), t);
     return out(g);
   };
   const heightOf = P => P.type === 'product' ? prodSize(P)[1] : P.type === 'podium' ? podSize(P)[1] : num(P.size?.[1], .2);
@@ -327,6 +418,11 @@ const Product = (() => {
     dramatic: { label: 'Dramatic: one hard side light and a rim', lights: [
       { name: 'Key', az: -75, el: 22, d: 1.2, shape: 'rect', size: [.45, .55], power: 125 },
       { name: 'Rim', az: 140, el: 26, d: 1.1, shape: 'strip', size: [.25, 1.4], power: 115 }] },
+    rim: { label: 'Rim: two strips edging it from behind, a low key, for a dark product on black', lights: [
+      { name: 'Rim left', az: -118, el: 16, d: 1, shape: 'strip', size: [.25, 1.6], power: 140 },
+      { name: 'Rim right', az: 118, el: 16, d: 1, shape: 'strip', size: [.25, 1.6], power: 140 },
+      { name: 'Top', az: 0, el: 74, d: 1.2, shape: 'rect', size: [.9, .9], power: 34 },
+      { name: 'Key', az: -38, el: 22, d: 1.4, shape: 'rect', size: [.6, .8], power: 48 }] },
     window: { label: 'Window: big soft daylight from the side', lights: [
       { name: 'Window', az: -80, el: 18, d: 1.6, shape: 'rect', size: [1.8, 2.2], power: 115, color: '#fff1e0' },
       { name: 'Bounce', az: 75, el: 4, d: 1.4, shape: 'rect', size: [1.2, 1.4], power: 18, color: '#ffe6cc' }] },
@@ -430,6 +526,15 @@ const Product = (() => {
           <p class="note">It is metered for what it aims at: move it nearer or further and the product stays as bright, the light just softer or harder. Its panel shows in glossy and glass products.</p>`; }
       if (P.type === 'podium') return `<div class="hd">Plinth</div><label class="f wide"><span>Kind</span>${opt('kind', P.kind || 'disc', PODIUMS)}</label>
         <p class="note">Put a product on it as its child at a height of ${topOf(P).toFixed(3)} m, so it turns with it. Give it Spin (0, degrees a second, 0) to make a turntable.</p>`;
+      if (P.type === 'product' && P.kind === 'device')
+        return `<div class="hd">Product</div><label class="f wide"><span>Kind</span>${opt('kind', 'device', KIND_LIST)}</label>
+          <label class="f wide"><span>Body</span>${finOpt('finish', val(P, 'finish'))}</label>${col('color', val(P, 'color') || '#1e1f22', 'Body colour')}
+          ${col('cap', val(P, 'cap') || '#ff7a1a', 'Accent')}
+          <label class="f wide"><span>Screen</span><textarea data-k="text" rows="4">${esc(val(P, 'text'))}</textarea></label>
+          ${col('ink', val(P, 'ink') || '#ff8a2a', 'Screen ink')}${col('paper', val(P, 'paper') || '#140b04', 'Screen back')}
+          <label class="f"><span>Aerial</span>${opt('antenna', P.antenna ? 'true' : '', [['', 'None'], ['true', 'Up']])}</label>
+          ${nm('xray', num(P.xray, 0), .05, 'X-ray 0 to 1')}<label class="f wide"><span>Lit inside</span>${opt('highlight', P.highlight || 'chip', PARTS_IN)}</label>
+          <p class="note">A handheld device, ${prodSize(P).slice(0, 2).map(v => Math.round(v * 1000) / 10).join(' by ')} cm. On its screen, a line starting # is a bar across, > a picked row, [64%] a progress bar and ~ a wave. Key X-ray to see through it to its insides.</p>`;
       if (P.type === 'product') { const K = KINDS[P.kind] || KINDS.perfume, see = ['perfume', 'wine', 'dropper', 'pump'].includes(P.kind || 'perfume');
         return `<div class="hd">Product</div><label class="f wide"><span>Kind</span>${opt('kind', P.kind || 'perfume', KIND_LIST)}</label>
           ${see ? col('liquid', val(P, 'liquid') || '#e7b45a', 'Liquid') + nm('fill', num(val(P, 'fill'), 0), 5, 'Filled %') : ''}
@@ -505,5 +610,5 @@ const Product = (() => {
     },
   });
 
-  return { KINDS, RIGS, PODIUM, rigLights, lightsFor, light, studio, labelTexture, cycGeometry, topOf, prodSize };
+  return { KINDS, RIGS, PODIUM, PARTS_IN, rigLights, lightsFor, light, studio, labelTexture, cycGeometry, topOf, prodSize, STUDIO: P0 };
 })();

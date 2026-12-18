@@ -541,6 +541,25 @@ async def add_world(scene: Literal["wave", "bigsun", "afterglow", "goldfield", "
     "focusOn" (a prop's id), "dof", "shake" (hand-held, 0 to 100), and "follow" (a prop's id: it rides along "offset"
     [x, y, z] m from it, "lag" seconds behind it, looking at it unless lookAt says otherwise); key its "at" to fly it.
     The world's "shots": [{"t": seconds, "cam": a camera's id}] is the edit: from each t on, that camera films.
+    Physics: a world simulates (rigid bodies, joints, cloth, buoyancy, a robot arm) once anything in it falls or it
+    has a cloth, joint or robot. Each top-level prop takes "phys": "falls" (gravity, collisions, friction, bounce) |
+    "fixed" (others hit it; the default for boxes, spheres and the other basic shapes) | "driven" (moves only as keyed,
+    and pushes what it meets) | "none" (passed through). With it: "mass" (kg; else from its finish and size: wood is
+    light, steel heavy), "bounce" and "friction" (%), "vel" [x, y, z] m/s and "spinVel" [x, y, z] degrees a second it
+    starts with, "physAt" (seconds: until then it follows its keys, then it is let go with the speed it had), and
+    "shape" "auto" (its mesh) | "parts" | "box" | "sphere" for a model or other built prop (how it collides). Props placed inside
+    each other ease apart rather than fly apart. A "group" falls as one body. The world's "gravity" (m/s², 9.81) and
+    "wind" (m/s; none blows under a studio sky) act on everything; on the "ocean" ground things float by their weight.
+    A "cloth" is a hanging or draped sheet: "size" [w, h] m, "hang" "top" (a curtain) | "top-corners" | "corners" |
+    "left" (a flag) | "none" (dropped to drape), "weight" (g/m², 250), "stiff" (%), "detail" (points a metre, 24),
+    "finish" and "color"; the wind blows it, and keying its "at" carries it.
+    A "joint" holds props together: "kind" "hinge" | "ball" | "slider" | "fixed" | "spring" | "rope", "a" and "b" (the
+    props' names or ids; leave out "b" to fix "a" to the world), "at" (where, m), "turn" (its axis is its own x),
+    "limit" "on" with "min"/"max" (degrees for a hinge, metres for a slider), "motor" "angle" (key "target" degrees,
+    "stiffness" %) | "speed" (key "speed" degrees or m a second), and for a spring or rope "to" (the other end, m, when
+    there is no "b"), "length", "k" (stiffness) and "damping"; "collide" true lets the two props still hit each other.
+    A "robot" is a six-jointed arm with a two-finger gripper standing at its "at": key "reach" [x, y, z] (world metres,
+    where the gripper goes) and "grip" (0 open to 1 closed): it picks up and sets down props that fall.
     See the result with see_frame."""
     return await acall("add_world", {"scene": scene, "name": name, "props": props or {}})
 

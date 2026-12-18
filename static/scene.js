@@ -441,7 +441,7 @@ const SceneEd = (() => {
     let h = `<div class="hd">${esc(nameOf(P))}</div><label class="f wide"><span>Name</span><input data-k="name" value="${esc(P.name || '')}" placeholder="${esc(nameOf(P))}"></label>`;
     for (const x of extras) h += x.inspectorTop?.(P) || '';
     if (!pinned) h += vec('at', at, 'Position m', .01) + vec('turn', turn, 'Turn °', 1) + vec('scale', s3, 'Scale', .01);
-    if (!pinned && !['group', 'light', 'model', 'mesh', 'sketch', 'camera', 'car', 'person', 'fx', 'liquid'].includes(t)) {
+    if (!pinned && !['group', 'light', 'model', 'mesh', 'sketch', 'camera', 'car', 'person', 'fx', 'liquid', 'cloth', 'joint', 'robot'].includes(t)) {
       const lab = t === 'cylinder' || t === 'cone' ? ['Diameter', 'Height', ''] : t === 'torus' ? ['Ring', '', 'Tube'] : t === 'label' ? ['Width', 'Height', ''] : t === 'capsule' ? ['Diameter', 'Length', ''] : ['Width', 'Height', 'Depth'];
       h += `<div class="vec"><div class="vh"><span>Size m</span></div><div class="v3">${[0, 1, 2].map(i => lab[i] ? `<input data-k="size" data-i="${i}" type="number" step=".01" title="${lab[i]}" value="${r3(+size[i] || 1)}">` : '<span></span>').join('')}</div></div>`;
     }
@@ -474,7 +474,7 @@ const SceneEd = (() => {
     if (['at', 'turn', 'scale'].includes(k)) setVal(P, k, k === 'scale' && v.every(x => x === v[0]) ? v[0] : v);
     else if (k === 'name') { if (v) P.name = v; else delete P.name; renderTree(); }
     else P[k] = v;
-    if (k === 'light' || (P.type === 'liquid' && (k === 'from' || k === 'kind')) || (P.type === 'structure' && k === 'build') || (P.type === 'blocky' && ['hold', 'holdLeft', 'hat', 'skin'].includes(k)) || (P.type === 'person' && (k === 'body' || k === 'gesture')) || (P.type === 'toon' && ['build', 'outfit', 'style'].includes(k)) || (P.type === 'camera' && k === 'follow') || (P.type === 'scenery' && k === 'kind')) renderInsp();
+    if (k === 'light' || (P.type === 'liquid' && (k === 'from' || k === 'kind')) || (P.type === 'structure' && k === 'build') || (P.type === 'blocky' && ['hold', 'holdLeft', 'hat', 'skin'].includes(k)) || (P.type === 'person' && (k === 'body' || k === 'gesture')) || (P.type === 'toon' && ['build', 'outfit', 'style'].includes(k)) || (P.type === 'camera' && k === 'follow') || (P.type === 'scenery' && k === 'kind') || extras.some(x => x.rerender?.(P, k))) renderInsp();
     dirty = true; if (record) refresh();
   }
 

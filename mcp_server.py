@@ -1121,6 +1121,81 @@ async def launch_options() -> dict:
 
 
 @mcp.tool()
+async def make_showcase(script: dict | str | None = None, example: Literal["reel", "cinema"] | None = None) -> dict:
+    """Make a showcase reel in a new project: short shots cut on the beat of a score played on real instruments, each
+    shot a 3D scene, a clip or a picture with its name low on the left, ending on a grid of four shots still moving,
+    each with its own caption. Takes a while: the scenes render as they are seen, and the first music fetches its
+    recordings.
+
+    Looks ("look"):
+      "reel": full frame, hard cuts every four beats, a light grade, an epic bed (strings, brass, timpani).
+      "cinema": black bars to 2.39:1, shots of eight beats that dissolve, a deeper grade, a calm bed of piano and
+        strings.
+
+    The script: {"look", "name", "music": epic, wonder, calm or "none", "size": [w, h] (1920x1080 unless given),
+      "bpm" (with no music), "shots": [...], "end": {...} or false}.
+      shots, in order, up to 80, each exactly one of:
+        "scene": a 3D scene by name (showcase_options lists them), "start": where in its own time to start (s),
+          "move": none, push, pull or drift;
+        "clip": a video in this project by name or id, "from": where in it to start (s);
+        "image": a picture in this project by name or id (it pushes in slowly unless "move" says);
+      and each with "title" (bold, white) and "line" (smaller, grey under it), and "beats" or "for" (seconds).
+      Shots in a row with the same title and line share one caption.
+      end: {"grid": four shot numbers (from 1) for the tiles, picked when left out, "title" and "line" for a band over
+        the middle, "beats" (8 unless given), "gap" (px between tiles)}.
+
+    Give `example` instead of a script for a ready one in that look (showcase_options shows both). Returns the length,
+    the beats a minute, where the end starts, the grid and notes."""
+    a: dict = {}
+    if script is not None:
+        a["script"] = script
+    else:
+        a["example"] = example or "reel"
+    return await acall("make_showcase", a, timeout=900)
+
+
+@mcp.tool()
+async def showcase_options() -> dict:
+    """What make_showcase can use: the looks, moves, 3D scenes, music beds, this project's clips and pictures, and both
+    example scripts."""
+    return await acall("showcase_options", {})
+
+
+@mcp.tool()
+async def play_music(bed: Literal["epic", "wonder", "calm"] | None = None, score: dict | str | None = None,
+                     at: float = 0, seconds: float | None = None, hit: float | None = None, track: str | None = None,
+                     volume: float | None = None, name: str | None = None) -> dict:
+    """Put music played on real instruments (recorded note by note: piano, strings, brass, woodwinds, harp, timpani)
+    onto a new track, starting at `at` seconds.
+
+    Give `bed` for a ready piece fitted to `seconds` (to the end unless given), its last hit on `hit` (seconds):
+      "epic" (strings, brass and timpani building to a hit), "wonder" (piano, harp and glockenspiel over strings),
+      "calm" (piano and strings).
+    Or give `score`, your own notes: {"bpm", "room": 0..1 (how much hall), "squeeze": 0..1 (quiet and loud brought
+      closer), "notes": [{"i": instrument, "t": beat, "n": "C4" or MIDI or a list for a chord, "d": beats, "v": 0..1,
+      "a"/"r": attack and release (s), "pan": -1..1}]}.
+      Instruments: piano, organ, violin, violins, violas, cellos, basses, pizzicato, tremolo, spiccato violins,
+      spiccato cellos, horn, trumpet, trombone, tuba, flute, clarinet, oboe, bassoon, harp, glockenspiel, timpani,
+      timpani hit; and sections: strings, high strings, low strings, spiccato, low brass.
+    The first time fetches the recordings, which takes a while."""
+    a: dict = {"at": at}
+    if score is not None:
+        a["score"] = score
+    else:
+        a["bed"] = bed or "epic"
+    for k, v in (("seconds", seconds), ("hit", hit), ("track", track), ("volume", volume), ("name", name)):
+        if v is not None:
+            a[k] = v
+    return await acall("play_music", a, timeout=900)
+
+
+@mcp.tool()
+async def music_options() -> dict:
+    """What play_music can use: the beds, whether the recordings are fetched yet, and the shape of a score."""
+    return await acall("music_options", {})
+
+
+@mcp.tool()
 async def make_component(layers: list[str], name: str | None = None) -> dict:
     """Make a reusable component: give one group or frame (or a few loose layers, which are grouped first).
     Its instances follow every change made to it, except what is changed on an instance itself."""

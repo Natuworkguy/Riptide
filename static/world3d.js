@@ -41,23 +41,23 @@ const World = (() => {
   const FIELDS = ['sky', 'hdri', 'hdriTurn', 'hdriPower', 'sunEl', 'sunAz', 'sunPower', 'clouds', 'wind', 'gravity',
     'ground', 'groundColor', 'floorFinish', 'water', 'waves', 'chop', 'swell', 'curl', 'waveDist', 'waveAngle', 'plants', 'grass', 'grassH', 'sway', 'swayLoop',
     'peaks', 'snow', 'trees', 'road',
-    'fog', 'haze', 'hazeFall', 'hazeGlow', 'dust', 'eye', 'pov', 'hands', 'bob', 'sleeve', 'heading', 'pitch', 'travel', 'lens', 'focus', 'dof', 'exposure', 'bloom', 'grain', 'fringe', 'ao', 'render', 'style', 'ink', 'rim', 'samples', 'pace', 'shutter', 'letterbox', 'godrays', 'flare', 'star', 'streaks', 'rain', 'rainPools', 'wet', 'objects', 'shots'];
+    'fog', 'haze', 'hazeFall', 'hazeGlow', 'dust', 'eye', 'pov', 'hands', 'bob', 'sleeve', 'heading', 'pitch', 'travel', 'lens', 'focus', 'dof', 'exposure', 'bloom', 'grain', 'fringe', 'ao', 'render', 'style', 'ink', 'rim', 'samples', 'pace', 'clock', 'shutter', 'letterbox', 'boxed', 'godrays', 'flare', 'star', 'streaks', 'rain', 'rainPools', 'wet', 'objects', 'shots'];
   const DEFAULTS = { hdri: '', hdriTurn: 0, hdriPower: 100, floorFinish: '', sky: 'sunset', sunEl: 8, sunAz: 10, sunPower: 100, clouds: 45, wind: 4, gravity: 9.81, ground: 'ocean', groundColor: '#8a6a45',
     water: '#0b4a46', waves: .6, chop: 50, swell: 0, curl: .5, waveDist: 45, waveAngle: -20, plants: '#c09a48', grass: 60, grassH: .9, sway: 3, swayLoop: false,
     peaks: 900, snow: 62, trees: 70, road: 7,
-    fog: 8, haze: 0, hazeFall: 250, hazeGlow: 60, dust: 0, eye: 1.7, pov: false, hands: 'reach', bob: 0, sleeve: '#1f2833', heading: 0, pitch: 0, travel: 0, lens: 35, focus: 0, dof: 0, exposure: 0, bloom: 30, grain: 15, fringe: 10, ao: 0, render: 'preview', style: 'natural', ink: 100, rim: 60, samples: 128, pace: 100, shutter: 0, letterbox: 'none', godrays: 0, flare: 0, star: 0, streaks: 0, rain: 0, rainPools: false, wet: 0 };
+    fog: 8, haze: 0, hazeFall: 250, hazeGlow: 60, dust: 0, eye: 1.7, pov: false, hands: 'reach', bob: 0, sleeve: '#1f2833', heading: 0, pitch: 0, travel: 0, lens: 35, focus: 0, dof: 0, exposure: 0, bloom: 30, grain: 15, fringe: 10, ao: 0, render: 'preview', style: 'natural', ink: 100, rim: 60, samples: 128, pace: 100, clock: '', shutter: 0, letterbox: 'none', boxed: false, godrays: 0, flare: 0, star: 0, streaks: 0, rain: 0, rainPools: false, wet: 0 };
   const LABELS = { hdri: 'Sky photo', hdriTurn: 'Photo turn°', hdriPower: 'Photo light %', floorFinish: 'Ground finish', sky: 'Sky', sunEl: 'Sun height°', sunAz: 'Sun around°', sunPower: 'Sun %', clouds: 'Clouds %', wind: 'Wind m/s', gravity: 'Gravity m/s²',
     ground: 'Ground', groundColor: 'Ground colour', water: 'Water', waves: 'Waves m', chop: 'Chop %', swell: 'Breaker m', curl: 'Curl',
     waveDist: 'Breaker at m', waveAngle: 'Breaker turn°', plants: 'Plants', grass: 'Plants %', grassH: 'Plant height m', sway: 'Sway m/s', swayLoop: 'Loop sway',
     peaks: 'Peaks m', snow: 'Snow line %', trees: 'Pines %', road: 'Road width m',
     pov: 'First person', hands: 'Hands', bob: 'Head bob %', sleeve: 'Sleeves',
     fog: 'Fog', haze: 'Height fog', hazeFall: 'Fog thins over m', hazeGlow: 'Sun in fog %', dust: 'Dust', eye: 'Eye height m', heading: 'Look around°', pitch: 'Look up°', travel: 'Travel m', lens: 'Lens mm',
-    focus: 'Focus m', dof: 'Depth of field', exposure: 'Exposure', bloom: 'Bloom', grain: 'Grain', fringe: 'Fringe', ao: 'Contact shade', render: 'Render', style: 'Look', ink: 'Ink lines %', rim: 'Rim light %', samples: 'Samples', pace: 'World speed %', shutter: 'Motion blur°', letterbox: 'Letterbox', godrays: 'Light shafts', flare: 'Lens flare', star: 'Sunstar', streaks: 'Light streaks', rain: 'Rain', rainPools: 'Rain pools', wet: 'Wet ground' };
+    focus: 'Focus m', dof: 'Depth of field', exposure: 'Exposure', bloom: 'Bloom', grain: 'Grain', fringe: 'Fringe', ao: 'Contact shade', render: 'Render', style: 'Look', ink: 'Ink lines %', rim: 'Rim light %', samples: 'Samples', pace: 'World speed %', clock: 'Clock starts at s', boxed: 'In its box', shutter: 'Motion blur°', letterbox: 'Letterbox', godrays: 'Light shafts', flare: 'Lens flare', star: 'Sunstar', streaks: 'Light streaks', rain: 'Rain', rainPools: 'Rain pools', wet: 'Wet ground' };
   const COLORS = ['groundColor', 'water', 'plants', 'sleeve'];
-  const NUMBERS = FIELDS.filter(k => !['sky', 'ground', 'objects', 'shots', 'swayLoop', 'rainPools', 'hdri', 'floorFinish', 'render', 'style', 'letterbox', 'pov', 'hands', ...COLORS].includes(k));
+  const NUMBERS = FIELDS.filter(k => !['sky', 'ground', 'objects', 'shots', 'swayLoop', 'rainPools', 'hdri', 'floorFinish', 'render', 'style', 'letterbox', 'boxed', 'pov', 'hands', ...COLORS].includes(k));
   const GROUPS = [['World', ['hdri', 'hdriTurn', 'hdriPower', 'sky', 'sunEl', 'sunAz', 'sunPower', 'clouds', 'wind', 'gravity', 'fog', 'haze', 'hazeFall', 'hazeGlow', 'dust', 'rain', 'rainPools', 'wet']],
     ['Ground', ['ground', 'groundColor', 'floorFinish', 'water', 'waves', 'chop', 'swell', 'curl', 'waveDist', 'waveAngle', 'plants', 'grass', 'grassH', 'sway', 'swayLoop', 'peaks', 'snow', 'trees', 'road']],
-    ['Lens', ['render', 'style', 'ink', 'rim', 'samples', 'pace', 'shutter', 'letterbox', 'godrays', 'flare', 'star', 'streaks', 'eye', 'pov', 'hands', 'bob', 'sleeve', 'heading', 'pitch', 'travel', 'lens', 'focus', 'dof', 'exposure', 'bloom', 'grain', 'fringe', 'ao']]];
+    ['Lens', ['render', 'style', 'ink', 'rim', 'samples', 'pace', 'clock', 'shutter', 'letterbox', 'boxed', 'godrays', 'flare', 'star', 'streaks', 'eye', 'pov', 'hands', 'bob', 'sleeve', 'heading', 'pitch', 'travel', 'lens', 'focus', 'dof', 'exposure', 'bloom', 'grain', 'fringe', 'ao']]];
   const STEP = { gravity: .1, waves: .05, curl: .01, grassH: .05, eye: .05, exposure: .05 };
   const deg = v => (+v || 0) * Math.PI / 180;
   const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -810,13 +810,18 @@ const World = (() => {
   }
   // world time: the timeline's time, slowed or sped by the world's speed (%, keyed for ramps)
   const paceMemo = new Map();
+  // the world's own time at the film's T: the film's time, at the world's speed; or, with a clock, the time its clock
+  // started at when the layer came on, run on from there (as a clip plays on from its in point), so a world can be
+  // cut in anywhere and its action still starts where it should
   function worldTime(L, t) {
     if (!L) return t;
-    if (!L.keys?.pace?.length) { const p = L.p?.pace; return t * (p == null || p === '' || !isFinite(+p) ? 100 : Math.max(0, +p)) / 100; }
-    const key = JSON.stringify(L.keys.pace) + '|' + t, hit = paceMemo.get(L.id);
+    const c = L.p?.clock, from = c === '' || c == null || !isFinite(+c) ? null : Math.max(0, +c);
+    const base = from == null ? 0 : (+L.in || 0), u = Math.max(0, t - base);
+    if (!L.keys?.pace?.length) { const p = L.p?.pace; return (from ?? 0) + u * (p == null || p === '' || !isFinite(+p) ? 100 : Math.max(0, +p)) / 100; }
+    const key = JSON.stringify(L.keys.pace) + '|' + t + '|' + from + '|' + base, hit = paceMemo.get(L.id);
     if (hit?.key === key) return hit.v;
-    let v = 0; const dt = 1 / 120;
-    for (let x = 0; x < t; x += dt) v += Math.max(0, +val(L, 'pace', Math.min(t, x + dt / 2)) || 0) / 100 * Math.min(dt, t - x);
+    let v = from ?? 0; const dt = 1 / 120;
+    for (let x = 0; x < u; x += dt) v += Math.max(0, +val(L, 'pace', base + Math.min(u, x + dt / 2)) || 0) / 100 * Math.min(dt, u - x);
     paceMemo.set(L.id, { key, v }); return v;
   }
   function camera(t, o, L = null) {
@@ -1093,16 +1098,27 @@ const World = (() => {
   }
   function draw(c, L, o, t) {
     const Rr = gl(); if (!Rr) return false;
-    const k = c.getTransform().a || 1, W = Math.max(1, Math.min(8192, Math.round(S.w * k))), H = Math.max(1, Math.min(8192, Math.round(S.h * k)));
+    const bx = boxOf(o), k = c.getTransform().a || 1, W = Math.max(1, Math.min(8192, Math.round(bx.w * k))), H = Math.max(1, Math.min(8192, Math.round(bx.h * k)));
     if (Rr.domElement.width !== W || Rr.domElement.height !== H) Rr.setSize(W, H, false);
     const { B, cam } = stage(L, o, t, k);
+    fitLens(cam, bx);
     // a frame already finished another way (path traced, for an export)
     const done = finished.get(L.id);
-    if (done && done.key === frameKey(L, o, t)) { const q = c.imageSmoothingQuality; c.imageSmoothingEnabled = true; c.imageSmoothingQuality = 'high'; c.drawImage(done.canvas, 0, 0, S.w, S.h); c.imageSmoothingQuality = q; }
-    else { sharpShadow(built.get(L.id), 2048); shoot(B, cam, o, t, W, H); c.drawImage(Rr.domElement, 0, 0, S.w, S.h); }
-    bars(c, o);
+    if (done && done.key === frameKey(L, o, t)) { const q = c.imageSmoothingQuality; c.imageSmoothingEnabled = true; c.imageSmoothingQuality = 'high'; c.drawImage(done.canvas, bx.x, bx.y, bx.w, bx.h); c.imageSmoothingQuality = q; }
+    else { sharpShadow(built.get(L.id), 2048); shoot(B, cam, o, t, W, H); c.drawImage(Rr.domElement, bx.x, bx.y, bx.w, bx.h); }
+    if (!bx.fit) bars(c, o);
     return true;
   }
+  // where a world draws: the whole frame (cropped to its box by the canvas), or, fitted, its picture made for its own
+  // box, at that box's shape (a picture in the picture, a split screen, a grid of shots)
+  function boxOf(o) {
+    if (o.boxed === true || o.boxed === 'true') {
+      const sc = (+o.scale || 1), w = (o.w ?? S.w) * sc * (+o.sx || 1), h = (o.h ?? S.h) * sc * (+o.sy || 1);
+      if (w > 2 && h > 2) return { fit: true, x: (o.x ?? S.w / 2) - w / 2, y: (o.y ?? S.h / 2) - h / 2, w, h };
+    }
+    return { fit: false, x: 0, y: 0, w: S.w, h: S.h };
+  }
+  function fitLens(cam, bx) { if (bx.fit && cam) { cam.aspect = bx.w / bx.h; cam.updateProjectionMatrix(); } }
   // black bars top and bottom, for a wider picture than the canvas
   function bars(c, o) {
     const r = +o.letterbox; if (!(r > 0) || S.w / S.h >= r) return;
@@ -1132,13 +1148,13 @@ const World = (() => {
       const ss = path ? 1 : clamp(Math.round(+(World.supersample ?? 2)) || 1, 1, 3);
       if (!path && !shutter && ss < 2) { finished.delete(L.id); continue; }
       if (!gl()) return;
-      const W = Math.min(8192, S.w * ss), H = Math.min(8192, S.h * ss), n = shutter ? (path ? 4 : 10) : 1, fps = (typeof exportOpts !== 'undefined' && +exportOpts.fps) || 30;
-      grainK = W / S.w;
+      const bx = boxOf(o), W = Math.min(8192, Math.round(bx.w * ss)), H = Math.min(8192, Math.round(bx.h * ss)), n = shutter ? (path ? 4 : 10) : 1, fps = (typeof exportOpts !== 'undefined' && +exportOpts.fps) || 30;
+      grainK = W / bx.w;
       const cv = finished.get(L.id)?.canvas || document.createElement('canvas'); cv.width = W; cv.height = H; const g = cv.getContext('2d');
       for (let i = 0; i < n; i++) {
         const ts = n === 1 ? t : Math.max(0, t + ((i + .5) / n - .5) * (shutter / 360) / fps), os = n === 1 ? o : state(L, ts);
         if (renderer.domElement.width !== W || renderer.domElement.height !== H) renderer.setSize(W, H, false);
-        const st = stage(L, os, ts);
+        const st = stage(L, os, ts); fitLens(st.cam, bx);
         // the sun's shadow in a kept frame: twice as fine, so the edge of a shadow close to the lens is not stepped
         sharpShadow(built.get(L.id), ss > 1 ? 4096 : 2048);
         if (path) await World.traceFrame(L, os, ts, st.B, st.cam, W, H, Math.max(1, Math.round((+os.samples || 128) / n)));
@@ -1288,7 +1304,7 @@ const World = (() => {
   };
 
   const World = { LETTERBOXES, RENDERS, SKIES, GROUNDS, tex, stateKey,
-    CHOICES: { sky: SKIES, ground: GROUNDS, render: RENDERS, style: LOOKS, letterbox: LETTERBOXES, hands: HANDS, pov: [['false', 'Off'], ['true', 'On']] }, FIELDS, DEFAULTS, LABELS, COLORS, NUMBERS, GROUPS, STEP, PRESETS, PARTS, FINISHES: Object.keys(FINISHES), FINISH_LOOKS: FINISHES,
+    CHOICES: { sky: SKIES, ground: GROUNDS, render: RENDERS, style: LOOKS, letterbox: LETTERBOXES, hands: HANDS, pov: [['false', 'Off'], ['true', 'On']], boxed: [['false', 'Cropped to it'], ['true', 'Fitted in it']] }, FIELDS, DEFAULTS, LABELS, COLORS, NUMBERS, GROUPS, STEP, PRESETS, PARTS, FINISHES: Object.keys(FINISHES), FINISH_LOOKS: FINISHES,
     GLSL: { NOISE, SKY }, airFor, look, sunDir,
     shows, draw, stage, shoot, worldOf, camera, gl, ensureIds, findPart, finish, custom, M, lin, deg, partGeometry, keyed, heading, placeOf, rng, rebuild,
     get renderer() { return renderer; }, get available() { return !!T; }, prepareFrame, bars, worldTime, propCamera, shotAt, partMatrix,

@@ -59,6 +59,7 @@ Think of Riptide as one app: a free, open source replacement for Figma, Blender,
 - Captions: Captions from text (the palette) types what is said and pops it up from the playhead a word or a few at a time, about three words a second; Captions from what the characters say does the same for the characters in a 3D world, each word landing as their mouth says it. Three styles (Pop: a word at a time in white with a thick black outline; Punch: a few words; Clean: a short line with a soft shadow), a word in *stars* in the accent colour, and every caption its own text layer in one Captions group, to retime, reword or move.
 - Shorts: Make a short (the palette) writes a tall 9:16 video of half a minute or so from a script of narrated beats. Each beat is a line said over the picture, what someone in the cast does while it is said (walk or run somewhere, a gesture, fall over, a car driving or braking) and how it is filmed (wide, medium, close, face, low, high, top, side, back, feet or a security camera). The rest is worked out: how long each line takes (said in a downloaded voice, or captions timed at a speaking rate), the cuts (a long line is cut in two, the second shot tighter), cameras that follow their subject and push in, slow motion where a beat asks for it, captions, big words on screen, a punch in and a flash on a hit, a sound on every cut and a music bed made to the length. Two looks: **3D explainer**, a fast narrated story in the animated feature look with a tense bed, made to loop back into its first line; and **Robot breakdown**, a robot's failure taken apart like an incident report, with a recording overlay (corner marks, a blinking dot, the camera and a timecode), the robot's logs typing in, a sensor graph that dips, a red alert, the fall in slow motion and the fix in green. Sets to put them in: a street, a living room, a park, a robot lab and a warehouse aisle. Each look has an example script to start from, and everything it makes is ordinary layers, cameras, captions and clips to change afterwards. Agents use `make_short` and `short_options`.
 - Launch films: Make a launch film (the palette) writes a wide 16:9 film that launches a product, the kind that opens a launch page or a crowdfunding campaign, from a script of beats: an opening with the name typed in a corner-bracket frame over a scrolling log while the product boots, hero shots with the camera moving round it, close-ups of its parts with spec callouts (the title's first word in the accent colour, rows of names and values, and a line from the callout to the part that follows it as the camera moves), an x-ray of its insides with one part lit, its screen up close, someone using it in a room, a park, a street, a lab or a warehouse, a floating panel of typed lines, a big number counting up, credits typed like a script and an end card with a call to act. The cuts, captions, key clicks, blips, booms and a music bed made to the length come with it. Two looks: **Terminal**, black with one bright colour, monospace type and cuts through static; and **Clean**, a bright white studio with soft cuts. Each has an example script for a made-up device, and everything it makes is ordinary layers, 3D worlds, cameras, captions and clips to change afterwards. Agents use `make_launch` and `launch_options`.
+- Showcase reels: Make a showcase reel (the palette) cuts a reel of your work to the beat of music played on real instruments: short shots of 3D scenes (a camera move of their own, or a slow push, pull or drift), your clips and your pictures, each with its name low on the left in bold white over a grey line, then an end of four shots still moving in a grid, each with its own caption, and a title over it if you like. Two looks: **Reel**, full frame with hard cuts every four beats, a light grade and an epic bed; and **Cinema**, black bars to 2.39:1, longer shots that dissolve, a deeper grade and a calm bed. Each has an example script, and everything it makes is ordinary layers, 3D worlds, captions and a music track to change afterwards. Agents use `make_showcase` and `showcase_options`.
 - Night, weather and effects: Rain falls round the camera, Wet ground mirrors every light in its puddles and sheen, Light shafts stream from the sun past what stands in front of it, Lens flare and Light streaks (anamorphic) catch bright lights, and a spot light's Beam shows its light in the air. + Add, Effect places smoke, fire, steam, sparks, dust thrown up from the ground, or an explosion that goes off at a moment you choose (with its flash); + Add, Neon sign glows with your words, steady or flickering, lighting what is near it; + Add, Building stands with storeys of windows, some lit. Start from Neon night: a wet city street in the rain, with traffic, people, neon and street lights, letterboxed and filmed low
 - Beats: Find the beats (the bars button in the timeline) listens to the music for its kicks and puts a beat marker on each, with the tempo; then put a hit on every beat at once: Zoom punch, Shake, Glitch, Blur hit, Strobe, Slam, Spin hit, or a white Flash over the whole frame. RGB split is an effect of its own under Effects, and Hard B&W and Night drive are looks under Adjust
 - Physics: set any flat layer to Falls and it drops, bounces, tumbles and slides off everything Fixed (a floor, a ramp, a platform you keyframe to push things), with bounce, friction, weight, a push and spin, and the scene's gravity, walls and air drag. Animate a layer, then let it fall at a moment of your choosing and it carries on at the speed it had: throw it. The scene is simulated the same way every time, so scrubbing and exports are exact. Presets: Let it fall, Throw it, Bouncy ball and Heavy and dead run the physics once and write the fall as keyframes, until the layer comes to rest, so it shows on the timeline like any animation; Make it solid sets a layer Fixed. Right-click a falling layer to bake its physics to keyframes too
@@ -102,17 +103,27 @@ its licence and the credit to show. Agents use `find_footage` and `add_footage`;
 
 ## Music on real instruments
 
-`tools/sampler.py` plays a score written as notes on recordings of real instruments: an upright piano, string
-sections (violins, violas, cellos, basses), solo violin, pizzicato and tremolo, horn, flute, clarinet, oboe,
-organ and timpani, from the public domain [VSCO 2 Community Edition](https://github.com/sgossner/VSCO-2-CE).
-Only the instruments a score uses are downloaded, once, into `~/.riptide/samples` (needs git).
+Riptide plays music from a score written as notes on recordings of real instruments, taken note by note: an upright
+piano, organ, string sections (violins, violas, cellos, basses), solo violin, pizzicato, tremolo and short spiccato
+strokes, horn, trumpet, trombone, tuba, flute, clarinet, oboe, bassoon, harp, glockenspiel and timpani (rolls and
+hits), from the public domain [VSCO 2 Community Edition](https://github.com/sgossner/VSCO-2-CE). Each player is
+placed where it sits on a stage and played in a hall. Only the instruments a score uses are downloaded, once, into `~/.riptide/samples` (needs git).
+
+- **In the app:** Add music played on real instruments (the palette) puts a bed fitted to the project on a new track:
+  **Epic** (strings, brass and timpani building to a hit), **Wonder** (piano, harp and glockenspiel over strings) or
+  **Calm** (piano and strings), its notes landing a touch off the grid and a touch uneven, the way people play.
+  Showcase reels and agents use the same beds, or a score of their own. Agents use
+  `play_music` and `music_options`.
+- **On its own:**
 
 ```
 python tools/sampler.py score.json score.wav
 ```
 
 A score is a list of notes (`{"i": "strings", "t": 0, "n": ["D2", "A2", "F3"], "d": 8, "v": 0.4}`), timed in
-beats with `bpm`; see the top of the file. Put the WAV on the timeline as an audio layer.
+beats with `bpm`, with `room` for how much hall and `squeeze` to bring quiet and loud passages closer under a film;
+see the top of the file. Most of the library names its notes an octave below how they sound; Riptide measured each
+instrument's pitch against its names and plays every one at the pitch written.
 
 ## Image mode
 Switch with Video / Image in the header. The timeline is hidden; importing an image into an empty canvas opens it at full resolution.
@@ -354,6 +365,8 @@ Design tools: `group_layers` (group, or make a frame with auto layout, padding, 
 `make_component`, `add_instance` (with its own text or colours), `list_components`, `reset_instance`, `detach_instance`,
 `make_captions` (from text, timed lines or what the characters say) and `remove_captions`,
 `make_short` (a tall narrated short from a script of beats, in the 3D explainer or robot breakdown look) and `short_options`, `make_launch` (a wide product launch film from a script of beats, in the terminal or clean look) and `launch_options`,
+`make_showcase` (a reel of 3D scenes, clips and pictures cut to music, ending on a grid of four) and `showcase_options`,
+`play_music` (a bed or a score of notes played on real instruments, onto a track) and `music_options`,
 `product_studio` (a lit set round one product, its label printed on, with a camera move) and `studio_lights` (relight a world for a look),
 `develop` (auto tone, light, colour and the colour mixer on a picture), `crop_image` (aspect, straighten, zoom, a quarter turn),
 `heal_spots` (heal or clone spots, list or clear them) and `local_adjust` (brush, radial and linear adjustments),

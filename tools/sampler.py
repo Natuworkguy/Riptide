@@ -1,4 +1,4 @@
-"""Scores played on real instruments: a piano, string sections, horn, woodwinds, recorded note by note.
+"""Scores played on real instruments: a piano, strings, brass, woodwinds, harp and timpani, recorded note by note.
 
 Music written as a list of notes (a score) is played here on recordings of real instruments, not synthesized:
 the Versilian Community Sample Library (VSCO 2 CE), released into the public domain (CC0), with its upright
@@ -17,7 +17,8 @@ A score is JSON:
 t (start) and d (length) are in beats when bpm is given, else seconds. n is a note name ("F#3", "Bb2") or a
 MIDI number, or a list of them (a chord). v is how hard, 0 to 1 (it picks the softer or louder recording, and
 the level). Optional per note: "a" attack seconds (a slow swell for strings), "r" release seconds, "pan" -1..1.
-"room" (0..1) is how much of a hall it is played in; "gain" in dB for the whole mix.
+"room" (0..1) is how much of a hall it is played in; "squeeze" (0..1) brings its quiet and loud passages
+closer, to sit under a film; "gain" in dB for the whole mix.
 """
 
 from __future__ import annotations
@@ -37,24 +38,38 @@ HOME = Path.home() / ".riptide" / "samples" / "vsco2"
 
 # Each instrument: the folders it is recorded in, how its file names say the note, and how it sounds when let go.
 # A section ("strings") is several, each playing the notes in its own range.
+# "octave": 1 where a library names its notes an octave below how they sound (middle C called C3), as most of
+# this one does: measured, each recording's pitch against its name.
 INSTRUMENTS = {
     "piano": {"dirs": ["Keys/Upright Piano"], "style": "piano", "release": 0.8},
-    "violins": {"dirs": ["Strings/Violin Section/susVib"], "release": 0.6, "range": (55, 103)},
-    "violas": {"dirs": ["Strings/Viola Section/susvib"], "release": 0.6, "range": (48, 88)},
-    "cellos": {"dirs": ["Strings/Cello Section/susvib"], "release": 0.7, "range": (36, 76)},
-    "basses": {"dirs": ["Strings/Solo Contrabass/SusVib"], "release": 0.7, "range": (28, 60)},
+    "violins": {"dirs": ["Strings/Violin Section/susVib"], "octave": 1, "release": 0.6, "range": (55, 103)},
+    "violas": {"dirs": ["Strings/Viola Section/susvib"], "octave": 1, "release": 0.6, "range": (48, 88)},
+    "cellos": {"dirs": ["Strings/Cello Section/susvib"], "octave": 1, "release": 0.7, "range": (36, 76)},
+    "basses": {"dirs": ["Strings/Solo Contrabass/SusVib"], "octave": 1, "release": 0.7, "range": (28, 60)},
     "violin": {"dirs": ["Strings/Solo Violin/Arco Vib"], "release": 0.5, "range": (55, 103)},
-    "pizzicato": {"dirs": ["Strings/Violin Section/Pizz", "Strings/Cello Section/pizzT"], "release": 0.3, "short": True},
-    "tremolo": {"dirs": ["Strings/Violin Section/Trem", "Strings/Cello Section/trem"], "release": 0.6},
-    "horn": {"dirs": ["Brass/F Horn/sus"], "release": 0.6},
-    "flute": {"dirs": ["Woodwinds/Flute/susvib"], "release": 0.5},
-    "clarinet": {"dirs": ["Woodwinds/Clarinet/susLong"], "release": 0.5},
-    "oboe": {"dirs": ["Woodwinds/Oboe/Vib"], "release": 0.5},
-    "organ": {"dirs": ["Keys/Organ/Quiet"], "release": 0.4},
-    "timpani": {"dirs": ["Percussion/Timpani/Rolls"], "release": 1.5},
+    "pizzicato": {"dirs": ["Strings/Violin Section/Pizz", "Strings/Cello Section/pizzT"], "octave": 1, "release": 0.3, "short": True},
+    "tremolo": {"dirs": ["Strings/Violin Section/Trem", "Strings/Cello Section/trem"], "octave": 1, "release": 0.6},
+    "horn": {"dirs": ["Brass/F Horn/sus"], "octave": 1, "release": 0.6},
+    "flute": {"dirs": ["Woodwinds/Flute/susvib"], "octave": 1, "release": 0.5},
+    "clarinet": {"dirs": ["Woodwinds/Clarinet/susLong"], "octave": 1, "release": 0.5},
+    "oboe": {"dirs": ["Woodwinds/Oboe/Vib"], "octave": 1, "release": 0.5},
+    "organ": {"dirs": ["Keys/Organ/Quiet"], "style": "organ", "release": 0.4},
+    "timpani": {"dirs": ["Percussion/Timpani/Rolls"], "release": 1.5, "listen": (50, 260)},
+    # the drums struck once (the files at the top of the folder; the rolls are in their own)
+    "timpani hit": {"dirs": ["Percussion/Timpani"], "release": 2.0, "short": True, "listen": (50, 260)},
+    # short bowed notes, for a driving figure under a cue
+    "spiccato violins": {"dirs": ["Strings/Violin Section/Spic"], "octave": 1, "release": 0.25, "short": True, "range": (55, 103)},
+    "spiccato cellos": {"dirs": ["Strings/Cello Section/spic"], "octave": 1, "release": 0.25, "short": True, "range": (36, 76)},
+    "trumpet": {"dirs": ["Brass/Trumpet/sus"], "octave": 1, "release": 0.5},
+    "trombone": {"dirs": ["Brass/Tenor Trombone/sus"], "octave": 1, "release": 0.6},
+    "tuba": {"dirs": ["Brass/Tuba/sus"], "octave": 1, "release": 0.6},
+    "bassoon": {"dirs": ["Woodwinds/Bassoon/sus"], "octave": 1, "release": 0.5},
+    "harp": {"dirs": ["Strings/Harp"], "release": 1.5, "short": True},
+    "glockenspiel": {"dirs": ["Percussion/Glock"], "octave": 1, "release": 1.5, "short": True},
 }
 SECTIONS = {"strings": ["violins", "violas", "cellos", "basses"], "low strings": ["cellos", "basses"],
-            "high strings": ["violins", "violas"]}
+            "high strings": ["violins", "violas"], "spiccato": ["spiccato violins", "spiccato cellos"],
+            "low brass": ["trombone", "tuba"]}
 NOTES = {"C": 0, "D": 2, "E": 4, "F": 5, "G": 7, "A": 9, "B": 11}
 
 
@@ -119,6 +134,25 @@ def resample(x: np.ndarray, factor: float) -> np.ndarray:
     return np.stack([np.interp(at, np.arange(len(x)), x[:, c]) for c in range(x.shape[1])], axis=1).astype(np.float32)
 
 
+def heard(path: Path, lo: float, hi: float) -> int | None:
+    """The note a recording sounds, from the strongest frequency between LO and HI Hz once the strike has passed."""
+
+    x = read_wav(path).mean(axis=1)
+    seg = x[int(0.08 * RATE): int(1.1 * RATE)]
+    if len(seg) < RATE // 4:
+        return None
+    spec = np.abs(np.fft.rfft(seg * np.hanning(len(seg))))
+    f = np.fft.rfftfreq(len(seg), 1 / RATE)
+    band = (f >= lo) & (f <= hi)
+    if not band.any():
+        return None
+    # the lowest strong partial: a struck drum's higher modes can be louder than the note it is tuned to
+    sb, fb = spec[band], f[band]
+    strong = [i for i in range(1, len(sb) - 1) if sb[i] >= sb[i - 1] and sb[i] >= sb[i + 1] and sb[i] > 0.4 * sb.max()]
+    peak = fb[strong[0]] if strong else fb[int(np.argmax(sb))]
+    return int(round(69 + 12 * np.log2(peak / 440)))
+
+
 def samples(name: str, home: Path = HOME) -> list[dict]:
     """Each recording of instrument NAME: its note, its loudness layer (1 softest), its file."""
 
@@ -133,11 +167,24 @@ def samples(name: str, home: Path = HOME) -> list[dict]:
                 if m:
                     found.append({"midi": 21 + 2 * int(m.group(2)), "layer": int(m.group(1)), "file": f})
                 continue
-            m = re.search(r"(?:^|[_ ])([A-Ga-g][#b]?-?\d)(?:[_ .]|$)", f.stem)
-            if not m:
+            if spec.get("style") == "organ":
+                # NT5_Man3Quiet_134_rr1.wav: the manual's numbers run 86 above the key, the pedals' 16 (heard)
+                m = re.search(r"_(Man\d|Pedal)\w*?_(\d+)_rr", f.name)
+                if m:
+                    found.append({"midi": int(m.group(2)) - (16 if m.group(1) == "Pedal" else 86), "layer": 1, "file": f})
                 continue
+            m = re.search(r"(?:^|[_ ])([A-Ga-g][#b]?-?\d)(?:[_ .]|$)", f.stem)
             layer = re.search(r"_v(\d)", f.stem)
-            found.append({"midi": midi(m.group(1)), "layer": int(layer.group(1)) if layer else 1, "file": f})
+            # a drum's files say which drum, not which note: its note is heard instead
+            key = midi(m.group(1)) + 12 * spec.get("octave", 0) if m else heard(f, *spec["listen"]) if spec.get("listen") else None
+            if key is None:
+                continue
+            found.append({"midi": key, "layer": int(layer.group(1)) if layer else 1, "file": f})
+    if spec.get("listen"):
+        # one drum, recorded louder and softer and more than once, is one note: the one most of its takes sound
+        drum = lambda f: re.sub(r"_v\d|_rr\d|_Sum", "", f.stem)  # noqa: E731
+        for s in found:
+            s["midi"] = int(np.median([o["midi"] for o in found if drum(o["file"]) == drum(s["file"])]))
     if not found:
         raise RuntimeError(f"no recordings of {name} in {root}")
     return found
@@ -227,7 +274,7 @@ def render(score: dict, home: Path = HOME) -> np.ndarray:
                 y = player.note(name, key, d, vel, float(item.get("a", 0.25 if name in SECTIONS["strings"] else 0)),
                                 item.get("r")) / np.sqrt(len(playing))
                 # a section sits across the stage as an orchestra does: violins left, basses right
-                p = pan + {"violins": -0.35, "violas": -0.1, "cellos": 0.2, "basses": 0.35}.get(name, 0)
+                p = pan + {"violins": -0.35, "violas": -0.1, "cellos": 0.2, "basses": 0.35}.get(name.split()[-1], 0)
                 y = y * np.array([min(1, 1 - p), min(1, 1 + p)], np.float32)
                 parts.append((int(t * RATE), y))
     if not parts:
@@ -237,6 +284,7 @@ def render(score: dict, home: Path = HOME) -> np.ndarray:
     for s, y in parts:
         mix[s : s + len(y)] += y
     mix = room(mix, float(score.get("room", 0.3)))
+    mix = squeeze(mix, float(score.get("squeeze", 0)))
     # level: about -16 dB average, peaks kept under -1 dB
     rms = np.sqrt(np.mean(mix ** 2)) + 1e-9
     mix *= 10 ** ((-16 + float(score.get("gain", 0))) / 20) / rms
@@ -244,6 +292,23 @@ def render(score: dict, home: Path = HOME) -> np.ndarray:
     if peak > 0.89:
         mix *= 0.89 / peak
     return mix
+
+
+def squeeze(x: np.ndarray, amount: float) -> np.ndarray:
+    """X with its quiet and loud passages brought closer, as a film's music is mixed to sit under the picture:
+    AMOUNT 0 leaves it, 1 halves the distance (in dB) of each passage from the whole's level. Silence stays quiet."""
+
+    amount = max(0.0, min(1.0, amount))
+    k = int(0.4 * RATE)
+    if amount <= 0 or len(x) <= k:
+        return x
+    sq = np.mean(x ** 2, axis=1)
+    c = np.concatenate([[0.0], np.cumsum(sq, dtype=np.float64)])
+    env = np.sqrt(np.maximum(0, (c[k:] - c[:-k]) / k))
+    env = np.concatenate([np.full(k // 2, env[0]), env, np.full(len(x) - len(env) - k // 2, env[-1])])
+    ref = float(np.sqrt(np.mean(sq))) + 1e-9
+    gain = (np.maximum(env, ref * 0.1) / ref) ** (-0.5 * amount)
+    return (x * gain[:, None]).astype(np.float32)
 
 
 def write_wav(path: str, x: np.ndarray) -> None:

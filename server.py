@@ -39,6 +39,7 @@ from flask import Flask, Response, abort, jsonify, request, send_file, send_from
 import calls
 import cutout
 import footage
+import music
 import ruffle
 import native
 import updater
@@ -654,6 +655,21 @@ def voices_say():
     try:
         return Response(voices.say(a.get("text", ""), a.get("voice", "")), mimetype="audio/wav")
     except voices.VoiceError as exc:
+        return jsonify({"error": str(exc)}), 400
+
+
+@app.get("/api/music/status")
+def music_status():
+    # music played on recordings of real instruments (music.py): which instruments are here already
+    return jsonify(music.status())
+
+
+@app.post("/api/music/play")
+def music_play():
+    # a score played on real instruments, as a WAV; the first time an instrument is used it is fetched, which takes a while
+    try:
+        return Response(music.play(request.get_json(silent=True) or {}), mimetype="audio/wav")
+    except music.MusicError as exc:
         return jsonify({"error": str(exc)}), 400
 
 

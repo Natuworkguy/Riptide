@@ -697,10 +697,13 @@ material.sheenRoughness = mix( .75, .35, hairAmt );`)
     lookaround: { label: 'Look around', len: 4, head: (u, s, dur) => { const k = clamp(u / dur, 0, 1); return [-3, 55 * Math.sin(k * TAU) * env(u, dur, .5, .5), 0]; }, look: true, arms: false },
     think: { label: 'Think (hand to chin)', len: 3, R: () => ({ at: [.01, .17, .15], pole: [.2, -1, .2], curl: .6, index: .2, thumb: .4, twist: 20, wrist: [10, 0, 0] }),
       L: () => ({ at: [-.1, -.17, .17], pole: [1, -1, -.2], curl: .5, twist: 0 }), head: u => [5, -5, -6] },
-    phone: { label: 'Look at a phone', len: 4, prop: 'phone', R: () => ({ at: [.05, -.13, .29], pole: [.7, -1, -.4], curl: .55, thumb: .35, twist: 70, wrist: [-35, 0, 0] }), head: () => [24, 0, 0], neck: () => [8, 0, 0] },
-    call: { label: 'On a phone call', len: 4, prop: 'phone', R: () => ({ at: [.08, .2, .03], pole: [.8, -1, .3], curl: .55, thumb: .35, twist: 10, wrist: [0, 0, 0] }), head: () => [3, 0, -7] },
-    photo: { label: 'Take a photo', len: 3, prop: 'phone', R: () => ({ at: [.03, .13, .33], pole: [.8, -1, -.3], curl: .3, thumb: .2, twist: 60, wrist: [-60, 0, 0] }),
-      L: () => ({ at: [.03, .13, .33], pole: [.8, -1, -.3], curl: .3, thumb: .2, twist: 60, wrist: [-60, 0, 0] }), head: () => [-4, 0, 0] },
+    // the phone in the palm, tipped up toward the eyes
+    phone: { label: 'Look at a phone', len: 4, prop: 'phone', R: () => ({ at: [.05, -.1, .3], pole: [.7, -1, -.4], curl: .55, thumb: .35, aim: { fingers: [-.75, .3, .55], palm: [.1, .8, -.6] } }), head: () => [24, 0, 0], neck: () => [8, 0, 0] },
+    // the phone along the cheek, its top at the ear, the fingers round its back
+    call: { label: 'On a phone call', len: 4, prop: 'phone', R: () => ({ at: [.075, .24, .11], pole: [.8, -1, .3], curl: .55, thumb: .35, aim: { fingers: [.1, .45, -1], palm: [-1, .05, .1] } }), head: () => [3, 0, -7] },
+    // the phone held up in front of the face, its screen to the eyes (one hand: two on the same spot went through each other)
+    photo: { label: 'Take a photo', len: 3, prop: 'phone', R: () => ({ at: [.12, .12, .38], pole: [.8, -1, -.3], curl: .3, thumb: .2, aim: { fingers: [-.95, .25, .1], palm: [.05, .08, -1] } }),
+      head: () => [5, 0, 0] },
     hips: { label: 'Hands on hips', len: 3, both: () => ({ at: [.2, -.35, -.02], pole: [1, .1, -.5], curl: .65, thumb: .1, twist: -40, wrist: [0, 0, -35] }) },
     crossarms: { label: 'Cross the arms', len: 3, L: () => ({ at: [-.12, -.15, .15], pole: [1, -1, .05], curl: .7, twist: 0 }), R: () => ({ at: [-.11, -.11, .19], pole: [1, -1, .05], curl: .7, twist: 0 }) },
     cheer: { label: 'Cheer', len: 2.2, both: u => ({ at: [.22, .6 + .05 * Math.max(0, sn(u, 2.2)), .05], pole: [1, -.2, -.6], curl: 1, thumb: .9, twist: 0 }), head: () => [-12, 0, 0] },
@@ -798,31 +801,219 @@ material.sheenRoughness = mix( .75, .35, hairAmt );`)
     const roll = new T.Quaternion(p.x, p.y, p.z, rel.w); if (roll.lengthSq() < 1e-12) roll.identity(); else roll.normalize();
     return [fore.clone().multiply(roll), roll.clone().invert().multiply(rel).multiply(hf.rest)];
   }
-  // a phone in the right hand, screen to the palm's side
-  const phoneGeo = once('phone', () => new T.BoxGeometry(.072, .148, .009)), phoneMat = new T.MeshPhysicalMaterial({ color: 0x0c0d10, roughness: .25, metalness: .3, clearcoat: 1 });
+  // ----- holding things for real -----
+  // What a hand holds lies on its palm, and the fingers and thumb close round it as a real hand closes: all of a
+  // finger's joints bend together, and when a part of it meets the thing, the joints behind that part stop while the
+  // ones past it go on, until every part rests on the surface or the finger is curled right in. Meeting is measured
+  // on the hand's own skin, its points where the body bends them, against the thing's shape, so nothing passes through.
+  const GAP = .0008;   // how far skin stays off a surface it rests on, in metres
+  // the hand's skin: for each part of it (the palm, each bone of each finger and the thumb) a point every 3.5 mm,
+  // each as the bones that bend it, by weight, and where it sits in each of their frames
+  const skins = new WeakMap();
+  function handSkin(c, n) {
+    let m = skins.get(c); if (!m) skins.set(c, m = {});
+    if (m[n]) return m[n];
+    const pre = 'mixamorig' + n + 'Hand', parts = {}, seen = new Set(), v = new T.Vector3(), rest = new T.Vector3();
+    c.group.updateMatrixWorld(true);
+    c.group.traverse(mesh => {
+      if (!mesh.isSkinnedMesh) return;
+      const sk = mesh.skeleton, g = mesh.geometry.attributes, pos = g.position, si = g.skinIndex, sw = g.skinWeight;
+      if (!si || !sw) return;
+      const own = sk.bones.map(b => b.name.startsWith(pre));
+      for (let i = 0; i < pos.count; i++) {
+        let wh = 0, best = -1, bw = 0;
+        for (let k = 0; k < 4; k++) { const b = si.getComponent(i, k), w = sw.getComponent(i, k); if (own[b]) { wh += w; if (w > bw) { bw = w; best = b; } } }
+        if (wh < .5) continue;
+        v.fromBufferAttribute(pos, i).applyMatrix4(mesh.bindMatrix); rest.set(0, 0, 0);
+        const by = [];
+        for (let k = 0; k < 4; k++) {
+          const b = si.getComponent(i, k), w = sw.getComponent(i, k); if (w < 1e-3 || !sk.bones[b]) continue;
+          const L = v.clone().applyMatrix4(sk.boneInverses[b]); by.push([sk.bones[b].name, w, L]); rest.addScaledVector(L.clone().applyMatrix4(sk.bones[b].matrixWorld), w);
+        }
+        const part = sk.bones[best].name.slice(pre.length) || 'Palm', key = part + [rest.x, rest.y, rest.z].map(x => Math.floor(x / .0035)).join();
+        if (seen.has(key)) continue;
+        seen.add(key); (parts[part] ||= []).push(by);
+      }
+    });
+    return m[n] = parts;
+  }
+  // a thing's shape in its own frame, as a signed distance (inside below 0): a rounded box {at, half, r}, a round
+  // body about its height {at, round: true, r0 at the bottom, r1 at the top, h half its height}, or several {parts}
+  function shapeGap(s, p) {
+    if (s.parts) { let d = Infinity; for (const q of s.parts) d = Math.min(d, shapeGap(q, p)); return d; }
+    const x = p.x - s.at[0], y = p.y - s.at[1], z = p.z - s.at[2];
+    if (s.round) {
+      const k = clamp((y + s.h) / (2 * s.h), 0, 1), dr = Math.hypot(x, z) - (s.r0 + (s.r1 - s.r0) * k), dy = Math.abs(y) - s.h;
+      return Math.hypot(Math.max(dr, 0), Math.max(dy, 0)) + Math.min(Math.max(dr, dy), 0);
+    }
+    const r = s.r || 0, qx = Math.abs(x) - s.half[0] + r, qy = Math.abs(y) - s.half[1] + r, qz = Math.abs(z) - s.half[2] + r;
+    return Math.hypot(Math.max(qx, 0), Math.max(qy, 0), Math.max(qz, 0)) + Math.min(Math.max(qx, qy, qz), 0) - r;
+  }
+  // where a hand grips, in the hand's own frame: across the knuckles from the little finger to the index (A), along
+  // the fingers (F), out of the palm (N), and the middle of the four knuckles
+  const gripFrames = new WeakMap();
+  function gripFrame(c, n, side) {
+    let m = gripFrames.get(c); if (!m) gripFrames.set(c, m = {});
+    if (n in m) return m[n];
+    const at = x => c.group.getObjectByName('mixamorig' + n + 'Hand' + x)?.position;
+    const i1 = at('Index1'), p1 = at('Pinky1'), m1 = at('Middle1'), r1 = at('Ring1') || m1;
+    if (!i1 || !p1 || !m1) return m[n] = null;
+    const F = m1.clone().normalize(), A = i1.clone().sub(p1); A.addScaledVector(F, -A.dot(F)).normalize();
+    return m[n] = { A, F, N: F.clone().cross(A).multiplyScalar(side).normalize(), mid: i1.clone().add(p1).add(m1).add(r1).multiplyScalar(.25) };
+  }
+  // a finger's joint J (0 to 2) at a curl S (0 straight, 1 a fist), as the gestures bend it; the thumb's likewise
+  const fingerQ = (i, j, s, side) => {
+    const k = (8 + 78 * s + i * 3 * clamp(1 + 10 * s, 0, 1)) * [.75, 1, .8][j], q = q4(0, 0, -side * k);
+    return j ? q : q.multiply(q4((i - 1.5) * (4 - 3 * clamp(s, 0, 1)), 0, 0));
+  };
+  const thumbQ = (j, s, side) => j === 0 ? q4(0, side * (10 + 20 * s), -side * (6 + 22 * s)) : q4(0, 0, -side * (j === 1 ? 10 + 35 * s : 12 + 40 * s));
+  const CHAINS = [['Index', 0], ['Middle', 1], ['Ring', 2], ['Pinky', 3]];
+  // Lay THING (a group whose frame is its grip: Y up its length, Z out of its face, its shape in userData.shape) in
+  // hand N of G: its length across the knuckles, tilted TILT degrees, the point GRIP of the way up it level with the
+  // knuckles' middle, reaching OVER metres past them toward the finger tips, and down until it rests on the palm. Then
+  // close the fingers and thumb on it. Worked out once for a body, a hand and a way of holding, then kept.
+  const gripped = new WeakMap();
+  function grip(g, c, n, side, thing, how = {}) {
+    const fr = gripFrame(c, n, side), hand = g.getObjectByName('mixamorig' + n + 'Hand'), shape = thing.userData.shape;
+    if (!fr || !hand || !shape) return;
+    hand.add(thing);
+    let memo = gripped.get(c); if (!memo) gripped.set(c, memo = new Map());
+    // (the skin of the palm's heel goes with the wrist, so a wrist bent another way is worked out again)
+    const wq = hand.quaternion, key = n + JSON.stringify(shape) + JSON.stringify(how) + [wq.x, wq.y, wq.z, wq.w].map(v => Math.round(v * 20)).join();
+    const bone = x => g.getObjectByName('mixamorig' + n + 'Hand' + x);
+    const kept = memo.get(key);
+    if (kept) {
+      thing.position.copy(kept.at); thing.quaternion.copy(kept.turn);
+      for (const [x, q] of kept.joints) bone(x)?.quaternion.copy(q);
+      return;
+    }
+    // its frame in the hand: Y across the knuckles turned by the tilt about N, Z out of the palm
+    const Y = fr.A.clone().applyAxisAngle(fr.N, deg(+how.tilt || 0)), Z = fr.N, X = Y.clone().cross(Z);
+    thing.quaternion.setFromRotationMatrix(new T.Matrix4().makeBasis(X, Y, Z));
+    const len = +how.len || .1, base = fr.mid.clone().addScaledVector(Y, len * (.5 - (how.grip ?? .4))).addScaledVector(fr.F, +how.over || 0);
+    g.updateMatrixWorld(true);
+    const P = new T.Vector3(), q = new T.Vector3(), inv = new T.Matrix4(), cache = {};
+    const pts = part => cache[part] ||= (handSkin(c, n)[part] || []).map(by => by.map(([nm, w, L]) => [g.getObjectByName(nm), w, L]).filter(x => x[0]));
+    let scale = 1;
+    const place = d => { thing.position.copy(base).addScaledVector(Z, d); thing.updateMatrixWorld(true); inv.copy(thing.matrixWorld).invert(); scale = thing.matrixWorld.getMaxScaleOnAxis(); };
+    // how far the skin of a part is from the thing at its nearest (below 0 inside it)
+    const gapOf = part => {
+      let d = Infinity;
+      for (const by of pts(part)) {
+        P.set(0, 0, 0); for (const [b, w, L] of by) P.addScaledVector(q.copy(L).applyMatrix4(b.matrixWorld), w);
+        d = Math.min(d, shapeGap(shape, q.copy(P).applyMatrix4(inv)) * scale);
+      }
+      return d;
+    };
+    // down onto the palm from above it, until the palm's skin would go in (a thing that never meets the palm, held
+    // off to the side of it, stays a little above it)
+    // The palm here takes in the ball of the thumb, the thumb opened out of the way first.
+    const thumb0 = bone('Thumb1');
+    if (thumb0) { [1, 2, 3].forEach(j => bone('Thumb' + j)?.quaternion.copy(thumbQ(j - 1, -.3, side))); thumb0.updateMatrixWorld(true); }
+    const palm = () => Math.min(gapOf('Palm'), thumb0 ? gapOf('Thumb1') : Infinity);
+    let hi = .08, lo = null;
+    for (let d = hi - .005; d >= -.025; d -= .005) { place(d); if (palm() < GAP) { lo = d; break; } hi = d; }
+    if (lo == null) place(.015);
+    else { for (let k = 0; k < 10; k++) { const m = (lo + hi) / 2; place(m); if (palm() < GAP) lo = m; else hi = m; } place(hi); }
+    const joints = [];
+    // the thumb first: of the ways it can lie (lifted out of the palm's plane, swung across it, bent at its root, its
+    // tip curled), the most natural one whose pad rests on the thing, with no part of it, or of the palm it pulls
+    // along, inside
+    const tj = [1, 2, 3].map(j => bone('Thumb' + j));
+    if (tj.every(Boolean)) {
+      const before = tj.map(b => b.quaternion.clone());
+      const tip = tj[2].getWorldPosition(new T.Vector3()), root = tj[0].getWorldPosition(new T.Vector3()), hq = hand.getWorldQuaternion(new T.Quaternion()).invert();
+      const lift = tip.sub(root).applyQuaternion(hq).cross(fr.N).normalize(), qa = new T.Quaternion();
+      const pose = ([a, b, s1, s2]) => {
+        tj[0].quaternion.setFromAxisAngle(fr.N, deg(b)).multiply(qa.setFromAxisAngle(lift, deg(a))).multiply(thumbQ(0, s1, side));
+        tj[1].quaternion.copy(thumbQ(1, s2, side)); tj[2].quaternion.copy(thumbQ(2, s2, side)); tj[0].updateMatrixWorld(true);
+      };
+      const cost = x => {
+        pose(x);
+        if (gapOf('Thumb2') < GAP || gapOf('Thumb1') < GAP || gapOf('Palm') < 0) return Infinity;
+        const pad = gapOf('Thumb3'); if (pad < GAP) return Infinity;
+        return 1000 * (pad - GAP) + .02 * Math.abs(x[0]) + .02 * Math.abs(x[1]) + .6 * Math.abs(x[2] - .1) + .4 * Math.abs(x[3] - .3);
+      };
+      let best = null, bc = Infinity;
+      for (const s1 of [-.3, 0, .3, .6]) for (let a = 0; a <= 84; a += 12) for (const b of [-24, -12, 0, 12, 24]) for (const s2 of [-.2, .15, .5, .85]) {
+        const c = cost([a, b, s1, s2]); if (c < bc) { bc = c; best = [a, b, s1, s2]; }
+      }
+      if (best) {
+        let step = [6, 6, .15, .17];
+        for (let it = 0; it < 4; it++, step = step.map(v => v / 2)) for (let k = 0; k < 4; k++) for (const sg of [-1, 1]) {
+          const x = best.slice(); x[k] += sg * step[k]; const c = cost(x); if (c < bc) { bc = c; best = x; }
+        }
+        pose(best);
+      } else { tj.forEach((b, j) => b.quaternion.copy(before[j])); tj[0].updateMatrixWorld(true); }
+      tj.forEach((b, j) => joints.push(['Thumb' + (j + 1), b.quaternion.clone()]));
+    }
+    // then each finger closes on it
+    for (const [f, i] of CHAINS) {
+      const js = [1, 2, 3].map(j => bone(f + j)); if (js.some(b => !b)) continue;
+      const Q = (j, s) => fingerQ(i, j, s, side), MIN = -.45, MAX = 1.05;
+      const set = (from, s) => { for (let j = from; j < 3; j++) js[j].quaternion.copy(Q(j, s)); js[from].updateMatrixWorld(true); };
+      // the nearest part from FROM on that is in the thing, or -1
+      const meets = from => { for (let j = from; j < 3; j++) if (gapOf(f + (j + 1)) < GAP) return j; return -1; };
+      const before = js.map(b => b.quaternion.clone());
+      let s = -.05, from = 0;
+      set(0, s);
+      // open, it is already in the thing (lying along its back, say): straightened until it is clear, and closed on
+      // from the next joint on (or, if it can't be, left as it was)
+      if (meets(0) >= 0) {
+        let a = MIN, b = s; set(0, a);
+        if (meets(0) >= 0) { js.forEach((x, j) => x.quaternion.copy(before[j])); js[0].updateMatrixWorld(true); continue; }
+        for (let k = 0; k < 8; k++) { const m = (a + b) / 2; set(0, m); if (meets(0) >= 0) b = m; else a = m; }
+        s = a; set(0, s); from = 1;
+      }
+      while (from < 3) {
+        let ok = s, x = s, hit = -1;
+        while (x < MAX) { x = Math.min(MAX, x + .07); set(from, x); hit = meets(from); if (hit >= 0) break; ok = x; }
+        if (hit < 0) break;
+        let a = ok, b = x;
+        for (let k = 0; k < 7; k++) { const m = (a + b) / 2; set(from, m); if (meets(from) >= 0) b = m; else a = m; }
+        set(from, b); hit = Math.max(from, meets(from));
+        s = a; set(from, s); from = hit + 1;
+      }
+      js.forEach((x, j) => joints.push([f + (j + 1), x.quaternion.clone()]));
+    }
+    memo.set(key, { at: thing.position.clone(), turn: thing.quaternion.clone(), joints });
+  }
+  // a phone: a rounded slab, its glass lit faintly from within, the camera's bump at the top of its back
+  const phoneGeo = once('phone2', () => new T.RoundedBoxGeometry(.072, .148, .009, 4, .004)), phoneMat = new T.MeshPhysicalMaterial({ color: 0x0c0d10, roughness: .25, metalness: .3, clearcoat: 1 });
+  const glassGeo = once('phoneGlass', () => new T.PlaneGeometry(.066, .141)), lensGeo = once('phoneLens', () => new T.RoundedBoxGeometry(.026, .026, .0024, 3, .0011));
+  const glassMat = new T.MeshPhysicalMaterial({ color: 0x05070b, roughness: .04, clearcoat: 1, emissive: new T.Color(0x0e1b30), emissiveIntensity: .45 });
   // a cup of coffee: a paper cup with a lid, held round its middle
   const cupGeo = once('cup', () => new T.CylinderGeometry(.04, .031, .11, 24)), lidGeo = once('cupLid', () => new T.CylinderGeometry(.042, .042, .012, 24));
   const cupMat = new T.MeshPhysicalMaterial({ color: 0xf1ece2, roughness: .55, sheen: .2 }), lidMat = new T.MeshPhysicalMaterial({ color: 0x1b1b1d, roughness: .35, clearcoat: .6 });
-  function holdProp(g, kind, o = {}, t = 0) {
-    const hand = g.getObjectByName('mixamorigRightHand'); if (!hand) return;
-    // in place of the phone, a part of the scene's own ("holds": a handheld device, say) at its real size, its face
-    // where the phone's screen is
-    const H = o.holds;
+  // what the right hand of G holds: a phone, a cup, or in place of the phone a part of the scene's own ("holds": a
+  // handheld device, a can, a bottle) at its real size, its front out of the palm; then the hand closes on it
+  function holdProp(g, c, kind, o = {}, t = 0) {
+    const thing = new T.Group(), H = o.holds;
+    let how;
     if (kind === 'phone' && H && typeof H === 'object' && World.custom[H.type]) {
-      const built = World.custom[H.type](H, t), size = H.type === 'product' && typeof Product !== 'undefined' && Product ? Product.prodSize(H) : [.072, .148, .01];
-      if (!built?.isObject3D) return;
-      built.scale.multiplyScalar(1 / World.M); built.position.y = -size[1] / 2;
-      // in the palm, its face turned up to the eyes (a phone's box has no face to turn)
-      const holder = new T.Group(); holder.add(built); holder.position.set(.02, -.08, 0); holder.rotation.set(deg(-8), deg(90 + (+H.face || 0)), deg(4));
-      holder.traverse(n => { if (n.isMesh) n.castShadow = true; }); hand.add(holder); return;
-    }
-    if (kind === 'cup') {
-      const cup = new T.Group(), body = new T.Mesh(cupGeo, cupMat), lid = new T.Mesh(lidGeo, lidMat);
-      lid.position.y = .06; cup.add(body, lid); cup.position.set(-.035, -.075, .03); cup.rotation.set(0, 0, deg(-6));
-      cup.traverse(n => { if (n.isMesh) n.castShadow = true; }); hand.add(cup); return;
-    }
-    if (kind !== 'phone') return;
-    const m = new T.Mesh(phoneGeo, phoneMat); m.position.set(-.012, -.085, .035); m.rotation.set(deg(-8), 0, deg(4)); m.castShadow = true; hand.add(m);
+      const built = World.custom[H.type](H, t); if (!built?.isObject3D) return;
+      built.scale.multiplyScalar(1 / World.M); built.updateMatrixWorld(true);
+      // its size from what was built, centred in its grip frame; a turned product held round, the rest as a box
+      const box = new T.Box3().setFromObject(built, true), size = box.getSize(new T.Vector3()), mid = box.getCenter(new T.Vector3());
+      built.position.sub(mid); thing.add(built);
+      const round = H.type === 'product' && typeof Product !== 'undefined' && Product?.KINDS[H.kind]?.size.length === 2;
+      const half = size.toArray().map(v => v / 2);
+      thing.userData.shape = round ? { at: [0, 0, 0], round: true, r0: Math.max(half[0], half[2]), r1: Math.max(half[0], half[2]), h: half[1] }
+        : { at: [0, 0, 0], half, r: Math.min(.004, Math.min(...half) * .5) };
+      how = round ? { len: size.y, grip: .45, over: .005 - half[0], tilt: 10 } : { len: size.y, grip: .38, over: .014 + Math.max(0, half[0] - .036), tilt: 16 };
+    } else if (kind === 'cup') {
+      const body = new T.Mesh(cupGeo, cupMat), lid = new T.Mesh(lidGeo, lidMat);
+      lid.position.y = .06; thing.add(body, lid);
+      thing.userData.shape = { parts: [{ at: [0, 0, 0], round: true, r0: .031, r1: .04, h: .055 }, { at: [0, .06, 0], round: true, r0: .042, r1: .042, h: .006 }] };
+      how = { len: .11, grip: .5, over: -.02, tilt: 8 };
+    } else if (kind === 'phone') {
+      const glass = new T.Mesh(glassGeo, glassMat), lens = new T.Mesh(lensGeo, phoneMat);
+      glass.position.z = .0046; lens.position.set(.017, .052, -.0057); thing.add(new T.Mesh(phoneGeo, phoneMat), glass, lens);
+      thing.userData.shape = { parts: [{ at: [0, 0, 0], half: [.036, .074, .0045], r: .004 }, { at: [.017, .052, -.0057], half: [.013, .013, .0012], r: .003 }] };
+      how = { len: .148, grip: .38, over: .014, tilt: 16 };
+    } else return;
+    thing.traverse(x => { if (x.isMesh) x.castShadow = true; });
+    grip(g, c, 'Right', -1, thing, how);
   }
   // Set the skeleton of G for O at T: walking, running or standing on legs reached to the feet, or another move
   // from its joint angles; then any gesture over the arms.
@@ -866,7 +1057,7 @@ material.sheenRoughness = mix( .75, .35, hairAmt );`)
     // what the hands hold
     const held = [o.act, fw < 1 ? o.fade.from?.act : null].find(a => a && (+a.w || 0) > .25 && GESTURES[a.name]?.prop);
     dress(g, o);
-    if (held) holdProp(g, GESTURES[held.name].prop, o, t);
+    if (held) holdProp(g, c, GESTURES[held.name].prop, o, t);
     const root = new T.Group(); root.add(g);
     root.scale.setScalar(scale);
     return root;

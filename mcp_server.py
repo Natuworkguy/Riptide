@@ -448,7 +448,9 @@ async def add_world(scene: Literal["wave", "bigsun", "afterglow", "goldfield", "
     letters a second, 14 by default}, ...]), their mouths shaped from the letters, and "voice" ("mix" for the
     soundtrack, or an audio track's id) opens their mouths as that voice is loud: give both for the best of each. "speaker" (one of list_voices) has them say their
     lines out loud in that voice, on a track of their own, their mouths following it (a line's own "voice" picks another,
-    "none" keeps it silent): call speak_lines after setting it. "poseKeys": [{"t": seconds, "pose": {...}}] eases from pose to pose, eyes included. For any other person use a rigged model (add_model with a Mixamo .fbx or a
+    "none" keeps it silent): call speak_lines after setting it. "poseKeys": [{"t": seconds, "pose": {...}}] eases from pose to pose, eyes included. "holds" puts a part of
+    the scene's own in the hand in place of the phone, at its real size (a part's props, e.g. {"type": "product",
+    "kind": "device"} or "can"), gripped as the phone is: fingers and thumb close on its surface. For any other person use a rigged model (add_model with a Mixamo .fbx or a
     .glb), placed as {"type": "model", "asset": its asset id, "clip": an animation it has, "outfit": a finish}.
     A "car" is a real-looking car: "model" "sedan" | "hatch" | "suv" | "taxi" | "classic" (the old block car), "color",
     "lights" false to switch its lights off (parked), "beams" true to light the road ahead; key its "at" and it drives,
@@ -613,6 +615,8 @@ async def direct_person(beats: list[dict], person: str | None = None, layer: str
         "bow", "thumbsup", "peace", "ok", "stop", "fistpump", "count", "present", "welcome", "scratch", "wipebrow",
         "covermouth", "laugh", "yawn", "stretch", "rubhands", "cold", "watch", "headtilt", "sigh", "drink" (a coffee
         cup in the hand) (list_capabilities gives the full list). "for" sets how long (its own length by default).
+        In "phone", "call", "photo" and "drink" the hand grips what it holds: it lies on the palm and the fingers
+        and thumb close round it until they meet its surface, never through it.
       Any standing beat takes "face" (degrees, [x, z] or "camera") and "look".
       Any beat takes "mood": the expression worn through it, eased in as it starts.
     The real-looking people (bodies "man", "woman" and the rb- ones) also have a face: mood is the expression they

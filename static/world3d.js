@@ -1098,8 +1098,8 @@ const World = (() => {
     const { B, cam } = stage(L, o, t, k);
     // a frame already finished another way (path traced, for an export)
     const done = finished.get(L.id);
-    if (done && done.key === frameKey(L, o, t)) c.drawImage(done.canvas, 0, 0, S.w, S.h);
-    else { shoot(B, cam, o, t, W, H); c.drawImage(Rr.domElement, 0, 0, S.w, S.h); }
+    if (done && done.key === frameKey(L, o, t)) { const q = c.imageSmoothingQuality; c.imageSmoothingEnabled = true; c.imageSmoothingQuality = 'high'; c.drawImage(done.canvas, 0, 0, S.w, S.h); c.imageSmoothingQuality = q; }
+    else { sharpShadow(built.get(L.id), 2048); shoot(B, cam, o, t, W, H); c.drawImage(Rr.domElement, 0, 0, S.w, S.h); }
     bars(c, o);
     return true;
   }
@@ -1111,7 +1111,12 @@ const World = (() => {
   // Frames finished before they are kept, for an export (or an agent's look): path traced, and with motion blur, a
   // frame made of moments across the shutter's time, laid over each other.
   const finished = new Map();
-  const frameKey = (L, o, t) => `${t}|${JSON.stringify(o)}|${World.version}`;
+  // film grain is per pixel, so a frame drawn larger and shrunk would average it away: it is drawn that much stronger
+  let grainK = 1;
+  // what a frame is made of: a layer's state, less the notes the canvas leaves on it while drawing (its time, as _t),
+  // or a frame finished for an export would never match the one drawn and the export would get the plain one
+  const stateKey = o => JSON.stringify(o, (k, v) => k[0] === '_' ? undefined : v);
+  const frameKey = (L, o, t) => `${t}|${stateKey(o)}|${World.version}`;
   async function prepareFrame(t) {
     // what the frame needs loaded (a model, a person's body, a texture) is asked for by building it once; then the
     // frame waits for it, up to half a minute, so it is never filmed with a stand-in
@@ -1122,20 +1127,33 @@ const World = (() => {
     for (const L of S.layers) {
       if (L.type !== 'world' || L.hidden || !visibleAt(L, t)) continue;
       const o = state(L, t), path = o.render === 'path' && World.traceFrame, shutter = clamp(+o.shutter || 0, 0, 360);
-      if (!path && !shutter) { finished.delete(L.id); continue; }
+      // supersampled: a kept frame is drawn at twice the size, every edge, thin line and highlight worked out from
+      // four samples a pixel, and shrunk as it is placed (path tracing already gathers many samples a pixel)
+      const ss = path ? 1 : clamp(Math.round(+(World.supersample ?? 2)) || 1, 1, 3);
+      if (!path && !shutter && ss < 2) { finished.delete(L.id); continue; }
       if (!gl()) return;
-      const W = S.w, H = S.h, n = shutter ? (path ? 4 : 10) : 1, fps = (typeof exportOpts !== 'undefined' && +exportOpts.fps) || 30;
+      const W = Math.min(8192, S.w * ss), H = Math.min(8192, S.h * ss), n = shutter ? (path ? 4 : 10) : 1, fps = (typeof exportOpts !== 'undefined' && +exportOpts.fps) || 30;
+      grainK = W / S.w;
       const cv = finished.get(L.id)?.canvas || document.createElement('canvas'); cv.width = W; cv.height = H; const g = cv.getContext('2d');
       for (let i = 0; i < n; i++) {
         const ts = n === 1 ? t : Math.max(0, t + ((i + .5) / n - .5) * (shutter / 360) / fps), os = n === 1 ? o : state(L, ts);
         if (renderer.domElement.width !== W || renderer.domElement.height !== H) renderer.setSize(W, H, false);
         const st = stage(L, os, ts);
+        // the sun's shadow in a kept frame: twice as fine, so the edge of a shadow close to the lens is not stepped
+        sharpShadow(built.get(L.id), ss > 1 ? 4096 : 2048);
         if (path) await World.traceFrame(L, os, ts, st.B, st.cam, W, H, Math.max(1, Math.round((+os.samples || 128) / n)));
-        else { shoot(st.B, st.cam, os, ts, W, H); await new Promise(r => setTimeout(r, 0)); }
-        g.globalAlpha = 1 / (i + 1); g.drawImage(renderer.domElement, 0, 0);
+        else shoot(st.B, st.cam, os, ts, W, H);
+        // kept before the page gets a turn: the editor's own view draws into the same canvas, at its own size
+        g.globalAlpha = 1 / (i + 1); g.drawImage(renderer.domElement, 0, 0, W, H);
+        if (!path) await new Promise(r => setTimeout(r, 0));
       }
+      grainK = 1;
       finished.set(L.id, { key: frameKey(L, o, t), canvas: cv });
     }
+  }
+  function sharpShadow(B, n) {
+    const sh = B?.sun?.shadow; if (!sh || sh.mapSize.x === n) return;
+    sh.mapSize.set(n, n); sh.map?.dispose(); sh.map = null;
   }
   // film the staged world through its lens, into the renderer's canvas
   function shoot(B, cam, o, t, W, H) {
@@ -1161,7 +1179,7 @@ const World = (() => {
     // a soft knee, not a cliff: a real sky's glow round a low sun is above the threshold over a wide area, and a hard
     // cut there drew the glow's edge as a line
     if (P.bloom.highPassUniforms?.smoothWidth) P.bloom.highPassUniforms.smoothWidth.value = 1.5;
-    const fu = P.film.uniforms; fu.uTime.value = t; fu.uGrain.value = clamp(o.grain / 100, 0, 2); fu.uFringe.value = clamp(o.fringe / 100, 0, 3); fu.uAspect.value = W / H;
+    const fu = P.film.uniforms; fu.uTime.value = t; fu.uGrain.value = clamp(o.grain / 100, 0, 2) * grainK; fu.uFringe.value = clamp(o.fringe / 100, 0, 3); fu.uAspect.value = W / H;
     // where the sun is on the picture, for light shafts and a flare
     const sp = cam.position.clone().addScaledVector(sunDir(o), 1e5).project(cam), seen = sp.z < 1 && Math.abs(sp.x) < 1.3 && Math.abs(sp.y) < 1.3;
     const su = new T.Vector2((sp.x + 1) / 2, (sp.y + 1) / 2);
@@ -1269,7 +1287,7 @@ const World = (() => {
       keys: d => ({ heading: [[0, -3, 'sineInOut'], [d, 3]] }) },
   };
 
-  const World = { LETTERBOXES, RENDERS, SKIES, GROUNDS, tex,
+  const World = { LETTERBOXES, RENDERS, SKIES, GROUNDS, tex, stateKey,
     CHOICES: { sky: SKIES, ground: GROUNDS, render: RENDERS, style: LOOKS, letterbox: LETTERBOXES, hands: HANDS, pov: [['false', 'Off'], ['true', 'On']] }, FIELDS, DEFAULTS, LABELS, COLORS, NUMBERS, GROUPS, STEP, PRESETS, PARTS, FINISHES: Object.keys(FINISHES), FINISH_LOOKS: FINISHES,
     GLSL: { NOISE, SKY }, airFor, look, sunDir,
     shows, draw, stage, shoot, worldOf, camera, gl, ensureIds, findPart, finish, custom, M, lin, deg, partGeometry, keyed, heading, placeOf, rng, rebuild,

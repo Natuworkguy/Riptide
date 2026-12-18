@@ -117,7 +117,7 @@ const Remote = (() => {
 
   // ----- the canvas -----
   const finals = new Map();   // layer id -> a finished frame, for an export
-  const plainKey = (L, o, t) => `${L.id}|${t}|${JSON.stringify(o)}`;
+  const plainKey = (L, o, t) => `${L.id}|${t}|${World.stateKey(o)}`;
   World.draw = (c, L, o, t) => {
     if (!R.on) return local.draw(c, L, o, t);
     // while playing, a smaller picture (the server draws and sends it faster); full size once stopped

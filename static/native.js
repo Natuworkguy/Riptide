@@ -16,7 +16,7 @@ const Native = (() => {
   let server = null;                  // what /api/native/status said
   const views = new Map();            // layer id -> { key, img, busy, want, error }
   const finals = new Map();           // layer id -> { key, img }: frames finished for an export
-  const keyOf = (L, o, t) => `${L.id}|${t}|${JSON.stringify(o)}|${World.version}`;
+  const keyOf = (L, o, t) => `${L.id}|${t}|${World.stateKey(o)}|${World.version}`;
   const redraw = () => { if (typeof render === 'function') render(); };
 
   function askStatus(setup = false) {

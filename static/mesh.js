@@ -115,8 +115,23 @@ const Mesh = (() => {
     for (let i = 0; i < m.v.length; i++) pos.push(m.v[i]);
     m.f.forEach((f, fi) => { for (const t of triangles(m, f)) { idx.push(...t); tri.push(fi); } });
     let g = new T.BufferGeometry(); g.setAttribute('position', new T.Float32BufferAttribute(pos, 3)); g.setIndex(idx);
-    if (!smooth) g = g.toNonIndexed();
-    g.computeVertexNormals(); g.userData.tri = tri;
+    // Split vertices at projection seams but keep the original shared
+    // vertex normals for smooth meshes. Each polygon gets a single UV plane.
+    if (smooth) g.computeVertexNormals();
+    const indexed = g;
+    g = indexed.toNonIndexed(); indexed.dispose();
+    if (!smooth) g.computeVertexNormals();
+    const axes = m.f.map(f => {
+      const [x, y, z] = faceNormal(m, f).map(Math.abs);
+      return x >= y && x >= z ? [2, 1] : y >= z ? [0, 2] : [0, 1];
+    });
+    const uv = new Float32Array(idx.length * 2);
+    for (let i = 0; i < idx.length; i++) {
+      const [u, v] = axes[tri[Math.floor(i / 3)]], j = idx[i] * 3;
+      uv[i * 2] = pos[j + u] * 2; uv[i * 2 + 1] = pos[j + v] * 2;
+    }
+    g.setAttribute('uv', new T.Float32BufferAttribute(uv, 2));
+    g.userData.tri = tri;
     return g;
   }
   // in the world: built again when the mesh changes; while it is being edited, its cage as it is

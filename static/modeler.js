@@ -328,6 +328,7 @@ const Modeler = (() => {
       <div class="mgrp"><em>Add a shape</em><div class="mrow">${SHAPES.slice(0, 6).map(([k, l]) => b('add:' + k, l, `Add a ${l.toLowerCase()} beside the others`, ICON[k])).join('')}
         ${b('more', 'More', 'More shapes, lights and groups  ⇧A')}</div></div>
       <div class="mgrp"><em>Change it</em><div class="seg mtools"><button data-tool="translate" title="Move  G">Move</button><button data-tool="rotate" title="Turn  R">Turn</button><button data-tool="scale" title="Stretch  S">Stretch</button></div></div>
+      <div class="mgrp"><em>Surface</em><div class="mrow">${b('materials', 'Materials', 'Edit the selected shape’s finish and surface')}</div></div>
       <div class="mgrp"><em>Shape it</em><div class="mrow">${b('edit', 'Points and faces', 'Pick faces or points and pull them  Tab')}${b('sculpt', 'Sculpt', 'Push and pull it like clay with a brush')}</div></div>
       <div class="mgrp"><em>Combine</em><div class="mrow">${b('join', 'Join', 'Make two shapes one: pick one, Join, click the other  J')}${b('cut', 'Cut', 'Cut one shape out of another: pick the one to keep, Cut, click the one to cut away  K')}${b('overlap', 'Overlap', 'Keep only where two shapes overlap  O')}</div></div>
       <div class="mgrp"><em>Copy</em><div class="mrow">${b('mirror', 'Mirror', 'A mirrored copy on the other side of the middle line  M')}${b('dup', 'Duplicate', 'A copy beside it  ⌘D, or ⇧D for a copy you move by typing')}${b('del', 'Delete', 'Delete  X')}</div></div>
@@ -360,6 +361,14 @@ const Modeler = (() => {
     e.stopPropagation();
     if (m.startsWith('add:')) add(m.slice(4));
     else if (m === 'more') addMenu(t);
+    else if (m === 'materials') {
+      if (!World.materialProps(sel() || {})) return say('Pick a shape to edit its material');
+      document.body.classList.remove('m-no-insp');
+      SceneEd.redraw();
+      const finish = SceneEd.wrap.querySelector('.insp [data-k="finish"]');
+      finish?.scrollIntoView({ block: 'start' });
+      finish?.focus({ preventScroll: true });
+    }
     else if (m === 'edit') edit();
     else if (m === 'sculpt') sculpt();
     else if (OPS[m]) combine(m);

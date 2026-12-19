@@ -475,6 +475,56 @@ const World = (() => {
   };
   const tex = (kind, repeat = 1, color = false) => canvasTex(kind + (color ? ':c' : ''), kind === 'brushed' || kind === 'wood' ? 512 : 512, PAINT[kind], repeat, color);
 
+  // One periodic field drives all three maps, so a patch of oxide is also
+  // rough, non-metallic and pitted. Use a second scale for fine flaking.
+  function oxideMaps() {
+    if (TEX.oxide) return TEX.oxide;
+    const size = 512, rand = rng(72531);
+    const smooth = t => t * t * (3 - 2 * t);
+    const lerp = (a, b, t) => a + (b - a) * t;
+    const noise = n => {
+      const grid = Float32Array.from({ length: n * n }, rand);
+      const at = (x, y) => grid[((y % n + n) % n) * n + (x % n + n) % n];
+      return (u, v) => {
+        const x = Math.floor(u * n), y = Math.floor(v * n), a = smooth(u * n - x), b = smooth(v * n - y);
+        return lerp(lerp(at(x, y), at(x + 1, y), a), lerp(at(x, y + 1), at(x + 1, y + 1), a), b);
+      };
+    };
+    const [warpX, warpY, islands, fingers, flakes, pores] = [5, 5, 7, 16, 43, 137].map(noise);
+    const layers = ['colour', 'surface', 'height'].map(() => {
+      const canvas = document.createElement('canvas'); canvas.width = canvas.height = size;
+      const ctx = canvas.getContext('2d');
+      return { canvas, ctx, image: ctx.createImageData(size, size) };
+    });
+    const [rgb, rm, height] = layers.map(x => x.image.data);
+    for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
+      const u = x / size, v = y / size, i = (y * size + x) * 4;
+      const j = u + (warpX(u, v) - .5) * .135, k = v + (warpY(u, v) - .5) * .135;
+      const flake = flakes(j, k), pore = pores(u, v), grain = rand() - .5;
+      const field = islands(j, k) * .52 + fingers(j, k) * .27 + flake * .17 + pore * .04;
+      const rust = smooth(clamp((field - .38) / .18, 0, 1));
+      const seam = 1 - Math.abs(rust * 2 - 1);
+      const dark = smooth(clamp((field - .46) * 2.8 + (flake - .35) * .52 + (pore - .5) * .14, 0, 1));
+      const oxidized = [lerp(173, 82, dark), lerp(91, 39, dark), lerp(43, 23, dark)];
+      const steel = [133, 137, 139], marks = (pore - .5) * 23 + grain * 13;
+      for (let c = 0; c < 3; c++) rgb[i + c] = lerp(steel[c], oxidized[c], rust) + marks + seam * (c === 0 ? 8 : 3);
+      rm[i] = 255; rm[i + 1] = lerp(106, 242, rust) + marks * .32;
+      rm[i + 2] = lerp(218, 4, rust);
+      const pit = Math.max(0, (.28 - pore) * 3);
+      height[i] = height[i + 1] = height[i + 2] = 118 + rust * (34 + flake * 33 - pit * 52) + grain * 5;
+      rgb[i + 3] = rm[i + 3] = height[i + 3] = 255;
+    }
+    TEX.oxide = layers.map(({ canvas, ctx, image }, i) => {
+      ctx.putImageData(image, 0, 0);
+      const texture = new T.CanvasTexture(canvas);
+      texture.wrapS = texture.wrapT = T.RepeatWrapping;
+      texture.anisotropy = 8;
+      if (i === 0) texture.colorSpace = T.SRGBColorSpace;
+      return texture;
+    });
+    return TEX.oxide;
+  }
+
   // ----- finishes for props -----
   const FINISHES = {
     'worn-metal': { color: '#4a4a4c', metalness: .5, roughness: .66, map: 'worn', bump: 'worn', bumpScale: 1.6, tint: 'worn' },
@@ -489,7 +539,7 @@ const World = (() => {
     lens: { color: '#06060a', metalness: .3, roughness: .04, clearcoat: 1, iridescence: 1, iridescenceIOR: 1.6, iridescenceThicknessRange: [200, 600] },
     wood: { color: '#93653d', metalness: 0, roughness: .65, map: 'wood', bump: 'wood', bumpScale: .4, tint: 'wood' },
     concrete: { color: '#a3a29c', metalness: 0, roughness: .92, map: 'concrete', bump: 'concrete', bumpScale: .8, tint: 'concrete' },
-    rust: { color: '#8a4e2e', metalness: .3, roughness: .85, map: 'worn', bump: 'worn', bumpScale: 1, tint: 'worn' },
+    rust: { color: '#ffffff', metalness: 1, roughness: 1, oxide: true },
     gold: { color: '#f2c36b', metalness: 1, roughness: .22 },
     glow: { color: '#ff3b30', emissive: 3 },
     // shards of rainbow foil on black, faceted, catching every light and faintly lit from within: a glitch skin
@@ -522,6 +572,10 @@ const World = (() => {
     if (F.map) m.roughnessMap = tex(F.map, 2);
     if (F.tint) m.map = tex(F.tint, 2, true);
     if (F.bump) { m.bumpMap = tex(F.bump, 2); m.bumpScale = F.bumpScale || .5; }
+    if (F.oxide) {
+      const [colour, surface, height] = oxideMaps();
+      m.map = colour; m.roughnessMap = m.metalnessMap = surface; m.bumpMap = height; m.bumpScale = .20;
+    }
     if (F.emissive || emissive) { m.emissive = c; m.emissiveIntensity = emissive ?? F.emissive; }
     if (F.glowMap && m.map) { m.emissive = new T.Color(1, 1, 1); m.emissiveMap = m.map; m.emissiveIntensity = F.glowMap; }
     if (F.flat) m.flatShading = true;

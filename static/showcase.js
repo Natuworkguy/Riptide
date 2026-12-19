@@ -81,6 +81,10 @@ const Showcase = (() => {
   function caption(list, s, box, tin, tout, fade = true) {
     if (!s.title && !s.line) return;
     const k = box.h / 1080, x0 = box.x + 56 * k, made = [];
+    // a soft shade up from the bottom of the box, so the words read over a bright picture
+    const shadeH = 300 * k, shade = makeLayer('rect', { x: r2(box.x + box.w / 2), y: r2(box.y + box.h - shadeH / 2), w: r2(box.w), h: r2(shadeH), radius: 0,
+      fill: '#00000000', mid1: '#0000001f', fill2: '#00000073', grad: 'linear', gradAngle: 90 }, 'Caption shade');
+    list.push(shade); made.push(shade);
     if (s.title) made.push(words(list, s.title, x0, box.y + box.h - (s.line ? 98 : 76) * k, { font: 'Inter', weight: 700, size: r2(36 * k), fill: '#ffffff', shadow: r2(14 * k) }, 'Caption title'));
     if (s.line) made.push(words(list, s.line, x0, box.y + box.h - 54 * k, { font: 'Inter', weight: 500, size: r2(25 * k), fill: '#c9c9c9', shadow: r2(12 * k) }, 'Caption line'));
     for (const L of made) { at(L, tin, tout); if (fade) { L.tin = { kind: 'fade', dur: .25, dir: 'left' }; L.tout = { kind: 'fade', dur: .2, dir: 'left' }; } }
@@ -238,7 +242,7 @@ const Showcase = (() => {
     reel: {
       name: 'Made in Riptide', look: 'reel', music: 'epic',
       shots: [
-        { scene: 'aboveclouds', title: 'Above the Clouds', line: 'A sky study | Made in Riptide' },
+        { scene: 'desert', title: 'Monolith', line: 'Dunes at dusk | Made in Riptide' },
         { scene: 'wave', start: 2, title: 'Golden Wave', line: 'An ocean breaker | Made in Riptide' },
         { scene: 'blockisle', title: 'Block Island', line: 'A block world with its people | Made in Riptide' },
         { scene: 'blockgrave', start: 3, title: 'Pink Haze', line: 'A graveyard at night | Made in Riptide' },
@@ -247,7 +251,7 @@ const Showcase = (() => {
         { scene: 'presenter', start: 2, title: 'Presenter', line: 'A person, lit and talking | Made in Riptide', move: 'push' },
         { scene: 'blocklava', title: 'Lava Sea', line: 'Black rock on a red sea | Made in Riptide' },
         { scene: 'neon', title: 'Neon Night', line: 'Rain, neon and traffic | Made in Riptide' },
-        { scene: 'desert', start: 4, title: 'Monolith', line: 'Dunes at dusk | Made in Riptide', move: 'drift' },
+        { scene: 'wintersun', title: 'Winter Sun', line: 'Snow and pines | Made in Riptide', move: 'drift' },
         { scene: 'orbits', title: 'Orbits', line: 'The Earth at night | Made in Riptide' },
         { scene: 'alpine', title: 'First Light', line: 'A mountain morning | Made in Riptide' },
       ],

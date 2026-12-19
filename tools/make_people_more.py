@@ -1,13 +1,14 @@
 """Build Riptide's extra photographed people (static/people/rocketbox/*.glb) from more Microsoft Rocketbox avatars (MIT).
 
+    python tools/fetch_people.py SRC Female_Adult_03 Business_Male_01 ...
     .venv/bin/python tools/make_people_more.py SRC
 
-SRC holds one folder per avatar, laid out the way Sunreach City's `npm run fetch-humans` leaves them:
-<Name>/<Name>.fbx with <code>_{body,head}_{color,normal}.jpg and <code>_opacity_color.png beside it (1024 px).
-Each is rebuilt exactly as tools/make_people_rocketbox.js rebuilds man.glb and woman.glb (its `convert` runs in
-Riptide's page, with its three.js): turned to face +Z in metres, arms let down, the skeleton renamed the Mixamo way.
-These folders carry no specular maps, so each part gets an even roughness instead of one read from its specular
-map (skin, cloth and hair a soft satin; no extra shine on lips and eyes).
+SRC holds one folder per avatar, as tools/fetch_people.py leaves them: <Name>/<Name>.fbx with
+<code>_{body,head}_{color,normal,orm}.jpg and <code>_opacity_color.png beside it (1024 px). Each is rebuilt exactly
+as tools/make_people_rocketbox.js rebuilds man.glb and woman.glb (its `convert` runs in Riptide's page, with its
+three.js): turned to face +Z in metres, arms let down, the skeleton renamed the Mixamo way. Where a folder has no
+ORM maps (made from the library's specular maps), each part gets an even roughness instead: skin, cloth and hair a
+soft satin, with no extra shine on lips and eyes. The file is named for the avatar: business-male-01.glb.
 
 Riptide must be running (python server.py). Avatars already built into man.glb and woman.glb are skipped.
 """
@@ -46,7 +47,7 @@ def main() -> None:
         page.wait_for_function("!!(window.RiptideThree && window.RiptideThree.FBXLoader && window.RiptideThree.GLTFExporter)", timeout=30000)
         orm = page.evaluate(ORM)
         blank = page.evaluate("() => { const c = document.createElement('canvas'); c.width = c.height = 8; return c.toDataURL('image/png'); }")
-        for d in sorted(x for x in src.iterdir() if x.is_dir() and re.match(r"(Fe)?[Mm]ale_Adult_\d+$", x.name)):
+        for d in sorted(x for x in src.iterdir() if x.is_dir() and re.match(r"[A-Z][a-z]+_(Fe)?[Mm]ale_\d+$|(Fe)?[Mm]ale_(Adult|Child)_\d+$", x.name)):
             if d.name in SKIP:
                 continue
             fbx = d / f"{d.name}.fbx"
@@ -56,6 +57,9 @@ def main() -> None:
                 continue
             b64 = lambda f: base64.b64encode(f.read_bytes()).decode()
             tex = {"body_orm.jpg": orm, "head_orm.jpg": orm}
+            for k in ["body_orm.jpg", "head_orm.jpg"]:
+                if (d / f"{code}_{k}").exists():
+                    tex[k] = "data:image/jpeg;base64," + b64(d / f"{code}_{k}")
             for k in ["body_color.jpg", "body_normal.jpg", "head_color.jpg", "head_normal.jpg", "opacity_color.png"]:
                 f = d / f"{code}_{k}"
                 # the hair cards' texture (some avatars have none): the cards are left out of the model anyway

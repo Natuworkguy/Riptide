@@ -241,13 +241,19 @@ const Actors = (() => {
   // the photographed people, and the classic ones (MakeHuman's CC0 body, built by tools/make_people.py), whose
   // clothes, skin and hair take any colours
   const BODIES = { man: 'people/man.glb', woman: 'people/woman.glb', classicMan: 'people/classic-man.glb', classicWoman: 'people/classic-woman.glb' };
-  // twelve more photographed people, Rocketbox avatars too (MIT), built by tools/make_people_more.py: Man 2 to Man 8
-  // and Woman 2 to Woman 6 in the Body menu, and all of them in a crowd set to People (everyone)
-  const MORE_MEN = ['01', '03', '05', '06', '08', '10', '12'], MORE_WOMEN = ['01', '04', '05', '08', '10'];
+  // more photographed people, Rocketbox avatars too (MIT), built by tools/make_people_more.py from what
+  // tools/fetch_people.py fetched: Man 2 to Man 11 and Woman 2 to Woman 9 in the Body menu, and all of them in a crowd
+  // set to People (everyone); then people dressed for their work, who stay out of crowds unless asked for
+  const MORE_MEN = ['01', '03', '05', '06', '08', '10', '12', '09', '13', '17'], MORE_WOMEN = ['01', '04', '05', '08', '10', '03', '12', '17'];
   for (const n of MORE_MEN) BODIES['rb-male-' + n] = `people/rocketbox/male-adult-${n}.glb`;
   for (const n of MORE_WOMEN) BODIES['rb-female-' + n] = `people/rocketbox/female-adult-${n}.glb`;
+  const AT_WORK = [['rb-male-suit', 'business-male-01', 'Man in a suit'], ['rb-female-suit', 'business-female-01', 'Woman in a suit'],
+    ['rb-female-doctor', 'medical-female-01', 'Doctor'], ['rb-female-chef', 'chef-female-01', 'Chef'], ['rb-male-builder', 'construction-male-01', 'Builder'],
+    ['rb-male-courier', 'delivery-male-01', 'Courier']];
+  for (const [id, file] of AT_WORK) BODIES[id] = `people/rocketbox/${file}.glb`;
   const PEOPLE = { m: ['man', ...MORE_MEN.map(n => 'rb-male-' + n)], f: ['woman', ...MORE_WOMEN.map(n => 'rb-female-' + n)] };
   const BODY_CHOICES = [['man', 'Man'], ...MORE_MEN.map((n, i) => ['rb-male-' + n, `Man ${i + 2}`]), ['woman', 'Woman'], ...MORE_WOMEN.map((n, i) => ['rb-female-' + n, `Woman ${i + 2}`]),
+    ...AT_WORK.map(([id, , label]) => [id, label]),
     ['classicMan', 'Man (classic)'], ['classicWoman', 'Woman (classic)'], ['mannequin', 'Mannequin']];
   const isPhoto = b => /^(man|woman|rb-)/.test(b || 'man');
   const bodyCache = new Map();

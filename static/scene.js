@@ -398,6 +398,26 @@ const SceneEd = (() => {
   const vec = (k, v, label, step) => { const has = sel()?.keys?.[k]?.length, here = sel()?.keys?.[k]?.some(x => Math.abs(x.t - wt()) < .005);
     return `<div class="vec"><div class="vh"><span>${label}</span><button class="key${has ? ' has' : ''}${here ? ' here' : ''}" data-key="${k}" title="${here ? 'Remove the key here' : 'Key it at the playhead'}">◆</button></div>
       <div class="v3">${[0, 1, 2].map(i => `<input data-k="${k}" data-i="${i}" type="number" step="${step}" value="${r3(v[i] ?? 0)}">`).join('')}</div></div>`; };
+  const isMaterialField = k => Object.hasOwn(World.MATERIAL_FIELDS, k);
+  function matControl(P, k, [label, max, hint]) {
+    const v = World.materialValue(P, k, wt()), has = P.keys?.[k]?.length,
+      here = P.keys?.[k]?.some(x => Math.abs(x.t - wt()) < .005);
+    return `<div class="vec mat-tune"><div class="vh"><label for="scene-mat-${k}" title="${hint}">${label}</label>
+      <output for="scene-mat-${k}">${v.toFixed(2)}</output>${pinned ? '' : `<button class="key${has ? ' has' : ''}${here ? ' here' : ''}" data-key="${k}" title="${here ? 'Remove the key here' : 'Key it at the playhead'}" aria-label="Key ${label} at the playhead">◆</button>`}</div>
+      <input id="scene-mat-${k}" data-k="${k}" type="range" min="0" max="${max}" step=".01" value="${v}"></div>`;
+  }
+  function updateMaterialControls() {
+    const P = sel(), el = wrap?.querySelector('.insp');
+    if (!P || el?.dataset.for !== P.id) return;
+    for (const i of el.querySelectorAll('.mat-tune input')) {
+      const k = i.dataset.k, v = World.materialValue(P, k, wt());
+      if (document.activeElement !== i || playing) i.value = v;
+      i.closest('.mat-tune').querySelector('output').textContent = v.toFixed(2);
+      const b = i.closest('.mat-tune').querySelector('.key');
+      b?.classList.toggle('here', !!P.keys?.[k]?.some(x => Math.abs(x.t - wt()) < .005));
+      if (b) b.title = b.classList.contains('here') ? 'Remove the key here' : 'Key it at the playhead';
+    }
+  }
   function cur(P, prop, base) { const ks = P.keys?.[prop]; if (!ks?.length) return base;
     const n = gizmo.object; if (n && sel() === P) { if (prop === 'at') return [n.position.x / M, n.position.y / M, n.position.z / M];
       if (prop === 'turn') { const e = new T.Euler().setFromQuaternion(n.quaternion, 'YXZ'); return [rad(e.x), rad(e.y), rad(e.z)]; }
@@ -454,7 +474,11 @@ const SceneEd = (() => {
     if (!['group', 'light', 'label', 'model', 'camera', 'person', 'fx', 'liquid', 'softbox'].includes(t)) {
       const fins = [...World.FINISHES, ...(World.extraFinishes?.() || [])];
       h += `<label class="f wide"><span>Finish</span><select data-k="finish">${fins.map(f => `<option value="${esc(f)}"${(P.finish || dflt.finish || 'plastic') === f ? ' selected' : ''}>${esc(World.finishName?.(f) || f)}</option>`).join('')}</select></label>
-        <label class="f"><span>Colour</span><input data-k="color" type="color" value="${P.color || dflt.color || '#' + World.lin(World.FINISH_LOOKS[P.finish || 'plastic']?.color || '#cccccc').getHexString(T.SRGBColorSpace)}"></label>${num('glow', P.glow || 0, .1, 'Glow')}`;
+        <label class="f"><span>Colour</span><input data-k="color" type="color" value="${P.color || dflt.color || '#' + World.lin(World.FINISH_LOOKS[P.finish || 'plastic']?.color || '#cccccc').getHexString(T.SRGBColorSpace)}"></label>${World.materialProps(P) ? '' : num('glow', P.glow || 0, .1, 'Glow')}`;
+    }
+    if (World.materialProps(P)) {
+      h += '<div class="hd">Surface</div>' + Object.entries(World.MATERIAL_FIELDS).map(([k, spec]) => matControl(P, k, spec)).join('');
+      h += '<p class="note">Drag to see the finish change on this object.' + (pinned ? '' : ' Use ◆ and the shot scrubber to animate each control.') + '</p>';
     }
     if (!pinned) h += vec('spin', P.spin || [0, 0, 0], 'Spin °/s', 1).replace(/<button class="key[^>]*>◆<\/button>/, '') + num('bob', P.bob || 0, .01, 'Bob m');
     h += `<div class="acts"><button class="tb small" data-act="dup" title="Ctrl D">Duplicate</button><button class="tb small" data-act="wrap">Group it</button>
@@ -471,10 +495,17 @@ const SceneEd = (() => {
     if (i.dataset.i != null) { const idx = +i.dataset.i;
       const base = k === 'at' ? cur(P, 'at', P.at || [0, 0, 0]) : k === 'turn' ? cur(P, 'turn', P.turn || [0, 0, 0]) : k === 'scale' ? [].concat(cur(P, 'scale', P.scale ?? 1)) : (P[k] || (k === 'offset' ? [0, 1.5, 4] : k === 'size' ? [...(World.partDefaults?.[P.type]?.(P)?.size || [1, 1, 1])] : [0, 0, 0]));
       const arr = (base.length === 1 ? [base[0], base[0], base[0]] : [...base]).map(Number); arr[idx] = v; v = arr; }
+    if (World.materialProps(P) && isMaterialField(k) && i.type === 'range') {
+      const value = Math.max(0, Math.min(World.MATERIAL_FIELDS[k][1], +v));
+      if (!Number.isFinite(value)) return;
+      setVal(P, k, value);
+      i.closest('.mat-tune').querySelector('output').textContent = value.toFixed(2);
+      dirty = true; if (record) { refresh(); updateMaterialControls(); } return;
+    }
     if (['at', 'turn', 'scale'].includes(k)) setVal(P, k, k === 'scale' && v.every(x => x === v[0]) ? v[0] : v);
     else if (k === 'name') { if (v) P.name = v; else delete P.name; renderTree(); }
     else P[k] = v;
-    if (k === 'light' || (P.type === 'liquid' && (k === 'from' || k === 'kind')) || (P.type === 'structure' && k === 'build') || (P.type === 'blocky' && ['hold', 'holdLeft', 'hat', 'skin'].includes(k)) || (P.type === 'person' && (k === 'body' || k === 'gesture')) || (P.type === 'toon' && ['build', 'outfit', 'style'].includes(k)) || (P.type === 'camera' && k === 'follow') || (P.type === 'scenery' && k === 'kind') || extras.some(x => x.rerender?.(P, k))) renderInsp();
+    if (k === 'finish' || k === 'light' || (P.type === 'liquid' && (k === 'from' || k === 'kind')) || (P.type === 'structure' && k === 'build') || (P.type === 'blocky' && ['hold', 'holdLeft', 'hat', 'skin'].includes(k)) || (P.type === 'person' && (k === 'body' || k === 'gesture')) || (P.type === 'toon' && ['build', 'outfit', 'style'].includes(k)) || (P.type === 'camera' && k === 'follow') || (P.type === 'scenery' && k === 'kind') || extras.some(x => x.rerender?.(P, k))) renderInsp();
     dirty = true; if (record) refresh();
   }
 
@@ -516,7 +547,7 @@ const SceneEd = (() => {
     if (b.dataset.eye) { const f = World.findPart(objs(), b.dataset.eye); if (f) { f.P.hidden = !f.P.hidden; if (!f.P.hidden) delete f.P.hidden; renderTree(); dirty = true; refresh(); } return; }
     if (b.dataset.key) { const P = sel(); if (!P) return; const k = b.dataset.key, t = Math.round(wt() * 1000) / 1000;
       P.keys ||= {}; const ks = (P.keys[k] ||= []), at = ks.findIndex(x => Math.abs(x.t - t) < .005);
-      const now = cur(P, k, k === 'scale' ? [].concat(P.scale ?? 1) : P[k] || [0, 0, 0]);
+      const now = isMaterialField(k) ? World.materialValue(P, k, t) : cur(P, k, k === 'scale' ? [].concat(P.scale ?? 1) : P[k] || [0, 0, 0]);
       const v = !Array.isArray(now) ? r3(+now) : k === 'scale' && (now.length === 1 || now.every(x => r3(x) === r3(now[0]))) ? r3(now[0]) : now.map(r3);
       if (at >= 0) ks.splice(at, 1); else { ks.push({ t, v, ease: 'easeInOut' }); ks.sort((a, b) => a.t - b.t); }
       if (!ks.length) delete P.keys[k];
@@ -553,7 +584,7 @@ const SceneEd = (() => {
     else e.stopPropagation();
   }
   function footer() { const s = wrap.querySelector('.scrub'); s.max = S.dur; s.value = time; wrap.querySelector('.tm').textContent = `${time.toFixed(2)}s / ${S.dur.toFixed(2)}s`;
-    wrap.querySelector('[data-act="play"]').textContent = playing ? 'Pause' : 'Play'; }
+    wrap.querySelector('[data-act="play"]').textContent = playing ? 'Pause' : 'Play'; updateMaterialControls(); }
   function startPlay() { playing = true; lastT = performance.now(); if (time >= S.dur - 1e-3) time = 0; hear(true); footer(); }
   function stopPlay() { playing = false; hear(); if (wrap) footer(); render(); }
   // the project's sound, started, kept in step or stopped with this view's own Play

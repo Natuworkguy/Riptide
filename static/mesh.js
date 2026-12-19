@@ -137,7 +137,7 @@ const Mesh = (() => {
   function changed(P, record = true) { P.meshRev = (P.meshRev || 0) + 1; if (record) SceneEd.record(); else SceneEd.redraw(); World.version++; }
   function makeEditable(P) {
     if (P.type === 'mesh') return P;
-    const m = editable(P), keep = ['id', 'name', 'at', 'turn', 'scale', 'keys', 'finish', 'color', 'glow', 'spin', 'bob', 'children', 'hidden'];
+    const m = editable(P), keep = ['id', 'name', 'at', 'turn', 'scale', 'keys', 'finish', 'color', ...Object.keys(World.MATERIAL_FIELDS), 'spin', 'bob', 'children', 'hidden'];
     if (P.type === 'sketch' && P.name?.endsWith(' sketch')) P.name = P.name.replace(/ sketch$/, '');
     for (const k of Object.keys(P)) if (!keep.includes(k)) delete P[k];
     P.type = 'mesh'; P.mesh = m; P.meshRev = 1; if (!P.finish) P.finish = 'plastic';
@@ -236,7 +236,8 @@ const Mesh = (() => {
     // back into the first prop's own space, in metres
     const inv = new T.Matrix4().copy(nodeA.matrixWorld).invert().premultiply(new T.Matrix4().makeScale(1 / M, 1 / M, 1 / M));
     const g = out.geometry.clone(); g.applyMatrix4(inv);
-    const keep = { id: A.id, name: A.name, at: A.at, turn: A.turn, scale: A.scale, keys: A.keys, finish: A.finish, color: A.color, glow: A.glow };
+    const keep = { id: A.id, name: A.name, at: A.at, turn: A.turn, scale: A.scale, keys: A.keys, finish: A.finish, color: A.color };
+    for (const k of Object.keys(World.MATERIAL_FIELDS)) if (A[k] != null) keep[k] = A[k];
     for (const k of Object.keys(A)) delete A[k]; Object.assign(A, Object.fromEntries(Object.entries(keep).filter(([, v]) => v !== undefined)));
     A.type = 'mesh'; A.mesh = fromGeometry(g); A.meshRev = 1; A.smooth = false;
     const f = World.findPart(SceneEd.layer.p.objects, B2.id); if (f && op !== 'ADDITION') { f.P.hidden = true; } else if (f) f.list.splice(f.list.indexOf(f.P), 1);

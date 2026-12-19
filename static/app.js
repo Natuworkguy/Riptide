@@ -3900,6 +3900,33 @@ const alphaOK = (o, still) => still ? o.img !== 'jpeg' : ['webm', 'mov', 'png'].
 // resolution presets set the short side of the frame (1080p = 1920×1080 landscape, 1080×1920 portrait, 1080×1080 square)
 const RES = [[0, 'Original'], [480, '480p'], [720, '720p'], [1080, '1080p'], [1440, '1440p'], [2160, '4K'], [4320, '8K']];
 const resScale = res => res ? res / Math.min(S.w, S.h) : 1;
+// World cuts are in project time, not in the world's (possibly retimed) clock.
+function shotExportRange(cuts, a, b, t, fps) {
+  if (![a, b, t, fps].every(Number.isFinite) || fps <= 0 || t < a || t > b || b <= a) return null;
+  const edges = [a, ...new Set((Array.isArray(cuts) ? cuts : [])
+    .map(cut => Number(cut?.t ?? NaN)).filter(cut => a < cut && cut < b))].sort((x, y) => x - y);
+  const index = edges.findLastIndex(cut => cut <= t);
+  const start = edges[index], end = edges[index + 1] ?? b;
+  // Start on the same source-frame grid as a full-timeline export. The next
+  // shot owns the sample at its cut, even if a cut is between two frames.
+  const grid = seconds => Math.ceil((seconds - 1e-6) * fps);
+  const first = grid(start), frames = Math.max(0, grid(end) - first);
+  return { number: index + 1, first, start: first / fps, end, frames, duration: frames / fps };
+}
+function currentExportShot(fps) {
+  const active = S.layers.filter(L => {
+    if (L.type !== 'world' || !visibleAt(L, time)) return false;
+    const g = groupOf(L);
+    return !g || visibleAt(g, time);
+  });
+  const L = active.find(L => L.id === sel) || (active.length === 1 ? active[0] : null);
+  if (!L) return null;
+  const g = groupOf(L), a = Math.max(0, lin(L), g ? lin(g) : 0), b = Math.min(lout(L), g ? lout(g) : S.dur);
+  const shot = shotExportRange(L.p.shots, a, b, Math.min(time, b), fps);
+  if (!shot) return null;
+  const cam = World.shotAt(L.p, Math.max(a, Math.min(time, shot.end - 1e-5)));
+  return { ...shot, label: (cam && World.findPart(L.p.objects || [], cam)?.P?.name) || "World camera" };
+}
 function exportDialog() {
   return new Promise(res => {
     const o = { ...exportOpts }, mk = (S.markers || []).slice().sort((a, b) => a.t - b.t);
@@ -3912,25 +3939,32 @@ function exportDialog() {
       ['aspect', 'Frame', ASPECTS],
       o.aspect !== 'canvas' ? ['fit', 'Fit', [['fill', 'Fill (crop)'], ['fit', 'Fit (bars)']]] : null,
       still() || o.format === 'gif' || o.format === 'png' || o.format === 'mov' ? null : ['quality', 'Quality', [['draft', 'Draft'], ['standard', 'Standard'], ['high', 'High'], ['max', 'Maximum']]],
-      still() ? null : ['range', 'Range', [['all', 'Whole timeline'], ['markers', 'Between markers']]]].filter(Boolean);
+      still() ? null : ['range', 'Range', [['all', 'Whole timeline'], ['markers', 'Between markers'], ['shot', 'Current shot']]]].filter(Boolean);
+    const resolveRange = () => {
+      if (o.range === 'shot') return currentExportShot(o.fps);
+      const [start, end] = o.range === 'markers' && mk.length >= 2 ? [mk[0].t, mk.at(-1).t] : [0, S.dur];
+      return { start, end, frames: Math.max(1, Math.round((end - start) * o.fps)), duration: end - start };
+    };
     o.img ||= 'png'; o.q ||= .9; o.aspect ||= 'canvas'; o.fit ||= 'fill'; o.preset ||= 'custom';
     const presetName = () => EXPORT_PRESETS.find(p => p[0] === o.preset)?.[1] || (savedPresets()[o.preset] ? o.preset : 'Custom');
     const wrap = document.createElement('div'); wrap.className = 'modal-wrap';
     const draw = () => {
       o.scale = resScale(o.res);
       const F = exportFrame(o), s = F.W + '×' + F.H, big = F.W * F.H > 9e6;
-      const [a, b] = o.range === 'markers' && mk.length >= 2 ? [mk[0].t, mk.at(-1).t] : [0, S.dur];
+      const candidate = currentExportShot(o.fps);
+      if (o.range === 'shot' && !candidate) o.range = 'all';
+      const { start: a, end: b, frames, number, label } = resolveRange();
       const canAudio = !still() && hasSound() && ['mp4', 'webm', 'mov'].includes(o.format), nt = tracks().filter(T => T.clips.length).length;
       const loudName = (typeof AudioFX !== 'undefined' && AudioFX.MIX.find(x => x[0] === (S.mix?.loud ?? null))?.[1]) || 'Off: as mixed';
       wrap.innerHTML = `<div class="modal"><h3>${still() ? 'Export image' : 'Export'}</h3><div class="form">
         ${still() ? '' : `<div class="ff"><label>Preset</label><button class="selectbtn" data-presets><span>${esc(presetName())}</span>${ICON.chev}</button></div>`}
         ${fields().map(([k, l, opts]) => `<div class="ff"><label>${l}</label><div class="seg">${opts.map(([v, t]) =>
-        `<button data-k="${k}" data-v="${v}" class="${o[k] == v ? 'on' : ''}" ${k === 'range' && v === 'markers' && mk.length < 2 ? 'disabled title="Add two markers first"' : ''}>${t}</button>`).join('')}</div></div>`).join('')}
+        `<button data-k="${k}" data-v="${v}" class="${o[k] == v ? 'on' : ''}" ${k === 'range' && v === 'markers' && mk.length < 2 ? 'disabled title="Add two markers first"' : k === 'range' && v === 'shot' && !candidate ? 'disabled title="Put the playhead inside one 3D world, and select its layer if several are visible"' : ''}>${t}</button>`).join('')}</div></div>`).join('')}
         <div class="ff"><label>Background</label><button class="check ${alphaOK(o, still()) && o.alpha ? 'on' : ''}" data-alpha ${alphaOK(o, still()) ? '' : 'disabled title="MP4, GIF and JPEG cannot be transparent"'}><i></i>Transparent</button></div>
         ${still() ? '' : `<div class="ff"><label>Audio</label><button class="check ${canAudio && o.audio ? 'on' : ''}" data-audio ${canAudio ? '' : 'disabled'}><i></i>${hasAudio() ? `Include audio (${nt} track${nt > 1 ? 's' : ''})` : hasSound() ? 'Include the clips\' sound' : 'No audio'}</button></div>`}
         ${canAudio && o.audio && typeof AudioFX !== 'undefined' ? `<div class="ff"><label>Loudness</label><button class="selectbtn" data-loud title="Bring the whole mix to the loudness a platform plays at. Every export is limited so it never clips."><span>${loudName}</span>${ICON.chev}</button></div>` : ''}</div>
-        <p class="formnote">${still() ? `${s} px · frame at ${fmtTime(time)}` : `${s} px · ${fmtTime(a)} to ${fmtTime(b)} · ${Math.round((b - a) * o.fps)} frames${o.format === 'png' ? ' · zipped' : ''}`}${big ? '<br>Large frames: rendering and uploading will take a while.' : ''}</p>
-        <div class="mbtns"><button class="btn" data-c>Cancel</button><button class="btn primary" data-ok>Export</button></div></div>`;
+        <p class="formnote">${still() ? `${s} px · frame at ${fmtTime(time)}` : `${s} px · ${fmtTime(a)} to ${fmtTime(b)} · ${frames} frames${number ? ` · Shot ${number} · ${esc(label)}` : ''}${o.format === 'png' ? ' · zipped' : ''}`}${big ? '<br>Large frames: rendering and uploading will take a while.' : ''}</p>
+        <div class="mbtns"><button class="btn" data-c>Cancel</button><button class="btn primary" data-ok ${!still() && !frames ? 'disabled title="This shot contains no frame at this frame rate"' : ''}>Export</button></div></div>`;
     };
     draw(); document.body.appendChild(wrap);
     const close = v => { wrap.remove(); res(v); };
@@ -3953,7 +3987,10 @@ function exportDialog() {
         });
       }
       else if (b.dataset.c !== undefined) close(null);
-      else if (b.dataset.ok !== undefined) { exportOpts = o; close({ ...o, still: still(), start: o.range === 'markers' && mk.length >= 2 ? mk[0].t : 0, end: o.range === 'markers' && mk.length >= 2 ? mk.at(-1).t : S.dur }); }
+      else if (b.dataset.ok !== undefined) {
+        const span = resolveRange(); if (!still() && !span?.frames) return;
+        exportOpts = o; close({ ...o, ...span, still: still() });
+      }
     });
     const key = e => { if (!document.body.contains(wrap)) return removeEventListener('keydown', key, true);
       if (e.key === 'Escape') { e.stopPropagation(); close(null); } if (e.key === 'Enter') { e.stopPropagation(); wrap.querySelector('[data-ok]').click(); } };
@@ -3968,7 +4005,7 @@ $('#export').onclick = async () => {
   const btn = $('#export'), lab = btn.querySelector('span'), keep = time, sel0 = sel;
   const F = exportFrame(o), { W, H } = F, alpha = !!o.alpha && alphaOK(o, false);
   const oc = document.createElement('canvas'); oc.width = W; oc.height = H; const octx = oc.getContext('2d');
-  const frames = Math.max(1, Math.round((o.end - o.start) * o.fps)), ext = { mp4: 'mp4', webm: 'webm', mov: 'mov', gif: 'gif', png: 'zip' }[o.format];
+  const frames = o.frames, ext = { mp4: 'mp4', webm: 'webm', mov: 'mov', gif: 'gif', png: 'zip' }[o.format];
   btn.disabled = true; btn.classList.add('busy'); sel = null;
   try {
     if (typeof Voices !== 'undefined') { lab.textContent = 'Saying the lines…'; await Voices.sync(); await Voices.idle(); }
@@ -3977,7 +4014,7 @@ $('#export').onclick = async () => {
     const { id } = await (await api('/api/export', { method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ fps: o.fps, format: o.format, quality: o.quality, alpha }) })).json();
     for (let f = 0; f < frames; f++) {
-      time = o.start + f / o.fps; await seekVideos(time); renderScene(octx, time, F.k, { ...F.opt, transparent: alpha });
+      time = o.first == null ? o.start + f / o.fps : (o.first + f) / o.fps; await seekVideos(time); renderScene(octx, time, F.k, { ...F.opt, transparent: alpha });
       const blob = await new Promise(r => oc.toBlob(r, 'image/png'));
       await api(`/api/export/${id}/frame/${f}`, { method: 'POST', body: blob });
       const p = (f + 1) / frames; btn.style.setProperty('--p', p * 100 + '%'); lab.textContent = `Rendering ${Math.round(p * 100)}%`;
@@ -3989,9 +4026,10 @@ $('#export').onclick = async () => {
       if (wav) await api(`/api/export/${id}/audio?offset=0&volume=1`, { method: 'POST', body: wav });
     }
     lab.textContent = o.format === 'png' ? 'Packing…' : 'Encoding…';
-    const out = await (await api(`/api/export/${id}/finish?duration=${o.end - o.start}`, { method: 'POST' })).blob();
-    const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(out), download: `${projectName}.${ext}` }); a.click();
-    status(`Exported ${projectName}.${ext} · ${W}×${H} · ${o.fps} fps${alpha ? ' · transparent' : ''} · ${(out.size / 1e6).toFixed(1)} MB`);
+    const out = await (await api(`/api/export/${id}/finish?duration=${o.duration}`, { method: 'POST' })).blob();
+    const name = `${projectName}${o.number ? `-shot-${String(o.number).padStart(2, '0')}` : ''}.${ext}`;
+    const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(out), download: name }); a.click();
+    status(`Exported ${name} · ${W}×${H} · ${o.fps} fps${alpha ? ' · transparent' : ''} · ${(out.size / 1e6).toFixed(1)} MB`);
   } catch (e) { UI.alert('Export failed', e.message); }
   btn.disabled = false; btn.classList.remove('busy'); btn.style.removeProperty('--p'); lab.textContent = 'Export…'; time = keep; sel = sel0; refresh(true, false);
 };

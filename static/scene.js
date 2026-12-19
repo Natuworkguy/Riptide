@@ -446,6 +446,21 @@ const SceneEd = (() => {
     else return;
     setLayer(Y, vals); dirty = true; refresh();
   }
+  const FINISH_GROUPS = [
+    ['Metals', ['aluminium', 'chrome', 'steel', 'worn-metal', 'rust', 'gold', 'satin', 'copper', 'rose-gold']],
+    ['Glass and liquids', ['glass', 'frosted', 'lens', 'liquid']],
+    ['Natural surfaces', ['wood', 'concrete', 'paper', 'plaster', 'marble']],
+    ['Manufactured surfaces', ['plastic', 'paint', 'rubber', 'soft-touch', 'leatherette', 'ceramic', 'velvet', 'carbon']],
+    ['Special effects', ['glow', 'holo', 'pearl']],
+  ];
+  function finishChoices(value) {
+    const groups = new Map(FINISH_GROUPS.map(([name, fs]) => [name, fs.filter(f => World.FINISHES.includes(f))]));
+    const listed = new Set([...groups.values()].flat());
+    groups.set('Other finishes', World.FINISHES.filter(f => !listed.has(f)));
+    groups.set('Imported materials', World.extraFinishes?.() || []);
+    return [...groups].filter(([, fs]) => fs.length).map(([name, fs]) =>
+      `<optgroup label="${esc(name)}">${fs.map(f => `<option value="${esc(f)}"${value === f ? ' selected' : ''}>${esc(World.finishName?.(f) || f)}</option>`).join('')}</optgroup>`).join('');
+  }
   function renderInsp(valuesOnly = false) {
     const el = wrap.querySelector('.insp'), P = sel(), Y = selLayer();
     if (Y) return layerInsp(el, Y, valuesOnly);
@@ -472,9 +487,11 @@ const SceneEd = (() => {
     if (t === 'light') h += `<label class="f"><span>Kind</span><select data-k="light"><option value="point"${P.light !== 'spot' ? ' selected' : ''}>Point</option><option value="spot"${P.light === 'spot' ? ' selected' : ''}>Spot</option></select></label>
       <label class="f"><span>Colour</span><input data-k="color" type="color" value="${P.color || '#ffffff'}"></label>${num('power', P.power ?? 100, 5, 'Power')}${P.light === 'spot' ? num('angle', P.angle ?? 35, 1, 'Cone °') + num('soft', P.soft ?? 40, 5, 'Soft %') : ''}`;
     if (!['group', 'light', 'label', 'model', 'camera', 'person', 'fx', 'liquid', 'softbox'].includes(t)) {
-      const fins = [...World.FINISHES, ...(World.extraFinishes?.() || [])];
-      h += `<label class="f wide"><span>Finish</span><select data-k="finish">${fins.map(f => `<option value="${esc(f)}"${(P.finish || dflt.finish || 'plastic') === f ? ' selected' : ''}>${esc(World.finishName?.(f) || f)}</option>`).join('')}</select></label>
-        <label class="f"><span>Colour</span><input data-k="color" type="color" value="${P.color || dflt.color || '#' + World.lin(World.FINISH_LOOKS[P.finish || 'plastic']?.color || '#cccccc').getHexString(T.SRGBColorSpace)}"></label>${World.materialProps(P) ? '' : num('glow', P.glow || 0, .1, 'Glow')}`;
+      const finish = P.finish || dflt.finish || 'plastic', color = P.color || World.FINISH_LOOKS[finish]?.color || '#ffffff';
+      h += `<label class="f wide"><span>Finish</span><select data-k="finish">${finishChoices(finish)}</select></label>
+        <label class="f"><span>Colour tint</span><input data-k="color" type="color" value="${esc(color)}"></label>
+        ${P.color ? '<div class="acts"><button class="tb small" data-act="finish-default">Use finish colour</button></div>' : ''}
+        ${World.materialProps(P) ? '' : num('glow', P.glow || 0, .1, 'Glow')}`;
     }
     if (World.materialProps(P)) {
       h += '<div class="hd">Surface</div>' + Object.entries(World.MATERIAL_FIELDS).map(([k, spec]) => matControl(P, k, spec)).join('');
@@ -505,7 +522,7 @@ const SceneEd = (() => {
     if (['at', 'turn', 'scale'].includes(k)) setVal(P, k, k === 'scale' && v.every(x => x === v[0]) ? v[0] : v);
     else if (k === 'name') { if (v) P.name = v; else delete P.name; renderTree(); }
     else P[k] = v;
-    if (k === 'finish' || k === 'light' || (P.type === 'liquid' && (k === 'from' || k === 'kind')) || (P.type === 'structure' && k === 'build') || (P.type === 'blocky' && ['hold', 'holdLeft', 'hat', 'skin'].includes(k)) || (P.type === 'person' && (k === 'body' || k === 'gesture')) || (P.type === 'toon' && ['build', 'outfit', 'style'].includes(k)) || (P.type === 'camera' && k === 'follow') || (P.type === 'scenery' && k === 'kind') || extras.some(x => x.rerender?.(P, k))) renderInsp();
+    if (k === 'finish' || (record && k === 'color') || k === 'light' || (P.type === 'liquid' && (k === 'from' || k === 'kind')) || (P.type === 'structure' && k === 'build') || (P.type === 'blocky' && ['hold', 'holdLeft', 'hat', 'skin'].includes(k)) || (P.type === 'person' && (k === 'body' || k === 'gesture')) || (P.type === 'toon' && ['build', 'outfit', 'style'].includes(k)) || (P.type === 'camera' && k === 'follow') || (P.type === 'scenery' && k === 'kind') || extras.some(x => x.rerender?.(P, k))) renderInsp();
     dirty = true; if (record) refresh();
   }
 
@@ -532,6 +549,9 @@ const SceneEd = (() => {
     if (a === 'speedlock') { ghost.speedLock = !ghost.speedLock; btn?.classList.toggle('on', ghost.speedLock);
       try { localStorage.setItem(SPEED_LOCK_KEY, ghost.speedLock ? '1' : '0'); } catch { /* private mode: it lasts this session */ }
       return; }
+    if (a === 'finish-default' && sel()) {
+      delete sel().color; renderInsp(); dirty = true; refresh(); return;
+    }
     if (!f) return;
     if (a === 'dup') { const c = clone(f.P); if (Array.isArray(c.at)) c.at = [c.at[0] + .3, c.at[1], c.at[2]]; f.list.splice(f.list.indexOf(f.P) + 1, 0, c); World.ensureIds(objs()); selId = c.id; }
     if (a === 'del') { f.list.splice(f.list.indexOf(f.P), 1); selId = null; gizmo.detach(); }

@@ -62,9 +62,15 @@ const Library = (() => {
   World.pending = 0;
   const begin = () => { World.pending++; let open = true; return ok => { if (open) { open = false; World.pending--; } if (ok !== false) loaded(); }; };
   function tex(src, color) {
-    let t = texCache.get(src);
-    if (!t) { const end = begin(); t = new T.TextureLoader().load(src, () => end(), undefined, () => end(false)); t.wrapS = t.wrapT = T.RepeatWrapping; t.anisotropy = 8; texCache.set(src, t); }
-    if (color) t.colorSpace = T.SRGBColorSpace;
+    const key = `${color ? 'colour' : 'data'}|${src}`;
+    let t = texCache.get(key);
+    if (!t) {
+      const end = begin();
+      t = new T.TextureLoader().load(src, () => end(), undefined, () => end(false));
+      t.wrapS = t.wrapT = T.RepeatWrapping; t.anisotropy = 8;
+      if (color) t.colorSpace = T.SRGBColorSpace;
+      texCache.set(key, t);
+    }
     return t;
   }
   World.finishHook = (aid, color, P = {}, glow) => {

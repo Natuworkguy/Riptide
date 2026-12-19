@@ -430,9 +430,10 @@ const World = (() => {
 
   // ----- textures for the ground and the finishes, painted once -----
   const TEX = {};
-  function canvasTex(key, size, paint, repeat = 1, color = false) {
+  function canvasTex(source, size, paint, repeat = 1, color = false) {
+    const key = `${source}|${size}|${repeat}|${color}`;
     if (TEX[key]) return TEX[key];
-    const cv = document.createElement('canvas'); cv.width = cv.height = size; const g = cv.getContext('2d'); paint(g, size, rng(key.length * 7919 + size));
+    const cv = document.createElement('canvas'); cv.width = cv.height = size; const g = cv.getContext('2d'); paint(g, size, rng(source.length * 7919 + size));
     const t = new T.CanvasTexture(cv); t.wrapS = t.wrapT = T.RepeatWrapping; t.repeat.set(repeat, repeat); t.anisotropy = 8;
     if (color) t.colorSpace = T.SRGBColorSpace;
     return TEX[key] = t;
@@ -455,15 +456,46 @@ const World = (() => {
       g.fillStyle = gr; g.beginPath(); g.arc(x, y, rr, 0, 7); g.fill(); } },
     brushed: (g, s, r) => { g.fillStyle = '#7a7a7a'; g.fillRect(0, 0, s, s); for (let i = 0; i < s * 3; i++) { const v = 90 + r() * 90; g.fillStyle = `rgba(${v},${v},${v},.35)`; g.fillRect(0, r() * s, s, .6 + r()); } },
     concrete: (g, s, r) => { g.fillStyle = '#909090'; g.fillRect(0, 0, s, s); blotches(g, 120, r, s, 8, 60, .05, .18, true); blotches(g, 120, r, s, 8, 60, .05, .2, false); speckle(g, s, r, s * s / 3, .45); },
-    wood: (g, s, r) => { g.fillStyle = '#808080'; g.fillRect(0, 0, s, s); for (let y = 0; y < s; y++) { const v = 128 + Math.sin(y * .21 + Math.sin(y * .031) * 6) * 40 + (r() - .5) * 30;
-      g.fillStyle = `rgb(${v},${v},${v})`; g.fillRect(0, y, s, 1); } },
+    wood: (g, s, rand) => {
+      const im = g.createImageData(s, s), d = im.data;
+      const tau = Math.PI * 2;
+      for (let y = 0; y < s; y++) for (let x = 0; x < s; x++) {
+        const u = tau * x / s, v = tau * y / s, i = (y * s + x) * 4;
+        const warp = v + .24 * Math.sin(u + 1.6 * Math.sin(v)) + .12 * Math.sin(u * 2 - v * 3);
+        const ring = 1 - Math.pow(.5 + .5 * Math.sin(warp * 13 + .8 * Math.sin(v * 5)), 5);
+        const fine = Math.sin(warp * 47 + Math.sin(u * 3) * .9), pore = rand() - .5;
+        d[i] = d[i + 1] = d[i + 2] = 161 + ring * 73 + fine * 8 + pore * 15;
+        d[i + 3] = 255;
+      }
+      g.putImageData(im, 0, 0);
+    },
+    satinGrain: (g, s, r) => {
+      g.fillStyle = '#d5d5d5'; g.fillRect(0, 0, s, s);
+      for (let y = 0; y < s; y++) { g.fillStyle = r() < .5 ? 'rgba(0,0,0,.12)' : 'rgba(255,255,255,.19)'; g.fillRect(0, y, s, 1); }
+      speckle(g, s, r, s * s / 24, .13);
+    },
+    fineGrain: (g, s, r) => {
+      g.fillStyle = '#c8c8c8'; g.fillRect(0, 0, s, s); speckle(g, s, r, s * s / 6, .36);
+    },
+    plasterDust: (g, s, r) => {
+      g.fillStyle = '#ededed'; g.fillRect(0, 0, s, s);
+      blotches(g, 80, r, s, 10, 70, .03, .16, false); speckle(g, s, r, s * s / 17, .39);
+    },
+    paperFibres: (g, s, r) => {
+      g.fillStyle = '#eeeeee'; g.fillRect(0, 0, s, s); g.lineWidth = .6;
+      for (let i = 0; i < s * s / 24; i++) {
+        const x = r() * s, y = r() * s, a = r() * 6.283, length = 1 + r() * 5;
+        g.strokeStyle = i % 2 ? 'rgba(80,80,80,.13)' : 'rgba(255,255,255,.35)';
+        g.beginPath(); g.moveTo(x, y); g.lineTo(x + Math.cos(a) * length, y + Math.sin(a) * length); g.stroke();
+      }
+    },
     soil: (g, s, r) => { g.fillStyle = '#9a7650'; g.fillRect(0, 0, s, s); blotches(g, 160, r, s, 10, 80, .05, .2, true); blotches(g, 200, r, s, 6, 60, .05, .25, false); speckle(g, s, r, s * s / 2, .4); },
     sand: (g, s, r) => { g.fillStyle = '#c99a62'; g.fillRect(0, 0, s, s); for (let y = 0; y < s; y += 3) { g.strokeStyle = `rgba(80,50,20,${.08 + r() * .08})`; g.beginPath();
       for (let x = 0; x <= s; x += 8) g.lineTo(x, y + Math.sin(x * .05 + y * .2) * 2); g.stroke(); } speckle(g, s, r, s * s / 3, .3); },
     // white stone with grey veins that wander and split
-    marble: (g, s, r) => { g.fillStyle = '#d8d8d8'; g.fillRect(0, 0, s, s); blotches(g, 70, r, s, 30, 140, .03, .1, false); blotches(g, 50, r, s, 30, 120, .04, .12, true);
-      for (let i = 0; i < 9; i++) { let x = r() * s, y = r() * s, a = r() * 6.3; const w = .6 + r() * 2.2, n = 80 + r() * 160;
-        g.strokeStyle = `rgba(60,60,64,${.18 + r() * .3})`; g.lineWidth = w; g.beginPath(); g.moveTo(x, y);
+    marble: (g, s, r) => { g.fillStyle = '#c9cbce'; g.fillRect(0, 0, s, s); blotches(g, 70, r, s, 30, 140, .03, .1, false); blotches(g, 50, r, s, 30, 120, .04, .12, true);
+      for (let i = 0; i < 9; i++) { let x = r() * s, y = r() * s, a = r() * 6.3; const w = .9 + r() * 4.6, n = 80 + r() * 160;
+        g.strokeStyle = `rgba(47,55,64,${.27 + r() * .39})`; g.lineWidth = w; g.beginPath(); g.moveTo(x, y);
         for (let j = 0; j < n; j++) { a += (r() - .5) * .5; x += Math.cos(a) * 3; y += Math.sin(a) * 3; g.lineTo(x, y); }
         g.stroke(); } },
     // carbon fibre: a twill of tows, each lit along its length
@@ -473,7 +505,7 @@ const World = (() => {
         gr.addColorStop(0, '#1a1a1a'); gr.addColorStop(.5, '#5a5a5a'); gr.addColorStop(1, '#1a1a1a'); g.fillStyle = gr; g.fillRect(x + .5, y + .5, c - 1, c - 1); } },
     floor: (g, s, r) => { g.fillStyle = '#7d7d7d'; g.fillRect(0, 0, s, s); blotches(g, 80, r, s, 20, 120, .02, .08, true); blotches(g, 80, r, s, 20, 120, .02, .08, false); speckle(g, s, r, s * s / 8, .15); },
   };
-  const tex = (kind, repeat = 1, color = false) => canvasTex(kind + (color ? ':c' : ''), kind === 'brushed' || kind === 'wood' ? 512 : 512, PAINT[kind], repeat, color);
+  const tex = (kind, repeat = 1, color = false) => canvasTex(kind, 512, PAINT[kind], repeat, color);
 
   // One periodic field drives all three maps, so a patch of oxide is also
   // rough, non-metallic and pitted. Use a second scale for fine flaking.
@@ -527,17 +559,17 @@ const World = (() => {
 
   // ----- finishes for props -----
   const FINISHES = {
-    'worn-metal': { color: '#4a4a4c', metalness: .5, roughness: .66, map: 'worn', bump: 'worn', bumpScale: 1.6, tint: 'worn' },
-    leatherette: { color: '#2c2c2e', metalness: 0, roughness: .72, map: 'pebble', bump: 'pebble', bumpScale: 2.5, tint: 'pebble' },
-    aluminium: { color: '#b8bbc0', metalness: 1, roughness: .32, map: 'brushed', bump: 'brushed', bumpScale: .3 },
+    'worn-metal': { color: '#72777c', metalness: .68, roughness: .74, map: 'worn', bump: 'worn', bumpScale: .27, tint: 'worn' },
+    leatherette: { color: '#433831', metalness: 0, roughness: .86, bump: 'pebble', bumpScale: .27, tint: 'pebble', repeat: 1 },
+    aluminium: { color: '#b8bbc0', metalness: 1, roughness: .35, map: 'satinGrain', bump: 'satinGrain', bumpScale: .16, anisotropy: .58 },
     chrome: { color: '#f2f2f2', metalness: 1, roughness: .06 },
-    steel: { color: '#6c6e72', metalness: 1, roughness: .45, map: 'worn', bump: 'worn', bumpScale: .25 },
-    rubber: { color: '#121212', metalness: 0, roughness: .92, bump: 'concrete', bumpScale: .3 },
-    plastic: { color: '#d8d8d8', metalness: 0, roughness: .42, clearcoat: .25 },
+    steel: { color: '#8b8e94', metalness: 1, roughness: .49, map: 'worn', bump: 'satinGrain', bumpScale: .16, anisotropy: .24 },
+    rubber: { color: '#282829', metalness: 0, roughness: .92, map: 'fineGrain', bump: 'fineGrain', bumpScale: .16 },
+    plastic: { color: '#a7abb2', metalness: 0, roughness: .42, clearcoat: .25 },
     paint: { color: '#c0392b', metalness: 0, roughness: .35, clearcoat: 1, clearcoatRoughness: .12 },
     glass: { color: '#ffffff', metalness: 0, roughness: 0, transmission: 1, thickness: 20, ior: 1.5 },
     lens: { color: '#06060a', metalness: .3, roughness: .04, clearcoat: 1, iridescence: 1, iridescenceIOR: 1.6, iridescenceThicknessRange: [200, 600] },
-    wood: { color: '#93653d', metalness: 0, roughness: .65, map: 'wood', bump: 'wood', bumpScale: .4, tint: 'wood' },
+    wood: { color: '#ba8352', metalness: 0, roughness: .72, map: 'wood', bump: 'wood', bumpScale: .23, tint: 'wood', repeat: 1 },
     concrete: { color: '#a3a29c', metalness: 0, roughness: .92, map: 'concrete', bump: 'concrete', bumpScale: .8, tint: 'concrete' },
     rust: { color: '#ffffff', metalness: 1, roughness: 1, oxide: true },
     gold: { color: '#f2c36b', metalness: 1, roughness: .22 },
@@ -546,17 +578,17 @@ const World = (() => {
     holo: { color: '#ffffff', metalness: .55, roughness: .22, clearcoat: .8, iridescence: 1, iridescenceIOR: 1.9, iridescenceThicknessRange: [120, 900],
       tint: 'holo', glowMap: .55, flat: true },
     // for product shots: backdrops, plinths and what products are made of
-    paper: { color: '#efede8', metalness: 0, roughness: .96 },
-    plaster: { color: '#e6e1d8', metalness: 0, roughness: .86, bump: 'concrete', bumpScale: .12 },
+    paper: { color: '#e3dac7', metalness: 0, roughness: .96, tint: 'paperFibres', bump: 'paperFibres', bumpScale: .10 },
+    plaster: { color: '#cdc2b3', metalness: 0, roughness: .91, tint: 'plasterDust', bump: 'concrete', bumpScale: .14 },
     frosted: { color: '#ffffff', metalness: 0, roughness: .38, transmission: 1, thickness: 20, ior: 1.5 },
-    ceramic: { color: '#f3f0ea', metalness: 0, roughness: .22, clearcoat: .7, clearcoatRoughness: .08 },
-    'soft-touch': { color: '#2a2a2d', metalness: 0, roughness: .78 },
-    satin: { color: '#9aa3ad', metalness: 1, roughness: .3 },
+    ceramic: { color: '#e2ddd3', metalness: 0, roughness: .18, clearcoat: .9, clearcoatRoughness: .08 },
+    'soft-touch': { color: '#343539', metalness: 0, roughness: .78, bump: 'fineGrain', bumpScale: .065 },
+    satin: { color: '#9aa3ad', metalness: 1, roughness: .43, map: 'satinGrain', bump: 'satinGrain', bumpScale: .075, anisotropy: .40 },
     copper: { color: '#d98b5f', metalness: 1, roughness: .24 },
     'rose-gold': { color: '#e9b7a2', metalness: 1, roughness: .2 },
-    pearl: { color: '#f2eee8', metalness: .1, roughness: .28, clearcoat: 1, clearcoatRoughness: .06, iridescence: .7, iridescenceIOR: 1.5, iridescenceThicknessRange: [250, 520] },
-    velvet: { color: '#5b2340', metalness: 0, roughness: 1, sheen: 1, sheenRoughness: .45 },
-    marble: { color: '#ffffff', metalness: 0, roughness: .18, clearcoat: .5, clearcoatRoughness: .05, tint: 'marble' },
+    pearl: { color: '#dbccd0', metalness: .24, roughness: .23, clearcoat: .9, clearcoatRoughness: .09, iridescence: .9, iridescenceIOR: 1.45, iridescenceThicknessRange: [220, 460] },
+    velvet: { color: '#612741', metalness: 0, roughness: 1, sheen: 1, sheenRoughness: .63, bump: 'fineGrain', bumpScale: .12 },
+    marble: { color: '#ffffff', metalness: 0, roughness: .22, clearcoat: .5, clearcoatRoughness: .05, tint: 'marble', repeat: 1 },
     carbon: { color: '#ffffff', metalness: .35, roughness: .32, clearcoat: 1, clearcoatRoughness: .04, tint: 'carbon', map: 'carbon' },
     liquid: { color: '#c7782f', metalness: 0, roughness: .06, clearcoat: 1, clearcoatRoughness: .02 },
   };
@@ -569,9 +601,11 @@ const World = (() => {
       clearcoatRoughness: F.clearcoatRoughness ?? .1, transmission: F.transmission || 0, thickness: F.thickness || 0, ior: F.ior || 1.5,
       iridescence: F.iridescence || 0, iridescenceIOR: F.iridescenceIOR || 1.3, envMapIntensity: 1 });
     if (F.iridescenceThicknessRange) m.iridescenceThicknessRange = F.iridescenceThicknessRange;
-    if (F.map) m.roughnessMap = tex(F.map, 2);
-    if (F.tint) m.map = tex(F.tint, 2, true);
-    if (F.bump) { m.bumpMap = tex(F.bump, 2); m.bumpScale = F.bumpScale || .5; }
+    const repeat = F.repeat ?? 2;
+    if (F.anisotropy) m.anisotropy = F.anisotropy;
+    if (F.map) m.roughnessMap = tex(F.map, repeat);
+    if (F.tint) m.map = tex(F.tint, repeat, true);
+    if (F.bump) { m.bumpMap = tex(F.bump, repeat); m.bumpScale = F.bumpScale || .5; }
     if (F.oxide) {
       const [colour, surface, height] = oxideMaps();
       m.map = colour; m.roughnessMap = m.metalnessMap = surface; m.bumpMap = height; m.bumpScale = .20;
@@ -579,7 +613,7 @@ const World = (() => {
     if (F.emissive || emissive) { m.emissive = c; m.emissiveIntensity = emissive ?? F.emissive; }
     if (F.glowMap && m.map) { m.emissive = new T.Color(1, 1, 1); m.emissiveMap = m.map; m.emissiveIntensity = F.glowMap; }
     if (F.flat) m.flatShading = true;
-    if (F.sheen) { m.sheen = F.sheen; m.sheenRoughness = F.sheenRoughness ?? .5; m.sheenColor = c.clone().lerp(new T.Color(1, 1, 1), .45); }
+    if (F.sheen) { m.sheen = F.sheen; m.sheenRoughness = F.sheenRoughness ?? .5; m.sheenColor = c.clone().lerp(new T.Color(1, 1, 1), name === 'velvet' ? .17 : .45); }
     matCache.set(key, m); return m;
   }
 
@@ -1107,14 +1141,26 @@ const World = (() => {
 
   // the sky as light: what metal and glass reflect, made again only when the sky changes
   // (later modules add to what it reflects: a product studio's backdrop and the panels of its soft lights)
-  function environment(B, o) {
+  function workshopPanels(scene) {
+    for (const [pos, size, rgb] of [
+      [[-28, 22, 17], [27, 17], [2.7, 2.42, 2.16]],
+      [[24, 16, 3], [8, 31], [1.3, 1.57, 1.94]],
+      [[4, 23, -31], [30, 6], [2.18, 2.18, 2.18]],
+      [[0, 39, 5], [23, 12], [1.42, 1.42, 1.42]],
+    ]) {
+      const m = new T.Mesh(new T.PlaneGeometry(...size), new T.MeshBasicMaterial({ color: new T.Color(...rgb) }));
+      m.position.set(...pos); m.lookAt(0, 0, 0); scene.add(m);
+    }
+  }
+  function environment(B, o, workshop = false) {
     const extra = World.envHooks.map(h => h(o)).filter(Boolean);
-    const key = [o.sky, Math.round(o.sunEl), Math.round(o.sunAz), Math.round(o.clouds / 10), ...extra.map(x => x.key)].join('|');
+    const key = [workshop, o.sky, Math.round(o.sunEl), Math.round(o.sunAz), Math.round(o.clouds / 10), ...extra.map(x => x.key)].join('|');
     if (B.envKey === key) return B.env;
     if (!pmrem) return null;     // staged to be drawn elsewhere (the server): no light from the sky needed here
     const s = new T.Scene(), m = skyMesh(B.uniforms); m.scale.setScalar(100); s.add(m);
     for (const x of extra) x.add(s, m);
-    const target = pmrem.fromScene(s, 0, .1, 1000); B.env?.dispose?.(); B.env = target.texture; B.envKey = key;
+    if (workshop) workshopPanels(s);
+    const target = pmrem.fromScene(s, 0, .1, 1000); B.envTarget?.dispose(); B.envTarget = target; B.env = target.texture; B.envKey = key;
     s.traverse(n => { if (n.isMesh) { n.geometry.dispose(); n.material.dispose(); } });
     return B.env;
   }
@@ -1137,7 +1183,14 @@ const World = (() => {
     const stage = new T.Vector3(cam.userData.target.x, ground, cam.userData.target.z);
     B.sun.position.copy(stage).addScaledVector(sun, 20000); B.sun.target.position.copy(stage); B.sun.target.updateMatrixWorld();
     B.hemi.color.copy(lk.zen).lerp(lk.hor, .5); B.hemi.groundColor.copy(lin(o.ground === 'ocean' ? o.water : o.groundColor)).multiplyScalar(.6); B.hemi.intensity = .5 + .4 * lk.power;
-    B.scene.environment = environment(B, o); B.scene.environmentIntensity = .55 + .45 * lk.power;
+    const workshop = !!L.p?.workshop && !o.hdri;
+    if (workshop) {
+      B.hemi.color.setRGB(.52, .55, .60);
+      B.hemi.groundColor.setRGB(.15, .16, .18);
+      B.sun.intensity *= .7;
+    }
+    B.scene.environment = environment(B, o, workshop);
+    B.scene.environmentIntensity = workshop ? .9 : .55 + .45 * lk.power;
     // a sky photo (an HDRI from the library) lights and backs the world instead
     const photo = o.hdri && World.hdriHook ? World.hdriHook(B, o) : false;
     B.sky.visible = !photo; if (!photo) B.scene.background = null;

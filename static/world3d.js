@@ -529,6 +529,47 @@ const World = (() => {
     matCache.set(key, m); return m;
   }
 
+  // Per-object surface overrides. Keep one material per edited prop instead of caching
+  // a whole new material for every slider position or frame of an animated finish.
+  const MATERIAL_FIELDS = {
+    roughness: ['Roughness', 1, 'Broaden reflections from polished to matte.'],
+    metalness: ['Metallic', 1, 'Blend from dielectric to metal.'],
+    clearcoat: ['Clear coat', 1, 'Add a glossy top layer.'],
+    transmission: ['Transmission', 1, 'Let light pass through the surface.'],
+    glow: ['Emission', 8, 'Make the tinted surface emit light.'],
+  };
+  const MATERIAL_TYPES = new Set(['box', 'cylinder', 'sphere', 'cone', 'torus', 'capsule', 'truss', 'mesh']);
+  const materialByPart = new WeakMap();
+  const materialProps = P => MATERIAL_TYPES.has(P.type);
+  function baseMaterial(P) {
+    // User glow is applied to the per-prop clone, never to the shared finish cache.
+    return finish(P.finish || 'plastic', P.color, undefined, P);
+  }
+  function materialValue(P, k, t, base = baseMaterial(P)) {
+    const original = k === 'glow' ? (base.emissive?.getHex() || base.emissiveMap ? base.emissiveIntensity : 0) : base[k];
+    const v = keyed(P, k, t, P[k] ?? original ?? 0);
+    return clamp(typeof v === 'number' && Number.isFinite(v) ? v : original || 0, 0, MATERIAL_FIELDS[k][1]);
+  }
+  function partMaterial(P, t) {
+    const base = baseMaterial(P);
+    if (!materialProps(P) || !Object.keys(MATERIAL_FIELDS).some(k => P[k] != null || P.keys?.[k]?.length)) return base;
+    let item = materialByPart.get(P);
+    if (!item || item.base !== base) {
+      item?.material.dispose();
+      item = { base, material: base.clone() }; materialByPart.set(P, item);
+    }
+    const m = item.material;
+    for (const k of Object.keys(MATERIAL_FIELDS)) if (k !== 'glow') m[k] = materialValue(P, k, t, base);
+    if (P.glow != null || P.keys?.glow?.length) {
+      m.emissive.copy(base.emissiveMap ? base.emissive : base.color);
+      m.emissiveIntensity = materialValue(P, 'glow', t, base);
+    } else {
+      m.emissive.copy(base.emissive);
+      m.emissiveIntensity = base.emissiveIntensity;
+    }
+    return m;
+  }
+
   // ----- props: built from parts, in metres -----
   // {type, at: [x, y, z], turn: [x, y, z]°, size: [w, h, d], finish, color, children: [...]}, y up and z towards the
   // camera, from the spot on the ground the camera looks at
@@ -649,7 +690,7 @@ const World = (() => {
       let mat;
       if (P.type === 'label') { const key = `${P.text}|${P.color}|${P.background}`;
         mat = labelMats.get(key) || new T.MeshBasicMaterial({ map: labelTexture(P.text, P.color, P.background) }); labelMats.set(key, mat); }
-      else mat = finish(P.finish, P.color, P.glow, P);
+      else mat = materialProps(P) ? partMaterial(P, t) : finish(P.finish, P.color, P.glow, P);
       const g = custom[P.type] ? custom[P.type](P, t) : partGeometry(P);
       if (g?.isObject3D) { g.traverse(x => { if (x.isMesh) { x.castShadow = x.receiveShadow = !x.userData.noShadow; x.userData.partId = P.id; } }); node.add(g); }
       else if (g) { const mesh = new T.Mesh(g, mat); mesh.scale.setScalar(M); mesh.castShadow = mesh.receiveShadow = P.type !== 'label'; mesh.userData.partId = P.id; node.add(mesh); }
@@ -1306,7 +1347,7 @@ const World = (() => {
   const World = { LETTERBOXES, RENDERS, SKIES, GROUNDS, tex, stateKey,
     CHOICES: { sky: SKIES, ground: GROUNDS, render: RENDERS, style: LOOKS, letterbox: LETTERBOXES, hands: HANDS, pov: [['false', 'Off'], ['true', 'On']], boxed: [['false', 'Cropped to it'], ['true', 'Fitted in it']] }, FIELDS, DEFAULTS, LABELS, COLORS, NUMBERS, GROUPS, STEP, PRESETS, PARTS, FINISHES: Object.keys(FINISHES), FINISH_LOOKS: FINISHES,
     GLSL: { NOISE, SKY }, airFor, look, sunDir,
-    shows, draw, stage, shoot, worldOf, camera, gl, ensureIds, findPart, finish, custom, M, lin, deg, partGeometry, keyed, heading, placeOf, rng, rebuild,
+    shows, draw, stage, shoot, worldOf, camera, gl, ensureIds, findPart, finish, custom, M, lin, deg, partGeometry, materialProps, materialValue, MATERIAL_FIELDS, keyed, heading, placeOf, rng, rebuild,
     get renderer() { return renderer; }, get available() { return !!T; }, prepareFrame, bars, worldTime, propCamera, shotAt, partMatrix,
     // bumped when something props are built from finishes loading (a model, a texture), so they are built again
     version: 0, stageHooks: [], envHooks: [] };

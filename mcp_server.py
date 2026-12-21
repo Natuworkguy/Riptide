@@ -565,7 +565,7 @@ async def add_world(scene: Literal["wave", "bigsun", "afterglow", "goldfield", "
 
 
 @mcp.tool()
-async def product_studio(product: Literal["perfume", "wine", "dropper", "jar", "can", "tube", "pump", "box", "device", "phone", "handset", "console"] = "perfume",
+async def product_studio(product: Literal["perfume", "wine", "dropper", "jar", "can", "tube", "pump", "box", "device", "phone", "handset", "console", "robot"] = "perfume",
                          podium: Literal["turntable", "disc", "pillar", "cube", "steps", "arch", "none"] | None = None,
                          lights: Literal["soft", "beauty", "strips", "top", "dramatic", "window", "rim"] | None = None,
                          backdrop: str | None = None, plinth: str | None = None, finish: str | None = None,
@@ -582,7 +582,10 @@ async def product_studio(product: Literal["perfume", "wine", "dropper", "jar", "
     book, open unless its "fold" is keyed or set afterwards with update_world_object (0 open to 1 shut, "lit" 0 to 1 its
     screen), finish and color its frosted back, cap and capFinish its polished frame, text its lock screen (the time
     first), ink the text and paper the wallpaper; "handset" is a phone in one piece and "console" a handheld games
-    console, dressed the same way). podium is what it stands on ("turntable" by default, which turns it; "arch" stands it on
+    console, dressed the same way; "robot" is a little desk robot with a screen for a face on a turret: color its
+    shell, cap its lights, ink its eyes, paper its screen's black, text its mood (calm, happy, listening, talking,
+    thinking, asleep), and pan, tilt (degrees), gaze [x, y], lit and glow keyable afterwards; with Render set to
+    Photoreal it is built again natively, part by part). podium is what it stands on ("turntable" by default, which turns it; "arch" stands it on
     the floor in front of a flat arch; "none" on the floor). lights: "soft" (key, fill and rim), "beauty" (a big
     top light, a low fill and two rims), "strips" (two tall strips drawing long highlights down glass and metal),
     "top" (one big soft light from above), "dramatic" (one hard side light and a rim), "window" (big soft daylight
@@ -1072,7 +1075,7 @@ async def short_options() -> dict:
 
 
 @mcp.tool()
-async def make_launch(script: dict | str | None = None, example: Literal["terminal", "clean", "reveal", "handset", "console"] | None = None,
+async def make_launch(script: dict | str | None = None, example: Literal["terminal", "clean", "reveal", "handset", "console", "robot"] | None = None,
                       voice: str | None = None) -> dict:
     """Make a launch film: a wide 1920 x 1080 video that launches a product, the kind that opens a launch page or a
     crowdfunding campaign, from a script of beats. It starts a new project in the window (Undo there brings back the
@@ -1097,7 +1100,8 @@ async def make_launch(script: dict | str | None = None, example: Literal["termin
         "lit" 0 to 1 the screen's brightness, "text" its lock screen with the time first, "ink" the text, "paper"
         the wallpaper's colour, "cap" the frame's colour), "handset" (a phone in one piece, the same fields but fold),
         "console" (a handheld games console: screen, cross pad, sticks, four buttons, shoulder buttons; "cap" the
-        buttons' colour, "text" its screen) or perfume, wine, dropper, jar, can, tube, pump, box, "color",
+        buttons' colour, "text" its screen), "robot" (a desk robot: its screen beats' "screens" are moods, calm, happy,
+        listening, talking, thinking or asleep; spots screen, camera, lights, turret, base, side, top, back) or perfume, wine, dropper, jar, can, tube, pump, box, "color",
         "finish", "cap" (a device's accent), "text" (a device's screen: "#Title" an inverted bar, ">item" a picked row,
         "[64%]" a bar, "~" a wave, lines split by \n), "ink", "paper", "antenna": true}.
       beats, in order, each with "type", "say" (a line said over it, captioned when there is no voice) and "for"

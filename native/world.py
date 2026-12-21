@@ -852,6 +852,11 @@ class World:
             bg = k.n("ShaderNodeBackground", inputs={"Color": srgb("#3a3c42"), "Strength": 1.0})
             k.l(bg.outputs[0], out.inputs["Surface"])
             return
+        if kind == "space":
+            # black: a product on black, lit only by the studio's own lights
+            bg = k.n("ShaderNodeBackground", inputs={"Color": srgb("#000000"), "Strength": 0.0})
+            k.l(bg.outputs[0], out.inputs["Surface"])
+            return
         haze = {"day": 1.0, "sunset": 1.6, "dusk": 2.0, "haze": 4.0, "overcast": 8.0, "night": 1.0}.get(kind, 1.0)
         sky = k.n("ShaderNodeTexSky", sky_type="MULTIPLE_SCATTERING")
         sky.sun_elevation = math.radians(el)
@@ -950,6 +955,7 @@ class World:
                 pass
         self.props = []
         if not glb_path:
+            self.rebuild_natively()
             return
         before = set(bpy.data.objects)
         bpy.ops.import_scene.gltf(filepath=str(glb_path), merge_vertices=True)
@@ -969,6 +975,57 @@ class World:
             for slot in getattr(ob, "material_slots", []):
                 if slot.material and slot.material.node_tree:
                     self.dress(slot.material)
+        self.rebuild_natively()
+
+    def rebuild_natively(self):
+        """A prop the editor marks with nativeBuild (its glTF extras) is a stand-in: hide it, and build the real thing
+        here in its place, part by part, at its pose. Built once and kept, then posed again each frame."""
+        bpy = self.bpy
+        from . import robot
+        builders = {"robot": robot.Robot}
+        bpy.context.view_layer.update()
+        built = getattr(self, "built", {})
+        self.built = built
+        used = set()
+        for ob in list(self.props):
+            kind = ob.get("nativeBuild") if hasattr(ob, "get") else None
+            if kind not in builders:
+                continue
+            try:
+                params = json.loads(ob.get("nativeParams") or "{}")
+            except ValueError:
+                params = {}
+            for child in ob.children_recursive:
+                child.hide_render = True
+            # one of each kind and look is kept between frames; a second one in the same frame gets its own
+            look = json.dumps({k: params.get(k) for k in ("shell", "lights", "eyes", "paper")}, sort_keys=True)
+            n = 0
+            while f"{kind}|{look}|{n}" in used:
+                n += 1
+            key = f"{kind}|{look}|{n}"
+            used.add(key)
+            if key not in built:
+                col = bpy.data.collections.new(f"native-{kind}-{len(built)}")
+                self.col.children.link(col)
+                thing = builders[kind](bpy, col, name=f"{kind}{len(built)}")
+                thing.build(params)
+                built[key] = thing
+            thing = built[key]
+            thing.root.hide_render = False
+            for o in thing.objects:
+                o.hide_render = o.display_type == "WIRE"     # the cutters that shape it stay hidden
+            # in place of the stand-in: its place and turn, at the real size (the editor's metres, millimetres here)
+            from mathutils import Matrix
+            m = ob.matrix_world.copy()
+            scale = m.to_scale()[0] or 1
+            loc, rot = m.to_translation(), m.to_quaternion()
+            k = float(params.get("scale") or 1)
+            thing.root.matrix_world = Matrix.LocRotScale(loc, rot, (scale * .001 * k,) * 3)
+            thing.pose(params)
+        for key, thing in built.items():
+            if key not in used:
+                for o in thing.objects:
+                    o.hide_render = True
 
     def dress(self, mat):
         """Props from the editor come with plain physical materials; give car paint a clear coat, and glass

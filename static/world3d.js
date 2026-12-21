@@ -653,15 +653,27 @@ const World = (() => {
   const scale3 = v => Array.isArray(v) ? [0, 1, 2].map(i => +v[i] || 1) : [+v || 1, +v || 1, +v || 1];
   // the lights a prop can be; what they are drawn with is kept, as props are built again each frame they move
   const lightBits = new Map(), bulbGeo = new T.SphereGeometry(.03, 16, 8);
-  function lightOf(P) {
-    const c = lin(P.color || '#ffffff'), power = Math.max(0, +P.power || 100);
+  // A light's power can be keyed ({power: [{t, v}]}), down to 0 for off. "panel": [w, d] in metres also draws the
+  // fitting: a flat panel facing down that glows as bright as the light is, and goes dark with it.
+  const panelMats = new Map();
+  function lightOf(P, t = 0) {
+    const pw = keyed(P, 'power', t, P.power), c = lin(P.color || '#ffffff'), power = pw === undefined || pw === null || pw === '' ? 100 : Math.max(0, +pw || 0);
     let l;
     if (P.light === 'spot') { l = new T.SpotLight(c, power * 40, 0, deg(clamp(+P.angle || 35, 1, 89)), clamp((+P.soft ?? 40) / 100, 0, 1), 2);
       l.target.position.set(0, 0, 1); l.add(l.target); }
     else l = new T.PointLight(c, power * 40, 0, 2);
     l.castShadow = P.shadows !== false; l.shadow.mapSize.set(1024, 1024); l.shadow.bias = -.0005; l.shadow.radius = 3;
     const bk = c.getHexString(); if (!lightBits.has(bk)) lightBits.set(bk, new T.MeshBasicMaterial({ color: c }));
-    const bulb = new T.Mesh(bulbGeo, lightBits.get(bk)); bulb.scale.setScalar(M); bulb.userData.bulb = true; l.add(bulb);
+    if (Array.isArray(P.panel)) {
+      // the fitting: dark when the light is off, glowing (and blooming) when it is on
+      const k = Math.round(Math.min(1, power / 100) * 20) / 20, mk = `${bk}|${k}`, w = +P.panel[0] || .6, d = +P.panel[1] || .6;
+      if (!panelMats.has(mk)) panelMats.set(mk, new T.MeshBasicMaterial({ color: k ? c.clone().multiplyScalar(.15 + k * 2.2) : new T.Color(.03, .03, .032), toneMapped: !k }));
+      const pg = `panel|${w}|${d}`; if (!lightBits.has(pg)) lightBits.set(pg, new T.PlaneGeometry(w, d).rotateX(Math.PI / 2));
+      const m = new T.Mesh(lightBits.get(pg), panelMats.get(mk)); m.scale.setScalar(M); m.userData.bulb = true; l.add(m);
+      if (!power) l.intensity = 0;
+    } else if (power) {
+      const bulb = new T.Mesh(bulbGeo, lightBits.get(bk)); bulb.scale.setScalar(M); bulb.userData.bulb = true; l.add(bulb);
+    }
     // a beam: the light seen in the air, a soft cone fading away from the lamp
     if (P.light === 'spot' && +P.beam > 0) {
       const len = clamp(+P.reach || 8, .5, 60), a = deg(clamp(+P.angle || 35, 1, 89)), r = Math.tan(a) * len;
@@ -685,11 +697,13 @@ const World = (() => {
     else if (P.face === 'travel') { const h = heading(P, t); if (h != null) node.rotation.y = h + deg(+turn[1] || 0); }
     node.scale.set(...scale3(keyed(P, 'scale', t, P.scale ?? 1)));
     node.userData.partId = P.id;
-    if (P.type === 'light') node.add(lightOf(P));
+    if (P.type === 'light') node.add(lightOf(P, t));
     else if (P.type && P.type !== 'group' && (PARTS.includes(P.type) || custom[P.type])) {
       let mat;
-      if (P.type === 'label') { const key = `${P.text}|${P.color}|${P.background}`;
-        mat = labelMats.get(key) || new T.MeshBasicMaterial({ map: labelTexture(P.text, P.color, P.background) }); labelMats.set(key, mat); }
+      // a label can change what it says over time: "screens" [{t, text}], as a screen in the scene does
+      if (P.type === 'label') { let text = P.text; for (const x of Array.isArray(P.screens) ? P.screens : []) if (x && (+x.t || 0) <= t + 1e-6) text = x.text ?? text;
+        const key = `${text}|${P.color}|${P.background}`;
+        mat = labelMats.get(key) || new T.MeshBasicMaterial({ map: labelTexture(text, P.color, P.background) }); labelMats.set(key, mat); }
       else mat = materialProps(P) ? partMaterial(P, t) : finish(P.finish, P.color, P.glow, P);
       const g = custom[P.type] ? custom[P.type](P, t) : partGeometry(P);
       if (g?.isObject3D) { g.traverse(x => { if (x.isMesh) { x.castShadow = x.receiveShadow = !x.userData.noShadow; x.userData.partId = P.id; } }); node.add(g); }

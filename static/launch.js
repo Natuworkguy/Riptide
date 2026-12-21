@@ -33,6 +33,14 @@ const Launch = (() => {
       glitch: false, music: 'bright', cut: 'whoosh', caption: '#141414',
     },
   };
+  LOOKS.reveal = {
+    label: 'Reveal: a premium product on black',
+    about: 'A slow, quiet reveal: the product in near darkness, lines of light sliding over its metal and glass, macro shots along its edges with the background melting away, a phone opening on its hinge as its screen comes on, big soft titles that settle into place, dips to black between shots and a swelling score with a low hit.',
+    bg: '#000000', ink: '#f5f5f7', dim: '#8a8a90', panel: '#0d0d0f', line: '#2a2a2e', accent: '#d9dde4', font: 'Inter', display: 'Inter',
+    studio: { backdrop: '#000000', floor: 'paint', sky: 'space', sunPower: 4, exposure: -.05, bloom: 18, grain: 5, fringe: 1, rig: 'rim' },
+    layer: { contrast: 106, sat: 100, vig: 26 },
+    glitch: false, music: 'swell', cut: 'air', caption: '#f5f5f7', captions: false, dip: true, soft: true,
+  };
   const LOOK_LIST = Object.entries(LOOKS).map(([k, l]) => [k, l.label]);
 
   // ----- the beats -----
@@ -47,6 +55,10 @@ const Launch = (() => {
     stat: { label: 'Stat: one big number counting up', min: 2.2 },
     credits: { label: 'Credits: who made it, typed like a script', min: 3 },
     end: { label: 'End card: the name, a line, a call to act and a date', min: 4 },
+    fold: { label: 'Fold: a folding phone opening (or shutting) on its hinge, its screen coming on', min: 3.4 },
+    detail: { label: 'Detail: a macro shot gliding along one part, the rest out of focus, a line of light passing', min: 2.6 },
+    sweep: { label: 'Sweep: the product in near darkness, a line of light sliding across it', min: 3 },
+    title: { label: 'Title: words alone, a small line over a big one, settling into place', min: 2.6 },
   };
   const MOVES = [['orbit', 'Orbit: round it'], ['push', 'Push: in towards it'], ['rise', 'Rise: from low to high'], ['slide', 'Slide: across it']];
   // where on a product a callout points, as parts of its width, height and depth from the middle of its base; and
@@ -82,7 +94,10 @@ const Launch = (() => {
     for (const b of sc.beats) {
       if (!TYPES[b.type]) throw new Error(`"${b.type}" is not a kind of beat: use ${Object.keys(TYPES).join(', ')}`);
       if (b.type === 'spec' && !b.title) throw new Error('A spec beat needs a "title"');
-      if (b.type === 'spec' && b.at != null && !SPOTS[b.at] && !Array.isArray(b.at)) throw new Error(`"at" is one of ${Object.keys(SPOTS).join(', ')}, or [x, y, z] in metres on the product`);
+      const spots = { ...SPOTS, ...(Product.KIND_SPOTS[sc.product.kind] || {}) };
+      if ((b.type === 'spec' || b.type === 'detail') && b.at != null && !spots[b.at] && !Array.isArray(b.at)) throw new Error(`"at" is one of ${Object.keys(spots).join(', ')}, or [x, y, z] in metres on the product`);
+      if (b.type === 'fold' && sc.product.kind !== 'phone') throw new Error('A fold beat needs a folding phone ("product": {"kind": "phone"}): it is the one with a hinge');
+      if (b.type === 'title' && !(b.big || b.title || sc.name)) throw new Error('A title beat needs "big": the words to show big');
       if (b.type === 'inside' && b.part && !INSIDE[b.part]) throw new Error(`"part" is one of ${Object.keys(INSIDE).join(', ')}`);
       if (b.type === 'inside' && sc.product.kind !== 'device') throw new Error('An inside beat needs a handheld device ("product": {"kind": "device"}): it is the one with insides to show');
       if (b.type === 'use' && b.set && !Shorts.SETS[b.set]) throw new Error(`"set" is one of ${Object.keys(Shorts.SETS).join(', ')}`);
@@ -101,6 +116,18 @@ const Launch = (() => {
     sub: [1.4, ac => { const o = tone(ac, 'sine', 70, 0, 1.4); o.frequency.exponentialRampToValueAtTime(31, 1.1);
       chain(ac, o, env(gainOf(ac), [[0, 1], [1.35, .001, 1]]), ac.destination);
       chain(ac, play(ac, noise(ac, .05, 31)), filt(ac, 'highpass', 1800), env(gainOf(ac), [[0, .5], [.05, 0]]), ac.destination); }],
+    // a soft rush of air: a slow cut, or something turning past the lens
+    air: [.9, ac => { const bp = filt(ac, 'bandpass', 400, .8); bp.frequency.setValueAtTime(300, 0); bp.frequency.exponentialRampToValueAtTime(1500, .45); bp.frequency.exponentialRampToValueAtTime(380, .9);
+      chain(ac, play(ac, noise(ac, .9, 53)), bp, env(gainOf(ac), [[0, 0], [.42, .42], [.9, 0]]), ac.destination); }],
+    // a hinge closing home: a damped click with a little body under it
+    hinge: [.5, ac => { chain(ac, play(ac, noise(ac, .02, 59)), filt(ac, 'bandpass', 3200, 2), env(gainOf(ac), [[0, .8], [.02, 0]]), ac.destination);
+      const o = tone(ac, 'sine', 180, 0, .3); o.frequency.exponentialRampToValueAtTime(90, .2); chain(ac, o, env(gainOf(ac), [[0, .5], [.28, .001, 1]]), ac.destination);
+      chain(ac, play(ac, noise(ac, .3, 61)), filt(ac, 'lowpass', 900), env(gainOf(ac), [[.01, .18], [.3, 0]]), ac.destination); }],
+    // a deep, wide hit with a tail: a title landing in a reveal
+    boom: [2.6, ac => { const o = tone(ac, 'sine', 62, 0, 2.6); o.frequency.exponentialRampToValueAtTime(30, 2.2);
+      chain(ac, o, env(gainOf(ac), [[0, 0], [.012, 1], [2.5, .001, 1]]), ac.destination);
+      const n = noise(ac, 2.6, 67); chain(ac, play(ac, n), filt(ac, 'lowpass', 600, .7), env(gainOf(ac), [[0, .55], [.2, .2], [2.6, 0]]), ac.destination);
+      chain(ac, play(ac, noise(ac, .06, 71)), filt(ac, 'highpass', 2500), env(gainOf(ac), [[0, .35], [.06, 0]]), ac.destination); }],
     // a short bright blip: a callout coming on
     blip: [.18, ac => { for (const [t, f] of [[0, 1320], [.07, 1980]]) chain(ac, tone(ac, 'sine', f, t, .1), env(gainOf(ac), [[t, 0], [t + .005, .3], [t + .09, 0]]), ac.destination); }],
   };
@@ -121,6 +148,23 @@ const Launch = (() => {
       }
       for (let t = 0, i = 0; t < len; t += beat * 8, i++) for (const n of chords[i % 4]) {
         const o = tone(ac, 'sawtooth', NOTE(n), t, beat * 8.3); chain(ac, o, filt(ac, 'lowpass', 900, .5), env(gainOf(ac), [[t, 0], [t + 1, .045], [t + beat * 8, .04], [t + beat * 8.3, 0]]), bus);
+      }
+    },
+    // slow and wide: string-like pads in D minor that swell bar by bar behind a filter opening over the film, a low pulse
+    // under each bar, a few high bell notes, and the last bars rising
+    swell: (ac, len) => {
+      const bar = 60 / 66 * 4, bus = filt(ac, 'lowpass', 500, .6); chain(ac, bus, gainOf(ac, .85), ac.destination);
+      bus.frequency.setValueAtTime(500, 0); bus.frequency.exponentialRampToValueAtTime(4800, Math.max(1, len * .85));
+      const chords = [[50, 57, 62, 65], [46, 53, 58, 62], [41, 53, 57, 60], [48, 55, 60, 64]];
+      for (let t = 0, i = 0; t < len; t += bar, i++) {
+        const ch = chords[i % 4], lift = Math.min(1, .45 + t / Math.max(1, len) * .7);
+        for (const n of ch) for (const det of [-7, 0, 7]) {
+          const o = tone(ac, 'sawtooth', NOTE(n) * Math.pow(2, det / 1200), t, bar + .6);
+          chain(ac, o, env(gainOf(ac), [[t, 0], [t + bar * .55, .032 * lift], [t + bar, .026 * lift], [t + bar + .6, 0]]), bus);
+        }
+        const sub = tone(ac, 'sine', NOTE(ch[0] - 12), t, bar); chain(ac, sub, env(gainOf(ac), [[t, 0], [t + .05, .32 * lift], [t + bar * .9, .12], [t + bar, 0]]), ac.destination);
+        if (i % 2 === 1) for (const [k, n] of [[0, ch[2] + 24], [.75, ch[3] + 12], [1.5, ch[1] + 24]]) { const ts = t + k * bar / 2;
+          chain(ac, tone(ac, 'sine', NOTE(n), ts, 1.6), env(gainOf(ac), [[ts, 0], [ts + .01, .05], [ts + 1.6, .001, 1]]), ac.destination); }
       }
     },
     // 100 beats a minute in C: plucked notes on a major progression, a soft kick and a shaker
@@ -190,9 +234,21 @@ const Launch = (() => {
   const tallOf = sc => sizeOf(sc)[1] * (sc.product.kind === 'device' && sc.product.antenna ? 1.3 : 1);
   // a spot given as parts of the product's width, height and depth, in metres on it
   const spotAt = (sc, s) => { const [w, h, d] = sizeOf(sc); return [r4(s[0] * w), r4(s[1] * h), r4(s[2] * d)]; };
-  function finishStudio(L, sc, look, objs) {
+  // a spot by name (a folding phone's own, or any product's), or [x, y, z] in metres: where it is, and where to look from
+  function spotOf(sc, at, dflt = 'front') {
+    if (Array.isArray(at)) return { name: null, S0: { az: 12, el: 10 }, sp: at.slice(0, 3).map(v => +v || 0) };
+    const PS = Product.KIND_SPOTS[sc.product.kind] || {};
+    const name = PS[at] || SPOTS[at] ? at : PS[dflt] ? dflt : SPOTS[dflt] ? dflt : 'front';
+    if (PS[name]) return { name, S0: PS[name], sp: Product.spotFor(sc.product, name) };
+    return { name, S0: SPOTS[name], sp: spotAt(sc, SPOTS[name].at) };
+  }
+  // how much of the picture's height the product needs: its height, or its width for something wide (an open phone)
+  const frameOf = sc => { const [fw, fh] = Product.faceSize(sc.product); return Math.max(tallOf(sc), fw * 9 / 16 * 1.1, fh); };
+  function finishStudio(L, sc, look, objs, dim = 1) {
     const list = [{ type: 'cyc', name: 'Backdrop', at: [0, 0, -1.6], size: [9, 4.5, 7], color: look.studio.backdrop, finish: look.studio.floor }, ...objs];
-    list.push(Product.lightsFor(list, look.studio.rig, sc.tint));
+    const rig = Product.lightsFor(list, look.studio.rig, sc.tint);
+    if (dim !== 1) for (const l of rig.children) l.power = Math.round(l.power * dim);
+    list.push(rig);
     L.p.objects = World.ensureIds(list); L.p.shots = [{ t: 0, cam: 'cam' }];
     return L;
   }
@@ -254,8 +310,7 @@ const Launch = (() => {
       return b.title ? lowerThird(sc, look, b, ctx) : [];
     },
     spec(sc, look, b, ctx) {
-      const [w, h] = sizeOf(sc), name = SPOTS[b.at] ? b.at : Array.isArray(b.at) ? null : 'front', S0 = SPOTS[name] || { az: 12, el: 10 };
-      const sp = name ? spotAt(sc, S0.at) : b.at.slice(0, 3).map(v => +v || 0), wp = [sp[0], Y0 + sp[1], sp[2]], lens = 85, t0 = b.t, t1 = b.t + b.len;
+      const [w, h] = sizeOf(sc), { name, S0, sp } = spotOf(sc, b.at, 'front'), wp = [sp[0], Y0 + sp[1], sp[2]], lens = 85, t0 = b.t, t1 = b.t + b.len;
       const d = distFor(h * num(b.zoom, .55), lens), az = num(b.az, S0.az), el = num(b.el, S0.el), left = b.side !== 'right';
       const L = studio(sc, look, b, `Spec: ${b.title} (3D)`);
       const P = heroOf(sc, look, {}, sp);
@@ -278,7 +333,7 @@ const Launch = (() => {
       return callout(sc, look, { ...b, title: b.title || ({ chip: 'The processor', radio: 'The radio', battery: 'The battery', ports: 'The ports' })[part] }, ctx, L, left, xin);
     },
     screen(sc, look, b, ctx) {
-      const [w, h] = sizeOf(sc), sp = spotAt(sc, SPOTS.screen.at), wp = [sp[0], Y0 + sp[1], sp[2]], lens = 85, t0 = b.t, t1 = b.t + b.len;
+      const [w, h] = sizeOf(sc), sp = spotOf(sc, 'screen').sp, wp = [sp[0], Y0 + sp[1], sp[2]], lens = 85, t0 = b.t, t1 = b.t + b.len;
       const list = (Array.isArray(b.screens) ? b.screens : [b.screens || sc.product.text || Product.KINDS.device.text]).map(String).filter(Boolean).slice(0, 8);
       const d = distFor(h * num(b.zoom, .62), lens);
       const L = studio(sc, look, b, 'Screen (3D)');
@@ -298,7 +353,7 @@ const Launch = (() => {
       const face = num(b.face, home ? 172 : 20), yaw = face * D2R;
       const act = ['phone', 'call', 'photo'].includes(b.do) ? b.do : 'phone';
       const held = heroOf(sc, look, {}); delete held.id; delete held.at; delete held.children;
-      if (Array.isArray(b.screens) && held.kind === 'device') held.screens = b.screens.map((text, i, a) => ({ t: r3(t0 + b.len * i / a.length), text: String(text) }));
+      if (Array.isArray(b.screens) && ['device', 'phone', 'handset', 'console'].includes(held.kind)) held.screens = b.screens.map((text, i, a) => ({ t: r3(t0 + b.len * i / a.length), text: String(text) }));
       const who = { id: 'user', name: 'Using it', ...Shorts.KINDS[kind].make({}, num(b.cast, 0)), at: [spot[0], 0, spot[1]], turn: [0, face, 0], mood: 'smile', holds: held,
         plan: { start: 0, beats: [{ do: 'stand', for: r2(Math.max(.05, t0)) }, { do: act, for: r2(b.len + 2) }, { do: 'stand', for: 600 }] } };
       // in front of them, at the height of the hands: what the second shot looks at
@@ -395,7 +450,79 @@ const Launch = (() => {
       if (look.glitch) ctx.glitches.push([tin - .05, .3]);
       return out;
     },
+    // a folding phone opening on its hinge (or shutting: "from" 0, "to" 1), its screen coming on as it opens
+    fold(sc, look, b, ctx) {
+      const h = tallOf(sc), c = [0, Y0 + h / 2, 0], lens = num(b.lens, 50), t0 = b.t, t1 = b.t + b.len, f0 = clamp(num(b.from, 1), 0, 1), f1 = clamp(num(b.to, 0), 0, 1);
+      const wide = Product.prodSize(sc.product)[0] * 2, d = distFor(Math.max(h, wide * 9 / 16 * 1.1) / .6, lens), tm = t0 + b.len * .82, opening = f1 < f0;
+      const L = studio(sc, look, b, opening ? 'Opening it (3D)' : 'Shutting it (3D)'); L.p.dof = num(b.dof, 24);
+      const keys = { fold: [{ t: t0 + .15, v: f0, ease: 'sineInOut' }, { t: tm, v: f1 }], turn: [{ t: t0, v: [-6, -26, 0], ease: 'sineInOut' }, { t: t1, v: [-3, -8, 0] }] };
+      if (b.light !== false) keys.lit = opening ? [{ t: t0 + b.len * .35, v: 0, ease: 'sineInOut' }, { t: tm, v: 1 }] : [{ t: t0, v: 1, ease: 'sineInOut' }, { t: t0 + b.len * .4, v: 0 }];
+      const P = heroOf(sc, look, { fold: f0, lit: opening ? 0 : 1, turn: [-6, -26, 0], keys });
+      const aim = { id: 'aim', type: 'group', name: 'Camera aim', at: c };
+      finishStudio(L, sc, look, [P, aim, sweepLight(c, t0 + .2, tm, -100, 70, num(b.sweep, 1)), camera('cam', [{ t: t0, v: from(c, d * 1.16, -22, 14), ease: 'sineInOut' }, { t: t1, v: from(c, d, 2, 5) }], 'aim', lens, 24)]);
+      at(L, t0, t1);
+      ctx.sfx.push(['hinge', tm - .05]);
+      return b.title ? lowerThird(sc, look, b, ctx) : [];
+    },
+    // a macro shot: the lens close along one part, the rest melting out of focus, a line of light passing over it
+    detail(sc, look, b, ctx) {
+      const [w, h] = sizeOf(sc), { S0, sp } = spotOf(sc, b.at, { phone: 'hinge', handset: 'cameras', console: 'pad' }[sc.product.kind] || 'front'), wp = [sp[0], Y0 + sp[1], sp[2]], lens = num(b.lens, 100), t0 = b.t, t1 = b.t + b.len;
+      const d = distFor(h * num(b.zoom, .26), lens), az = num(b.az, S0.az), el = num(b.el, S0.el), glide = num(b.glide, 14);
+      const L = studio(sc, look, b, `Detail: ${b.title || b.at || 'close up'} (3D)`); L.p.dof = num(b.dof, 85); L.p.exposure = (L.p.exposure || 0) - .1;
+      const P = heroOf(sc, look, {}, sp);
+      finishStudio(L, sc, look, [P, { id: 'aim', type: 'group', name: 'Camera aim', at: wp }, sweepLight(wp, t0, t1, az - 120, az + 80, 1),
+        camera('cam', [{ t: t0, v: from(wp, d * 1.05, az - glide, el + 3), ease: 'sineInOut' }, { t: t1, v: from(wp, d * .94, az + glide, el) }], 'aim', lens, 80)], .6);
+      at(L, t0, t1);
+      return b.title ? lowerThird(sc, look, b, ctx) : [];
+    },
+    // near darkness, and a line of light sliding across it, catching its edges and glass
+    sweep(sc, look, b, ctx) {
+      const h = tallOf(sc), c = [0, Y0 + h / 2, 0], lens = num(b.lens, 70), d = distFor(frameOf(sc) / .62, lens), t0 = b.t, t1 = b.t + b.len;
+      const L = studio(sc, look, b, 'Light sweep (3D)'); L.p.exposure = (L.p.exposure || 0) - .3; L.p.dof = num(b.dof, 30);
+      const tn = num(b.turn, -30), P = heroOf(sc, look, { turn: [-4, tn, 0], keys: { turn: [{ t: t0, v: [-4, tn - 6, 0], ease: 'sineInOut' }, { t: t1, v: [-4, tn + 6, 0] }] } });
+      finishStudio(L, sc, look, [P, { id: 'aim', type: 'group', name: 'Camera aim', at: c }, sweepLight(c, t0 + .1, t1 - .1, -115, 115, 1.25),
+        camera('cam', [{ t: t0, v: from(c, d * 1.04, -4, 6), ease: 'sineInOut' }, { t: t1, v: from(c, d * .97, 4, 4) }], 'aim', lens, 30)], .22);
+      at(L, t0, t1);
+      return b.title ? lowerThird(sc, look, b, ctx) : [];
+    },
+    // words alone: a small line, then the big words drifting together, out of a blur, into place; over black, or over
+    // the product dimmed behind them ("over": "product")
+    title(sc, look, b, ctx) {
+      const t0 = b.t, t1 = b.t + b.len, out = [], big = String(b.big || b.title || sc.name).slice(0, 40), small = String(b.small ?? '').slice(0, 60), sub = String(b.sub ?? '').slice(0, 80);
+      if (b.over === 'product') {
+        const h = tallOf(sc), c = [0, Y0 + h / 2, 0], lens = 60, d = distFor(frameOf(sc) / .5, lens);
+        const L = studio(sc, look, b, 'Behind the title (3D)'); L.p.exposure = (L.p.exposure || 0) - .55; L.p.dof = 55;
+        finishStudio(L, sc, look, [heroOf(sc, look, { turn: [-4, -20, 0], keys: { turn: [{ t: t0, v: [-4, -26, 0], ease: 'sineInOut' }, { t: t1, v: [-4, -14, 0] }] } }), { id: 'aim', type: 'group', name: 'Camera aim', at: c },
+          camera('cam', [{ t: t0, v: from(c, d * 1.05, 0, 3), ease: 'sineOut' }, { t: t1, v: from(c, d, 0, 2) }], 'aim', lens, 55)], .5);
+        at(L, t0, t1);
+      }
+      const size = Math.round(num(b.size, Math.min(S.h * .17, S.w * 1.5 / Math.max(4, big.length * .62)))), y = S.h * (small ? .53 : .5), tin = t0 + (small ? .55 : .2);
+      const metal = look.soft ? { grad: 'linear', fill: look.ink, fill2: look.dim, gradAngle: 90 } : { fill: look.ink };
+      const B = makeLayer('text', { text: big, font: look.display, weight: 600, size, ...metal, align: 'center', tcase: 'none', lineh: 100, x: S.w / 2, y, spacing: 0 }, 'Big words');
+      const spread = Math.round(size * .14);
+      setKey(B, 'spacing', tin, spread, 'expoOut'); setKey(B, 'spacing', tin + 1.8, 0);
+      setKey(B, 'opacity', tin, 0, 'sineOut'); setKey(B, 'opacity', tin + .9, 1);
+      setKey(B, 'blur', tin, 22, 'expoOut'); setKey(B, 'blur', tin + 1.2, 0);
+      setKey(B, 'scale', tin, 1.05, 'expoOut'); setKey(B, 'scale', t1, 1);
+      setKey(B, 'opacity', t1 - .45, 1, 'sineIn'); setKey(B, 'opacity', t1, 0);
+      out.push(at(B, tin, t1));
+      if (small) { const Sm = makeLayer('text', { text: small, font: look.display, weight: 500, size: Math.round(size * .26), fill: look.dim, align: 'center', tcase: 'none', lineh: 100, x: S.w / 2, y: r2(y - size * .78) }, 'Small line');
+        setKey(Sm, 'opacity', t0 + .15, 0, 'sineOut'); setKey(Sm, 'opacity', t0 + .9, 1); setKey(Sm, 'y', t0 + .15, r2(y - size * .78 + 14), 'expoOut'); setKey(Sm, 'y', t0 + 1.2, r2(y - size * .78));
+        setKey(Sm, 'opacity', t1 - .45, 1, 'sineIn'); setKey(Sm, 'opacity', t1, 0); out.push(at(Sm, t0, t1)); }
+      if (sub) { const Su = makeLayer('text', { text: sub, font: look.display, weight: 500, size: Math.round(size * .2), fill: look.dim, align: 'center', tcase: 'none', lineh: 120, x: S.w / 2, y: r2(y + size * .72) }, 'Line under');
+        const k = tin + 1.1; setKey(Su, 'opacity', k, 0, 'sineOut'); setKey(Su, 'opacity', k + .7, 1); setKey(Su, 'opacity', t1 - .45, 1, 'sineIn'); setKey(Su, 'opacity', t1, 0); out.push(at(Su, k, t1)); }
+      ctx.sfx.push([b.hit === false ? 'air' : 'boom', tin + .05]);
+      ctx.sfx.push(['riser', Math.max(0, tin - 1.2)]);
+      return out;
+    },
   };
+  // a long strip of light sliding round what it aims at, from AZ0 to AZ1 degrees, so its line runs across metal and
+  // glass: the move a reveal is made of. POWER as a part of full.
+  function sweepLight(c, t0, t1, az0, az1, power = 1) {
+    const d = .9, el = 18, P = (az) => from(c, d, az, el);
+    return { id: 'sweep', type: 'softbox', name: 'Sweeping light', shape: 'strip', at: P(az0), aim: c.map(r4), size: [.16, 1.5], power: Math.round(150 * power), body: false,
+      keys: { at: [{ t: r3(t0), v: P(az0), ease: 'sineInOut' }, { t: r3((t0 + t1) / 2), v: P((az0 + az1) / 2), ease: 'sineInOut' }, { t: r3(t1), v: P(az1) }] } };
+  }
   // a small label low on the left: an accent mark and the beat's title typed in
   function lowerThird(sc, look, b, ctx) {
     const out = [], t = b.t + .3, x0 = 120, y = S.h - 150, text = String(b.title).slice(0, 44);
@@ -500,14 +627,16 @@ const Launch = (() => {
     for (const b of sc.beats.slice(1)) {
       const W = worlds.find(L => Math.abs(L.in - b.t) < .002);
       if (look.glitch) ctx.glitches.push([b.t, .24]);
-      if (W) W.tin = look.glitch ? { kind: 'glitch', dur: .2, dir: 'left' } : { kind: 'fade', dur: .3, dir: 'left' };
+      if (W) W.tin = look.glitch ? { kind: 'glitch', dur: .2, dir: 'left' } : { kind: 'fade', dur: look.dip ? .45 : .3, dir: 'left' };
     }
-    if (!look.glitch) for (const W of worlds) { const next = worlds.find(X => Math.abs(X.in - W.out) < .002); if (next) W.out = r3(Math.min(dur, W.out + .3)); }
+    // a reveal dips to black between shots: each shot fades out as the next fades in from black
+    if (look.dip) for (const W of worlds) W.tout = { kind: 'fade', dur: .4, dir: 'left' };
+    else if (!look.glitch) for (const W of worlds) { const next = worlds.find(X => Math.abs(X.in - W.out) < .002); if (next) W.out = r3(Math.min(dur, W.out + .3)); }
     if (ctx.glitches.length) { const all = []; ctx.glitches.forEach(([t, len], i) => all.push(...glitchAt(t, len, look, i + 1))); group(all, 'Glitches'); }
 
     // 3. the lines, as captions low on the screen
     const lines = sc.beats.filter(b => b.text).map(b => ({ t: r3(b.t + .15), text: b.say.replace(/\s+/g, ' ').trim(), end: r3(b.t + .15 + b.speak) }));
-    const showCaps = sc.captions ?? !voice;
+    const showCaps = sc.captions ?? (look.captions === false ? false : !voice);
     const cap = lines.length && showCaps ? Captions.make({ lines, style: 'clean', words: 7, place: Math.round(S.h * .9), accent: look.accent, font: MONO, color: look.caption, size: 36 }) : { n: 0 };
 
     // 4. the sound: the lines, the effects, the bed
@@ -519,13 +648,13 @@ const Launch = (() => {
     }
     const fx = {}, sfx = async n => fx[n] ||= await A.soundOf(n[0].toUpperCase() + n.slice(1), SFX[n][0], SFX[n][1]);
     const Tf = A.track('Sound effects', .55);
-    for (const b of sc.beats.slice(1)) A.clipOn(Tf, await sfx(look.cut), b.t - (look.cut === 'whoosh' ? .22 : 0), SFX[look.cut][0]);
+    for (const b of sc.beats.slice(1)) A.clipOn(Tf, await sfx(look.cut), b.t - ({ whoosh: .22, air: .45 }[look.cut] || 0), SFX[look.cut][0]);
     for (const tc of ctx.cuts) A.clipOn(Tf, await sfx('tick'), tc, SFX.tick[0]);
     for (const [n, t] of ctx.sfx) if (SFX[n]) A.clipOn(Tf, await sfx(n), t, SFX[n][0]);
     for (const [t, len, chars] of typed) for (let k = 0, n = Math.min(14, Math.ceil(chars / 2)); k < n; k++) A.clipOn(Tf, await sfx('type'), t + len * k / n, SFX.type[0]);
     if (sc.music !== false && sc.music !== 'none') {
       const name = MUSIC[sc.music] ? sc.music : look.music, open = sc.beats[0].type === 'open' ? sc.beats[0].len : 0, Mt = A.track('Music', voice ? .3 : .5);
-      A.clipOn(Mt, await A.soundOf(name === 'drive' ? 'Drive bed' : 'Bright bed', dur, (ac, len) => MUSIC[name](ac, len, open)), 0, dur, [.2, 1.5]);
+      A.clipOn(Mt, await A.soundOf({ drive: 'Drive bed', bright: 'Bright bed', swell: 'Swelling score' }[name] || 'Music bed', dur, (ac, len) => MUSIC[name](ac, len, open)), 0, dur, [.2, 1.5]);
     }
     syncAudio(true);
     S.launch = { look: sc.look, script: src };
@@ -554,14 +683,61 @@ const Launch = (() => {
     },
   };
   EXAMPLES.clean = { ...structuredClone(EXAMPLES.terminal), look: 'clean', product: { kind: 'device', color: '#f1f0ec', antenna: true, ink: '#1d3a8a', paper: '#e9eef8' } };
+  // a folding phone revealed on black, made up for the example
+  EXAMPLES.reveal = {
+    name: 'Fold One', look: 'reveal',
+    product: { kind: 'phone', fold: 1, color: '#d9d4cc', cap: '#c9cbd0', capFinish: 'chrome', paper: '#3a2a6e', text: '10:09\nWednesday 9 September' },
+    beats: [
+      { type: 'title', small: 'Introducing', big: 'Fold One' },
+      { type: 'sweep', turn: -150, for: 3.2 },
+      { type: 'detail', at: 'cameras', for: 3 },
+      { type: 'fold', from: 1, to: 0, for: 4.2 },
+      { type: 'detail', at: 'hinge', for: 3, glide: 18 },
+      { type: 'title', over: 'product', big: 'One screen. No crease.', size: 110 },
+      { type: 'detail', at: 'frame', for: 2.8 },
+      { type: 'sweep', turn: -20, for: 3.2 },
+      { type: 'fold', from: 0, to: 1, for: 3.4 },
+      { type: 'title', small: 'Fold One', big: 'Opens up.', sub: 'Coming soon', for: 4 },
+    ],
+  };
+
+  // a plain phone, and a handheld games console, revealed the same way
+  EXAMPLES.handset = {
+    name: 'Halo', look: 'reveal',
+    product: { kind: 'handset', color: '#e4e2dd', cap: '#b9bcc2', capFinish: 'satin', paper: '#1f4e6e', text: '8:24\nTuesday 8 September' },
+    beats: [
+      { type: 'sweep', turn: -160, for: 3.4 },
+      { type: 'title', small: 'Introducing', big: 'Halo' },
+      { type: 'detail', at: 'cameras', for: 3 },
+      { type: 'detail', at: 'frame', for: 2.6 },
+      { type: 'screen', screens: ['8:24\nTuesday 8 September', 'Good morning\n3 new messages'], for: 3 },
+      { type: 'sweep', turn: -20, for: 3 },
+      { type: 'title', over: 'product', small: 'Halo', big: 'Light, in your hand.', sub: 'Coming soon', for: 4 },
+    ],
+  };
+  EXAMPLES.console = {
+    name: 'Pocket Arcade', look: 'reveal', accent: '#ff5a36',
+    product: { kind: 'console', color: '#18191c', cap: '#2e3036', paper: '#c2410c', text: 'PRESS START\nlevel 1' },
+    beats: [
+      { type: 'title', small: 'Introducing', big: 'Pocket Arcade' },
+      { type: 'sweep', turn: -24, for: 3.2 },
+      { type: 'detail', at: 'pad', for: 2.6 },
+      { type: 'detail', at: 'buttons', for: 2.6 },
+      { type: 'screen', screens: ['PRESS START\nlevel 1', 'LEVEL 1\nready', 'HIGH SCORE\n128 400'], for: 3.4 },
+      { type: 'detail', at: 'shoulder', for: 2.4 },
+      { type: 'title', over: 'product', small: 'Pocket Arcade', big: 'Play anywhere.', sub: 'Coming soon', for: 4 },
+    ],
+  };
+  const MORE = { handset: 'a phone', console: 'a games console' };
 
   // ----- the window -----
   const flat = v => JSON.stringify(v, null, 1).replace(/\n\s*/g, ' ');
   const pretty = o => '{\n' + Object.entries(o).map(([k, v]) => `  ${JSON.stringify(k)}: ` + (Array.isArray(v) && v.some(x => x && typeof x === 'object')
     ? '[\n' + v.map(x => '    ' + flat(x)).join(',\n') + '\n  ]' : flat(v))).join(',\n') + '\n}';
-  function open(lookName = 'terminal') {
+  function open(lookName = 'terminal', example = null) {
     const wrap = document.createElement('div'); wrap.className = 'modal-wrap';
     let lookSel = LOOKS[lookName] ? lookName : 'terminal';
+    const first = example && EXAMPLES[example] ? EXAMPLES[example] : null;
     const voiceOpts = () => { const v = Voices.ready ? Voices.voices : [];
       return v.length ? v.map(n => `<option value="${html(n)}">${html(n === 'default' ? 'The model\'s own' : n)}</option>`).join('') + '<option value="none">No voice, captions only</option>'
         : '<option value="none">Captions only (no voices downloaded)</option>'; };
@@ -571,12 +747,13 @@ const Launch = (() => {
         <div class="shlooks">${Object.entries(LOOKS).map(([k, l]) => `<button class="shlook${k === lookSel ? ' on' : ''}" data-look="${k}"><b>${html(l.label)}</b><em>${html(l.about)}</em></button>`).join('')}</div>
         <label class="shlab" for="lascript">Script</label>
         <textarea id="lascript" class="shscript" spellcheck="false" wrap="off">${html(pretty(EXAMPLES[lookSel]))}</textarea>
-        <p class="formnote">Each beat has a <b>type</b> (${Object.keys(TYPES).join(', ')}) and a line to <b>say</b>. A spec beat takes <b>at</b> (${Object.keys(SPOTS).join(', ')}), <b>title</b> and <b>rows</b>; inside takes <b>part</b> (${Object.keys(INSIDE).join(', ')}); screen takes <b>screens</b>; use takes <b>set</b> and <b>who</b>; stat takes <b>big</b>; credits takes <b>roles</b>; end takes <b>cta</b> and <b>date</b>.</p>
+        <p class="formnote">Each beat has a <b>type</b> (${Object.keys(TYPES).join(', ')}) and a line to <b>say</b>. A spec beat takes <b>at</b> (${Object.keys(SPOTS).join(', ')}), <b>title</b> and <b>rows</b>; inside takes <b>part</b> (${Object.keys(INSIDE).join(', ')}); screen takes <b>screens</b>; use takes <b>set</b> and <b>who</b>; stat takes <b>big</b>; credits takes <b>roles</b>; end takes <b>cta</b> and <b>date</b>. With a folding phone (<b>"kind": "phone"</b>), fold opens it (<b>from</b> 1 shut, <b>to</b> 0 open), detail and spec take its own <b>at</b> (${Object.keys(Product.PHONE_SPOTS).join(', ')}; a phone or a games console have theirs), and title takes <b>small</b>, <b>big</b>, <b>sub</b> and <b>over</b>.</p>
         <div class="shvoice"><label for="lavoice">Voice</label><select id="lavoice" class="mfield">${voiceOpts()}</select></div>
         <p class="shmsg formnote" hidden></p>
         <div class="mbtns"><button class="btn" data-example>Start from the example</button><button class="btn" data-c>Cancel</button><button class="btn primary" data-make>Make the film</button></div></div>`;
     };
     draw(); document.body.appendChild(wrap);
+    if (first) wrap.querySelector('#lascript').value = pretty(first);
     const close = () => wrap.remove();
     wrap.addEventListener('click', async e => {
       const b = e.target.closest('button'); if (e.target === wrap) return close(); if (!b) return;
@@ -601,6 +778,7 @@ const Launch = (() => {
   const addCmd = (label, run) => COMMANDS.push({ group: 'File', label, keys: [], run });
   addCmd('Make a launch film…', () => open());
   for (const [k, l] of Object.entries(LOOKS)) addCmd(`Make a launch film: ${l.label.split(':')[0]}`, () => open(k));
+  for (const [k, what] of Object.entries(MORE)) addCmd(`Make a launch film: Reveal of ${what}`, () => open(EXAMPLES[k].look, k));
 
   Object.assign(LIVE.ops, {
     make_launch: async a => {
@@ -610,7 +788,7 @@ const Launch = (() => {
       return { ok: true, message: `made a ${r.duration.toFixed(1)} s launch film in the ${r.look} look: ${r.beats.length} beats${r.voice ? `, said in ${r.voice}` : ', no voice'}`, ...r };
     },
     launch_options: () => ({ looks: Object.fromEntries(Object.entries(LOOKS).map(([k, l]) => [k, l.about])), beats: Object.fromEntries(Object.entries(TYPES).map(([k, x]) => [k, x.label])),
-      spots: Object.fromEntries(Object.entries(SPOTS).map(([k, s]) => [k, s.label])), insides: Object.keys(INSIDE), moves: Object.fromEntries(MOVES),
+      spots: Object.fromEntries(Object.entries(SPOTS).map(([k, s]) => [k, s.label])), product_spots: Object.fromEntries(Object.entries(Product.KIND_SPOTS).map(([kind, t]) => [kind, Object.fromEntries(Object.entries(t).map(([k, s]) => [k, s.label]))])), insides: Object.keys(INSIDE), moves: Object.fromEntries(MOVES),
       sets: Object.fromEntries(Shorts.SET_LIST), products: Object.fromEntries(Object.entries(Product.KINDS).map(([k, x]) => [k, x.label])), examples: EXAMPLES }),
   });
 

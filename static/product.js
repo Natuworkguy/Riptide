@@ -198,6 +198,12 @@ const Product = (() => {
     // a handheld games console: a wide rounded body, a screen in the middle, a cross pad and two sticks on the left,
     // four buttons on the right, shoulder buttons on top; its cap colours the buttons, its text is what the screen shows
     console: { label: 'Handheld games console', size: [.17, .074, .023], finish: 'plastic', color: '#1b1c1f', liquid: '', fill: 0, cap: '#3a3c42', capFinish: 'plastic', text: 'PRESS START\nlevel 1', ink: '#ffffff', paper: '#c2410c' },
+    // a little desk robot: a rounded head with a screen for a face, turning and tipping on a turret over a chamfered
+    // base, frosted light pipes along the top of its head. Its colour is its shell, cap the colour of its lights, ink
+    // its eyes and paper its screen's black; its text (or "screens" over time) is its mood: calm, happy, listening,
+    // talking, thinking or asleep. Key pan and tilt (degrees) to turn its head, gaze [x, y] (-1 to 1) to move its eyes,
+    // lit to light its screen and glow its lights. With Render set to Photoreal it is built again natively, part by part.
+    robot: { label: 'Desk robot', size: [.072, .078, .056], finish: 'plastic', color: '#e6e6e3', liquid: '', fill: 0, cap: '#f06a32', capFinish: 'plastic', text: 'calm', ink: '#f5f4ef', paper: '#141413' },
     phone: { label: 'Folding phone', size: [.074, .158, .0046], finish: 'frosted', color: '#dcd8d1', liquid: '', fill: 0, cap: '#c4c6cb', capFinish: 'chrome', text: '10:09\nWednesday 9 September', ink: '#ffffff', paper: '#3a2a6e' },
   };
   const KIND_LIST = Object.entries(KINDS).map(([k, v]) => [k, v.label]);
@@ -263,6 +269,45 @@ const Product = (() => {
     const tex = screenTexture(text, ink, bg, aspect), key = tex.uuid + '|' + see;
     if (!screenMats.has(key)) screenMats.set(key, new T.MeshBasicMaterial({ map: tex, transparent: see > 0, opacity: 1 - see * .85, depthWrite: !see }));
     return screenMats.get(key);
+  }
+  // ----- a desk robot's face -----
+  // its mood ("calm", "happy", "listening", "talking", "thinking", "asleep", or "blink") as what its eyes and mouth do at T
+  function robotPose(mood, t, gaze) {
+    const m = String(mood || 'calm').trim().toLowerCase(), blink = (t % 4.1) > 3.98;
+    const talk = Math.max(0, (Math.sin(t * 13) * .5 + .5) * (.35 + .65 * (Math.sin(t * 2.7 + 1) * .5 + .5)) - .08);
+    const g = [Math.round(gaze[0] * 20) / 20, Math.round(gaze[1] * 20) / 20];
+    if (m === 'happy') return { eyes: 'happy', mouth: 'grin', gaze: g };
+    if (m === 'asleep') return { eyes: 'closed', mouth: 'sleep', gaze: [0, 0] };
+    if (m === 'listening') return { eyes: blink ? 'blink' : 'open', mouth: 'listen', level: Math.round(Math.max(0, Math.sin(t * 5)) * 10) / 20, gaze: g };
+    if (m === 'talking') return { eyes: blink ? 'blink' : 'open', mouth: 'talk', level: Math.round(talk * 20) / 20, gaze: g };
+    if (m === 'thinking') return { eyes: 'open', mouth: 'hmm', gaze: [.5, -.6] };
+    if (m === 'blink') return { eyes: 'blink', mouth: 'smile', gaze: g };
+    return { eyes: blink ? 'blink' : 'open', mouth: 'smile', gaze: g };
+  }
+  // its screen, 320 x 240 as the real one: two pills for eyes and a small mouth, drawn as its firmware draws them
+  function robotScreen(P, pose, lit) {
+    const ink = val(P, 'ink'), paper = val(P, 'paper');
+    return once(`rface|${JSON.stringify(pose)}|${ink}|${paper}|${lit}`, () => {
+      const cv = document.createElement('canvas'); cv.width = 640; cv.height = 480; const x = cv.getContext('2d');
+      x.scale(2, 2); x.fillStyle = paper; x.fillRect(0, 0, 320, 240); x.fillStyle = ink; x.strokeStyle = ink; x.lineCap = 'round';
+      const cy = 104, gx = pose.gaze[0] * 10, gy = pose.gaze[1] * 9;
+      for (const side of [-1, 1]) {
+        const ex = 160 + side * 42, ey = cy + 8;
+        if (pose.eyes === 'closed') { x.lineWidth = 5; x.beginPath(); x.arc(ex, ey - 2, 11, .22 * Math.PI, .78 * Math.PI); x.stroke(); continue; }
+        if (pose.eyes === 'happy') { x.lineWidth = 5; x.beginPath(); x.arc(ex, ey + 10, 12, 1.22 * Math.PI, 1.78 * Math.PI); x.stroke(); continue; }
+        const sq = pose.eyes === 'blink' ? .12 : 1;
+        x.save(); x.translate(ex + gx * 1.6, ey + gy * 1.3); x.scale(1, sq); x.beginPath(); x.arc(0, -16, 14, Math.PI, 0); x.lineTo(14, 16); x.arc(0, 16, 14, 0, Math.PI); x.closePath(); x.fill(); x.restore();
+      }
+      const mx = 160, my = cy + 50; x.lineWidth = 5; x.beginPath();
+      if (pose.mouth === 'talk') { x.ellipse(mx, my, 11, 3 + (pose.level || 0) * 15, 0, 0, Math.PI * 2); x.fill(); }
+      else if (pose.mouth === 'listen') { x.arc(mx, my, 6 + (pose.level || 0) * 5, 0, Math.PI * 2); x.fill(); }
+      else if (pose.mouth === 'grin') { x.arc(mx, my - 9, 13, .2 * Math.PI, .8 * Math.PI); x.stroke(); }
+      else if (pose.mouth === 'sleep') { x.arc(mx, my - 2, 6, .2 * Math.PI, .8 * Math.PI); x.stroke(); }
+      else if (pose.mouth === 'hmm') { x.moveTo(mx - 7, my); x.lineTo(mx + 7, my); x.stroke(); }
+      else { x.arc(mx, my - 7, 9, .25 * Math.PI, .75 * Math.PI); x.stroke(); }
+      const tx = new T.CanvasTexture(cv); tx.colorSpace = T.SRGBColorSpace; tx.anisotropy = 8;
+      return new T.MeshBasicMaterial({ map: tx, color: new T.Color(lit, lit, lit), toneMapped: false });
+    });
   }
   // a material see-through by SEE (0 to 1), for the x-ray
   const faded = new Map();
@@ -395,7 +440,10 @@ const Product = (() => {
   const HANDSET_SPOTS = { screen: { az: 8, el: 6, label: 'The screen' }, cameras: PHONE_SPOTS.cameras, frame: PHONE_SPOTS.frame, buttons: PHONE_SPOTS.buttons, back: PHONE_SPOTS.back };
   const CONSOLE_SPOTS = { screen: { az: 4, el: 8, label: 'The screen' }, pad: { az: -22, el: 16, label: 'The cross pad' }, buttons: { az: 22, el: 16, label: 'The buttons' },
     sticks: { az: 10, el: 30, label: 'The sticks' }, shoulder: { az: 30, el: 48, label: 'The shoulder buttons' }, back: { az: 180, el: 10, label: 'The back' } };
-  const KIND_SPOTS = { phone: PHONE_SPOTS, handset: HANDSET_SPOTS, console: CONSOLE_SPOTS };
+  const ROBOT_SPOTS = { screen: { az: 6, el: 4, label: 'Its face' }, camera: { az: -8, el: 2, label: 'Its camera' }, lights: { az: 30, el: 34, label: 'Its lights' },
+    turret: { az: -30, el: 6, label: 'The turret it turns on' }, base: { az: -24, el: 12, label: 'Its base' }, side: { az: -72, el: 10, label: 'Its side: the button and the port' },
+    top: { az: 15, el: 58, label: 'The top of its head' }, back: { az: 180, el: 10, label: 'The back' } };
+  const KIND_SPOTS = { phone: PHONE_SPOTS, handset: HANDSET_SPOTS, console: CONSOLE_SPOTS, robot: ROBOT_SPOTS };
   // a spot on any product with spots of its own, at T
   function spotFor(P, name, t = 0) {
     if (P.kind === 'phone') return phoneSpot(P, name, t);
@@ -403,6 +451,10 @@ const Product = (() => {
     if (P.kind === 'handset') { const bw = Math.min(.034, w * .46), bh = Math.min(.034, h * .22);
       const at = { screen: [0, h * .55, d / 2 + .0002], cameras: [-w / 2 + .006 + bw / 2, h - .006 - bh / 2, -d / 2 - .002], frame: [-w / 2 - .0003, h * .4, 0], buttons: [-w / 2 - .0003, h * .69, 0], back: [0, h * .5, -d / 2 - .0002] }[name] || [0, h / 2, 0];
       return at.map(r); }
+    if (P.kind === 'robot') { const k = w / .072;
+      const at = { screen: [0, .0565, .0288], camera: [-.003, .0355, .0288], lights: [.0225, .0745, 0], turret: [0, .016, .017], base: [-.029, .009, .017],
+        side: [-.0275, .053, .01], top: [0, .078, 0], back: [0, .051, -.028] }[name] || [0, h / 2, 0];
+      return at.map(v => r(v * k)); }
     if (P.kind === 'console') { const sw = Math.min(w * .56, h * .8 * 16 / 9), side = (w / 2 + sw / 2 + .004) / 2, z = d / 2 + .002;
       const at = { screen: [0, h / 2, z], pad: [-side, h * .64, z], buttons: [side, h * .64, z], sticks: [0, h * .3, z], shoulder: [w / 2 - h * .45, h, -d * .1], back: [0, h / 2, -d / 2] }[name] || [0, h / 2, 0];
       return at.map(r); }
@@ -582,6 +634,45 @@ const Product = (() => {
       for (const sx of [-1, 1]) { const sb = mesh(once(`cshoulder|${w}`, () => new T.CapsuleGeometry(.003, .028, 6, 16).rotateZ(Math.PI / 2)), keys); sb.position.set(sx * (w / 2 - r * .9), h / 2 - .001, -d * .1); sb.rotation.z = sx * .18; root.add(sb);
         const sm = mesh(once('csmall', () => new T.CapsuleGeometry(.0013, .005, 4, 12).rotateZ(Math.PI / 2)), dark); sm.position.set(sx * .012, -h * .44, fz + .0006); root.add(sm);
         for (let i = 0; i < 6; i++) { const hole = mesh(once('chole', () => new T.CircleGeometry(.0006, 12)), World.finish('rubber', '#020202'), false); hole.position.set(sx * (sw / 2 + .006), -h * .36 + i * .0022, fz + .0001); root.add(hole); } }
+    },
+    robot(P, g, [w], t = 0) {
+      // drawn in millimetres at its real size (7.2 cm across its base), scaled to the width asked for
+      const k = w / .072, root = new T.Group(); root.scale.setScalar(.001 * k); g.add(root);
+      const lit = Math.round(clamp(num(World.keyed(P, 'lit', t, P.lit), 1), 0, 1) * 20) / 20;
+      const glow = Math.round(clamp(num(World.keyed(P, 'glow', t, P.glow), .3), 0, 1) * 20) / 20;
+      const pan = num(World.keyed(P, 'pan', t, P.pan), 0), tilt = num(World.keyed(P, 'tilt', t, P.tilt), 0);
+      const gz = World.keyed(P, 'gaze', t, P.gaze || [0, 0]), gaze = [clamp(num(gz?.[0], 0), -1, 1), clamp(num(gz?.[1], 0), -1, 1)];
+      const pose = robotPose(screenAt(P, t), t, gaze);
+      const shell = body(P), turret = World.finish('plastic', '#a4a5a8'), dark = World.finish('rubber', '#3b3c40'), hole = World.finish('rubber', '#050505');
+      // the base: two dark halves, chamfered, split down the middle; a screw in each outer corner
+      for (const side of [-1, 1]) {
+        const a = 36, b = 27, c = 9, x0 = side * .9, x1 = side * a, sh = new T.Shape();
+        const pts = [[x0, -b], [x1 - side * c, -b], [x1, -b + c], [x1, b - c], [x1 - side * c, b], [x0, b]];
+        sh.moveTo(...pts[0]); for (const p of pts.slice(1)) sh.lineTo(...p);
+        const m = mesh(once(`rbase|${side}`, () => new T.ExtrudeGeometry(sh, { depth: 6, bevelEnabled: true, bevelSize: 1, bevelThickness: 1, bevelSegments: 3 }).rotateX(-Math.PI / 2).translate(0, 1, 0)), dark);
+        root.add(m);
+        for (const z of [-17, 17]) { const sc = mesh(once('rscrew', () => new T.CylinderGeometry(2.1, 2.1, 1, 24)), World.finish('steel', '#c9ccd0')); sc.position.set(side * 29, 8.4, z); root.add(sc); }
+      }
+      const panG = new T.Group(); panG.position.y = 9; panG.rotation.y = pan * Math.PI / 180; root.add(panG);
+      const disc = mesh(once('rdisc', () => new T.CylinderGeometry(22, 23, 3, 64).translate(0, 1.5, 0)), turret); panG.add(disc);
+      const tur = mesh(once('rturret', () => new T.CylinderGeometry(16.5, 17.5, 11, 64).translate(0, 8.5, 0)), turret); panG.add(tur);
+      const tiltG = new T.Group(); tiltG.position.y = 20; tiltG.rotation.x = -tilt * Math.PI / 180; panG.add(tiltG);
+      const head = new T.Group(); head.position.y = 22; tiltG.add(head);
+      head.add(mesh(once('rhead', () => new T.RoundedBoxGeometry(54, 54, 56, 6, 7)), shell));
+      const ink = mesh(once('rink', () => flatShape(roundRect(50.4, 50.4, 6.4), 1)), World.finish('paint', '#040405'), false); ink.position.set(0, -25.2, 28.15); head.add(ink);
+      const scr = mesh(once('rscreen', () => new T.PlaneGeometry(40.8, 30.6)), robotScreen(P, pose, lit), false); scr.position.set(0, 5.5, 28.25); head.add(scr);
+      const gl = mesh(once('rglass', () => flatShape(roundRect(50.4, 50.4, 6.4), 1)), glassOver(), false); gl.position.set(0, -25.2, 28.4); head.add(gl);
+      const lens = mesh(once('rlens', () => new T.CircleGeometry(2.2, 32)), World.finish('lens', '#0d141a'), false); lens.position.set(-3, -15.5, 28.3); head.add(lens);
+      // its lights: a frosted pipe along each top edge, lit in the cap colour as far as "glow"
+      const lightM = once(`rlight|${val(P, 'cap')}|${glow}`, () => new T.MeshPhysicalMaterial({ color: 0xf3f2ee, roughness: .4, emissive: lin(val(P, 'cap')), emissiveIntensity: glow * 2.2 }));
+      for (const side of [-1, 1]) {
+        const p = mesh(once(`rpipe|${side}`, () => new T.CylinderGeometry(7.4, 7.4, 48, 16, 1, true, side > 0 ? Math.PI * .05 : Math.PI * .55, Math.PI * .4).rotateX(Math.PI / 2)), lightM, false);
+        p.position.set(side * 18.9, 18.9, 0); head.add(p);
+      }
+      for (const x of [-9, 9]) { const mic = mesh(once('rmic', () => new T.CircleGeometry(.45, 12).rotateX(-Math.PI / 2)), hole, false); mic.position.set(x, 27.05, 21); head.add(mic); }
+      // Photoreal: the native renderer builds the robot again from these, part by part, in place of this one
+      g.userData.nativeBuild = 'robot';
+      g.userData.nativeParams = JSON.stringify({ shell: val(P, 'color'), lights: val(P, 'cap'), eyes: val(P, 'ink'), paper: val(P, 'paper'), pan, tilt, glow, screenOn: lit, face: pose, scale: k });
     },
     box(P, g, [w, h, d]) {
       const m = body(P); g.add(mesh(once(`pack|${w}|${h}|${d}`, () => new T.RoundedBoxGeometry(w, h, d, 2, Math.min(.0015, w / 20)).translate(0, h / 2, 0)), m));

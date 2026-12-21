@@ -728,7 +728,22 @@ const Launch = (() => {
       { type: 'title', over: 'product', small: 'Pocket Arcade', big: 'Play anywhere.', sub: 'Coming soon', for: 4 },
     ],
   };
-  const MORE = { handset: 'a phone', console: 'a games console' };
+  // a little desk robot that wakes up: its lights come on, its face lights up, it turns to look at you
+  EXAMPLES.robot = {
+    name: 'Pip', look: 'reveal', accent: '#f06a32',
+    product: { kind: 'robot', color: '#e6e6e3', cap: '#f06a32', ink: '#f5f4ef', text: 'calm' },
+    beats: [
+      { type: 'sweep', turn: -20, for: 3.2 },
+      { type: 'detail', at: 'lights', for: 2.6 },
+      { type: 'screen', screens: ['asleep', 'calm', 'happy'], for: 3.4 },
+      { type: 'title', small: 'Introducing', big: 'Pip' },
+      { type: 'detail', at: 'camera', for: 2.6 },
+      { type: 'detail', at: 'turret', for: 2.6 },
+      { type: 'screen', screens: ['listening', 'talking'], for: 3.2 },
+      { type: 'title', over: 'product', small: 'Pip', big: 'Wakes to your word.', sub: 'Coming soon', for: 4 },
+    ],
+  };
+  const MORE = { handset: 'a phone', console: 'a games console', robot: 'a desk robot' };
 
   // ----- the window -----
   const flat = v => JSON.stringify(v, null, 1).replace(/\n\s*/g, ' ');

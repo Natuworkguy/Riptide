@@ -287,19 +287,31 @@ class Robot:
         self.mats["lens"], _, _, _ = principled("lens", "#0d141a", .04, **{"Coat Weight": 1.0, "Coat Roughness": .02, "IOR": 1.6})
         self.mats["ir"], _, _, _ = principled("ir", "#28353b", .25, **{"Coat Weight": .8})
 
-        # the cover glass: clear, almost no roughness but faint smudges and a fingerprint's ghost
-        m, k, b, _ = principled("glass", "#ffffff", .0, **{"Transmission Weight": 1.0, "IOR": 1.52, "Specular IOR Level": .5})
+        # the cover glass: clear, almost no roughness but faint smudges and a fingerprint's ghost. Drawn as a thin
+        # sheet (light goes straight through, it reflects as glass does by the angle), not as a solid that would
+        # carry light in from its lit edges and grey the black under it
+        m = bpy.data.materials.new(f"{self.name}-glass")
+        k = Nodes(m.node_tree)
+        out = k.n("ShaderNodeOutputMaterial")
         tc = k.n("ShaderNodeTexCoord").outputs["Object"]
         smudge = k.n("ShaderNodeTexNoise", inputs={"Scale": .09, "Detail": 4.0, "Roughness": .7})
         k.l(tc, smudge.inputs["Vector"])
         streak = k.n("ShaderNodeTexWave", inputs={"Scale": .35, "Distortion": 6.0, "Detail": 3.0}, wave_type="RINGS")
         k.l(tc, streak.inputs["Vector"])
-        r = k.math("MULTIPLY", k.ramp(smudge.outputs["Fac"], .55, .75), .07)
-        r = k.math("ADD", r, k.math("MULTIPLY", k.math("MULTIPLY", streak.outputs["Fac"], k.ramp(smudge.outputs["Fac"], .62, .7)), .03))
-        k.l(r, b.inputs["Roughness"])
+        r = k.math("MULTIPLY", k.ramp(smudge.outputs["Fac"], .58, .78), .05)
+        r = k.math("ADD", r, k.math("MULTIPLY", k.math("MULTIPLY", streak.outputs["Fac"], k.ramp(smudge.outputs["Fac"], .64, .7)), .03))
+        gloss = k.n("ShaderNodeBsdfGlossy", inputs={"Color": (1, 1, 1, 1)}, distribution="GGX")
+        k.l(r, gloss.inputs["Roughness"])
+        clear = k.n("ShaderNodeBsdfTransparent", inputs={"Color": (1, 1, 1, 1)})
+        fres = k.n("ShaderNodeFresnel", inputs={"IOR": 1.52})
+        mix = k.n("ShaderNodeMixShader")
+        k.l(fres.outputs[0], mix.inputs[0])
+        k.l(clear.outputs[0], mix.inputs[1])
+        k.l(gloss.outputs[0], mix.inputs[2])
+        k.l(mix.outputs[0], out.inputs[0])
         self.mats["glass"] = m
         # the black under the glass round the screen: printed ink
-        self.mats["ink"], _, _, _ = principled("ink", "#040405", .35)
+        self.mats["ink"], _, _, _ = principled("ink", "#020203", .2)
 
         # the screen: its picture lit from behind, each pixel a little square with a dark line round it
         img = bpy.data.images.get(f"{self.name}-face") or bpy.data.images.new(f"{self.name}-face", *PIXELS, float_buffer=True)
@@ -567,6 +579,7 @@ class Robot:
             px[..., :3] = rgb[::-1]
             self.face_img.pixels.foreach_set(px.ravel())
             self.face_img.update()
+            self.face_img.update_tag()
         self.screen_em.inputs["Strength"].default_value = 4.0 * float(p.get("screenOn") if p.get("screenOn") is not None else 1)
         col = srgb(p.get("lights") or DEFAULTS["lights"])
         glow = float(p.get("glow") or 0)

@@ -92,6 +92,65 @@ const Shorts = (() => {
     for (const z of [3, -3.5, -10]) out.push({ type: 'light', name: 'Ceiling light', light: 'point', at: [0, 6.2, z], color: '#e4f0ff', power: 85 });
     return out;
   }
+  // an open-plan office at night, the last working day of the year: rows of desks with screens, chairs, a wall of
+  // windows on a lit city, string lights along them, a small tree, and ceiling lights that can be switched off
+  // ("lights": "off" on a beat), from the far end to the door. The screen on the nearest desk has the id "screen":
+  // "screen": "text" on a beat changes what it shows.
+  function officeProps() {
+    const out = [
+      { type: 'box', name: 'Carpet', at: [0, .005, -2], size: [14, .01, 16], finish: 'rubber', color: '#2b303a' },
+      { type: 'box', name: 'Ceiling', at: [0, 3.05, -2], size: [14.4, .1, 16.4], finish: 'plaster', color: '#d8d9db' },
+      { type: 'box', name: 'Left wall', at: [-7.05, 1.5, -2], size: [.1, 3, 16], finish: 'plaster', color: '#c9ccd1' },
+      { type: 'box', name: 'Right wall', at: [7.05, 1.5, -2], size: [.1, 3, 16], finish: 'plaster', color: '#c9ccd1' },
+      // the back wall, with a doorway in the middle
+      { type: 'box', name: 'Back wall', at: [-3.95, 1.5, 6.05], size: [6.1, 3, .1], finish: 'plaster', color: '#c9ccd1' },
+      { type: 'box', name: 'Back wall', at: [3.95, 1.5, 6.05], size: [6.1, 3, .1], finish: 'plaster', color: '#c9ccd1' },
+      { type: 'box', name: 'Over the door', at: [0, 2.6, 6.05], size: [1.8, .8, .1], finish: 'plaster', color: '#c9ccd1' },
+      { type: 'label', name: 'Exit sign', at: [0, 2.45, 5.98], turn: [0, 180, 0], size: [.4, .14, .02], text: 'EXIT', color: '#e9fff0', background: '#127a3a' },
+      // the window wall: a sill, mullions and a head, open on the city
+      { type: 'box', name: 'Sill', at: [0, .4, -10], size: [14, .8, .2], finish: 'plaster', color: '#b9bcc1' },
+      { type: 'box', name: 'Window head', at: [0, 2.9, -10], size: [14, .2, .2], finish: 'steel', color: '#3a3d42' },
+    ];
+    for (let x = -7; x <= 7.01; x += 1.75) out.push({ type: 'box', name: 'Mullion', at: [r2(x), 1.65, -10], size: [.07, 2.3, .12], finish: 'steel', color: '#3a3d42' });
+    // the city outside, lit for the night
+    for (let i = 0; i < 9; i++) out.push({ type: 'building', name: 'Building outside', at: [-24 + i * 6 + (i % 2) * 1.5, -18, -38 - (i % 3) * 9], size: [5 + (i % 3), 40 + (i * 13) % 30, 6], seed: 40 + i, lit: .75 });
+    // string lights along the top of the windows, sagging between hooks
+    const warm = ['#ffcf7a', '#ff6b5b', '#7ad1ff', '#9dff8a'];
+    for (let i = 0; i < 48; i++) { const u = i / 47, x = -6.8 + u * 13.6, sag = Math.sin((u * 8 % 1) * Math.PI) * .22;
+      out.push({ type: 'sphere', name: 'Fairy light', at: [r2(x), r2(2.7 - sag), -9.82], size: [.045, .045, .045], finish: 'glow', color: warm[i % 4] }); }
+    // a small tree in the corner, with a few lit baubles
+    out.push({ type: 'group', name: 'Tree', at: [-5.9, 0, -8.6], children: [
+      { type: 'cylinder', name: 'Pot', at: [0, .2, 0], size: [.5, .4, .5], finish: 'ceramic', color: '#7a2c2c' },
+      { type: 'cone', name: 'Branches', at: [0, 1.25, 0], size: [1.1, 1.8, 1.1], finish: 'velvet', color: '#1f5a3a' },
+      ...[[.22, .8, .3], [-.25, 1.1, .2], [.1, 1.5, .18], [-.12, .95, -.3], [.3, 1.2, -.1]].map((a, i) => ({ type: 'sphere', name: 'Bauble', at: a, size: [.08, .08, .08], finish: 'glow', color: warm[i % 4] })) ] });
+    // the desks: two banks either side of the aisle, three rows, each with a screen and a chair; the nearest on the
+    // right is the one the story is at
+    const rows = [-1, -4, -7], cols = [-4.6, -2.2, 2.2, 4.6];
+    for (const [ri, z] of rows.entries()) for (const [ci, x] of cols.entries()) {
+      const hero = ri === 0 && ci === 2, kids = [
+        { type: 'box', name: 'Desk top', at: [0, .73, 0], size: [1.5, .035, .75], finish: 'wood', color: '#b08a62' },
+        ...[[-.7, -.33], [.7, -.33], [-.7, .33], [.7, .33]].map(([dx, dz]) => ({ type: 'box', name: 'Leg', at: [dx, .36, dz], size: [.04, .72, .04], finish: 'steel', color: '#2a2c30' })),
+        { type: 'box', name: 'Screen stand', at: [0, .86, -.22], size: [.06, .22, .06], finish: 'aluminium', color: '#9a9ea5' },
+        { type: 'box', name: 'Screen body', at: [0, 1.08, -.25], size: [.64, .4, .03], finish: 'plastic', color: '#151618' },
+        { id: hero ? 'screen' : undefined, type: 'label', name: hero ? 'The screen' : 'Screen', at: [0, 1.08, -.232], size: [.6, .36, .005],
+          text: hero ? 'YEAR-END REPORT\n12%' : ri % 2 ? '' : 'LOCKED', color: '#d7e6ff', background: hero ? '#0d2440' : '#05070a' },
+        { type: 'box', name: 'Keyboard', at: [0, .755, .08], size: [.44, .015, .14], finish: 'plastic', color: '#222326' },
+        // the chair, pulled up to the desk, facing it
+        { type: 'group', name: 'Chair', at: [0, 0, .62], children: [
+          { type: 'box', name: 'Seat', at: [0, .46, 0], size: [.48, .07, .46], finish: 'leatherette', color: '#26282c' },
+          { type: 'box', name: 'Back', at: [0, .8, .22], size: [.46, .55, .06], finish: 'leatherette', color: '#26282c' },
+          { type: 'cylinder', name: 'Post', at: [0, .23, 0], size: [.05, .42, .05], finish: 'chrome', color: '#cfd2d6' },
+          { type: 'cylinder', name: 'Base', at: [0, .04, 0], size: [.6, .04, .6], finish: 'plastic', color: '#1a1b1e' }] },
+      ].filter(Boolean);
+      for (const k of kids) if (k.id === undefined) delete k.id;
+      out.push({ type: 'group', name: hero ? 'Desk (the story\'s)' : `Desk ${ri + 1}.${ci + 1}`, at: [x, 0, z], children: kids });
+    }
+    // the ceiling lights: panels in two lines, far ones first
+    let n = 0;
+    for (const z of [-7, -4, -1, 2]) for (const x of [-3.4, 3.4]) out.push({ id: `ceiling-${++n}`, type: 'light', name: 'Ceiling light', light: 'point', at: [x, 2.98, z], color: '#f1f5ff', power: 55, panel: [1.2, .6], switchable: true, shadows: n <= 2 });
+    out.push({ type: 'light', name: 'City glow', light: 'point', at: [0, 2, -12], color: '#7f9cff', power: 30, shadows: false });
+    return out;
+  }
   function labProps() {
     return [
       { type: 'scenery', kind: 'concrete', name: 'Lab walls', at: [0, 0, -2], size: [11, 4.6, 12], color: '#9aa0a6' },
@@ -116,6 +175,8 @@ const Shorts = (() => {
       objects: () => World.PRESETS.cartoon.objects().filter(o => !['toon', 'camera'].includes(o.type)) },
     lab: { label: 'A robot lab', room: [-1.6, -6, 1.6, 3],
       p: { sky: 'overcast', sunEl: 50, sunAz: 160, sunPower: 45, clouds: 80, wind: 0, ground: 'none', fog: 0 }, objects: labProps },
+    office: { label: 'An office at night before the holidays', room: [-1, -8.5, 1, 5.6],
+      p: { sky: 'night', sunEl: 30, sunAz: 200, sunPower: 6, clouds: 10, wind: 0, ground: 'none', fog: 0, dust: 4 }, objects: officeProps },
     warehouse: { label: 'A warehouse aisle at night', room: [-2, -12, 2, 8],
       p: { sky: 'overcast', sunEl: 60, sunAz: 200, sunPower: 38, clouds: 90, wind: 0, ground: 'floor', groundColor: '#6b6f74', fog: 4, dust: 8 }, objects: warehouseProps },
   };
@@ -182,6 +243,8 @@ const Shorts = (() => {
     let on = sc.cast[0].id;
     for (const b of sc.beats) {
       if (b.who != null && !known(b.who)) throw new Error(`No one in the cast is called "${b.who}"`);
+      if (b.lights != null && !['on', 'off', true, false].includes(b.lights)) throw new Error('"lights" is "off" (switch the lights off, far end first) or "on"');
+      if (b.lights === false) b.lights = 'off';
       if (b.on != null && !known(b.on)) throw new Error(`No one in the cast is called "${b.on}"`);
       b.on = b.on || b.who || on; on = b.on;
       // what the cast does in this beat: the main actor's move, and any others in "also"
@@ -230,6 +293,9 @@ const Shorts = (() => {
       g.gain.setValueAtTime(0, .48); chain(ac, o, filt(ac, 'lowpass', 3200), g, ac.destination);
       chain(ac, play(ac, noise(ac, .5, 13)), filt(ac, 'bandpass', 1800, .7), env(gainOf(ac), [[0, .5], [.1, .1], [.2, .45], [.5, 0]]), ac.destination); }],
     alarm: [1, ac => { for (const [t, f] of [[0, 880], [.25, 660], [.5, 880], [.75, 660]]) chain(ac, tone(ac, 'square', f, t, .2), filt(ac, 'lowpass', 2600), env(gainOf(ac), [[t, 0], [t + .01, .22], [t + .19, .22], [t + .2, 0]]), ac.destination); }],
+    // a light switch: a hard plastic click, and the hum of the light dying away
+    clack: [.4, ac => { chain(ac, play(ac, noise(ac, .025, 23)), filt(ac, 'bandpass', 2600, 1.6), env(gainOf(ac), [[0, .9], [.025, 0]]), ac.destination);
+      chain(ac, tone(ac, 'sawtooth', 100, 0, .4), filt(ac, 'lowpass', 400), env(gainOf(ac), [[0, .05], [.4, 0]]), ac.destination); }],
     type: [.04, ac => { chain(ac, play(ac, noise(ac, .04, 17)), filt(ac, 'bandpass', 2400, 1.2), env(gainOf(ac), [[0, .6], [.035, 0]]), ac.destination); }],
   };
   const MUSIC = {
@@ -379,6 +445,26 @@ const Shorts = (() => {
 
     // 3. the cast, where they go and what they do
     const objs = set.objects().concat(Array.isArray(sc.objects) ? sc.objects : []);
+    // the lights switched off (or on) one after another, far end first, and what the story's screen shows, beat by beat
+    const findId = (list, id) => { for (const P of list || []) { if (!P) continue; if (P.id === id) return P; const k = findId(P.children, id); if (k) return k; } return null; };
+    const lamps = objs.filter(P => P && P.switchable).sort((a, b) => (a.at[2] - b.at[2]) || (a.at[0] - b.at[0])), switches = [];
+    const lit = new Map(lamps.map(P => [P, P.power == null ? 100 : +P.power || 0]));
+    for (const b of sc.beats) {
+      if (b.lights != null) {
+        if (!lamps.length) { notes.push(`The ${set.label.toLowerCase()} has no lights to switch, so "lights" does nothing there`); }
+        const on = b.lights === 'on' || b.lights === true, gap = Math.max(.08, +b.lightsGap || .3), start = b.t + (isFinite(+b.lightsAfter) ? +b.lightsAfter : .3);
+        (on ? [...lamps].reverse() : lamps).forEach((P, i) => {
+          const tl = Math.min(dur - .05, start + i * gap), w = Wt(tl), from = lit.get(P), to = on ? (+P.lightsOn || 55) : 0;
+          (P.keys ||= {}).power ||= []; P.keys.power.push({ t: r3(w - .03), v: from, ease: 'linear' }, { t: r3(w), v: to });
+          lit.set(P, to); switches.push(tl);
+        });
+      }
+      if (b.screen != null) {
+        const scr = findId(objs, 'screen');
+        if (scr) (scr.screens ||= []).push({ t: r3(Wt(b.t + .1)), text: String(b.screen).slice(0, 80) });
+        else notes.push(`The ${set.label.toLowerCase()} has no screen, so "screen" does nothing there`);
+      }
+    }
     const byId = new Map(), cars = sc.cast.filter(c => c.kind === 'car'), people = sc.cast.filter(isPerson);
     const carPath = new Map();
     for (const c of cars) carPath.set(c.id, driveKeys(c, sc.beats, Wt));
@@ -496,9 +582,11 @@ const Shorts = (() => {
       if (hitT != null) clipOn(T, await sfx(look.hit), hitT, SFX[look.hit][0]);
       if (b.big && look.big === 'riser') clipOn(T, await sfx('riser'), Math.max(0, b.t - 1.15), 1.3);
       if (b.alert) clipOn(T, await sfx('alarm'), b.t, 1);
+      if (b.screen != null) clipOn(T, await sfx('tick'), b.t + .1, SFX.tick[0]);
       for (const n of [].concat(b.sfx || [])) if (SFX[n]) clipOn(T, await sfx(n), b.t, SFX[n][0]);
       if (look.hud) for (const [i, l] of logLines(b).entries()) for (let k = 0; k < Math.min(10, l.length / 3); k++) clipOn(T, await sfx('type'), b.t + i * .5 + k * .05, .04);
     }
+    for (const t of switches) clipOn(T, await sfx('clack'), t, SFX.clack[0]);
     if (!T.clips.length) S.audioTracks = S.audioTracks.filter(x => x !== T);
     if (sc.music !== false && sc.music !== 'none') {
       const name = MUSIC[sc.music] ? sc.music : look.music, M = track('Music', voice ? .3 : .45);
@@ -649,14 +737,30 @@ const Shorts = (() => {
     },
   };
 
+  // the last night in the office before the holidays, made up for the example
+  EXAMPLES.office = {
+    title: 'Last one out', look: 'explainer', set: 'office',
+    cast: [{ id: 'woman', kind: 'woman', at: [2.2, -.42], face: 180 }, { id: 'man', kind: 'man', at: [-.2, -7.4], face: 0 }],
+    beats: [
+      { say: 'Everyone is heading home for the holidays.', shot: 'wide', on: 'man', who: 'man', do: 'walk', to: [0, 1.5], also: [{ who: 'woman', do: 'sit' }] },
+      { say: 'Almost everyone.', shot: 'back', on: 'woman', who: 'woman', do: 'sit', screen: 'YEAR-END REPORT\n12%' },
+      { say: 'She still has the *year-end report* to finish.', shot: ['face', 'close'], on: 'woman', who: 'woman', do: 'sit', mood: 'tired', also: [{ who: 'man', do: 'walk', to: [0, 5.6] }] },
+      { say: 'So she hands it to her computer, and it does the rest.', shot: 'back', on: 'woman', who: 'woman', do: 'sit', screen: 'WORKING ON IT\n64%' },
+      { say: 'Done.', shot: 'close', on: 'woman', who: 'woman', do: 'sit', mood: 'smile', screen: 'REPORT SENT\n100%', hit: true },
+      { say: 'Last one out turns off the lights.', shot: 'wide', on: 'woman', who: 'woman', do: 'walk', to: [0, 5.6], lights: 'off', lightsAfter: 1.2 },
+      { say: 'Happy new year.', shot: 'high', on: 'woman', big: '2027', for: 2.4 },
+    ],
+  };
+
   // ----- the window -----
   // a script laid out to read: one line for each of the cast and each beat
   const flat = v => JSON.stringify(v, null, 1).replace(/\n\s*/g, ' ');
   const pretty = o => '{\n' + Object.entries(o).map(([k, v]) => `  ${JSON.stringify(k)}: ` + (Array.isArray(v) && v.some(x => x && typeof x === 'object')
     ? '[\n' + v.map(x => '    ' + flat(x)).join(',\n') + '\n  ]' : flat(v))).join(',\n') + '\n}';
-  function open(lookName = 'explainer') {
+  function open(lookName = 'explainer', example = null) {
     const wrap = document.createElement('div'); wrap.className = 'modal-wrap';
     let lookSel = LOOKS[lookName] ? lookName : 'explainer';
+    const first = example && EXAMPLES[example] ? EXAMPLES[example] : null;
     const voiceOpts = () => { const v = Voices.ready ? Voices.voices : [];
       return v.length ? v.map(n => `<option value="${html(n)}">${html(n === 'default' ? 'The model\'s own' : n)}</option>`).join('') + '<option value="none">No voice, captions only</option>'
         : '<option value="none">Captions only (no voices downloaded)</option>'; };
@@ -672,6 +776,7 @@ const Shorts = (() => {
         <div class="mbtns"><button class="btn" data-example>Start from the example</button><button class="btn" data-c>Cancel</button><button class="btn primary" data-make>Make the short</button></div></div>`;
     };
     draw(); document.body.appendChild(wrap);
+    if (first) wrap.querySelector('#shscript').value = pretty(first);
     const close = () => wrap.remove();
     wrap.addEventListener('click', async e => {
       const b = e.target.closest('button'); if (e.target === wrap) return close(); if (!b) return;
@@ -697,6 +802,7 @@ const Shorts = (() => {
   const addCmd = (group, label, keys, run) => { const c = { group, label, keys: keys ? keys.split('|') : [], run }; COMMANDS.push(c); for (const k of c.keys) BINDINGS.set(k, c); };
   addCmd('File', 'Make a short…', '', () => open());
   for (const [k, l] of Object.entries(LOOKS)) addCmd('File', `Make a short: ${l.label}`, '', () => open(k));
+  addCmd('File', 'Make a short: Office at night (example)', '', () => open('explainer', 'office'));
 
   Object.assign(LIVE.ops, {
     make_short: async a => {

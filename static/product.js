@@ -188,6 +188,17 @@ const Product = (() => {
     // a pocket gadget: a screen, a dial and two buttons on the front, ports and a status light; its cap is the accent
     // colour, its text what the screen shows, its ink and paper the screen's colours
     device: { label: 'Handheld device', size: [.072, .15, .024], finish: 'soft-touch', color: '#1e1f22', liquid: '', fill: 0, cap: '#ff7a1a', capFinish: 'plastic', text: '#READY\n> Scan\nListen\nSend\n[64%]', ink: '#ff8a2a', paper: '#140b04' },
+    // a phone that opens like a book: two halves on a hinge, a polished metal frame (its cap), a frosted glass back (its
+    // body), one screen across both halves with no crease, a small screen on the outside and a raised block of three
+    // cameras. Its size is one half: closed it is that wide, open twice as wide. "fold" is 0 open flat to 1 shut (key it
+    // to open it), "lit" 0 a dark screen to 1 on. Its text is the lock screen: the first line big (the time), the rest
+    // small; ink is the text's colour, paper the wallpaper's.
+    // a phone in one piece: the same frame, back, cameras and lock screen as the folding one, with no hinge
+    handset: { label: 'Phone', size: [.0716, .1476, .0083], finish: 'frosted', color: '#e4e2dd', liquid: '', fill: 0, cap: '#b9bcc2', capFinish: 'satin', text: '8:24\nTuesday 8 September', ink: '#ffffff', paper: '#1f4e6e' },
+    // a handheld games console: a wide rounded body, a screen in the middle, a cross pad and two sticks on the left,
+    // four buttons on the right, shoulder buttons on top; its cap colours the buttons, its text is what the screen shows
+    console: { label: 'Handheld games console', size: [.17, .074, .023], finish: 'plastic', color: '#1b1c1f', liquid: '', fill: 0, cap: '#3a3c42', capFinish: 'plastic', text: 'PRESS START\nlevel 1', ink: '#ffffff', paper: '#c2410c' },
+    phone: { label: 'Folding phone', size: [.074, .158, .0046], finish: 'frosted', color: '#dcd8d1', liquid: '', fill: 0, cap: '#c4c6cb', capFinish: 'chrome', text: '10:09\nWednesday 9 September', ink: '#ffffff', paper: '#3a2a6e' },
   };
   const KIND_LIST = Object.entries(KINDS).map(([k, v]) => [k, v.label]);
   const val = (P, k) => P[k] === undefined || P[k] === null ? KINDS[P.kind || 'perfume'][k] ?? KINDS.perfume[k] : P[k];
@@ -281,6 +292,124 @@ const Product = (() => {
     const o = new T.LineSegments(once(`shellline|${w}|${h}|${d}`, () => new T.EdgesGeometry(new T.BoxGeometry(w, h, d))), once(`shellmat|${acc}|${see}`, () => new T.LineBasicMaterial({ color: lin(acc), transparent: true, opacity: see * .9 })));
     o.position.y = h / 2; g.add(o);
   }
+  // ----- a folding phone's parts -----
+  // how far shut it is at T: 0 open flat to 1 shut
+  const foldAt = (P, t) => clamp(num(World.keyed(P, 'fold', t, P.fold), 0), 0, 1);
+  // the outline of one half, from x 0 (the hinge) out to -w (SIDE -1) or w (1), rounded only on its outer corners,
+  // pulled in by IN all round
+  function halfShape(w, h, R, side, inn = 0) {
+    const s = new T.Shape(), x0 = 0, x1 = side * (w - inn), y0 = inn, y1 = h - inn, r = Math.max(.0005, R - inn), sg = side;
+    s.moveTo(x0, y0); s.lineTo(x1 - sg * r, y0); s.quadraticCurveTo(x1, y0, x1, y0 + r); s.lineTo(x1, y1 - r); s.quadraticCurveTo(x1, y1, x1 - sg * r, y1); s.lineTo(x0, y1); s.lineTo(x0, y0);
+    return s;
+  }
+  // a rounded rectangle W by H, standing on y 0, centred on x 0, pulled in by IN all round
+  function roundRect(w, h, R, inn = 0) {
+    const s = new T.Shape(), x = w / 2 - inn, y0 = inn, y1 = h - inn, r = Math.max(.0004, R - inn);
+    s.moveTo(-x + r, y0); s.lineTo(x - r, y0); s.quadraticCurveTo(x, y0, x, y0 + r); s.lineTo(x, y1 - r); s.quadraticCurveTo(x, y1, x - r, y1);
+    s.lineTo(-x + r, y1); s.quadraticCurveTo(-x, y1, -x, y1 - r); s.lineTo(-x, y0 + r); s.quadraticCurveTo(-x, y0, -x + r, y0); return s;
+  }
+  // a flat piece cut to a shape, facing +z (DIR 1) or -z (-1), with its picture laid on by UV(x, y) -> [u, v]
+  function flatShape(shape, dir, uv) {
+    const g = new T.ShapeGeometry(shape, 12), p = g.attributes.position;
+    if (uv) { const a = []; for (let i = 0; i < p.count; i++) a.push(...uv(p.getX(i), p.getY(i))); g.setAttribute('uv', new T.Float32BufferAttribute(a, 2)); }
+    const right = [...g.index.array]; let turn = false;
+    // ShapeGeometry winds a shape by its own direction: make every piece face the way asked
+    { const i0 = right[0], i1 = right[1], i2 = right[2], ax = p.getX(i1) - p.getX(i0), ay = p.getY(i1) - p.getY(i0), bx = p.getX(i2) - p.getX(i0), by = p.getY(i2) - p.getY(i0);
+      turn = Math.sign(ax * by - ay * bx) !== Math.sign(dir); }
+    if (turn) { for (let i = 0; i < right.length; i += 3) [right[i + 1], right[i + 2]] = [right[i + 2], right[i + 1]]; g.setIndex(right); }
+    g.computeVertexNormals(); return g;
+  }
+  // the clear glass over a screen: black, glossy, faint, so a dark screen is a mirror and a lit one shows through
+  const glassOver = () => once('phoneglass', () => new T.MeshPhysicalMaterial({ color: 0x000000, metalness: 0, roughness: .04, clearcoat: 1, clearcoatRoughness: .02, transparent: true, opacity: .32, depthWrite: false }));
+  // the wallpaper: soft ribbons of colour from the paper colour, the time big and the date small in the ink colour
+  function wallpaper(text, ink, paper, aspect, where) {
+    const H = 1024, W = clamp(Math.round(H * aspect), 256, 2048), f = 'Inter', ready = typeof Fonts === 'undefined' || Fonts.ensure(f, 600);
+    if (!ready && !fontWait.has(f)) { fontWait.add(f); let n = 0; const iv = setInterval(() => { if (Fonts.ensure(f, 600) || ++n > 40) { clearInterval(iv); fontWait.delete(f); World.version++; if (typeof render === 'function') render(); } }, 250); }
+    return once(`wall|${text}|${ink}|${paper}|${W}|${where}|${ready}`, () => {
+      const cv = document.createElement('canvas'); cv.width = W; cv.height = H; const g = cv.getContext('2d'), c = lin(paper || '#3a2a6e');
+      const hsl = {}; c.getHSL(hsl);
+      const tone = (dh, s, l) => `hsl(${Math.round(((hsl.h + dh) % 1 + 1) % 1 * 360)}, ${Math.round(clamp(s, 0, 1) * 100)}%, ${Math.round(clamp(l, 0, 1) * 100)}%)`;
+      const bg = g.createLinearGradient(0, 0, W * .3, H); bg.addColorStop(0, tone(-.04, hsl.s, hsl.l * .55)); bg.addColorStop(1, tone(.05, hsl.s, hsl.l * .25)); g.fillStyle = bg; g.fillRect(0, 0, W, H);
+      // the ribbons: wide strokes, blurred, in colours either side of the paper's
+      if ('filter' in g) g.filter = `blur(${Math.round(H * .035)}px)`;
+      const rnd = World.rng(11);
+      for (let i = 0; i < 7; i++) {
+        g.strokeStyle = tone((rnd() - .5) * .2, Math.min(1, hsl.s * 1.25 + .15), Math.min(.82, hsl.l * (1.15 + rnd() * 1.3) + .1)); g.lineWidth = H * (.06 + rnd() * .12); g.globalAlpha = .55 + rnd() * .35; g.lineCap = 'round';
+        const y = H * (.15 + i * .12); g.beginPath(); g.moveTo(-W * .1, y + H * (rnd() - .5) * .3);
+        g.bezierCurveTo(W * .3, y - H * .35 * rnd(), W * .7, y + H * .4 * rnd(), W * 1.1, y - H * .2 * rnd()); g.stroke();
+      }
+      g.filter = 'none'; g.globalAlpha = 1;
+      const lines = String(text || '').split(/\n|\\n/), font = 'Inter', big = H * (where === 'cover' ? .2 : .15);
+      g.fillStyle = ink || '#ffffff'; g.textAlign = 'center'; g.textBaseline = 'alphabetic';
+      if (lines[0]) { g.font = `600 ${big}px "${font}", sans-serif`; g.fillText(lines[0], W / 2, H * .3); }
+      if (lines[1]) { g.font = `500 ${big * .22}px "${font}", sans-serif`; g.globalAlpha = .85; g.fillText(lines.slice(1).join('  '), W / 2, H * .3 - big * 1.02); g.globalAlpha = 1; }
+      const tx = new T.CanvasTexture(cv); tx.colorSpace = T.SRGBColorSpace; tx.anisotropy = 8; return tx;
+    });
+  }
+  // its screen: the lock screen, as bright as "lit"; what it shows can change over time ("screens", as a device's)
+  function phoneScreen(P, t, where, aspect, lit) {
+    const tex = wallpaper(screenAt(P, t), val(P, 'ink'), val(P, 'paper'), aspect, where), key = `pscreen|${tex.uuid}|${lit}`;
+    return once(key, () => new T.MeshBasicMaterial({ map: tex, color: new T.Color(lit, lit, lit), toneMapped: false }));
+  }
+  // the block of cameras on the back: three lenses in steel rings, a flash and a microphone hole, near the top outer corner
+  function cameras(P, g, w, h, th, edge = -w) {
+    const bw = Math.min(.034, w * .46), bh = Math.min(.034, h * .22), cx = edge + .006 + bw / 2, cy = h - .006 - bh / 2, dep = .0011;
+    const plate = mesh(once(`pcam|${bw}|${bh}`, () => { const s = new T.Shape(), r = Math.min(bw, bh) * .26, x = bw / 2, y = bh / 2;
+      s.moveTo(-x + r, -y); s.lineTo(x - r, -y); s.quadraticCurveTo(x, -y, x, -y + r); s.lineTo(x, y - r); s.quadraticCurveTo(x, y, x - r, y); s.lineTo(-x + r, y); s.quadraticCurveTo(-x, y, -x, y - r); s.lineTo(-x, -y + r); s.quadraticCurveTo(-x, -y, -x + r, -y);
+      const geo = new T.ExtrudeGeometry(s, { depth: dep * .6, bevelEnabled: true, bevelSize: dep * .4, bevelThickness: dep * .4, bevelSegments: 3, curveSegments: 12 }); geo.computeVertexNormals(); return geo; }),
+      World.finish('ceramic', val(P, 'color')));
+    plate.rotation.y = Math.PI; plate.position.set(cx, cy, -th - .00005); g.add(plate);
+    const lr = Math.min(bw, bh) * .19, z = -th - dep * 1.4, ring = capMat(P), glass = World.finish('lens', '#06060a');
+    for (const [dx, dy, k] of [[-1, 1, 1], [-1, -1, 1], [1, 1, .82]]) {
+      const x = cx + dx * bw * .24, y = cy + dy * bh * .24, r = lr * k;
+      const rim = mesh(once(`plens|${r}`, () => new T.CylinderGeometry(r, r * 1.04, .0016, 48).rotateX(Math.PI / 2)), ring); rim.position.set(x, y, z); g.add(rim);
+      const eye = mesh(once(`peye|${r}`, () => new T.CircleGeometry(r * .78, 48).rotateY(Math.PI)), glass, false); eye.position.set(x, y, z - .00082); g.add(eye);
+    }
+    const fl = mesh(once(`pflash|${lr}`, () => new T.CircleGeometry(lr * .36, 32).rotateY(Math.PI)), World.finish('frosted', '#fff6e8'), false); fl.position.set(cx + bw * .24, cy - bh * .24, -th - dep * 1.12); g.add(fl);
+    const mic = mesh(once('pmic', () => new T.CircleGeometry(.0006, 16).rotateY(Math.PI)), World.finish('rubber', '#050505'), false); mic.position.set(cx + bw * .07, cy - bh * .24, -th - dep * 1.12); g.add(mic);
+  }
+  // where on a folding phone a point is, in metres from the middle of its base, shut by F (as its halves move): for a
+  // camera to look at and a callout to point to. az and el: where a camera stands to see it (degrees round and up).
+  const PHONE_SPOTS = {
+    screen: { az: 6, el: 6, label: 'The big screen (open), or the outside one (shut)' },
+    cover: { az: 172, el: 8, label: 'The outside screen' },
+    cameras: { az: 150, el: 16, label: 'The cameras' },
+    hinge: { az: 72, el: 10, label: 'The hinge' },
+    frame: { az: -68, el: 12, label: 'The frame\'s edge' },
+    buttons: { az: -80, el: 6, label: 'The buttons' },
+    back: { az: 180, el: 10, label: 'The back' },
+  };
+  function phoneSpot(P, name, t = 0) {
+    const [w, h, th] = prodSize({ ...P, kind: 'phone' }), f = foldAt(P, t), a = -f * Math.PI, s = (1 - Math.cos(a)) / 2, ox = w / 2 * s, oz = th / 2 * (1 - s);
+    const L = (x, y, z) => [x + ox, y, z + oz], Rt = (x, y, z) => [x * Math.cos(a) + z * Math.sin(a) + ox, y, -x * Math.sin(a) + z * Math.cos(a) + oz];
+    const bw = Math.min(.034, w * .46), bh = Math.min(.034, h * .22);
+    const at = name === 'cover' || (name === 'screen' && f >= .5) ? Rt(w / 2, h * .55, -th - .0002)
+      : name === 'screen' ? L(0, h * .55, .0002)
+      : name === 'cameras' ? L(-w + .006 + bw / 2, h - .006 - bh / 2, -th - .002)
+      : name === 'hinge' ? [th * Math.sin(Math.PI * f / 2) + ox, h / 2, -th * Math.cos(Math.PI * f / 2) + oz]
+      : name === 'frame' ? L(-w - .0003, h * .4, -th / 2)
+      : name === 'buttons' ? L(-w - .0003, h * .69, -th / 2)
+      : name === 'back' ? L(-w / 2, h * .5, -th - .0002) : L(0, h / 2, 0);
+    return at.map(v => Math.round(v * 10000) / 10000);
+  }
+  const HANDSET_SPOTS = { screen: { az: 8, el: 6, label: 'The screen' }, cameras: PHONE_SPOTS.cameras, frame: PHONE_SPOTS.frame, buttons: PHONE_SPOTS.buttons, back: PHONE_SPOTS.back };
+  const CONSOLE_SPOTS = { screen: { az: 4, el: 8, label: 'The screen' }, pad: { az: -22, el: 16, label: 'The cross pad' }, buttons: { az: 22, el: 16, label: 'The buttons' },
+    sticks: { az: 10, el: 30, label: 'The sticks' }, shoulder: { az: 30, el: 48, label: 'The shoulder buttons' }, back: { az: 180, el: 10, label: 'The back' } };
+  const KIND_SPOTS = { phone: PHONE_SPOTS, handset: HANDSET_SPOTS, console: CONSOLE_SPOTS };
+  // a spot on any product with spots of its own, at T
+  function spotFor(P, name, t = 0) {
+    if (P.kind === 'phone') return phoneSpot(P, name, t);
+    const [w, h, d] = prodSize(P), r = v => Math.round(v * 10000) / 10000;
+    if (P.kind === 'handset') { const bw = Math.min(.034, w * .46), bh = Math.min(.034, h * .22);
+      const at = { screen: [0, h * .55, d / 2 + .0002], cameras: [-w / 2 + .006 + bw / 2, h - .006 - bh / 2, -d / 2 - .002], frame: [-w / 2 - .0003, h * .4, 0], buttons: [-w / 2 - .0003, h * .69, 0], back: [0, h * .5, -d / 2 - .0002] }[name] || [0, h / 2, 0];
+      return at.map(r); }
+    if (P.kind === 'console') { const sw = Math.min(w * .56, h * .8 * 16 / 9), side = (w / 2 + sw / 2 + .004) / 2, z = d / 2 + .002;
+      const at = { screen: [0, h / 2, z], pad: [-side, h * .64, z], buttons: [side, h * .64, z], sticks: [0, h * .3, z], shoulder: [w / 2 - h * .45, h, -d * .1], back: [0, h / 2, -d / 2] }[name] || [0, h / 2, 0];
+      return at.map(r); }
+    return [0, h / 2, 0];
+  }
+  // how wide and tall it looks from the front: a phone open is twice as wide
+  const faceSize = (P, t = 0) => { const [w, h] = prodSize(P); return P.kind === 'phone' ? [w * (2 - foldAt(P, t)), h] : [w, h]; };
   const BUILD = {
     perfume(P, g, [w, h, d]) {
       const hb = h * .7, t = Math.min(.01, d / 5), m = body(P);
@@ -378,6 +507,81 @@ const Product = (() => {
         const band = mesh(once(`devantb|${w}`, () => new T.CylinderGeometry(.0044, .0044, .004, 24)), fade(accM, see)); band.position.set(w * .3, h + .006, -d * .1); g.add(band);
       }
       if (see > 0) insides(P, g, [w, h, d], see, acc);
+    },
+    phone(P, g, [w, h, th], t = 0) {
+      const f = foldAt(P, t), lit = Math.round(clamp(num(World.keyed(P, 'lit', t, P.lit), 1), 0, 1) * 20) / 20, R = Math.min(.012, w * .2, h * .2);
+      const frame = capMat(P), back = World.finish(val(P, 'finish'), val(P, 'color')), black = World.finish('paint', '#030304');
+      const a = -f * Math.PI, s = (1 - Math.cos(a)) / 2, root = new T.Group();
+      // the halves: the left stays, the right turns on the hinge at x 0, in front, and comes over onto the left
+      root.position.set(w / 2 * s, 0, th / 2 * (1 - s)); g.add(root);
+      const right = new T.Group(); right.rotation.y = a; root.add(right);
+      const bev = .0007;
+      for (const side of [-1, 1]) {
+        const into = side < 0 ? root : right;
+        into.add(mesh(once(`phalf|${w}|${h}|${th}|${R}|${side}`, () => { const sh = halfShape(w, h, R, side, bev);
+          const geo = new T.ExtrudeGeometry(sh, { depth: Math.max(.0004, th - bev * 2), bevelEnabled: true, bevelSize: bev, bevelThickness: bev, bevelSegments: 3, curveSegments: 10 });
+          geo.translate(0, 0, -th + bev); geo.computeVertexNormals(); return geo; }), frame));
+        // the front: black glass edge to edge, and the screen in it, one picture across both halves
+        const front = mesh(once(`pfront|${w}|${h}|${R}|${side}`, () => flatShape(halfShape(w, h, R, side, .0005), 1)), black, false); front.position.z = .00005; into.add(front);
+        const scr = mesh(once(`pscr|${w}|${h}|${R}|${side}`, () => flatShape(halfShape(w, h, R, side, .0021), 1, (x, y) => [(x + w) / (2 * w), y / h])), phoneScreen(P, t, 'inner', 2 * w / h, lit), false);
+        scr.position.z = .0001; into.add(scr);
+        const gl = mesh(once(`pglass|${w}|${h}|${R}|${side}`, () => flatShape(halfShape(w, h, R, side, .0005), 1)), glassOver(), false); gl.position.z = .00016; into.add(gl);
+        // the back: frosted glass on the left with the cameras, the outside screen on the right
+        if (side < 0) {
+          const bk = mesh(once(`pback|${w}|${h}|${R}`, () => flatShape(halfShape(w, h, R, -1, .0006), -1)), back); bk.position.z = -th - .00005; into.add(bk);
+          cameras(P, into, w, h, th);
+        } else {
+          const bk = mesh(once(`pcov|${w}|${h}|${R}`, () => flatShape(halfShape(w, h, R, 1, .0006), -1)), black, false); bk.position.z = -th - .00005; into.add(bk);
+          const cs = mesh(once(`pcovs|${w}|${h}|${R}`, () => flatShape(halfShape(w, h, R, 1, .0022), -1, (x, y) => [1 - x / w, y / h])), phoneScreen(P, t, 'cover', w / h, lit), false); cs.position.z = -th - .0001; into.add(cs);
+          const cg = mesh(once(`pcovg|${w}|${h}|${R}`, () => flatShape(halfShape(w, h, R, 1, .0006), -1)), glassOver(), false); cg.position.z = -th - .00016; into.add(cg);
+        }
+      }
+      // the hinge's spine, turning half as far as the right half, so it shows round the fold edge once it is shut
+      const spine = mesh(once(`pspine|${h}|${th}`, () => new T.CylinderGeometry(th * .985, th * .985, h - R * 1.2, 40, 1, false, Math.PI / 2, Math.PI).translate(0, h / 2, 0)), frame);
+      spine.rotation.y = a / 2; root.add(spine);
+      // the buttons: two for the volume on the left's edge, one on the right's
+      for (const [y, len] of [[h * .74, .011], [h * .64, .011]]) { const b = mesh(once(`pbtn|${len}|${th}`, () => new T.CapsuleGeometry(Math.min(.0011, th * .25), len, 4, 12)), frame);
+        b.position.set(-w - .00025, y, -th / 2); root.add(b); }
+      const pw = mesh(once(`pbtn|.016|${th}`, () => new T.CapsuleGeometry(Math.min(.0011, th * .25), .016, 4, 12)), frame); pw.position.set(w + .00025, h * .76, -th / 2); right.add(pw);
+    },
+    handset(P, g, [w, h, d], t = 0) {
+      const th = d, R = Math.min(.011, w * .17), lit = Math.round(clamp(num(World.keyed(P, 'lit', t, P.lit), 1), 0, 1) * 20) / 20, bev = .0008, frame = capMat(P);
+      const root = new T.Group(); root.position.z = th / 2; g.add(root);
+      root.add(mesh(once(`hbody|${w}|${h}|${th}|${R}`, () => { const geo = new T.ExtrudeGeometry(roundRect(w, h, R, bev), { depth: Math.max(.0004, th - bev * 2), bevelEnabled: true, bevelSize: bev, bevelThickness: bev, bevelSegments: 4, curveSegments: 12 });
+        geo.translate(0, 0, -th + bev); geo.computeVertexNormals(); return geo; }), frame));
+      const front = mesh(once(`hfront|${w}|${h}|${R}`, () => flatShape(roundRect(w, h, R, .0005), 1)), World.finish('paint', '#030304'), false); front.position.z = .00005; root.add(front);
+      const scr = mesh(once(`hscr|${w}|${h}|${R}`, () => flatShape(roundRect(w, h, R, .0022), 1, (x, y) => [x / w + .5, y / h])), phoneScreen(P, t, 'cover', w / h, lit), false); scr.position.z = .0001; root.add(scr);
+      const gl = mesh(once(`hglass|${w}|${h}|${R}`, () => flatShape(roundRect(w, h, R, .0005), 1)), glassOver(), false); gl.position.z = .00016; root.add(gl);
+      const bk = mesh(once(`hback|${w}|${h}|${R}`, () => flatShape(roundRect(w, h, R, .0006), -1)), World.finish(val(P, 'finish'), val(P, 'color'))); bk.position.z = -th - .00005; root.add(bk);
+      cameras(P, root, w, h, th, -w / 2);
+      for (const [x, y, len] of [[-w / 2, h * .74, .011], [-w / 2, h * .65, .011], [w / 2, h * .7, .018]]) { const b = mesh(once(`pbtn|${len}|${th}`, () => new T.CapsuleGeometry(Math.min(.0011, th * .25), len, 4, 12)), frame);
+        b.position.set(x + Math.sign(x) * .0003, y, -th / 2); root.add(b); }
+    },
+    console(P, g, [w, h, d], t = 0) {
+      const lit = Math.round(clamp(num(World.keyed(P, 'lit', t, P.lit), 1), 0, 1) * 20) / 20, shell = body(P), keys = capMat(P), dark = World.finish('plastic', '#0b0b0d');
+      // the body: a stadium, rounded all over, standing on its long edge, its face to +z
+      const r = h / 2, root = new T.Group(); root.position.y = h / 2; g.add(root);
+      root.add(mesh(once(`cbody|${w}|${h}|${d}`, () => { const s = new T.Shape(), x = w / 2 - r;
+        s.moveTo(-x, -r); s.lineTo(x, -r); s.absarc(x, 0, r, -Math.PI / 2, Math.PI / 2, false); s.lineTo(-x, r); s.absarc(-x, 0, r, Math.PI / 2, Math.PI * 1.5, false);
+        const b = Math.min(.004, d * .3), geo = new T.ExtrudeGeometry(s, { depth: d - b * 2, bevelEnabled: true, bevelSize: b * .8, bevelThickness: b, bevelSegments: 5, curveSegments: 32 });
+        geo.translate(0, 0, -d / 2 + b); geo.computeVertexNormals(); return geo; }), shell));
+      const fz = d / 2 + .0002, sw = Math.min(w * .56, h * .8 * 16 / 9), sh = sw * 9 / 16;
+      const bez = mesh(once(`cbez|${sw}|${sh}`, () => flatShape(roundRect(sw + .008, sh + .008, .004), 1)), World.finish('paint', '#050506'), false); bez.position.set(0, -sh / 2 - .004, fz); root.add(bez);
+      const scr = mesh(once(`cscr|${sw}|${sh}`, () => flatShape(roundRect(sw, sh, .0015), 1, (x, y) => [x / sw + .5, y / sh])), phoneScreen(P, t, 'cover', sw / sh, lit), false); scr.position.set(0, -sh / 2, fz + .0001); root.add(scr);
+      const gl = mesh(once(`cglass|${sw}|${sh}`, () => flatShape(roundRect(sw + .008, sh + .008, .004), 1)), glassOver(), false); gl.position.set(0, -sh / 2 - .004, fz + .00016); root.add(gl);
+      const side = (w / 2 + sw / 2 + .004) / 2;
+      // the cross pad on the left, a stick under it; four buttons on the right, a stick under them
+      const arm = mesh(once('cpad', () => { const a = new T.BoxGeometry(.0072, .022, .003), b = new T.BoxGeometry(.022, .0072, .003); return T.BufferGeometryUtils.mergeGeometries([a, b]); }), keys); arm.position.set(-side, h * .14, fz + .0012); root.add(arm);
+      for (const sx of [-1, 1]) {
+        const base = mesh(once('cstickb', () => new T.CylinderGeometry(.0085, .0085, .002, 40).rotateX(Math.PI / 2)), dark); base.position.set(sx * side, -h * .2, fz + .0008); root.add(base);
+        const top = mesh(once('cstick', () => new T.CylinderGeometry(.0068, .0062, .004, 40).rotateX(Math.PI / 2)), keys); top.position.set(sx * side, -h * .2, fz + .003); root.add(top);
+      }
+      for (const [dx, dy] of [[0, 1], [1, 0], [0, -1], [-1, 0]]) { const k = mesh(once('cbtn', () => new T.CylinderGeometry(.0042, .0044, .0028, 32).rotateX(Math.PI / 2)), keys);
+        k.position.set(side + dx * .0105, h * .14 + dy * .0105, fz + .0012); root.add(k); }
+      // shoulder buttons, two small ones under the screen and a speaker grille either side of them
+      for (const sx of [-1, 1]) { const sb = mesh(once(`cshoulder|${w}`, () => new T.CapsuleGeometry(.003, .028, 6, 16).rotateZ(Math.PI / 2)), keys); sb.position.set(sx * (w / 2 - r * .9), h / 2 - .001, -d * .1); sb.rotation.z = sx * .18; root.add(sb);
+        const sm = mesh(once('csmall', () => new T.CapsuleGeometry(.0013, .005, 4, 12).rotateZ(Math.PI / 2)), dark); sm.position.set(sx * .012, -h * .44, fz + .0006); root.add(sm);
+        for (let i = 0; i < 6; i++) { const hole = mesh(once('chole', () => new T.CircleGeometry(.0006, 12)), World.finish('rubber', '#020202'), false); hole.position.set(sx * (sw / 2 + .006), -h * .36 + i * .0022, fz + .0001); root.add(hole); } }
     },
     box(P, g, [w, h, d]) {
       const m = body(P); g.add(mesh(once(`pack|${w}|${h}|${d}`, () => new T.RoundedBoxGeometry(w, h, d, 2, Math.min(.0015, w / 20)).translate(0, h / 2, 0)), m));
@@ -535,6 +739,22 @@ const Product = (() => {
           <label class="f"><span>Aerial</span>${opt('antenna', P.antenna ? 'true' : '', [['', 'None'], ['true', 'Up']])}</label>
           ${nm('xray', num(P.xray, 0), .05, 'X-ray 0 to 1')}<label class="f wide"><span>Lit inside</span>${opt('highlight', P.highlight || 'chip', PARTS_IN)}</label>
           <p class="note">A handheld device, ${prodSize(P).slice(0, 2).map(v => Math.round(v * 1000) / 10).join(' by ')} cm. On its screen, a line starting # is a bar across, > a picked row, [64%] a progress bar and ~ a wave. Key X-ray to see through it to its insides.</p>`;
+      if (P.type === 'product' && (P.kind === 'handset' || P.kind === 'console'))
+        return `<div class="hd">Product</div><label class="f wide"><span>Kind</span>${opt('kind', P.kind, KIND_LIST)}</label>
+          ${nm('lit', num(P.lit, 1), .05, 'Screen on 0 to 1')}
+          <label class="f wide"><span>Body</span>${finOpt('finish', val(P, 'finish'))}</label>${col('color', val(P, 'color'), 'Body colour')}
+          <label class="f wide"><span>${P.kind === 'console' ? 'Buttons' : 'Frame'}</span>${finOpt('capFinish', val(P, 'capFinish'))}</label>${col('cap', val(P, 'cap'), P.kind === 'console' ? 'Button colour' : 'Frame colour')}
+          <label class="f wide"><span>Screen</span><textarea data-k="text" rows="2">${esc(val(P, 'text'))}</textarea></label>
+          ${col('ink', val(P, 'ink') || '#ffffff', 'Text colour')}${col('paper', val(P, 'paper'), 'Screen colour')}
+          <p class="note">${esc(KINDS[P.kind].label)}, ${prodSize(P).slice(0, 2).map(v => Math.round(v * 1000) / 10).join(' by ')} cm. The first line on the screen is big, the rest small. Key Screen on to light it up.</p>`;
+      if (P.type === 'product' && P.kind === 'phone')
+        return `<div class="hd">Product</div><label class="f wide"><span>Kind</span>${opt('kind', 'phone', KIND_LIST)}</label>
+          ${nm('fold', num(P.fold, 0), .05, 'Shut 0 to 1')}${nm('lit', num(P.lit, 1), .05, 'Screen on 0 to 1')}
+          <label class="f wide"><span>Back</span>${finOpt('finish', val(P, 'finish'))}</label>${col('color', val(P, 'color') || '#dcd8d1', 'Back colour')}
+          <label class="f wide"><span>Frame</span>${finOpt('capFinish', val(P, 'capFinish'))}</label>${col('cap', val(P, 'cap') || '#c4c6cb', 'Frame colour')}
+          <label class="f wide"><span>Lock screen</span><textarea data-k="text" rows="2">${esc(val(P, 'text'))}</textarea></label>
+          ${col('ink', val(P, 'ink') || '#ffffff', 'Clock colour')}${col('paper', val(P, 'paper') || '#3a2a6e', 'Wallpaper')}
+          <p class="note">A phone that opens like a book, ${prodSize(P).slice(0, 2).map(v => Math.round(v * 1000) / 10).join(' by ')} cm shut, twice as wide open. Key Shut to open or close it, and Screen on to light it up. The first line of the lock screen is the time.</p>`;
       if (P.type === 'product') { const K = KINDS[P.kind] || KINDS.perfume, see = ['perfume', 'wine', 'dropper', 'pump'].includes(P.kind || 'perfume');
         return `<div class="hd">Product</div><label class="f wide"><span>Kind</span>${opt('kind', P.kind || 'perfume', KIND_LIST)}</label>
           ${see ? col('liquid', val(P, 'liquid') || '#e7b45a', 'Liquid') + nm('fill', num(val(P, 'fill'), 0), 5, 'Filled %') : ''}
@@ -547,7 +767,7 @@ const Product = (() => {
     },
     input(el, P) {
       if (P?.type === 'softbox' && el.dataset.studioAim != null) { const a = [...(P.aim || AIM)]; a[+el.dataset.studioAim] = +el.value; P.aim = a; return true; }
-      if (P?.type === 'product' && el.dataset.k === 'paper') { P.paper = el.value ? (KINDS[P.kind]?.paper || '#f4efe6') : ''; return true; }
+      if (P?.type === 'product' && el.dataset.k === 'paper' && el.tagName === 'SELECT') { P.paper = el.value ? (KINDS[P.kind]?.paper || '#f4efe6') : ''; return true; }
       return false;
     },
     worldInspector(L) {
@@ -610,5 +830,5 @@ const Product = (() => {
     },
   });
 
-  return { KINDS, RIGS, PODIUM, PARTS_IN, rigLights, lightsFor, light, studio, labelTexture, cycGeometry, topOf, prodSize, STUDIO: P0 };
+  return { KINDS, RIGS, PODIUM, PARTS_IN, rigLights, lightsFor, light, studio, labelTexture, cycGeometry, topOf, prodSize, faceSize, foldAt, PHONE_SPOTS, KIND_SPOTS, phoneSpot, spotFor, STUDIO: P0 };
 })();

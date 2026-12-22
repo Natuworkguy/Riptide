@@ -1722,6 +1722,24 @@ async def save_screen_png(screen: str, scale: float = 1) -> Image:
 
 
 @mcp.tool()
+async def make_collage(letter: str = "R", line1: str = "VECTOR", line2: str = "TO", width: int = 1280,
+                       height: int = 600, seed: int = 7, animate: bool = True, paper: str | None = None,
+                       map: str | None = None, letter_color: str | None = None, type: str | None = None,
+                       blue: str | None = None, yellow: str | None = None, green: str | None = None) -> dict:
+    """Start a new project with collage art: a white sheet with a faint street map printed over it, one huge
+    LETTER, LINE1 in heavy wide capitals across the middle (white where it crosses the letter), LINE2 low down cut by
+    the edge, felt marker strokes (dashes, a thick bar, a closed shape with round dots at its corners, an arrow that
+    curves round), a fine black line and panes of frosted glass, stacked, that blur what is under them. Colours are
+    #rrggbb: PAPER, MAP, LETTER_COLOR, TYPE (the words) and the markers BLUE, YELLOW, GREEN. SEED changes the map and
+    the hand. With ANIMATE the strokes draw on and the glass slides in over five seconds. Everything is ordinary
+    layers: paths with Marker %, rectangles with Frosted glass (frost, frostTint, frostEdge)."""
+    a = {"letter": letter, "line1": line1, "line2": line2, "width": width, "height": height, "seed": seed,
+         "animate": animate, "paper": paper, "map": map, "letterColor": letter_color, "type": type, "blue": blue,
+         "yellow": yellow, "green": green}
+    return await acall("make_collage", {k: v for k, v in a.items() if v is not None}, timeout=120)
+
+
+@mcp.tool()
 async def list_screens() -> dict:
     """Every screen in reading order, with its box, its layers and their prototype interactions, plus the start
     screen and interactions on layers that are not in a screen."""

@@ -1194,3 +1194,12 @@ html:not(.calm) :is(.tb,.btn,.ib,.tool,.seg button,.mitem):active:not(:disabled)
 .shvoice .mfield{margin-bottom:10px}
 .shmsg{margin:0 0 12px;color:var(--text)}
 .modal.shorts .mbtns{flex-wrap:wrap;gap:8px;margin-top:8px}
+/* precise parts: the drop test's and the print check's results, a row each */
+.sced .insp .caddrop{display:flex;flex-direction:column;gap:6px;margin-top:12px}
+.sced .insp .cadrow{display:flex;align-items:center;gap:8px;padding:6px 8px;border-radius:var(--r);background:#ffffff08;border-left:2px solid var(--accent);font-size:12px}
+.sced .insp .cadrow.bad{border-left-color:#e8a33a;background:#e8a33a14}
+.sced .insp .cadrow span{flex:1 1 auto;min-width:0;color:var(--dim)}
+.sced .insp .cadrow b{font-weight:600;color:var(--text);white-space:nowrap}
+.sced .insp .cadrow .tb.small{padding:2px 7px;margin:0}
+.sced .insp .note.cadfit{margin:10px 0}
+.sced .insp .caddrop + .hd, .sced .insp .acts + .caddrop{margin-top:12px}

@@ -296,7 +296,9 @@ to the part both share, then type the rest of the new one (reveal 0-1 types, 1-2
     pixels from its centre; mround rounds a rect's corners; feather softens its edge, pixels; minv true keeps the
     outside; a pen mask's points are mpts, [[x, y], ...] around mx, my). matte "alpha" | "alphainv" | "luma" |
     "lumainv" shapes the layer by the one directly above it, which is then not drawn. A colour grade: temp and tint
-    (-100 to 100), expo (stops), levels lvBlack, gamma, lvWhite, outBlack, outWhite (0 to 255), curves
+    (-100 to 100), expo (stops), levels lvBlack, gamma, lvWhite, outBlack, outWhite (0 to 255), colour wheels
+    (lift shadows, gamma mids, gain highlights, off everything: <w>Hue degrees round the wheel, <w>Amt 0 to 100 how far
+    towards that colour, <w>Lum -100 to 100 its brightness, e.g. gainHue 30, gainAmt 40 warms highlights), curves
     {"rgb" | "r" | "g" | "b": [[x, y], ...] from 0 to 1}, vig (vignette, 0 to 100) with vigSize (%), and lut (the name
     of a .cube LUT loaded in the editor) with lutMix (%). Keep one colour: keep (% the rest is greyed, 0 off) keeps
     the colours near keepHue (degrees: 0 red, 120 green, 240 blue) within keepRange degrees, fading over keepSoft,
@@ -1182,6 +1184,23 @@ async def track_point(id: str | None = None, video: str | None = None, start: fl
         if v is not None:
             a[k] = v
     return await acall("track_point", a, timeout=900)
+
+
+@mcp.tool()
+async def slip_clip(id: str, by: float) -> dict:
+    """Slip a video clip (id or name): it stays where it is on the timeline and shows a later (by > 0) or earlier
+    (by < 0) part of its footage, by `by` seconds of source. Stops at the footage's start or end. Returns how far it
+    moved, the new source_in and the room left each way."""
+    return await acall("slip_clip", {"id": id, "by": by})
+
+
+@mcp.tool()
+async def roll_edit(id: str, by: float, edge: str = "out") -> dict:
+    """Roll the cut at a clip's end (edge "out") or start (edge "in", or "nearest" for the end nearer the playhead)
+    by `by` seconds: the clip on one side ends later and the one on the other starts later to match, and both keep
+    their footage where it was, so only the cut moves. Needs a clip that starts exactly where this one ends (or ends
+    where it starts). Stops where either clip would vanish or run out of footage."""
+    return await acall("roll_edit", {"id": id, "by": by, "edge": edge})
 
 
 @mcp.tool()

@@ -134,6 +134,64 @@ const Cutter = (() => {
     shiftAfter(b, -(b - a)); refresh(); status(`Deleted and closed the ${fmtTime(b - a)} gap`);
   }
 
+  // ----- Slip and roll -----
+  // Slip: the clip stays where it is on the timeline and shows an earlier or later part of its footage.
+  // Roll: the cut between two clips moves; the first ends later (or sooner) and the second starts to match, and both
+  // keep their footage where it was, so only the cut changes.
+  const isClip = L => L?.type === 'video' && !!S.assets[L.p.asset];
+  const srcLen = L => S.assets[L.p.asset]?.dur || 0;
+  const rate = L => Math.max(.01, (L.keys.speed?.length ? state(L, lin(L)).speed : L.p.speed ?? 100) / 100);
+  // how far a clip's footage can slip each way: back to the source's start, on to its end
+  function slipRoom(L) {
+    const v = L.p.vin || 0, used = (lout(L) - lin(L)) * rate(L);
+    return [-v, Math.max(0, srcLen(L) - v - used)];
+  }
+  function slip(L, by) {
+    if (!isClip(L)) throw new Error(`${L ? L.name : 'That'} is not a video clip, so it has no footage to slip`);
+    const [lo, hi] = slipRoom(L), d = Math.max(lo, Math.min(hi, by));
+    L.p.vin = Math.round(((L.p.vin || 0) + d) * 1000) / 1000;
+    return { moved: Math.round(d * 1000) / 1000, source_in: L.p.vin, room: [Math.round((lo - d) * 100) / 100, Math.round((hi - d) * 100) / 100] };
+  }
+  // Moving a clip's start in time keeps its footage where it was (a head trim), as editors expect
+  function trimIn(L, t) {
+    const was = lin(L); L.in = t;
+    if (isClip(L) && !L.p.reverse) L.p.vin = Math.max(0, (L.p.vin || 0) + (t - was) * rate(L));
+  }
+  // the clip that starts where this one ends (or ends where it starts), on screen as the other side of a cut
+  const near1 = (a, b) => Math.abs(a - b) < .75 / FPS;
+  function partner(L, edge) {
+    const at = edge === 'out' ? lout(L) : lin(L);
+    const all = S.layers.filter(X => X !== L && X.type !== 'audio' && (edge === 'out' ? near1(lin(X), at) : near1(lout(X), at)));
+    return all.find(X => X.type === L.type) || all[0] || null;
+  }
+  function roll(L, by, edge) {
+    if (!L) throw new Error('Pick a clip next to the cut');
+    edge ||= Math.abs(lout(L) - time) <= Math.abs(lin(L) - time) ? 'out' : 'in';
+    const B = partner(L, edge);
+    if (!B) throw new Error(`Nothing starts where ${L.name} ${edge === 'out' ? 'ends' : 'starts'}, so there is no cut to roll`);
+    const [A, Z] = edge === 'out' ? [L, B] : [B, L], cut = lout(A);
+    // the cut can move as far as both clips have room: neither may vanish, run out of footage, or start before 0
+    let lo = -(cut - lin(A) - 1 / FPS), hi = lout(Z) - cut - 1 / FPS;
+    if (isClip(A) && !A.p.reverse) hi = Math.min(hi, (srcLen(A) - (A.p.vin || 0)) / rate(A) - (cut - lin(A)));
+    if (isClip(Z) && !Z.p.reverse) lo = Math.max(lo, -(Z.p.vin || 0) / rate(Z));
+    const d = Math.max(lo, Math.min(hi, by));
+    A.out = cut + d; trimIn(Z, cut + d);
+    return { moved: Math.round(d * 1000) / 1000, cut: Math.round((cut + d) * 1000) / 1000, first: A.name, second: Z.name };
+  }
+  const frames = n => n / FPS;
+  const doSlip = n => { const L = cur(); if (!L) return status('Select a video clip first');
+    try { const r = slip(L, frames(n)); refresh(); status(r.moved ? `Slipped ${L.name} ${r.moved > 0 ? 'later' : 'earlier'} in its footage, from ${fmtTime(r.source_in)}` : `${L.name} has no more footage that way`); } catch (e) { status(e.message); } };
+  const doRoll = n => { try { const r = roll(cur(), frames(n)); refresh(); status(r.moved ? `Rolled the cut to ${fmtTime(r.cut)}` : 'No more room to roll that cut'); } catch (e) { status(e.message); } };
+  const addCmd = (group, label, keys, run) => { const c = { group, label, keys: keys ? keys.split('|') : [], run }; COMMANDS.push(c); for (const k of c.keys) BINDINGS.set(k, c); };
+  addCmd('Edit', 'Slip clip a frame earlier', 'mod+alt+,', () => doSlip(-1));
+  addCmd('Edit', 'Slip clip a frame later', 'mod+alt+.', () => doSlip(1));
+  addCmd('Edit', 'Slip clip ten frames earlier', 'mod+alt+shift+,', () => doSlip(-10));
+  addCmd('Edit', 'Slip clip ten frames later', 'mod+alt+shift+.', () => doSlip(10));
+  addCmd('Edit', 'Roll the cut a frame earlier', 'mod+alt+[', () => doRoll(-1));
+  addCmd('Edit', 'Roll the cut a frame later', 'mod+alt+]', () => doRoll(1));
+  addCmd('Edit', 'Roll the cut to the playhead', '', () => { const L = cur(); if (!L) return status('Select a clip next to the cut');
+    const edge = Math.abs(lout(L) - time) <= Math.abs(lin(L) - time) ? 'out' : 'in'; try { const r = roll(L, time - (edge === 'out' ? lout(L) : lin(L)), edge); refresh(); status(`Rolled the cut to ${fmtTime(r.cut)}`); } catch (e) { status(e.message); } });
+
   // ----- J K L -----
   let shuttle = 0, sh = null, lastT = 0;
   function run(now) {
@@ -167,7 +225,13 @@ const Cutter = (() => {
   }, true);
 
   // ----- for agents -----
+  const layerOf = id => S.layers.find(l => l.id === +id) || S.layers.find(l => l.name === id);
   Object.assign(LIVE.ops, {
+    slip_clip: a => { const L = layerOf(a.id); if (!L) throw new Error(`No layer ${a.id}`);
+      const r = slip(L, +a.by || 0); refresh(); return { ok: true, message: `slipped ${L.name} by ${r.moved}s; its footage now starts at ${r.source_in}s`, ...r }; },
+    roll_edit: a => { const L = layerOf(a.id); if (!L) throw new Error(`No layer ${a.id}`);
+      const r = roll(L, +a.by || 0, a.edge === 'in' || a.edge === 'out' ? a.edge : (a.edge ? null : 'out')); refresh();
+      return { ok: true, message: `moved the cut between ${r.first} and ${r.second} by ${r.moved}s, to ${r.cut}s`, ...r }; },
     remove_pauses: async a => { const L = S.layers.find(l => l.id === +a.id) || S.layers.find(l => l.name === a.id); if (!L) throw new Error(`No layer ${a.id}`);
       const r = await removePauses(L, { floor: a.below_db ?? null, longest: a.longer_than ?? .45, pad: a.keep ?? .12, ripple: a.ripple !== false });
       return { ok: true, message: r.removed ? `took ${r.removed}s of pauses out of ${L.name} in ${r.cuts} cuts` : `${L.name} has no pauses that long`, ...r }; },
@@ -182,5 +246,5 @@ const Cutter = (() => {
       { label: 'Split at scene cuts', act: async () => { status('Looking for cuts…');
         try { const r = await splitAtCuts(L); status(r.cuts.length ? `Split into ${r.layers.length} shots` : 'No cuts found'); } catch (err) { status(err.message); } } }];
   }
-  return { loudness, quietSpans, removePauses, findCuts, splitAtCuts, rippleDelete, shiftAfter, menu };
+  return { loudness, quietSpans, removePauses, findCuts, splitAtCuts, rippleDelete, shiftAfter, slip, slipRoom, roll, trimIn, menu };
 })();

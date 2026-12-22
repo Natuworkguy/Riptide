@@ -282,7 +282,7 @@ class Robot:
         m, k, b, _ = principled("steel", "#c9ccd0", .32, **{"Metallic": 1.0, "Anisotropic": .4})
         self.mats["steel"] = m
         self.mats["button"], _, _, _ = principled("button", "#d4d5d6", .45)
-        m, k, b, _ = principled("copper", "#c48a5a", .28, **{"Metallic": 1.0})
+        m, k, b, _ = principled("copper", "#c48a5a", .42, **{"Metallic": 1.0})
         self.mats["copper"] = m
         self.mats["lens"], _, _, _ = principled("lens", "#0d141a", .04, **{"Coat Weight": 1.0, "Coat Roughness": .02, "IOR": 1.6})
         self.mats["ir"], _, _, _ = principled("ir", "#28353b", .25, **{"Coat Weight": .8})

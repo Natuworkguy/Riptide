@@ -41,17 +41,35 @@ const Grade = (() => {
   // ---------- grading ----------
   const GRADE = ['temp', 'tint', 'expo', 'lvBlack', 'gamma', 'lvWhite', 'outBlack', 'outWhite'];
   const NEUTRAL = { temp: 0, tint: 0, expo: 0, lvBlack: 0, gamma: 1, lvWhite: 255, outBlack: 0, outWhite: 255 };
+  // Colour wheels, the way colourists balance a shot: Lift moves the shadows, Gamma the mids, Gain the highlights and
+  // Offset everything at once. Each wheel pushes towards a colour (its hue, in degrees round the wheel, and how far,
+  // 0 to 100) and has its own brightness (-100 to 100). Neutral is a wheel left in its middle.
+  const WHEELS = ['liftHue', 'liftAmt', 'liftLum', 'gammaHue', 'gammaAmt', 'gammaLum', 'gainHue', 'gainAmt', 'gainLum', 'offHue', 'offAmt', 'offLum'];
+  const WHEELS_NEUTRAL = Object.fromEntries(WHEELS.map(k => [k, 0]));
+  const WHEEL_NAMES = ['lift', 'gamma', 'gain', 'off'];
+  // a hue as a push on each channel: its colour less its own grey, so a push never changes brightness by itself
+  const huePush = h => { const f = n => { const k = (n + h / 60) % 6; return 1 - Math.max(0, Math.min(k, 4 - k, 1)); };
+    const c = [f(5), f(3), f(1)], m = (c[0] + c[1] + c[2]) / 3; return c.map(v => (v - m) * 1.5); };
+  // the four wheels as one set of numbers per channel: lift, gamma, gain and offset
+  function wheelParts(o) {
+    const part = w => { const a = (+o[w + 'Amt'] || 0) / 100, l = (+o[w + 'Lum'] || 0) / 100, v = huePush(+o[w + 'Hue'] || 0); return [0, 1, 2].map(c => [a * v[c], l]); };
+    const [lf, gm, gn, of] = WHEEL_NAMES.map(part);
+    return [0, 1, 2].map(c => ({ lift: lf[c][1] * .5 + lf[c][0] * .25, gamma: 2 ** (gm[c][1] + gm[c][0] * .6), gain: 2 ** (gn[c][1] + gn[c][0] * .6), off: of[c][1] * .25 + of[c][0] * .15 }));
+  }
+  const wheelsOn = o => WHEELS.some(k => k.endsWith('Hue') ? false : Math.abs(+o[k] || 0) > 1e-4);
+  // one channel through the wheels: out = gain * (x + lift * (1 - x)) ^ (1 / gamma) + offset
+  const wheel = (x, w) => w.gain * Math.max(0, x + w.lift * (1 - x)) ** (1 / w.gamma) + w.off;
   const curvesOn = c => !!c && ['rgb', 'r', 'g', 'b'].some(k => !isIdentity(c[k]));
   // keeping one colour (below): how much, which hue, how wide either side of it, how soft its edge
   const KEEP = ['keep', 'keepHue', 'keepRange', 'keepSoft'];
   const KEEP_NEUTRAL = { keep: 0, keepHue: 0, keepRange: 20, keepSoft: 15 };
   // whether the grade changes anything: a layer left neutral is drawn straight, with no pixel work
-  const graded = (o, curves) => GRADE.some(k => Math.abs((+o[k] || 0) - NEUTRAL[k]) > 1e-4 && o[k] != null) || curvesOn(curves) || +o.keep > 0;
-  // The grade, as one table per channel: white balance and exposure, then levels, then the channel's own curve,
-  // then the RGB curve. Built once per change, so grading a frame is three lookups a pixel.
+  const graded = (o, curves) => GRADE.some(k => Math.abs((+o[k] || 0) - NEUTRAL[k]) > 1e-4 && o[k] != null) || wheelsOn(o) || curvesOn(curves) || +o.keep > 0;
+  // The grade, as one table per channel: white balance and exposure, then levels, then the colour wheels, then the
+  // channel's own curve, then the RGB curve. Built once per change, so grading a frame is three lookups a pixel.
   const tableCache = new Map();
   function tables(o, curves) {
-    const key = GRADE.map(k => (+o[k] || 0).toFixed(3)).join(',') + JSON.stringify(curves || null);
+    const key = [...GRADE, ...WHEELS].map(k => (+o[k] || 0).toFixed(3)).join(',') + JSON.stringify(curves || null);
     if (tableCache.has(key)) return tableCache.get(key);
     const ct = { rgb: curveTable(curves?.rgb), r: curveTable(curves?.r), g: curveTable(curves?.g), b: curveTable(curves?.b) };
     // warmer is more red and less blue; a positive tint is magenta (less green)
@@ -59,12 +77,14 @@ const Grade = (() => {
     const wb = [1 + t * .25, 1 - ti * .2, 1 - t * .25];
     const lb = clamp(+o.lvBlack || 0, 0, 254), lw = clamp(o.lvWhite ?? 255, lb + 1, 255), g = clamp(o.gamma ?? 1, .05, 10);
     const ob = clamp(+o.outBlack || 0, 0, 255), ow = clamp(o.outWhite ?? 255, 0, 255);
+    const wl = wheelsOn(o) ? wheelParts(o) : null;
     const out = ['r', 'g', 'b'].map((ch, c) => {
       const T = new Uint8ClampedArray(256);
       for (let v = 0; v < 256; v++) {
         let x = v * wb[c] * ex;
         x = clamp((x - lb) / (lw - lb), 0, 1) ** (1 / g);
         x = (ob + x * (ow - ob)) / 255;
+        if (wl) x = clamp(wheel(x, wl[c]), 0, 1);
         T[v] = Math.round(sample(ct.rgb, sample(ct[ch], x)) * 255);
       }
       return T;
@@ -176,5 +196,5 @@ const Grade = (() => {
     }
   }
 
-  return { GRADE, NEUTRAL, KEEP, KEEP_NEUTRAL, keepOne, IDENTITY, graded, curvesOn, isIdentity, curveTable, sample, parseCube, apply, key, tables };
+  return { GRADE, NEUTRAL, WHEELS, WHEELS_NEUTRAL, WHEEL_NAMES, wheelsOn, wheelParts, huePush, KEEP, KEEP_NEUTRAL, keepOne, IDENTITY, graded, curvesOn, isIdentity, curveTable, sample, parseCube, apply, key, tables };
 })();

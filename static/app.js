@@ -75,7 +75,7 @@ function curveSVG(name, w = 34, h = 22, fn = null) {
 const ANIM = ['x', 'y', 'w', 'h', 'rotation', 'scale', 'sx', 'sy', 'opacity', 'radius', 'fill', 'fill2', 'mid1', 'mid2', 'mid3', 'gradAngle', 'gradMorph', 'stroke', 'strokeWidth',
   'blur', 'shadow', 'rgb', 'size', 'reveal', 'erase', 'sweep', 'spacing', 'bright', 'contrast', 'sat', 'hue', 'gray', 'sepia', 'invert',
   'boil', 'vapor', 'echo', 'echoGap', 'echoFade', 'echoScale', 'zblur', 'film', 'filmGrain', 'filmHalo', 'filmWeave', 'filmFade', 'smear', 'smearAt', 'flute', 'fluteBend', 'fluteStreak', 'fluteLines', 'fluteShine', 'fluteChroma', 'fluteShift', 'cutEdge', 'cutGrow', 'count', 'lineLen', 'thick', 'hole', 'rush', 'cover', 'holeX', 'holeY', 'soft', 'drift', 'glints', 'morph', 'wobble', 'rotX', 'rotY', 'z', 'd', 'lightAngle', 'orbit', 'tilt', 'dolly', 'zoom', ...Figure.JOINTS, 'side', 'limb', 'caps', 'lineh', 'speed', 'vol',
-  'mx', 'my', 'mw', 'mh', 'mround', 'feather', 'keyTol', 'keySoft', 'spill', ...Grade.GRADE, ...Grade.KEEP, 'vig', 'vigSize', 'lutMix', ...Photo.DEV];
+  'mx', 'my', 'mw', 'mh', 'mround', 'feather', 'keyTol', 'keySoft', 'spill', ...Grade.GRADE, ...Grade.WHEELS, ...Grade.KEEP, 'vig', 'vigSize', 'lutMix', ...Photo.DEV];
 const ADJUST = ['bright', 'contrast', 'sat', 'hue', 'gray', 'sepia', 'invert'];
 // Frosted glass: a shape that blurs whatever is under it, tinted with its own fill and lit along its edge (see glassPane)
 const GLASSP = ['frost', 'frostTint', 'frostEdge'];
@@ -85,7 +85,7 @@ const CLIP = ['speed', 'reverse', 'vol', 'mute', 'afadeIn', 'afadeOut'];
 // edges), or the layer above it used as its matte; a colour grade; a vignette; a 3D LUT
 const MASK = ['mask', 'matte', 'mx', 'my', 'mw', 'mh', 'mround', 'feather', 'minv'];
 const LOOKP = ['vig', 'vigSize', 'lut', 'lutMix'];
-const FINISH = [...MASK, 'mpts', ...Grade.GRADE, 'curves', ...Grade.KEEP, ...LOOKP];
+const FINISH = [...MASK, 'mpts', ...Grade.GRADE, 'wheels', ...Grade.WHEELS, 'curves', ...Grade.KEEP, ...LOOKP];
 // Developing a photo (photo.js): highlights, shadows, whites, blacks, clarity, texture, dehaze, vibrance, noise
 // reduction and the colour mixer; on pictures, video, adjustment layers and 3D worlds. Pictures and video can be
 // cropped and straightened and take local adjustments (brush, radial, linear); pictures can have spots healed.
@@ -157,7 +157,7 @@ const GROUPS = [['Transform', ['x', 'y', 'w', 'h', 'd', 'rotation', 'scale', 'sx
   ['Drawing', ['pathd', 'vb', 'ink', 'marker', 'pfill']], ['Frosted glass', GLASSP], ['Style', ['fill', 'grad', 'mid1', 'mid2', 'mid3', 'fill2', 'gradAngle', 'gradMorph', 'stroke', 'strokeWidth', 'radius', 'points', 'wobble', 'morph', 'seed', 'form', 'sweep', 'opacity']],
   ['Text', ['text', 'font', 'weight', 'size', 'lineh', 'italic', 'align', 'tcase', 'spacing', 'wordGap', 'reveal', 'retype']], ['Changing words', ['words', 'wordTimes', 'wordStart', 'wordEvery', 'wordMove', 'wordFill']], ['Pose', ['side', 'limb', 'caps', ...Figure.JOINTS]], ['Physics', PHYS],
   ['Clip', CLIP], ['Vertical short', FILLP], ['Speed lines', ['count', 'lineLen', 'thick', 'hole', 'rush']], ['Shoot through', ['thing', 'cover', 'holeX', 'holeY', 'soft', 'drift', 'glints']], ['Effects', ['blur', 'zblur', 'shadow', 'rgb', 'boil', 'vapor']], ['Echo', ECHO], ['16 mm film', FILM], ['Pixel smear', SMEAR], ['Fluted glass', FLUTE], ['Cut out', CUTP], ['Adjust', ADJUST], ['Green screen', KEYP], ['Mask', MASK],
-  ['Grade', Grade.GRADE], ['Develop', Photo.DEV], ['Curves', ['curves']], ['Colour mixer', ['hsl']], ['Healing', ['heal']], ['Local adjustments', ['local']], ['Keep one colour', Grade.KEEP], ['Vignette and LUT', LOOKP]];
+  ['Grade', Grade.GRADE], ['Colour wheels', ['wheels']], ['Develop', Photo.DEV], ['Curves', ['curves']], ['Colour mixer', ['hsl']], ['Healing', ['heal']], ['Local adjustments', ['local']], ['Keep one colour', Grade.KEEP], ['Vignette and LUT', LOOKP]];
 GROUPS.splice(1, 0, ...World.GROUPS);
 const LABEL = { w: 'Width', h: 'Height', x: 'X', y: 'Y', rotation: 'Rotate', scale: 'Scale', sx: 'Stretch X', sy: 'Stretch Y',
   opacity: 'Opacity', radius: 'Corners', fill: 'Fill', grad: 'Gradient', fill2: 'Fill 2', mid1: 'Via', mid2: 'Via 2', mid3: 'Via 3', gradAngle: 'Angle°', gradMorph: 'To radial %', stroke: 'Stroke', strokeWidth: 'Stroke W', blur: 'Blur', shadow: 'Shadow', rgb: 'RGB split',
@@ -173,7 +173,8 @@ const LABEL = { w: 'Width', h: 'Height', x: 'X', y: 'Y', rotation: 'Rotate', sca
   fillBehind: 'Blurred fill', fillBlur: 'Fill blur', fillDim: 'Fill brightness %', cutout: 'Cut out person', cutEdge: 'Edge soft', cutGrow: 'Grow', count: 'Lines', lineLen: 'Length %', thick: 'Thickness', hole: 'Clear middle %', rush: 'Rush %', thing: 'In front', cover: 'Covers %', holeX: 'Clear spot x %', holeY: 'Clear spot y %', soft: 'Out of focus %', drift: 'Drift', glints: 'Glints',
   minv: 'Invert', chroma: 'Key out', keyColor: 'Key colour', keyTol: 'Tolerance', keySoft: 'Softness', spill: 'Spill %',
   temp: 'Warmth', tint: 'Tint', expo: 'Exposure', lvBlack: 'In black', gamma: 'Gamma', lvWhite: 'In white', outBlack: 'Out black',
-  outWhite: 'Out white', keep: 'Grey the rest %', keepHue: 'Keep hue°', keepRange: 'Hue range°', keepSoft: 'Edge soft°', vig: 'Vignette', vigSize: 'Size %', lut: 'LUT', lutMix: 'LUT mix %',
+  outWhite: 'Out white', liftHue: 'Lift hue°', liftAmt: 'Lift colour %', liftLum: 'Lift', gammaHue: 'Gamma hue°', gammaAmt: 'Gamma colour %', gammaLum: 'Gamma (mids)',
+  gainHue: 'Gain hue°', gainAmt: 'Gain colour %', gainLum: 'Gain', offHue: 'Offset hue°', offAmt: 'Offset colour %', offLum: 'Offset', keep: 'Grey the rest %', keepHue: 'Keep hue°', keepRange: 'Hue range°', keepSoft: 'Edge soft°', vig: 'Vignette', vigSize: 'Size %', lut: 'LUT', lutMix: 'LUT mix %',
   speed: 'Speed %', reverse: 'Reverse', vol: 'Volume %', mute: 'Mute', afadeIn: 'Fade in s', afadeOut: 'Fade out s',
   bright: 'Brightness', contrast: 'Contrast', sat: 'Saturation', hue: 'Hue°', gray: 'Grayscale', sepia: 'Sepia', invert: 'Invert',
   three: '3D layer', shape: 'Shape', rotX: 'Rotate X', rotY: 'Rotate Y', z: 'Depth', d: 'Thickness', material: 'Material', lightAngle: 'Light°',
@@ -192,7 +193,7 @@ const DEFAULTS = { film: 0, filmGrain: 60, filmHalo: 50, filmWeave: 1.5, filmFad
   size: 120, text: 'Hello', weight: 800, spacing: 0, reveal: 1, erase: 0, retype: '', font: 'Inter', italic: false, align: 'center', tcase: 'none', lineh: 110,
   speed: 100, reverse: false, vol: 100, mute: false, afadeIn: 0, afadeOut: 0,
   mask: 'none', matte: 'none', mx: 0, my: 0, mw: 0, mh: 0, mround: 0, feather: 0, minv: false,
-  chroma: false, keyColor: '#00b140', keyTol: 30, keySoft: 15, spill: 50, ...Grade.NEUTRAL, ...Grade.KEEP_NEUTRAL, vig: 0, vigSize: 60, lut: '', lutMix: 100, sweep: 270, points: 5, w: 300, h: 300,
+  chroma: false, keyColor: '#00b140', keyTol: 30, keySoft: 15, spill: 50, ...Grade.NEUTRAL, ...Grade.WHEELS_NEUTRAL, ...Grade.KEEP_NEUTRAL, vig: 0, vigSize: 60, lut: '', lutMix: 100, sweep: 270, points: 5, w: 300, h: 300,
   bright: 100, contrast: 100, sat: 100, hue: 0, gray: 0, sepia: 0, invert: 0, grad: 'none', gradAngle: 90, gradMorph: 0, mid1: '', mid2: '', mid3: '',
   three: false, rotX: 0, rotY: 0, z: 0, d: 300, shape: 'cube', material: 'glossy', lightAngle: -45, orbit: 0, tilt: 0, dolly: 0, zoom: 1,
   phys: 'none', bounce: 40, friction: 30, mass: 1, vx: 0, vy: 0, spin: 0, physAt: 0, side: 0, limb: 100, caps: 100,
@@ -1159,7 +1160,7 @@ const maskOn = L => L.p.mask === 'rect' || L.p.mask === 'ellipse' || (L.p.mask =
 function finishes(L) {
   const p = L.p;
   return L.type === 'adjust' || maskOn(L) || (p.matte || 'none') !== 'none' || p.chroma || +p.zblur > 0 || !!L.keys.zblur?.length || +p.smear > 0 || !!L.keys.smear?.length || +p.flute > 0 || !!L.keys.flute?.length || !!(p.lut && S.luts?.[p.lut])
-    || Grade.graded(p, p.curves) || +p.vig > 0 || keyedAny(L, [...Grade.GRADE, 'keep', 'vig']) || Photo.needs(L);
+    || Grade.graded(p, p.curves) || +p.vig > 0 || keyedAny(L, [...Grade.GRADE, ...Grade.WHEELS, 'keep', 'vig']) || Photo.needs(L);
 }
 // scratch sheets the size of the canvas being drawn, reused frame to frame
 const SHEETS = [];
@@ -2109,6 +2110,7 @@ function renderProps() {
         if (k === 'vigSize' && !(o.vig > 0) && !L.keys.vig?.length) continue;
         if (Grade.KEEP.includes(k) && k !== 'keep' && !(+o.keep > 0) && !L.keys.keep?.length) continue;
         if (k === 'curves') { h += curvesHTML(L); continue; }
+        if (k === 'wheels') { h += wheelsHTML(L, o); continue; }
         if (Photo.CUSTOM.includes(k)) { h += Photo.html?.(k, L, o) || ''; continue; }
         if (k === 'mpts' || k === 'objects') continue;
         if (['wordTimes', 'wordStart', 'wordEvery', 'wordMove', 'wordFill'].includes(k) && !o.words) continue;
@@ -2172,7 +2174,7 @@ function renderProps() {
   } else h += presetsHTML(L);
   const other = propsFor !== L.id;
   if (propsFor !== L.id || propsTab !== tab) swapIn(Pn);
-  Pn.innerHTML = h; propsFor = L.id; propsTab = tab; drawCurves();
+  Pn.innerHTML = h; propsFor = L.id; propsTab = tab; drawCurves(); drawWheels();
   if (other) Pn.scrollTop = 0;                               // another layer starts at its top
 }
 let tab = 'props';
@@ -2262,6 +2264,51 @@ $('#props').addEventListener('pointerdown', e => {
     render(); drawCurves();
   }, () => { if (off) pts.splice(i, 1); commit(); refresh(); });
   render(); drawCurves();
+});
+
+// Colour wheels: Lift (shadows), Gamma (mids), Gain (highlights) and Offset (all of it). Drag the dot towards a
+// colour to push that part of the picture to it; the field under each wheel is its brightness. Double-click a wheel
+// to put it back in the middle. Each value keys like any other, so a grade can change over a shot.
+const WHEEL_LABEL = { lift: 'Lift', gamma: 'Gamma', gain: 'Gain', off: 'Offset' };
+function wheelsHTML(L, o) {
+  return `<div class="wheels" data-wheels>${Grade.WHEEL_NAMES.map(w => `<div class="wheel">
+    <canvas width="220" height="220" data-wheel="${w}" title="Drag towards a colour. Double-click to reset."></canvas>
+    <div class="row"><label data-scrub="1">${WHEEL_LABEL[w]}</label><input data-p="${w}Lum" value="${fmt(o[w + 'Lum'])}" inputmode="decimal" spellcheck="false" style="--n:4"></div></div>`).join('')}
+    <div class="btnrow"><button class="tb small" data-cmd="wheelsreset" title="Put all four wheels back in the middle">Reset wheels</button></div></div>`;
+}
+function drawWheels() {
+  const L = cur(); if (!L) return; const o = state(L, time);
+  document.querySelectorAll('#props [data-wheel]').forEach(el => {
+    const w = el.dataset.wheel, c = el.getContext('2d'), W = el.width, R = W / 2 - 6;
+    c.clearRect(0, 0, W, W);
+    // the hue ring, fading to grey in the middle
+    for (let a = 0; a < 360; a += 2) { c.beginPath(); c.moveTo(W / 2, W / 2); c.arc(W / 2, W / 2, R, (a - 91) * PI / 180, (a - 88) * PI / 180); c.closePath(); c.fillStyle = `hsl(${a},70%,45%)`; c.fill(); }
+    const g = c.createRadialGradient(W / 2, W / 2, 0, W / 2, W / 2, R); g.addColorStop(0, 'rgba(40,40,40,1)'); g.addColorStop(.75, 'rgba(40,40,40,.55)'); g.addColorStop(1, 'rgba(40,40,40,0)');
+    c.fillStyle = g; c.beginPath(); c.arc(W / 2, W / 2, R, 0, PI * 2); c.fill();
+    c.strokeStyle = 'rgba(255,255,255,.12)'; c.lineWidth = 2; c.beginPath(); c.moveTo(W / 2 - 10, W / 2); c.lineTo(W / 2 + 10, W / 2); c.moveTo(W / 2, W / 2 - 10); c.lineTo(W / 2, W / 2 + 10); c.stroke();
+    const a = (+o[w + 'Hue'] || 0) * PI / 180, r = Math.min(1, (+o[w + 'Amt'] || 0) / 100) * R;
+    const x = W / 2 + Math.sin(a) * r, y = W / 2 - Math.cos(a) * r;
+    c.beginPath(); c.arc(x, y, 10, 0, PI * 2); c.fillStyle = '#111'; c.fill(); c.lineWidth = 3; c.strokeStyle = '#fff'; c.stroke();
+  });
+}
+const wheelAt = (el, ev) => { const r = el.getBoundingClientRect(), dx = (ev.clientX - r.left) / r.width - .5, dy = (ev.clientY - r.top) / r.height - .5;
+  const amt = Math.min(100, Math.hypot(dx, dy) / ((r.width / 2 - 6 * r.width / el.width) / r.width) * 100);
+  return { hue: ((Math.atan2(dx, -dy) * 180 / PI) + 360) % 360, amt }; };
+function setWheel(L, w, { hue, amt }, fine) {
+  const o = state(L, time); if (fine) amt = (+o[w + 'Amt'] || 0) + (amt - (+o[w + 'Amt'] || 0)) * .25;
+  setProp(L, w + 'Hue', Math.round(hue * 10) / 10); setProp(L, w + 'Amt', Math.round(amt * 10) / 10);
+}
+$('#props').addEventListener('pointerdown', e => {
+  const el = e.target.closest('[data-wheel]'), L = cur(); if (!el || !L || e.button) return;
+  e.preventDefault(); const w = el.dataset.wheel;
+  setWheel(L, w, wheelAt(el, e), e.shiftKey); render(); drawWheels();
+  const move = ev => { setWheel(L, w, wheelAt(el, ev), ev.shiftKey); render(); drawWheels(); };
+  const up = () => { removeEventListener('pointermove', move); removeEventListener('pointerup', up); refresh(); };
+  addEventListener('pointermove', move); addEventListener('pointerup', up);
+});
+$('#props').addEventListener('dblclick', e => {
+  const el = e.target.closest('[data-wheel]'), L = cur(); if (!el || !L) return;
+  const w = el.dataset.wheel; setProp(L, w + 'Amt', 0); setProp(L, w + 'Lum', 0); refresh();
 });
 
 // The mask on the canvas: its outline whenever its layer is selected, and its handles while it is being edited.
@@ -2381,6 +2428,7 @@ Pn.addEventListener('click', e => {
   else if (t.dataset.cmd === 'maskclear') { L.p.mpts = []; maskEditing = L.id; refresh(); status('Click on the canvas to place the mask\'s points'); }
   else if (t.dataset.cmd === 'keypick') pickKeyColor(L);
   else if (t.dataset.cmd === 'keephue') pickKeepColor(L);
+  else if (t.dataset.cmd === 'wheelsreset') { for (const k of Grade.WHEELS) { if (L.keys[k]) delete L.keys[k]; L.p[k] = 0; } refresh(); }
   else if (t.dataset.cmd === 'curvereset') { if (L.p.curves) L.p.curves[curveCh] = Grade.IDENTITY.map(p => [...p]); refresh(); }
   else if (t.dataset.curvech) { curveCh = t.dataset.curvech; renderProps(); }
   else if (t.dataset.menu === 'mask') UI.menu(t, MASK_KINDS.map(([value, label]) => ({ value, label })), L.p.mask || 'none', v => setMask(L, v));
@@ -2944,13 +2992,17 @@ function renderTracks() {
     const place = () => { bar.style.left = t2x(lin(L)) + 'px'; bar.style.width = Math.max(4, t2x(lout(L)) - t2x(lin(L))) + 'px'; };
     place(); bar.innerHTML = '<div class="th l" title="Trim in  ["></div><div class="th r" title="Trim out  ]"></div>';
     let st = null;
-    const begin = () => { st = { i: lin(L), o: lout(L), keys: Object.values(L.keys).flat().map(k => [k, k.t]) }; sel = L.id; };
+    const begin = e => { st = { i: lin(L), o: lout(L), vin: L.p.vin || 0, keys: Object.values(L.keys).flat().map(k => [k, k.t]),
+      slip: !!e?.altKey && L.type === 'video' && !e.target.closest('.th') }; sel = L.id; };
     bar.querySelector('.l').addEventListener('pointerdown', begin);
     bar.querySelector('.r').addEventListener('pointerdown', begin);
-    bar.addEventListener('pointerdown', e => { if (!e.target.closest('.th')) begin(); });
-    dragOn(bar.querySelector('.l'), (ev, dx) => { L.in = Math.min(snapT(x2t(t2x(st.i) + dx), ev, L), lout(L) - 1 / FPS); place(); render(); }, m => m ? refresh() : seek(lin(L)));
+    bar.addEventListener('pointerdown', e => { if (!e.target.closest('.th')) begin(e); });
+    // trimming the head keeps a clip's footage where it was, so what plays at any moment stays put
+    dragOn(bar.querySelector('.l'), (ev, dx) => { L.in = st.i; L.p.vin = st.vin; Cutter.trimIn(L, Math.min(snapT(x2t(t2x(st.i) + dx), ev, L), lout(L) - 1 / FPS)); place(); render(); }, m => m ? refresh() : seek(lin(L)));
     dragOn(bar.querySelector('.r'), (ev, dx) => { L.out = Math.max(snapT(x2t(t2x(st.o) + dx), ev, L), lin(L) + 1 / FPS); place(); render(); }, m => m ? refresh() : seek(lout(L)));
     dragOn(bar, (ev, dx) => {
+      // Alt-drag a clip to slip it: it stays put and shows another part of its footage (drag right for earlier)
+      if (st.slip) { L.p.vin = st.vin; const r = Cutter.slip(L, -frame(dx / span() * S.dur)); render(); status(`Slip: footage from ${fmtTime(r.source_in)}`); return; }
       let d = x2t(t2x(st.i) + dx) - st.i; d = snapT(st.i + d, ev, L) - st.i;
       d = Math.max(-st.i, Math.min(S.dur - st.o, d));
       L.in = st.i + d; L.out = st.o + d; st.keys.forEach(([k, t0]) => k.t = Math.max(0, Math.min(S.dur, t0 + d)));
@@ -4291,7 +4343,7 @@ const COMMANDS = [
   ['Timeline', 'Go to end', 'end', () => seek(S.dur)],
   ['Timeline', 'Go to layer start', 'shift+home|i', withL(L => seek(lin(L)))],
   ['Timeline', 'Go to layer end', 'shift+end|u', withL(L => seek(lout(L) - 1 / FPS))],
-  ['Timeline', 'Layer starts here', '[', withL(L => { L.in = Math.min(time, lout(L) - 1 / FPS); refresh(); status(`${L.name} starts at ${fmtTime(L.in)}`); })],
+  ['Timeline', 'Layer starts here', '[', withL(L => { Cutter.trimIn(L, Math.min(time, lout(L) - 1 / FPS)); refresh(); status(`${L.name} starts at ${fmtTime(L.in)}`); })],
   ['Timeline', 'Layer ends here', ']', withL(L => { L.out = Math.max(time, lin(L) + 1 / FPS); refresh(); status(`${L.name} ends at ${fmtTime(L.out)}`); })],
   ['Timeline', 'Slide layer to start here', 'alt+[', () => slideLayer('in')],
   ['Timeline', 'Slide layer to end here', 'alt+]', () => slideLayer('out')],
@@ -5001,7 +5053,7 @@ function layerItems(L) {
     ...(L.type === 'shape3d' || L.type === 'model' ? [{ label: 'Export as 3D model…', icon: ICON.model, act: () => exportModelFile(L) }] : []),
     ...(L.type === 'world' ? [{ label: 'Export Scene…', icon: ICON.model, act: () => exportWorldFile(L) }] : []),
     { label: 'Split at playhead', icon: ICON.blade, kbd: '⌘K', disabled: !(time > lin(L) && time < lout(L)), act: splitLayer },
-    { label: 'Start here', kbd: '[', act: () => { L.in = Math.min(time, lout(L) - 1 / FPS); refresh(); } },
+    { label: 'Start here', kbd: '[', act: () => { Cutter.trimIn(L, Math.min(time, lout(L) - 1 / FPS)); refresh(); } },
     { label: 'End here', kbd: ']', act: () => { L.out = Math.max(time, lin(L) + 1 / FPS); refresh(); } },
     ...(L.type === 'image' || L.type === 'video' ? [{ label: 'Fit canvas to media', act: () => fitCanvasToImage(L) }] : []),
     ...(L.type === 'text' ? [{ label: 'Edit text', kbd: '↵', act: () => editText(L) }] : []),

@@ -634,6 +634,10 @@ body.recording .checker{box-shadow:0 0 0 2px #ff4d4f}
 .curves{grid-column:1/-1;display:flex;flex-direction:column;gap:6px}
 .curves canvas{width:100%;aspect-ratio:1;border-radius:var(--r);touch-action:none;cursor:crosshair;display:block}
 .curves .note{padding:0}
+.wheels{grid-column:1/-1;display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.wheels .wheel{display:flex;flex-direction:column;gap:8px;min-width:0}
+.wheels canvas{width:100%;aspect-ratio:1;touch-action:none;cursor:crosshair;display:block}
+.wheels .btnrow{grid-column:1/-1}
 .btnrow .tb.on{background:#ffd84c;color:#111}
 /* the graph editor, in place of the timeline's rows */
 .trow.graph-row{border-bottom:0;background:#161616}

@@ -24,6 +24,8 @@ jobs:
         run: python -m py_compile server.py mcp_server.py version.py launch.py updater.py voices.py calls.py music.py tools/sampler.py flash/send.py flash/call.py native/*.py
       - name: JavaScript parses
         run: for f in static/*.js; do node --check "$f"; done
+      - name: Precise parts, drop test and print files
+        run: node tests/cad_test.js && node tests/parts_test.js
 
   mac-app:
     name: Mac app builds

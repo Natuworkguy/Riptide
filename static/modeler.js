@@ -331,6 +331,7 @@ const Modeler = (() => {
       <div class="mgrp"><em>Shape it</em><div class="mrow">${b('edit', 'Points and faces', 'Pick faces or points and pull them  Tab')}${b('sculpt', 'Sculpt', 'Push and pull it like clay with a brush')}</div></div>
       <div class="mgrp"><em>Combine</em><div class="mrow">${b('join', 'Join', 'Make two shapes one: pick one, Join, click the other  J')}${b('cut', 'Cut', 'Cut one shape out of another: pick the one to keep, Cut, click the one to cut away  K')}${b('overlap', 'Overlap', 'Keep only where two shapes overlap  O')}</div></div>
       <div class="mgrp"><em>Copy</em><div class="mrow">${b('mirror', 'Mirror', 'A mirrored copy on the other side of the middle line  M')}${b('dup', 'Duplicate', 'A copy beside it  ⌘D, or ⇧D for a copy you move by typing')}${b('del', 'Delete', 'Delete  X')}</div></div>
+      <div class="mgrp"><em>Make a part</em><div class="mrow">${b('part', 'Precise parts', 'Parts made to the millimetre, ready to drop test and print: a sliding box')}</div></div>
       <div class="mgrp mex"><em>Sketch and pull</em><div class="mrow msketch"></div></div>
       <div class="mgrp mex"><em>Import and look</em><div class="mrow mextras"></div></div>
       <span class="msp"></span>
@@ -360,6 +361,7 @@ const Modeler = (() => {
     e.stopPropagation();
     if (m.startsWith('add:')) add(m.slice(4));
     else if (m === 'more') addMenu(t);
+    else if (m === 'part') { if (typeof Parts !== 'undefined') Parts.menu(t); }
     else if (m === 'edit') edit();
     else if (m === 'sculpt') sculpt();
     else if (OPS[m]) combine(m);
@@ -541,9 +543,11 @@ const Modeler = (() => {
     } catch (e) { say(`Could not export: ${e.message || e}`); }
   }
   function exportMenu(anchor) {
-    UI.menu(anchor, [{ value: 'stl', label: 'STL, to 3D print', hint: 'mm' }, { value: 'obj', label: 'OBJ, for other 3D apps', hint: 'm' },
+    const P = typeof Parts !== 'undefined' && Parts.on;
+    UI.menu(anchor, [{ value: 'stl', label: 'STL, to 3D print', hint: 'mm' }, ...(P ? [{ value: '3mf', label: '3MF, to 3D print, each part apart', hint: 'mm' }, { value: 'check', label: 'Check it prints', hint: '' }] : []),
+      { value: 'obj', label: 'OBJ, for other 3D apps', hint: 'm' },
       { value: 'glb', label: 'GLB, with colours and finishes', hint: 'm' }, { value: 'image', label: 'Put it in my image', hint: '' }, { value: 'video', label: 'Put it in my video', hint: '' }], null,
-      v => v === 'video' ? toVideo() : v === 'image' ? toImage() : save(v));
+      v => v === 'video' ? toVideo() : v === 'image' ? toImage() : P && (v === 'stl' || v === '3mf') ? Parts.save(v) : P && v === 'check' ? Parts.check() : save(v));
   }
   // into the video: a copy of what is made, as one group in the 3D world (a studio when there is none)
   function toVideo() {

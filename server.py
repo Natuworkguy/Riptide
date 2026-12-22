@@ -22,6 +22,7 @@ import json
 import mimetypes
 import os
 import queue
+import re
 import secrets
 import shutil
 import subprocess
@@ -52,6 +53,10 @@ ROOT = Path(__file__).parent
 STATIC = ROOT / "static"
 EXPORTS = Path(tempfile.gettempdir()) / "riptide-exports"
 EXPORTS.mkdir(exist_ok=True)
+# video files an agent brings in (mcp_server.py add_video): kept here for the editor to fetch, a day at most
+MEDIA = Path(tempfile.gettempdir()) / "riptide-media"
+# where a render an agent asks for is saved when it names no folder
+RENDERS = (Path.home() / "Movies" if (Path.home() / "Movies").is_dir() else Path.home()) / "Riptide Renders"
 
 PORT = 5173
 LISTEN_HOST = "127.0.0.1"   # where it listens (riptide server listens on every network)
@@ -710,6 +715,50 @@ def footage_file():
     return send_file(path, mimetype=footage.MIME.get(path.suffix, "video/mp4"), conditional=True, max_age=86400)
 
 
+MEDIA_NAME = re.compile(r"^[0-9a-f]{32}\.[a-z0-9]{1,5}$")
+
+
+@app.post("/api/live/media")
+def live_media_in():
+    # a video file sent by the MCP server, from the computer it runs on; the editor then fetches it from here
+    MEDIA.mkdir(exist_ok=True)
+    now = time.time()
+    for old in MEDIA.iterdir():
+        try:
+            if now - old.stat().st_mtime > 86400:
+                old.unlink()
+        except OSError:
+            pass
+    ext = os.path.splitext(request.args.get("name", ""))[1].lower().lstrip(".")
+    ext = ext if re.fullmatch(r"[a-z0-9]{1,5}", ext) else "mp4"
+    name = f"{uuid.uuid4().hex}.{ext}"
+    (MEDIA / name).write_bytes(request.get_data())
+    return jsonify(ok=True, url=f"/api/live/media/{name}")
+
+
+@app.get("/api/live/media/<name>")
+def live_media_out(name):
+    if not MEDIA_NAME.match(name) or not (MEDIA / name).is_file():
+        abort(404, "No such file")
+    return send_file(MEDIA / name, mimetype=mimetypes.guess_type(name)[0] or "application/octet-stream", conditional=True)
+
+
+def _kept(data: bytes, ext: str) -> "Response":
+    """A finished render saved to a file on this computer (?keep=1, as an agent asks), its path answered."""
+
+    folder = Path(os.path.expanduser(request.args.get("folder") or str(RENDERS)))
+    try:
+        folder.mkdir(parents=True, exist_ok=True)
+    except OSError as exc:
+        abort(400, f"Cannot make the folder {folder}: {exc}")
+    stem = "".join(c if c.isalnum() or c in " -_." else "-" for c in (request.args.get("name") or "Riptide")).strip(" .") or "Riptide"
+    path, n = folder / f"{stem}.{ext}", 2
+    while path.exists():
+        path, n = folder / f"{stem} {n}.{ext}", n + 1
+    path.write_bytes(data)
+    return jsonify(ok=True, path=str(path), bytes=len(data))
+
+
 @app.get("/<path:p>")
 def static_file(p):
     return send_from_directory(STATIC, p)
@@ -778,6 +827,8 @@ def finish_export(sid):
             for i, f in enumerate(frames):
                 z.write(f, f"frame_{i:05d}.png")
         shutil.rmtree(folder, ignore_errors=True)
+        if request.args.get("keep"):
+            return _kept(buf.getvalue(), "zip")
         buf.seek(0)
         return send_file(buf, mimetype="application/zip", download_name="frames.zip")
 
@@ -819,6 +870,8 @@ def finish_export(sid):
         fail(s, "ffmpeg failed: " + r.stderr[-600:])
     data = out.read_bytes()
     shutil.rmtree(folder, ignore_errors=True)
+    if request.args.get("keep"):
+        return _kept(data, fmt)
     return send_file(BytesIO(data), mimetype=mime, download_name=f"riptide.{fmt}")
 
 

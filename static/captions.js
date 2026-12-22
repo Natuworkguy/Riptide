@@ -79,6 +79,8 @@ const Captions = (() => {
   }
   // timed words from what was asked for
   function timedWords(a) {
+    // what is said in the clips on the timeline, from their transcripts (agentedit.js), each word as it is heard
+    if (a.from === 'speech') return typeof AgentEdit === 'undefined' ? [] : AgentEdit.spokenWords(a).map(w => ({ w: w.w, t: w.t, end: w.end, who: '' }));
     if (a.from === 'world' || a.from === 'characters') {
       // what the characters say, and any lines given with it, said over the picture (a voice-over)
       const said = fromWorlds(a.world != null ? layerRef(a.world) : null);
@@ -137,7 +139,8 @@ const Captions = (() => {
   // (px), font, color, outline (colour), accent, upper (true or false)
   function make(a = {}) {
     const st = STYLES[a.style] || STYLES.pop, words = timedWords(a);
-    if (!words.length) return { n: 0, why: a.from === 'world' || a.from === 'characters' ? 'Nobody in a 3D world says anything yet: give a character lines to say first' : 'No words to caption' };
+    if (!words.length) return { n: 0, why: a.from === 'world' || a.from === 'characters' ? 'Nobody in a 3D world says anything yet: give a character lines to say first'
+      : a.from === 'speech' ? 'No clip on the timeline has a transcript yet: transcribe its speech first' : 'No words to caption' };
     clear();
     const m = Math.min(S.w, S.h), size = Math.round(+a.size || st.size * m), per = clamp(Math.round(+a.words || st.words), 1, 12);
     const y = typeof a.place === 'number' || (a.place != null && isFinite(+a.place)) ? +a.place : S.h * (PLACES[a.place] ?? PLACES.low);

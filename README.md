@@ -387,6 +387,25 @@ of points, or one of the 25 doodles, drawn on calmly), `draw_mark` (a loop round
 or a cross), `draw_blob` (a blob that breathes, irises open or grows to fill), `draw_network` (lines draw on, then nodes
 pop in), `write_by_hand`, `inkline_setting`, `erase_drawing` (erased along its own path) and `drawing_pad` (open the pad
 and set its tool and pen for you).
+Editing footage (the cutting room, `static/agentedit.js`): `add_video` (a video file from the agent's computer, with its
+sound), `get_timeline` (every clip in playing order with the part of its file it plays, its speed and transitions, the
+audio clips, the gaps), `trim_clip` (trim or slip, frames staying put, with ripple), `split_clip`, `move_clip`,
+`cut_range` (cut a stretch out of the whole film; whatever plays across it is cut around it and everything after moves
+up), `ripple_delete`, `sequence_clips` (clips back to back for a rough cut, or cut to the beat, with transitions),
+`set_transition` (into the next clip, or in and out), `set_speed` (a speed, a speed ramp, backwards), `hold_frame`,
+`set_audio_track` with `duck` (music dips under voices), `transcribe` and `set_transcript` (the words said in a clip, kept
+with its file so every piece cut from it keeps them), `get_transcript` (numbered words, and where a phrase is said),
+`cut_words` (edit by the words: cut them as if deleting text), `remove_fillers` (um, uh and repeated words),
+`make_captions` with `source="speech"` (captions word for word as they are heard), `export_audio` (a clip's sound for
+speech to text, or the film's mix to listen to), `punch_in` (cut or push in closer on a time or a word, on a point),
+`reframe` (a new frame shape such as 9:16, keeping the subject in the middle, or following the person with the cut-out),
+`match_color` (grade one clip to match another), `check_edit` (gaps, flash frames, clips past their file's end, two
+clips' sound at once, captions near the edge) and `render_video` (render the film to a file on the server's computer, in
+Movies/Riptide Renders unless a folder is given, and give back its path).
+Speech to text plugs in: set `RIPTIDE_TRANSCRIBER` to any command that takes a WAV file's path and prints its words with
+their start and end times as JSON (a list of `{"word", "start", "end"}`, or `{"words": [...]}` or
+`{"segments": [{"words": [...]}]}`); see `transcribe.py`. Without one, an agent runs `export_audio(clip=...)` through its
+own speech to text and hands the words back with `set_transcript`.
 Set `RIPTIDE_URL` if the editor is not at http://127.0.0.1:5173. With several tabs open, the newest one is used.
 
 Snapping: dragging an object snaps its edges and centre to the canvas and to other layers, with red guide lines;

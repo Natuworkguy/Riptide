@@ -1688,13 +1688,37 @@ async def shape_blob(layer: str, pushes: list[dict] | None = None, at_time: floa
 @mcp.tool()
 async def add_screen(size: str = "phone", w: int | None = None, h: int | None = None, name: str | None = None,
                      fill: str | None = None, radius: float | None = None, x: float | None = None,
-                     y: float | None = None) -> dict:
+                     y: float | None = None, fill_opacity: float | None = None, center: str | None = None,
+                     font: str | None = None, text_align: str | None = None) -> dict:
     """Add a screen to design an app or site on: a frame on its own, laid out in a row beside the other screens
     (the canvas grows to fit). SIZE is phone (393x852), phonel (430x932), tablet (834x1194), laptop (1280x832),
     desktop (1440x1024) or watch (205x251), or give W and H. X, Y place its top left corner. The first screen is
-    where the prototype starts. Put layers in with move_into_screen."""
-    a = {"size": size, "w": w, "h": h, "name": name, "fill": fill, "radius": radius, "x": x, "y": y}
+    where the prototype starts. Put layers in with move_into_screen. FILL_OPACITY (0 to 100) lets the background
+    show through; CENTER (none, x, y or both) keeps what is on it in its middle; FONT and TEXT_ALIGN (left, center,
+    right) are what text put on it takes. Change them later with style_screen."""
+    a = {"size": size, "w": w, "h": h, "name": name, "fill": fill, "radius": radius, "x": x, "y": y,
+         "fill_opacity": fill_opacity, "center": center, "font": font, "text_align": text_align}
     return await acall("add_screen", {k: v for k, v in a.items() if v is not None})
+
+
+@mcp.tool()
+async def style_screen(screen: str, font: str | None = None, text_align: str | None = None,
+                       center: str | None = None, fill: str | None = None,
+                       fill_opacity: float | None = None) -> dict:
+    """Set the look of SCREEN (id or name). FONT and TEXT_ALIGN (left, center, right) change all the text on it,
+    and new text put on it takes them. CENTER is none, x (across), y (up and down) or both: what is on the screen
+    stays in its middle as one block (with an auto layout, along the layout). FILL is its background colour
+    (#rrggbb, or "" for none) and FILL_OPACITY (0 to 100) how solid it is: below 100 the background shows through,
+    also in save_screen_png. See the result with save_screen_png or see_frames."""
+    a = {"screen": screen, "font": font, "text_align": text_align, "center": center, "fill": fill,
+         "fill_opacity": fill_opacity}
+    return await acall("style_screen", {k: v for k, v in a.items() if v is not None})
+
+
+@mcp.tool()
+async def save_screen_png(screen: str, scale: float = 1) -> Image:
+    """SCREEN (id or name) alone as a PNG at SCALE (0.25 to 4). A see-through background stays see-through."""
+    return png((await acall("save_screen_png", {"screen": screen, "scale": scale}))["png"])
 
 
 @mcp.tool()

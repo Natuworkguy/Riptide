@@ -1152,6 +1152,37 @@ async def launch_options() -> dict:
 
 
 @mcp.tool()
+async def add_formula(tex: str, x: float | None = None, y: float | None = None, size: float | None = None,
+                      color: str = "#141210", at: float | None = None, write: bool = True, name: str | None = None) -> dict:
+    """Add a formula, set like a printed page: give it in TeX ("e^{i\\pi} + 1 = 0", "\\frac{a}{b}", "\\sqrt{x}",
+    "\\sum_{n=1}^{\\infty}", "\\int_0^1", "\\prod", Greek letters, \\le \\ge \\ne \\approx \\to \\infty \\cdot \\times \\pm
+    \\in \\forall \\exists \\partial, "\\mathbb{P}", "\\text{words}"). It is set in a serif, letters italic and numbers
+    upright, and added as an image layer centred at x, y (pixels; the middle of the frame if left out), its type
+    `size` pixels tall (1/12 of the height if left out), in `color`. With write true it writes itself on from left to
+    right from `at` seconds (the playhead if left out), a beat per term."""
+    a: dict = {"tex": tex, "color": color, "write": write}
+    for k, v in (("x", x), ("y", y), ("size", size), ("at", at), ("name", name)):
+        if v is not None:
+            a[k] = v
+    return await acall("add_formula", a, timeout=60)
+
+
+@mcp.tool()
+async def make_math_film(script: dict | str | None = None) -> dict:
+    """Make a math film: a wide 1920 x 1080 film on warm paper in a serif. A question alone on a hairline; the
+    conjecture written out term by term with a note by hand in the margin; a curve plotted on hairline axes; the
+    steps of why it might be true written one under another; the last line alone and a rule across the frame. It
+    starts a new project in the window. The script (all optional, the example fills what is missing): {"title",
+    "paper", "ink", "accent", "question", "conjecture" (TeX), "note" (the margin note), "plot": {"label", "f" (a
+    JavaScript expression in n, like "n / Math.log(n)"), "from", "to"}, "steps": [TeX, ...] up to six, "end"}.
+    Everything it makes is ordinary layers to change afterwards."""
+    a: dict = {}
+    if script is not None:
+        a["script"] = script
+    return await acall("make_math_film", a, timeout=300)
+
+
+@mcp.tool()
 async def make_showcase(script: dict | str | None = None, example: Literal["reel", "cinema"] | None = None) -> dict:
     """Make a showcase reel in a new project: short shots cut on the beat of a score played on real instruments, each
     shot a 3D scene, a clip or a picture with its name low on the left, ending on a grid of four shots still moving,

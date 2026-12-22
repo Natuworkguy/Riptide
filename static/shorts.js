@@ -25,6 +25,7 @@ const Shorts = (() => {
 
   // ----- the looks -----
   const LOOKS = {
+    // VIDEO STYLE: 3D explainer short
     explainer: {
       label: '3D explainer',
       about: 'A fast narrated 3D story: smooth animated people, push-ins and close-ups, a slow-motion moment while a fact sinks in, a word or two at a time big in the middle, a tense bed under it, and a last line that runs into the first so it loops.',
@@ -35,6 +36,7 @@ const Shorts = (() => {
       rhythm: ['wide', 'medium', 'close', 'low', 'face', 'high', 'medium', 'side'],
       bigText: { font: 'Anton', fill: '#ffffff', stroke: '#000000', y: .22, size: .16 },
     },
+    // VIDEO STYLE: Robot breakdown
     breakdown: {
       label: 'Robot breakdown',
       about: 'A robot\'s failure taken apart like an incident report: security-camera shots and a replay, a recording overlay with the camera and a timecode, its logs typing in, a sensor graph that dips, a red alert, the fall in slow motion, and the fix.',
@@ -92,6 +94,7 @@ const Shorts = (() => {
     for (const z of [3, -3.5, -10]) out.push({ type: 'light', name: 'Ceiling light', light: 'point', at: [0, 6.2, z], color: '#e4f0ff', power: 85 });
     return out;
   }
+  // VIDEO STYLE: Office at night (a set for shorts)
   // an open-plan office at night, the last working day of the year: rows of desks with screens, chairs, a wall of
   // windows on a lit city, string lights along them, a small tree, and ceiling lights that can be switched off
   // ("lights": "off" on a beat), from the far end to the door. The screen on the nearest desk has the id "screen":

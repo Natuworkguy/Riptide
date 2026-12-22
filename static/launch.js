@@ -16,6 +16,7 @@ const Launch = (() => {
 
   // ----- the looks -----
   const LOOKS = {
+    // VIDEO STYLE: Launch film, Terminal
     terminal: {
       label: 'Terminal: black and one bright colour',
       about: 'The product floating on black under hard rim light, titles typed in monospace over a scrolling log, spec callouts in corner brackets with a line to the part, an x-ray of its insides, glitch cuts, a driving synth bed and credits typed like a script.',
@@ -24,6 +25,7 @@ const Launch = (() => {
       layer: { contrast: 108, sat: 104, vig: 22 },
       glitch: true, music: 'drive', cut: 'glitch', caption: '#f2f2f2',
     },
+    // VIDEO STYLE: Launch film, Clean
     clean: {
       label: 'Clean: a bright white studio',
       about: 'The product on a white sweep under soft light, quiet titles that fade up, spec callouts with a thin line to the part, an x-ray in the accent colour, soft cuts, a light plucked bed and an end card.',
@@ -33,6 +35,7 @@ const Launch = (() => {
       glitch: false, music: 'bright', cut: 'whoosh', caption: '#141414',
     },
   };
+  // VIDEO STYLE: Reveal (a premium product reveal on black; beats fold, detail, sweep and title below)
   LOOKS.reveal = {
     label: 'Reveal: a premium product on black',
     about: 'A slow, quiet reveal: the product in near darkness, lines of light sliding over its metal and glass, macro shots along its edges with the background melting away, a phone opening on its hinge as its screen comes on, big soft titles that settle into place, dips to black between shots and a swelling score with a low hit.',

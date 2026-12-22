@@ -77,6 +77,8 @@ const ANIM = ['x', 'y', 'w', 'h', 'rotation', 'scale', 'sx', 'sy', 'opacity', 'r
   'boil', 'vapor', 'echo', 'echoGap', 'echoFade', 'echoScale', 'zblur', 'film', 'filmGrain', 'filmHalo', 'filmWeave', 'filmFade', 'smear', 'smearAt', 'flute', 'fluteBend', 'fluteStreak', 'fluteLines', 'fluteShine', 'fluteChroma', 'fluteShift', 'cutEdge', 'cutGrow', 'count', 'lineLen', 'thick', 'hole', 'rush', 'cover', 'holeX', 'holeY', 'soft', 'drift', 'glints', 'morph', 'wobble', 'rotX', 'rotY', 'z', 'd', 'lightAngle', 'orbit', 'tilt', 'dolly', 'zoom', ...Figure.JOINTS, 'side', 'limb', 'caps', 'lineh', 'speed', 'vol',
   'mx', 'my', 'mw', 'mh', 'mround', 'feather', 'keyTol', 'keySoft', 'spill', ...Grade.GRADE, ...Grade.KEEP, 'vig', 'vigSize', 'lutMix', ...Photo.DEV];
 const ADJUST = ['bright', 'contrast', 'sat', 'hue', 'gray', 'sepia', 'invert'];
+// Frosted glass: a shape that blurs whatever is under it, tinted with its own fill and lit along its edge (see glassPane)
+const GLASSP = ['frost', 'frostTint', 'frostEdge'];
 // a video clip's own time and sound: its speed (keyframed, a ramp), playing backwards, and its volume and fades
 const CLIP = ['speed', 'reverse', 'vol', 'mute', 'afadeIn', 'afadeOut'];
 // Finishing, on any layer that draws: a mask cut from it (a box, an oval or a shape drawn point by point, with soft
@@ -120,16 +122,16 @@ const FRAME_CHOICES = { layout: [['none', 'None'], ['row', 'Row'], ['col', 'Colu
   // keeps what is in the frame in its middle: across, up and down, or both (along a layout, when the frame does not hug)
   center: [['none', 'Off'], ['x', 'Across'], ['y', 'Up and down'], ['both', 'Both ways']] };
 const PROPS = {
-  rect:    [...FLAT, 'fit', 'fitPad', 'w', 'h', 'radius', 'fill', 'grad', 'mid1', 'mid2', 'mid3', 'fill2', 'gradAngle', 'gradMorph', 'stroke', 'strokeWidth', ...PHYS],
-  ellipse: [...FLAT, 'fit', 'fitPad', 'w', 'h', 'fill', 'grad', 'mid1', 'mid2', 'mid3', 'fill2', 'gradAngle', 'gradMorph', 'stroke', 'strokeWidth', ...PHYS],
+  rect:    [...FLAT, 'fit', 'fitPad', 'w', 'h', 'radius', 'fill', 'grad', 'mid1', 'mid2', 'mid3', 'fill2', 'gradAngle', 'gradMorph', 'stroke', 'strokeWidth', ...GLASSP, ...PHYS],
+  ellipse: [...FLAT, 'fit', 'fitPad', 'w', 'h', 'fill', 'grad', 'mid1', 'mid2', 'mid3', 'fill2', 'gradAngle', 'gradMorph', 'stroke', 'strokeWidth', ...GLASSP, ...PHYS],
   star:    [...FLAT, 'w', 'h', 'points', 'fill', 'grad', 'mid1', 'mid2', 'mid3', 'fill2', 'gradAngle', 'gradMorph', 'stroke', 'strokeWidth', ...PHYS],
   polygon: [...FLAT, 'w', 'h', 'points', 'radius', 'fill', 'grad', 'mid1', 'mid2', 'mid3', 'fill2', 'gradAngle', 'gradMorph', 'stroke', 'strokeWidth', ...PHYS],
   arc:     [...FLAT, 'w', 'h', 'sweep', 'erase', 'stroke', 'strokeWidth', ...PHYS],
   wave:    [...FLAT, 'w', 'h', 'reveal', 'erase', 'stroke', 'strokeWidth', ...PHYS],
   // a line drawn by hand: SVG path data (pathd) in its own view box (vb), stretched to w × h, drawn on by reveal
-  path:    [...FLAT, 'w', 'h', 'pathd', 'vb', 'reveal', 'erase', 'stroke', 'strokeWidth', 'ink', 'pfill', 'fill', ...PHYS],
+  path:    [...FLAT, 'w', 'h', 'pathd', 'vb', 'reveal', 'erase', 'stroke', 'strokeWidth', 'ink', 'marker', 'pfill', 'fill', ...PHYS],
   // an organic shape: a soft polygon of points sides, pushed out of true by wobble, its outline changing as morph moves
-  blob:    [...FLAT, 'w', 'h', 'points', 'wobble', 'morph', 'seed', 'form', 'fill', 'grad', 'mid1', 'mid2', 'mid3', 'fill2', 'gradAngle', 'gradMorph', 'stroke', 'strokeWidth', ...PHYS],
+  blob:    [...FLAT, 'w', 'h', 'points', 'wobble', 'morph', 'seed', 'form', 'fill', 'grad', 'mid1', 'mid2', 'mid3', 'fill2', 'gradAngle', 'gradMorph', 'stroke', 'strokeWidth', ...GLASSP, ...PHYS],
   text:    [...FLAT, 'text', 'font', 'size', 'weight', 'italic', 'align', 'tcase', 'lineh', 'spacing', 'wordGap', 'reveal', 'retype', 'words', 'wordTimes', 'wordStart', 'wordEvery', 'wordMove', 'wordFill', 'fill', 'grad', 'mid1', 'mid2', 'mid3', 'fill2', 'gradAngle', 'gradMorph', 'stroke', 'strokeWidth', ...PHYS],
   image:   [...FLAT, 'w', 'h', ...CROPP, 'radius', 'stroke', 'strokeWidth', ...FILLP, ...CUTP, ...KEYP, ...DEVP, 'heal', 'local', ...PHYS],
   video:   [...FLAT, 'w', 'h', ...CROPP, 'radius', 'stroke', 'strokeWidth', ...CLIP, ...FILLP, ...CUTP, ...KEYP, ...DEVP, 'local', ...PHYS],
@@ -149,10 +151,10 @@ const PROPS = {
   // a group (see groupOf): draws nothing itself, and moves, turns, scales and fades its layers with its box
   group:   ['x', 'y', 'w', 'h', 'rotation', 'scale', 'sx', 'sy', 'opacity', ...FRAMEP],
 };
-ANIM.push(...World.NUMBERS, ...World.COLORS, 'form', 'fitPad', 'followMix', 'wordGap', 'fillBlur', 'fillDim', 'ffill', 'fopacity', 'fstroke', 'fradius', 'gap', 'pad');
+ANIM.push('frost', 'frostTint', 'frostEdge', 'marker', ...World.NUMBERS, ...World.COLORS, 'form', 'fitPad', 'followMix', 'wordGap', 'fillBlur', 'fillDim', 'ffill', 'fopacity', 'fstroke', 'fradius', 'gap', 'pad');
 const GROUPS = [['Transform', ['x', 'y', 'w', 'h', 'd', 'rotation', 'scale', 'sx', 'sy']], ['Crop', CROPP], ['Frame', FRAMEP],
   ['3D', ['three', 'shape', 'rotX', 'rotY', 'z', 'material', 'lightAngle']], ['Camera', ['follow', 'followMix', 'orbit', 'tilt', 'dolly', 'zoom']], ['Fit around', ['fit', 'fitPad']],
-  ['Drawing', ['pathd', 'vb', 'ink', 'pfill']], ['Style', ['fill', 'grad', 'mid1', 'mid2', 'mid3', 'fill2', 'gradAngle', 'gradMorph', 'stroke', 'strokeWidth', 'radius', 'points', 'wobble', 'morph', 'seed', 'form', 'sweep', 'opacity']],
+  ['Drawing', ['pathd', 'vb', 'ink', 'marker', 'pfill']], ['Frosted glass', GLASSP], ['Style', ['fill', 'grad', 'mid1', 'mid2', 'mid3', 'fill2', 'gradAngle', 'gradMorph', 'stroke', 'strokeWidth', 'radius', 'points', 'wobble', 'morph', 'seed', 'form', 'sweep', 'opacity']],
   ['Text', ['text', 'font', 'weight', 'size', 'lineh', 'italic', 'align', 'tcase', 'spacing', 'wordGap', 'reveal', 'retype']], ['Changing words', ['words', 'wordTimes', 'wordStart', 'wordEvery', 'wordMove', 'wordFill']], ['Pose', ['side', 'limb', 'caps', ...Figure.JOINTS]], ['Physics', PHYS],
   ['Clip', CLIP], ['Vertical short', FILLP], ['Speed lines', ['count', 'lineLen', 'thick', 'hole', 'rush']], ['Shoot through', ['thing', 'cover', 'holeX', 'holeY', 'soft', 'drift', 'glints']], ['Effects', ['blur', 'zblur', 'shadow', 'rgb', 'boil', 'vapor']], ['Echo', ECHO], ['16 mm film', FILM], ['Pixel smear', SMEAR], ['Fluted glass', FLUTE], ['Cut out', CUTP], ['Adjust', ADJUST], ['Green screen', KEYP], ['Mask', MASK],
   ['Grade', Grade.GRADE], ['Develop', Photo.DEV], ['Curves', ['curves']], ['Colour mixer', ['hsl']], ['Healing', ['heal']], ['Local adjustments', ['local']], ['Keep one colour', Grade.KEEP], ['Vignette and LUT', LOOKP]];
@@ -160,7 +162,7 @@ GROUPS.splice(1, 0, ...World.GROUPS);
 const LABEL = { w: 'Width', h: 'Height', x: 'X', y: 'Y', rotation: 'Rotate', scale: 'Scale', sx: 'Stretch X', sy: 'Stretch Y',
   opacity: 'Opacity', radius: 'Corners', fill: 'Fill', grad: 'Gradient', fill2: 'Fill 2', mid1: 'Via', mid2: 'Via 2', mid3: 'Via 3', gradAngle: 'Angle°', gradMorph: 'To radial %', stroke: 'Stroke', strokeWidth: 'Stroke W', blur: 'Blur', shadow: 'Shadow', rgb: 'RGB split',
   size: 'Font size', text: 'Text', points: 'Points', pathd: 'Path', vb: 'View box', pfill: 'Fill it', ink: 'Ink taper %', boil: 'Boil', vapor: 'Vaporize %', morph: 'Morph', wobble: 'Wobble', seed: 'Seed', form: 'Shape', weight: 'Weight', reveal: 'Reveal', erase: 'Erased', retype: 'Retype to', sweep: 'Sweep°', spacing: 'Tracking',
-  font: 'Font', italic: 'Italic', align: 'Align', tcase: 'Case', lineh: 'Leading',
+  font: 'Font', italic: 'Italic', align: 'Align', tcase: 'Case', lineh: 'Leading', marker: 'Marker %', frost: 'Frost blur', frostTint: 'Tint %', frostEdge: 'Edge light %',
   words: 'Words', wordGap: 'Word gap %', wordTimes: 'Change at', wordStart: 'First change s', wordEvery: 'Then every s', wordMove: 'Change takes s', wordFill: 'Word colour',
   fit: 'Fit around', fitPad: 'Padding', follow: 'Follow layer', followMix: 'Follow %',
   mask: 'Mask', matte: 'Track matte', mx: 'Mask X', my: 'Mask Y', mw: 'Mask W', mh: 'Mask H', mround: 'Corners', feather: 'Feather',
@@ -185,7 +187,7 @@ Object.assign(LABEL, World.LABELS, Photo.LABELS);
 const STEP = { echoGap: .01, gradMorph: 1, opacity: .05, scale: .05, sx: .05, sy: .05, reveal: .05, erase: .05, zoom: .05, expo: .05, gamma: .05, straighten: .1, ...World.STEP };
 const PALETTE = ['#7c5cff', '#ff5c8a', '#20c997', '#ffb020', '#3fa9ff', '#ff7a45'];
 const DEFAULTS = { film: 0, filmGrain: 60, filmHalo: 50, filmWeave: 1.5, filmFade: 40, fillBehind: false, fillBlur: 40, fillDim: 55, smear: 0, smearDir: 0, smearAt: 55, flute: 0, fluteDir: 'down', fluteBend: 40, fluteStreak: 30, fluteLines: 55, fluteShine: 40, fluteChroma: 3, fluteShift: 0, echo: 0, echoGap: .05, echoFade: 80, echoScale: 0, zblur: 0, cutout: false, cutEdge: 2, cutGrow: 0,
-  count: 90, lineLen: 30, thick: 3, hole: 35, rush: 100, thing: 'ribbon', cover: 60, holeX: 56, holeY: 55, soft: 60, drift: 25, glints: 5, pathd: '', vb: '0 0 100 100', pfill: false, ink: 0, boil: 0, vapor: 0, morph: 0, wobble: 40, seed: 1, rotation: 0, scale: 1, sx: 1, sy: 1, opacity: 1, radius: 24, stroke: '#111111', strokeWidth: 0, blur: 0, shadow: 0, rgb: 0,
+  count: 90, lineLen: 30, thick: 3, hole: 35, rush: 100, thing: 'ribbon', cover: 60, holeX: 56, holeY: 55, soft: 60, drift: 25, glints: 5, pathd: '', vb: '0 0 100 100', pfill: false, ink: 0, marker: 0, frost: 0, frostTint: 30, frostEdge: 60, boil: 0, vapor: 0, morph: 0, wobble: 40, seed: 1, rotation: 0, scale: 1, sx: 1, sy: 1, opacity: 1, radius: 24, stroke: '#111111', strokeWidth: 0, blur: 0, shadow: 0, rgb: 0,
   words: '', wordGap: 0, wordTimes: '', wordStart: 1, wordEvery: .5, wordMove: .25, wordFill: '', fit: '', fitPad: 30, follow: '', followMix: 100,
   size: 120, text: 'Hello', weight: 800, spacing: 0, reveal: 1, erase: 0, retype: '', font: 'Inter', italic: false, align: 'center', tcase: 'none', lineh: 110,
   speed: 100, reverse: false, vol: 100, mute: false, afadeIn: 0, afadeOut: 0,
@@ -514,10 +516,68 @@ function drawPath(c, o) {
       if (sr <= se) continue;
       if (o.ink > 0) { inkStroke(c, s, se, sr, c.lineWidth, o.ink / 100, strokes.indexOf(s)); continue; }
       if (sr < 1 || se > 0) strokeSpan(c, s.len, se, sr); else { c.setLineDash([]); c.lineDashOffset = 0; }
+      if (o.marker > 0) { markerStroke(c, s.P, Math.min(1, o.marker / 100), strokes.indexOf(s) + (+o.seed || 1) * 31); continue; }
       c.stroke(s.P);
     }
   }
   c.restore();
+}
+// A felt marker: the stroke laid down in several passes, each a little off the last and a little thinner, see-through
+// where they do not all meet, so its edge is ragged and its body uneven like ink from a real pen. The same every frame.
+function markerStroke(c, P, amt, seed) {
+  // With a blend (a marker multiplied over what is under it, like a highlighter), the passes are put together first
+  // and blended once, so they do not darken each other.
+  if (c.globalCompositeOperation !== 'source-over') {
+    const off = document.createElement('canvas'); off.width = c.canvas.width; off.height = c.canvas.height;
+    const g = off.getContext('2d'), M = c.getTransform(), a = c.globalAlpha;
+    g.setTransform(M); g.strokeStyle = c.strokeStyle; g.lineWidth = c.lineWidth; g.lineCap = c.lineCap; g.lineJoin = c.lineJoin; g.setLineDash(c.getLineDash()); g.lineDashOffset = c.lineDashOffset;
+    markerStroke(g, P, amt, seed);
+    c.save(); c.setTransform(1, 0, 0, 1, 0, 0); c.globalAlpha = a; c.shadowColor = 'transparent'; c.drawImage(off, 0, 0); c.restore();
+    return;
+  }
+  const lw = c.lineWidth, a0 = c.globalAlpha, h = i => { const v = Math.sin((seed * 12.9898 + i * 78.233) * 1.7) * 43758.5453; return v - Math.floor(v); };
+  for (let i = 0; i < 7; i++) {
+    c.save(); c.translate((h(i) - .5) * lw * .34 * amt, (h(i + 9) - .5) * lw * .34 * amt);
+    c.lineWidth = lw * (1 - amt * (.12 + .3 * h(i + 17))); c.globalAlpha = a0 * (1 - amt * (.45 + .2 * h(i + 23)));
+    c.stroke(P); c.restore();
+  }
+  // a dry line along its middle, where a real marker lays down the most ink
+  c.save(); c.lineWidth = lw * .5; c.globalAlpha = a0 * amt * .35; c.stroke(P); c.restore();
+}
+// Frosted glass: what is already drawn under the shape, blurred by Frost blur and seen through it, with the shape's
+// fill laid over it at Tint % and a light edge (Edge light %) where the glass catches the light. Over a canvas of its
+// own (a layer with a mask or another finish) there is nothing under it yet, so it shows its tint alone.
+function glassPane(c, L, o) {
+  const M = c.getTransform(), k = Math.sqrt(Math.abs(M.a * M.d - M.b * M.c)) || 1, cv = c.canvas, w = o.w, h = o.h;
+  c.save();
+  shapePath(c, L, o); c.clip();
+  // the box the glass covers on the canvas, with room for the blur to reach in from outside it
+  const pts = [[-w / 2, -h / 2], [w / 2, -h / 2], [w / 2, h / 2], [-w / 2, h / 2]].map(([x, y]) => M.transformPoint(new DOMPoint(x, y)));
+  const r = +o.frost * k * 2, x0 = Math.max(0, Math.floor(Math.min(...pts.map(p => p.x)) - r)), y0 = Math.max(0, Math.floor(Math.min(...pts.map(p => p.y)) - r));
+  const x1 = Math.min(cv.width, Math.ceil(Math.max(...pts.map(p => p.x)) + r)), y1 = Math.min(cv.height, Math.ceil(Math.max(...pts.map(p => p.y)) + r));
+  if (x1 > x0 && y1 > y0) {
+    const back = document.createElement('canvas'); back.width = x1 - x0; back.height = y1 - y0;
+    back.getContext('2d').drawImage(cv, x0, y0, x1 - x0, y1 - y0, 0, 0, x1 - x0, y1 - y0);
+    c.setTransform(1, 0, 0, 1, 0, 0); c.shadowColor = 'transparent'; c.filter = `blur(${Math.max(0, +o.frost) * k}px)`;
+    // the glass brightens a little what it blurs, as frosted acrylic does
+    const a = c.globalAlpha; c.drawImage(back, x0, y0); c.filter = 'none'; c.globalAlpha = a * .12; c.fillStyle = '#ffffff'; c.fillRect(x0, y0, x1 - x0, y1 - y0); c.globalAlpha = a;
+    c.setTransform(M);
+  }
+  const tint = Math.max(0, Math.min(100, +o.frostTint || 0)) / 100;
+  if (tint > 0) { const a = c.globalAlpha; c.globalAlpha = a * tint; c.fillStyle = fillOf(c, o, w, h); c.fillRect(-w / 2, -h / 2, w, h); c.globalAlpha = a; }
+  c.restore();
+  // its edge: a bright line on the side toward the light, a faint dark one under it
+  const edge = Math.max(0, Math.min(100, +o.frostEdge || 0)) / 100;
+  if (edge > 0) {
+    const lw = Math.max(1, Math.min(w, h) * .012), a = c.globalAlpha; c.shadowColor = 'transparent';
+    c.save(); shapePath(c, L, o); c.clip();
+    c.lineWidth = lw * 2; c.globalAlpha = a * edge * .9; const g = c.createLinearGradient(-w / 2, -h / 2, w / 2, h / 2);
+    g.addColorStop(0, 'rgba(255,255,255,1)'); g.addColorStop(.5, 'rgba(255,255,255,.35)'); g.addColorStop(1, 'rgba(255,255,255,.8)');
+    c.strokeStyle = g; shapePath(c, L, o); c.stroke();
+    c.translate(lw * .6, lw * .9); c.lineWidth = lw; c.globalAlpha = a * edge * .22; c.strokeStyle = '#000000'; shapePath(c, L, o); c.stroke();
+    c.restore(); c.globalAlpha = a;
+  }
+  if (o.strokeWidth > 0) { c.strokeStyle = o.stroke; c.lineWidth = o.strokeWidth; shapePath(c, L, o); c.stroke(); }
 }
 function shapePath(c, L, o) {
   const w = o.w, h = o.h;
@@ -746,6 +806,7 @@ function drawContent(c, L, o, t) {
   if (L.type === 'shape3d' || L.type === 'model') return placeholder3d(c, L, o);
   if (L.type === 'figure') return Figure.draw(c, o);
   c.fillStyle = o.fill; c.strokeStyle = o.stroke; c.lineWidth = o.strokeWidth; c.lineJoin = 'round'; c.lineCap = 'round';
+  if (+o.frost > 0 && (L.type === 'rect' || L.type === 'ellipse' || L.type === 'blob')) return glassPane(c, L, o);
   if (L.type === 'path') return drawPath(c, o);
   if (L.type === 'speedlines') return drawSpeedLines(c, o, t);
   if (L.type === 'through') return drawThrough(c, o, t);
@@ -2056,6 +2117,7 @@ function renderProps() {
         if (FRAMEP.includes(k) && k !== 'frame' && !o.frame) continue;
         if (['gap', 'pad', 'alignItems', 'hug'].includes(k) && (o.layout || 'none') === 'none') continue;
         if (k === 'fopacity' && !o.ffill && !L.keys.fopacity?.length) continue;
+        if ((k === 'frostTint' || k === 'frostEdge') && !(+o.frost > 0) && !L.keys.frost?.length) continue;
         if (L.type === 'world' && World.FIELDS.includes(k) && !World.shows(k, o, !!L.keys[k]?.length)) continue;
         const anim = ANIM.includes(k), here = L.keys[k]?.some(x => near(x.t, time)), keyed = L.keys[k]?.length,
           v = Physics.SCENE.includes(k) ? S[k] ?? SCENE_DEFAULTS[k] : o[k];

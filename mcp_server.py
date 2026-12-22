@@ -1168,6 +1168,39 @@ async def add_formula(tex: str, x: float | None = None, y: float | None = None, 
 
 
 @mcp.tool()
+async def track_point(id: str | None = None, video: str | None = None, start: float | None = None, end: float | None = None,
+                      fps: float = 24, with_layer: str | None = None, rotate: bool = True) -> dict:
+    """Motion tracking: pin a layer to a spot in a video clip so it moves with it, as a label stuck to something
+    the camera passes. Put the layer (id; the selected one if left out) over the spot on the frame to start from,
+    then call this: it follows the spot in the clip under it (or `video`, a layer id) from `start` seconds (the
+    playhead if left out) to `end` (the clip's end), and keys the layer's place every frame, keeping its first offset
+    from the spot. `with_layer`: a second layer over a second spot; then the layer also turns and scales with the
+    two (rotate false to only move it). Pick spots with texture (a corner, a mark, where two edges cross); a plain
+    patch cannot be followed. Returns how long it held and where it was lost, if it was."""
+    a: dict = {"fps": fps, "rotate": rotate}
+    for k, v in (("id", id), ("video", video), ("from", start), ("to", end), ("with", with_layer)):
+        if v is not None:
+            a[k] = v
+    return await acall("track_point", a, timeout=900)
+
+
+@mcp.tool()
+async def stabilize(id: str | None = None, start: float | None = None, end: float | None = None, smooth: float = 1,
+                    lock: bool = False, rotate: bool = True, fps: float = 24) -> dict:
+    """Steady a shaky video clip (id; the selected one if left out), from `start` to `end` seconds (the whole clip if
+    left out). Many small features are followed from frame to frame and the camera's move worked out from them; the
+    smooth part of the move (over `smooth` seconds) is kept and the shake undone by keying the clip's place, turn and
+    size, grown just enough that its edges never show. lock true takes the camera's move out altogether, as on a
+    tripod. rotate false leaves turning shake in. Run it again to redo it: it replaces its own keys. Returns how much
+    it grew the clip, the biggest shift undone and, if the move was too big to hide, edges_may_show."""
+    a: dict = {"smooth": smooth, "lock": lock, "rotate": rotate, "fps": fps}
+    for k, v in (("id", id), ("from", start), ("to", end)):
+        if v is not None:
+            a[k] = v
+    return await acall("stabilize", a, timeout=900)
+
+
+@mcp.tool()
 async def make_math_film(script: dict | str | None = None) -> dict:
     """Make a math film: a wide 1920 x 1080 film on warm paper in a serif. A question alone on a hairline; the
     conjecture written out term by term with a note by hand in the margin; a curve plotted on hairline axes; the

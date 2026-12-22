@@ -115,8 +115,10 @@ const FLAT = [...COMMON, 'three', ...DEPTH];
 const PHYS = [...Physics.FIELDS, ...Physics.SCENE];
 // A frame is a group with frame on: a box of its own colour and corners behind its layers that can clip them, and
 // can lay them out in a row, a column or wrapping rows with a gap and padding, growing to hug them (auto layout).
-const FRAMEP = ['frame', 'ffill', 'fstroke', 'fradius', 'clip', 'layout', 'gap', 'pad', 'alignItems', 'hug'];
-const FRAME_CHOICES = { layout: [['none', 'None'], ['row', 'Row'], ['col', 'Column'], ['wrap', 'Wrap']], alignItems: [['start', 'Start'], ['center', 'Centre'], ['end', 'End']] };
+const FRAMEP = ['frame', 'ffill', 'fopacity', 'fstroke', 'fradius', 'clip', 'layout', 'center', 'gap', 'pad', 'alignItems', 'hug'];
+const FRAME_CHOICES = { layout: [['none', 'None'], ['row', 'Row'], ['col', 'Column'], ['wrap', 'Wrap']], alignItems: [['start', 'Start'], ['center', 'Centre'], ['end', 'End']],
+  // keeps what is in the frame in its middle: across, up and down, or both (along a layout, when the frame does not hug)
+  center: [['none', 'Off'], ['x', 'Across'], ['y', 'Up and down'], ['both', 'Both ways']] };
 const PROPS = {
   rect:    [...FLAT, 'fit', 'fitPad', 'w', 'h', 'radius', 'fill', 'grad', 'mid1', 'mid2', 'mid3', 'fill2', 'gradAngle', 'gradMorph', 'stroke', 'strokeWidth', ...PHYS],
   ellipse: [...FLAT, 'fit', 'fitPad', 'w', 'h', 'fill', 'grad', 'mid1', 'mid2', 'mid3', 'fill2', 'gradAngle', 'gradMorph', 'stroke', 'strokeWidth', ...PHYS],
@@ -147,7 +149,7 @@ const PROPS = {
   // a group (see groupOf): draws nothing itself, and moves, turns, scales and fades its layers with its box
   group:   ['x', 'y', 'w', 'h', 'rotation', 'scale', 'sx', 'sy', 'opacity', ...FRAMEP],
 };
-ANIM.push(...World.NUMBERS, ...World.COLORS, 'form', 'fitPad', 'followMix', 'wordGap', 'fillBlur', 'fillDim', 'ffill', 'fstroke', 'fradius', 'gap', 'pad');
+ANIM.push(...World.NUMBERS, ...World.COLORS, 'form', 'fitPad', 'followMix', 'wordGap', 'fillBlur', 'fillDim', 'ffill', 'fopacity', 'fstroke', 'fradius', 'gap', 'pad');
 const GROUPS = [['Transform', ['x', 'y', 'w', 'h', 'd', 'rotation', 'scale', 'sx', 'sy']], ['Crop', CROPP], ['Frame', FRAMEP],
   ['3D', ['three', 'shape', 'rotX', 'rotY', 'z', 'material', 'lightAngle']], ['Camera', ['follow', 'followMix', 'orbit', 'tilt', 'dolly', 'zoom']], ['Fit around', ['fit', 'fitPad']],
   ['Drawing', ['pathd', 'vb', 'ink', 'pfill']], ['Style', ['fill', 'grad', 'mid1', 'mid2', 'mid3', 'fill2', 'gradAngle', 'gradMorph', 'stroke', 'strokeWidth', 'radius', 'points', 'wobble', 'morph', 'seed', 'form', 'sweep', 'opacity']],
@@ -176,7 +178,7 @@ const LABEL = { w: 'Width', h: 'Height', x: 'X', y: 'Y', rotation: 'Rotate', sca
   orbit: 'Orbit°', tilt: 'Tilt°', dolly: 'Dolly', zoom: 'Zoom', ...Figure.LABELS,
   phys: 'Physics', bounce: 'Bounce %', friction: 'Friction %', mass: 'Weight', vx: 'Push X', vy: 'Push Y', spin: 'Spin°/s', physAt: 'Starts at',
   gravity: 'Gravity', walls: 'Walls', drag: 'Air drag',
-  frame: 'Frame', ffill: 'Fill', fstroke: 'Border', fradius: 'Corners', clip: 'Clip content', layout: 'Auto layout', gap: 'Gap', pad: 'Padding', alignItems: 'Align', hug: 'Hug contents' };
+  frame: 'Frame', ffill: 'Fill', fopacity: 'Fill %', fstroke: 'Border', fradius: 'Corners', clip: 'Clip content', layout: 'Auto layout', center: 'Centre', gap: 'Gap', pad: 'Padding', alignItems: 'Align', hug: 'Hug contents' };
 // a camera's position is the point it looks at, and its rotation turns the whole view
 const CAMERA_LABEL = { x: 'Aim X', y: 'Aim Y', rotation: 'Roll°' };
 Object.assign(LABEL, World.LABELS, Photo.LABELS);
@@ -192,7 +194,7 @@ const DEFAULTS = { film: 0, filmGrain: 60, filmHalo: 50, filmWeave: 1.5, filmFad
   bright: 100, contrast: 100, sat: 100, hue: 0, gray: 0, sepia: 0, invert: 0, grad: 'none', gradAngle: 90, gradMorph: 0, mid1: '', mid2: '', mid3: '',
   three: false, rotX: 0, rotY: 0, z: 0, d: 300, shape: 'cube', material: 'glossy', lightAngle: -45, orbit: 0, tilt: 0, dolly: 0, zoom: 1,
   phys: 'none', bounce: 40, friction: 30, mass: 1, vx: 0, vy: 0, spin: 0, physAt: 0, side: 0, limb: 100, caps: 100,
-  frame: false, ffill: '#ffffff', fstroke: '', fradius: 0, clip: true, layout: 'none', gap: 24, pad: 32, alignItems: 'center', hug: true, ...Photo.DEV_NEUTRAL, straighten: 0,
+  frame: false, ffill: '#ffffff', fopacity: 100, fstroke: '', fradius: 0, clip: true, layout: 'none', center: 'none', gap: 24, pad: 32, alignItems: 'center', hug: true, ...Photo.DEV_NEUTRAL, straighten: 0,
   ...Object.fromEntries(Figure.JOINTS.map(j => [j, 0])) };
 // the scene's own physics settings, kept on S
 const SCENE_DEFAULTS = { gravity: 1800, walls: 'floor', drag: 1 };
@@ -1313,8 +1315,10 @@ function groupScale(G, t) { const o = state(G, t), fr = !!G.p.frame;
 // padding, lined up by Align, and hugs them unless its size is keyframed. A layer whose X or Y is keyframed keeps it.
 function layoutFrames(t) {
   for (const G of S.layers) {
-    if (G.type !== 'group' || !G.p.frame || (G.p.layout || 'none') === 'none') continue;
+    if (G.type !== 'group' || !G.p.frame) continue;
     const kids = groupKids(G); if (!kids.length) continue;
+    const cen = G.p.center || 'none', cx = cen === 'x' || cen === 'both', cy = cen === 'y' || cen === 'both';
+    if ((G.p.layout || 'none') === 'none') { if (cx || cy) centreKids(G, kids, t, cx, cy); continue; }
     const gap = Math.max(0, +state(G, t).gap || 0), pad = Math.max(0, +state(G, t).pad || 0), al = G.p.alignItems || 'center', lay = G.p.layout;
     const box = kids.map(L => { const b = bounds(L, t), r = Math.abs(b.o.rotation || 0) % 180 > 45 && Math.abs(b.o.rotation || 0) % 180 < 135;
       const w = b.w * Math.abs(b.o.scale * b.o.sx), h = b.h * Math.abs(b.o.scale * b.o.sy); return { L, w: r ? h : w, h: r ? w : h }; });
@@ -1334,9 +1338,22 @@ function layoutFrames(t) {
     const gw = state(G, t).w, gh = state(G, t).h, x0 = G.p.ax - gw / 2 + pad, y0 = G.p.ay - gh / 2 + pad, iw = gw - pad * 2, ih = gh - pad * 2;
     const put = (L, x, y) => { if (!L.keys.x?.length) L.p.x = Math.round(x * 100) / 100; if (!L.keys.y?.length) L.p.y = Math.round(y * 100) / 100; };
     const along = (start, size, room) => al === 'start' ? start + size / 2 : al === 'end' ? start + room - size / 2 : start + room / 2;
-    if (lay === 'col') { let y = y0; for (const b of box) { put(b.L, along(x0, b.w, iw), y + b.h / 2); y += b.h + gap; } }
-    else { let y = y0; for (const ln of lines) { const lh = lineH(ln); let x = x0;
+    // Centre along the layout: the room the frame has beyond what it holds, split on both sides
+    const spareY = cy && !hugH ? Math.max(0, ih - H) / 2 : 0, spareX = ln => cx && !(hugW && lay !== 'wrap') ? Math.max(0, iw - lineW(ln)) / 2 : 0;
+    if (lay === 'col') { let y = y0 + spareY; for (const b of box) { put(b.L, along(x0, b.w, iw), y + b.h / 2); y += b.h + gap; } }
+    else { let y = y0 + spareY; for (const ln of lines) { const lh = lineH(ln); let x = x0 + spareX(ln);
       for (const b of ln) { put(b.L, x + b.w / 2, along(y, b.h, lay === 'row' ? ih : lh)); x += b.w + gap; } y += lh + gap; } }
+  }
+}
+// A frame with no layout and Centre on keeps its layers, as one block, in its middle: they keep their places to each
+// other, and a layer whose X or Y is keyframed keeps it.
+function centreKids(G, kids, t, cx, cy) {
+  const bs = kids.filter(L => visibleAt(L, t)).map(L => box(L, t)); if (!bs.length) return;
+  const l = Math.min(...bs.map(b => b.x - b.ex)), r = Math.max(...bs.map(b => b.x + b.ex)), tp = Math.min(...bs.map(b => b.y - b.ey)), bt = Math.max(...bs.map(b => b.y + b.ey));
+  const dx = cx ? G.p.ax - (l + r) / 2 : 0, dy = cy ? G.p.ay - (tp + bt) / 2 : 0;
+  for (const L of kids) {
+    if (Math.abs(dx) > .005 && !L.keys.x?.length) L.p.x = Math.round((L.p.x + dx) * 100) / 100;
+    if (Math.abs(dy) > .005 && !L.keys.y?.length) L.p.y = Math.round((L.p.y + dy) * 100) / 100;
   }
 }
 // a frame's own box: its fill and border under its layers, and the clip round them
@@ -1346,9 +1363,11 @@ function frameBox(c, G, t) {
   c.beginPath(); c.roundRect(-o.w / 2, -o.h / 2, o.w, o.h, r);
   return o;
 }
+// Fill % lets the frame's own fill show what is behind it; 0 is a see-through frame whose layers still draw
+const fillAlpha = o => o.fopacity == null || o.fopacity === '' ? 1 : Math.max(0, Math.min(1, (+o.fopacity || 0) / 100));
 function drawFrame(c, G, t) {
   c.save(); const o = frameBox(c, G, t); c.globalAlpha *= Math.max(0, Math.min(1, o.opacity));
-  if (isColor(o.ffill)) { c.fillStyle = resolveColor(o.ffill); c.fill(); }
+  if (isColor(o.ffill)) { c.save(); c.globalAlpha *= fillAlpha(o); c.fillStyle = resolveColor(o.ffill); c.fill(); c.restore(); }
   if (isColor(o.fstroke)) { c.lineWidth = 2; c.strokeStyle = resolveColor(o.fstroke); c.stroke(); }
   c.restore();
 }
@@ -2036,6 +2055,7 @@ function renderProps() {
         if ((k === 'fitPad' && !o.fit) || (k === 'followMix' && !o.follow)) continue;
         if (FRAMEP.includes(k) && k !== 'frame' && !o.frame) continue;
         if (['gap', 'pad', 'alignItems', 'hug'].includes(k) && (o.layout || 'none') === 'none') continue;
+        if (k === 'fopacity' && !o.ffill && !L.keys.fopacity?.length) continue;
         if (L.type === 'world' && World.FIELDS.includes(k) && !World.shows(k, o, !!L.keys[k]?.length)) continue;
         const anim = ANIM.includes(k), here = L.keys[k]?.some(x => near(x.t, time)), keyed = L.keys[k]?.length,
           v = Physics.SCENE.includes(k) ? S[k] ?? SCENE_DEFAULTS[k] : o[k];
@@ -2070,7 +2090,7 @@ function renderProps() {
         else if (k === 'phys') field = `<button class="selectbtn" data-menu="phys"><span>${(Physics.KINDS.find(x => x[0] === (v || 'none')) || Physics.KINDS[0])[1]}</span>${ICON.chev}</button>`;
         else if (k === 'walls') field = `<button class="selectbtn" data-menu="walls"><span>${(Physics.WALLS.find(x => x[0] === v) || Physics.WALLS[0])[1]}</span>${ICON.chev}</button>`;
         else field = `<input data-p="${k}" value="${fmt(v)}" inputmode="decimal" spellcheck="false" style="--n:${digits(fmt(v))}"${isFixed ? ' disabled' : ''}>`;
-        const wide = ['frame', 'ffill', 'fstroke', 'clip', 'layout', 'alignItems', 'hug', 'fill', 'fill2', 'thing', ...MIDS, 'grad', 'stroke', 'text', 'weight', 'font', 'italic', 'three', 'shape', 'form', 'material', 'phys', 'walls', 'sky', 'ground', 'render', 'letterbox', 'hdri', 'floorFinish', ...World.COLORS, 'mask', 'matte', 'lut', 'keyColor', 'chroma', 'minv', 'follow', 'fit', 'style', 'hands', 'pov'].includes(k) ? ' wide' : '';
+        const wide = ['frame', 'ffill', 'fstroke', 'clip', 'layout', 'center', 'alignItems', 'hug', 'fill', 'fill2', 'thing', ...MIDS, 'grad', 'stroke', 'text', 'weight', 'font', 'italic', 'three', 'shape', 'form', 'material', 'phys', 'walls', 'sky', 'ground', 'render', 'letterbox', 'hdri', 'floorFinish', ...World.COLORS, 'mask', 'matte', 'lut', 'keyColor', 'chroma', 'minv', 'follow', 'fit', 'style', 'hands', 'pov'].includes(k) ? ' wide' : '';
         // Keeping the proportions means nothing once either side is locked.
         const lock = k === 'w' && list.includes('h') && !L.fix?.w && !L.fix?.h ? `<button class="ib aspect ${aspectLocked(L) ? 'on' : ''}" data-cmd="aspect" title="${aspectLocked(L) ? 'Aspect ratio locked: click to unlock' : 'Lock aspect ratio'}">${aspectLocked(L) ? ICON.link : ICON.unlink}</button>` : '';
         const drop = MIDS.includes(k) ? `<button class="ib" data-cmd="delstop" data-k="${k}" title="Take this colour out of the gradient">${ICON.trash}</button>`
@@ -5129,7 +5149,7 @@ const LIVE = (() => {
         note: 'clean_audio on an audio track or a video layer\'s own sound: preset voice or music_bed, or noise reduction, hum, EQ, level (compression), de-essing, gain, match_loudness; mix_loudness sets the export; measure_loudness reads LUFS' },
       captions: { styles: Object.fromEntries(Captions.STYLE_LIST), note: 'make_captions from text, timed lines, or what the characters in a 3D world say; *stars* colour a word' },
       frames: { props: FRAMEP, layout: FRAME_CHOICES.layout.map(c => c[0]), alignItems: FRAME_CHOICES.alignItems.map(c => c[0]),
-        note: 'group_layers with frame or a layout makes a frame; change it later with update_layer on the group (gap, pad, ffill, fstroke, fradius, clip, hug, layout, alignItems)' },
+        note: 'group_layers with frame or a layout makes a frame; change it later with update_layer on the group (gap, pad, ffill, fopacity 0-100 for a see-through fill, fstroke, fradius, clip, hug, layout, alignItems, center none/x/y/both to keep its layers in its middle)' },
       motion: typeof Motion === 'undefined' ? undefined : { paces: Object.fromEntries(Object.entries(Motion.SPEEDS).map(([k, v]) => [k, `${v[1]} m/s, ${v[0]}`])),
         gestures: Object.fromEntries(Object.entries(Actors.GESTURES).map(([k, g]) => [k, g.label])), body: Object.keys(Motion.BODY),
         beat: '{do: a pace, to: [x, z] m, speed?, act?: a gesture on the way, look?: [x,y,z] | "camera"} or {do: stand | turn | sit | dance | a gesture, for?: s, face?: degrees | [x, z] | "camera", look?}',

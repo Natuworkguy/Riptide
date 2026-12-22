@@ -3,6 +3,9 @@
 // goes into it. Any layer can link to another screen (when it is tapped, while it is hovered, or after a wait on a
 // screen), and Present plays the screens full size with their animations, to click through as the real thing.
 // Copy as CSS gives the styles of a screen and what is in it, for whoever builds it.
+// Each screen can set the font and the text alignment of all the text on it (new text that goes in takes them), keep
+// what is on it centred (the frame's Centre), and let its background show through (the frame's Fill %); Save as PNG
+// keeps a see-through background see-through.
 const Proto = (() => {
   const SIZES = [['phone', 'Phone', 393, 852], ['phonel', 'Large phone', 430, 932], ['tablet', 'Tablet', 834, 1194],
     ['laptop', 'Laptop', 1280, 832], ['desktop', 'Desktop', 1440, 1024], ['watch', 'Watch', 205, 251]];
@@ -13,6 +16,8 @@ const Proto = (() => {
   // which way the new screen moves; named by where it comes from
   const DIRS = [['left', 'From the right'], ['right', 'From the left'], ['up', 'From below'], ['down', 'From above']];
   const REV = { left: 'right', right: 'left', up: 'down', down: 'up' };
+  const CENTRES = ['none', 'x', 'y', 'both'], ALIGNS = ['left', 'center', 'right'];
+  const clampPct = v => Math.max(0, Math.min(100, Math.round(+v || 0)));
   const nameIn = (list, v) => (list.find(x => x[0] === v) || list[0])[1];
   const r2 = v => Math.round(v * 100) / 100;
 
@@ -52,6 +57,10 @@ const Proto = (() => {
     const G = makeLayer('group', { x: x + w / 2, y: y + h / 2, w, h, ax: x + w / 2, ay: y + h / 2, w0: w, h0: h, fill: '#8b8b98',
       frame: true, ffill: o.fill || '#ffffff', fradius: Math.max(0, +o.radius || 0), clip: true, layout: 'none', pad: 0, hug: false }, o.name || `${label} ${n}`);
     G.screen = size[0];
+    if (o.fopacity != null) G.p.fopacity = clampPct(o.fopacity);
+    if (o.center && CENTRES.includes(o.center)) G.p.center = o.center;
+    if (o.font) G.sfont = String(o.font);
+    if (o.align && ALIGNS.includes(o.align)) G.salign = o.align;
     if (!list.length && S.protoStart == null) S.protoStart = G.id;
     setSelection([G.id]); freshLayer = G.id; refresh();
     status(`Added ${G.name}, ${w}×${h}${grew ? `; the canvas grew to ${S.w}×${S.h} to fit it` : ''}`);
@@ -61,10 +70,70 @@ const Proto = (() => {
   function nextScreen() {
     const F = frameOfLayer(cur()) || ordered().at(-1);
     if (!F) return addScreen('phone');
-    const o = state(F, time); return addScreen(F.screen || 'phone', { w: o.w, h: o.h, fill: isColor(F.p.ffill) || isVar(F.p.ffill) ? F.p.ffill : undefined, radius: F.p.fradius });
+    const o = state(F, time); return addScreen(F.screen || 'phone', { w: o.w, h: o.h, fill: isColor(F.p.ffill) || isVar(F.p.ffill) ? F.p.ffill : undefined, radius: F.p.fradius,
+      fopacity: F.p.fopacity, center: F.p.center, font: F.sfont, align: F.salign });
   }
   function setStart(G) { if (!isScreen(G)) return status('Select a screen first'); S.protoStart = G.id; refresh(); status(`The prototype starts on ${G.name}`); }
   const startScreen = () => screenById(S.protoStart) || ordered()[0] || null;
+
+  // ---------- the screen's own look: its text, its background ----------
+  const texts = G => groupKids(G).filter(L => L.type === 'text');
+  // what all its text shares, or null when they differ (and the screen's own choice when it has no text yet)
+  function shared(G, k, own) { const vs = [...new Set(texts(G).map(L => L.p[k] ?? DEFAULTS[k]))];
+    return vs.length === 1 ? vs[0] : vs.length ? null : own ?? DEFAULTS[k]; }
+  function setFont(G, v) {
+    G.sfont = v; const ls = texts(G);
+    for (const L of ls) { L.p.font = v; Fonts.ensure(v, L.p.weight, L.p.italic); }
+    Fonts.ensure(v, 400, false);
+    return ls.length;
+  }
+  function setAlign(G, v) { G.salign = v; const ls = texts(G); for (const L of ls) L.p.align = v; return ls.length; }
+  // A screen shows what is behind it when it has no fill or its fill is not solid.
+  const seeThrough = G => !isColor(state(G, time).ffill) || (state(G, time).fopacity ?? 100) < 100;
+  // new text that goes into a screen takes its font and alignment, unless they were already picked for it
+  const moved = reparent;
+  // eslint-disable-next-line no-global-assign
+  reparent = function (L, F) {
+    const fresh = L.type === 'text' && groupOf(L) !== F && (L.p.font ?? 'Inter') === 'Inter';
+    const r = moved(L, F);
+    if (fresh && isScreen(F)) {
+      if (F.sfont) { L.p.font = F.sfont; Fonts.ensure(F.sfont, L.p.weight, L.p.italic); }
+      if (F.salign && (L.p.align ?? 'center') === 'center') L.p.align = F.salign;
+    }
+    return r;
+  };
+  // the screen alone as a PNG, at 2x: a see-through background stays see-through
+  async function savePNG(G, k = 2) {
+    if (!isScreen(G)) return status('Select a screen first');
+    await Fonts.ready(S.layers);
+    const c = shot(G, k, true), blob = await new Promise(r => c.toBlob(r, 'image/png'));
+    if (!blob) return status('This browser could not make the PNG');
+    const name = `${slug(G.name)}.png`, a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(blob), download: name });
+    a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+    status(`Saved ${name} · ${c.width}×${c.height}${seeThrough(G) ? ' · see-through background' : ''}`);
+  }
+  function screenHTML(G) {
+    const font = shared(G, 'font', G.sfont), al = shared(G, 'align', G.salign), n = texts(G).length;
+    const fontLabel = font == null ? 'Mixed' : font, alLabel = al == null ? 'Mixed' : nameIn(TEXT_ALIGNS, al);
+    return `<div class="sec screen"><div class="sech">Screen</div><div class="grid">
+      <div class="row wide"><label>Font</label><button class="selectbtn" data-smenu="font" title="The font of all the text on this screen, and of new text put on it"><span${font ? ` style="font-family:${esc(Fonts.stack(font))}"` : ''}>${esc(fontLabel)}</span>${ICON.chev}</button></div>
+      <div class="row wide"><label>Text</label><button class="selectbtn" data-smenu="align" title="How all the text on this screen lines up"><span>${esc(alLabel)}</span>${ICON.chev}</button></div></div>
+      <div class="btnrow wide"><button class="tb small" data-spng title="Save this screen as a PNG, 2x">Save as PNG</button></div>
+      <p class="note">${n ? `Font and Text change all ${n} text layer${n > 1 ? 's' : ''} on it.` : 'Text you put on it takes this font.'} Centre and Fill % are under Frame; with Fill % below 100, the background shows through, also in the PNG.</p></div>`;
+  }
+  function wireScreen(Pn) {
+    Pn.addEventListener('click', e => {
+      const b = e.target.closest('button'); const G = cur(); if (!b || !G || !b.closest('.screen') || !isScreen(G)) return;
+      if (b.dataset.spng !== undefined) return savePNG(G);
+      if (b.dataset.smenu === 'font') {
+        Fonts.preview();
+        UI.menu(b, Fonts.items(S.fonts || []), shared(G, 'font', G.sfont) || '', v => { const n = setFont(G, v); refresh(); status(`${G.name}: ${v}${n ? ` on ${n} text layer${n > 1 ? 's' : ''}` : ''}`); },
+          it => `<b style="font-family:${esc(Fonts.previewStack(it.value))};width:26px;font-weight:600">Aa</b>`);
+      }
+      if (b.dataset.smenu === 'align')
+        UI.menu(b, TEXT_ALIGNS.map(([value, label]) => ({ value, label })), shared(G, 'align', G.salign) || '', v => { const n = setAlign(G, v); refresh(); status(`${G.name}: text ${nameIn(TEXT_ALIGNS, v).toLowerCase()}${n ? `, ${n} layer${n > 1 ? 's' : ''}` : ''}`); });
+    });
+  }
 
   // ---------- interactions ----------
   // L.proto = [{ on: tap|hover|after, wait (ms, after a wait), act: go|back|link, to (a screen's id), url,
@@ -104,13 +173,13 @@ const Proto = (() => {
     const note = scr
       ? (list.length ? 'Present plays the screens full size: click through them, Esc to leave.' : 'Link layers to other screens to make a prototype you can click through. With After a wait here, this screen moves on by itself.')
       : 'Make this layer go to another screen when it is tapped or hovered, then Present to click through the screens.';
-    return `<div class="sec proto"><div class="sech">Prototype</div>${rows}
+    return `${scr ? screenHTML(L) : ''}<div class="sec proto"><div class="sech">Prototype</div>${rows}
       <div class="btnrow wide"><button class="tb small" data-padd>+ Interaction</button><button class="tb small" data-pplay title="Present the prototype  ⇧↵">Present</button></div>
       ${scr ? `<div class="btnrow wide"><button class="tb small${started ? ' on' : ''}" data-pstart>${started ? 'The prototype starts here' : 'Start the prototype here'}</button><button class="tb small" data-pcss title="Copy as CSS  ⌥⌘C">Copy as CSS</button></div>` : ''}
       <p class="note">${note}</p></div>`;
   }
   function wire() {
-    const Pn = $('#props');
+    const Pn = $('#props'); wireScreen(Pn);
     Pn.addEventListener('click', e => {
       const b = e.target.closest('button'); const L = cur(); if (!b || !L || !b.closest('.proto')) return;
       if (b.dataset.padd !== undefined) { link(L); refresh(); return status(`${L.name}: a new interaction`); }
@@ -234,11 +303,19 @@ const Proto = (() => {
   function sizeOf(G) { const o = state(G, time); return { w: Math.abs(o.w * o.scale * o.sx), h: Math.abs(o.h * o.scale * o.sy), x: o.x, y: o.y }; }
   function scaleFor(G) { const { W, H } = area(), s = sizeOf(G); return Math.min(2, (W - 64) / s.w, (H - 64) / s.h); }
   // the screen as it looks now, at k times its size
-  function shot(G, K) {
+  function shot(G, K, clear = seeThrough(G)) {
     const s = sizeOf(G), oc = document.createElement('canvas');
     oc.width = Math.max(1, Math.round(s.w * K)); oc.height = Math.max(1, Math.round(s.h * K));
-    renderScene(oc.getContext('2d'), time, K, { dx: -(s.x - s.w / 2) * K, dy: -(s.y - s.h / 2) * K });
+    renderScene(oc.getContext('2d'), time, K, { dx: -(s.x - s.w / 2) * K, dy: -(s.y - s.h / 2) * K, transparent: clear });
     return oc;
+  }
+  // under a see-through screen in Present: a soft checkerboard, so what shows through reads as nothing
+  let checks = null;
+  function checker(g, dpr) {
+    if (!checks || checks.dpr !== dpr) { const n = Math.round(8 * dpr), t = document.createElement('canvas'); t.width = t.height = n * 2;
+      const x = t.getContext('2d'); x.fillStyle = '#d8d8de'; x.fillRect(0, 0, n * 2, n * 2); x.fillStyle = '#f2f2f5'; x.fillRect(0, 0, n, n); x.fillRect(n, n, n, n);
+      checks = { dpr, pat: g.createPattern(t, 'repeat') }; }
+    return checks.pat;
   }
   // where a screen sits in the present canvas, in its pixels
   function rectOf(G) {
@@ -343,7 +420,7 @@ const Proto = (() => {
     g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, c.width, c.height);
     const R = rectOf(pv.now);
     const card = (r, alpha = 1) => { g.save(); g.globalAlpha *= alpha; g.shadowColor = 'rgba(0,0,0,.45)'; g.shadowBlur = 28 * dpr; g.shadowOffsetY = 8 * dpr;
-      g.fillStyle = '#000'; g.fillRect(r.x, r.y, r.w, r.h); g.restore(); };
+      g.fillStyle = seeThrough(pv.now) ? checker(g, dpr) : '#000'; g.fillRect(r.x, r.y, r.w, r.h); g.restore(); };
     const put = (img, r, dx = 0, dy = 0, alpha = 1) => { g.save(); g.globalAlpha = alpha; g.drawImage(img, r.x + dx, r.y + dy, r.w, r.h); g.restore(); };
     const T = pv.tr;
     if (T) {
@@ -398,7 +475,8 @@ const Proto = (() => {
     }
     if (L.type === 'group' && L.p.frame) {
       add('position', F ? null : 'relative'); add('width', px(o.w * sx)); add('height', px(o.h * sy));
-      add('background', cssColor(o.ffill));
+      const bg = cssColor(o.ffill), fa = fillAlpha(o);
+      add('background', bg && fa < .999 ? (isColor(bg) && bg.length === 7 ? `rgba(${hex(bg).join(', ')}, ${r2(fa)})` : `color-mix(in srgb, ${bg} ${r2(fa * 100)}%, transparent)`) : bg);
       if (cssColor(o.fstroke)) add('border', `2px solid ${cssColor(o.fstroke)}`);
       if (+o.fradius > 0) add('border-radius', px(o.fradius));
       if (L.p.clip !== false) add('overflow', 'hidden');
@@ -462,6 +540,7 @@ const Proto = (() => {
   addCmd('Add', 'New screen, the size of the last one', 'shift+n', () => nextScreen());
   for (const [k, l, w, h] of SIZES) addCmd('Add', `${l} screen (${w}×${h})`, '', () => addScreen(k));
   addCmd('Edit', 'Copy as CSS', 'mod+alt+c', () => copyCSS());
+  addCmd('File', 'Save this screen as PNG', '', () => savePNG(frameOfLayer(cur())));
   addCmd('Edit', 'Start the prototype on this screen', '', () => setStart(frameOfLayer(cur())));
   function menu(L) {
     const F = frameOfLayer(L);
@@ -469,6 +548,7 @@ const Proto = (() => {
       { label: 'Link to a screen', disabled: L.type === 'camera', act: () => { link(L); setSelection([L.id]); refresh(); status(`${L.name}: a new interaction, in the inspector`); } },
       ...(F ? [{ label: 'Present from this screen', kbd: '⇧↵', act: () => present(F.id) }] : [{ label: 'Present', kbd: '⇧↵', act: () => present() }]),
       ...(isScreen(L) ? [{ label: 'Start the prototype here', check: startScreen() === L, act: () => setStart(L) }] : []),
+      ...(F ? [{ label: 'Save the screen as PNG', act: () => savePNG(F) }] : []),
       ...(L.proto?.length ? [{ label: 'Remove its interactions', act: () => { delete L.proto; refresh(); } }] : []),
     ] }, { label: 'Copy as CSS', kbd: '⌥⌘C', act: () => copyCSS() }];
   }
@@ -481,16 +561,20 @@ const Proto = (() => {
   const find = (ref, what = 'layer') => { const L = S.layers.find(l => l.id === +ref) || S.layers.find(l => l.name === ref); if (!L) throw new Error(`No ${what} ${JSON.stringify(ref)}. Call list_screens or get_project for ids.`); return L; };
   const findScreen = ref => { const G = find(ref, 'screen'); if (!isScreen(G)) throw new Error(`${G.name} is not a screen (a frame on its own). Call list_screens.`); return G; };
   const boxOut = L => { const b = canvasBox(L); return { x: r2(b.x - b.ex), y: r2(b.y - b.ey), w: r2(b.ex * 2), h: r2(b.ey * 2) }; };
+  const styleOut = G => ({ font: shared(G, 'font', G.sfont), text_align: shared(G, 'align', G.salign), center: G.p.center || 'none',
+    fill: G.p.ffill || null, fill_opacity: G.p.fopacity ?? 100, see_through: seeThrough(G) });
   const itOut = it => ({ on: it.on, ...(it.on === 'after' ? { wait: it.wait } : {}), then: it.act, ...(it.act === 'go' ? { to: it.to, to_name: screenById(it.to)?.name ?? null, transition: it.how, direction: it.dir, ms: it.ms } : {}), ...(it.act === 'link' ? { url: it.url } : {}) });
   Object.assign(LIVE.ops, {
     add_screen: a => {
       const kind = a.size || 'phone'; if (!SIZES.some(s => s[0] === kind) && !(a.w && a.h)) throw new Error(`size is one of ${SIZES.map(s => s[0]).join(', ')}, or give w and h`);
-      const G = addScreen(kind, { w: a.w, h: a.h, name: a.name, fill: a.fill, radius: a.radius, x: a.x, y: a.y });
+      if (a.center != null && !CENTRES.includes(a.center)) throw new Error(`center is one of ${CENTRES.join(', ')}`);
+      if (a.text_align != null && !ALIGNS.includes(a.text_align)) throw new Error(`text_align is one of ${ALIGNS.join(', ')}`);
+      const G = addScreen(kind, { w: a.w, h: a.h, name: a.name, fill: a.fill, radius: a.radius, x: a.x, y: a.y, fopacity: a.fill_opacity, center: a.center, font: a.font, align: a.text_align });
       return { ok: true, message: `Added ${G.name}`, id: G.id, name: G.name, box: boxOut(G), canvas: { w: S.w, h: S.h },
         note: 'Layers whose middle is inside a screen go into it when dragged there; agents can put a layer in with move_into_screen.' };
     },
     list_screens: () => ({ ok: true, start: startScreen()?.id ?? null,
-      screens: ordered().map(G => ({ id: G.id, name: G.name, box: boxOut(G), layers: groupKids(G).map(K => ({ id: K.id, name: K.name, type: K.type })),
+      screens: ordered().map(G => ({ id: G.id, name: G.name, box: boxOut(G), style: styleOut(G), layers: groupKids(G).map(K => ({ id: K.id, name: K.name, type: K.type })),
         interactions: [G, ...groupKids(G)].filter(L => L.proto?.length).map(L => ({ id: L.id, name: L.name, interactions: L.proto.map(itOut) })) })),
       elsewhere: S.layers.filter(L => L.proto?.length && !isScreen(L) && !isScreen(groupOf(L))).map(L => ({ id: L.id, name: L.name, interactions: L.proto.map(itOut) })) }),
     add_interaction: a => {
@@ -506,6 +590,22 @@ const Proto = (() => {
       return { ok: true, layer: L.id, interactions: L.proto.map(itOut), added: itOut(it) };
     },
     clear_interactions: a => { const L = find(a.layer ?? a.id); const n = L.proto?.length || 0; delete L.proto; refresh(); return { ok: true, message: `Removed ${n} interaction(s) from ${L.name}` }; },
+    style_screen: a => {
+      const G = findScreen(a.screen ?? a.id), did = [];
+      if (a.center != null) { if (!CENTRES.includes(a.center)) throw new Error(`center is one of ${CENTRES.join(', ')}`); G.p.center = a.center; did.push(`centre ${a.center}`); }
+      if (a.text_align != null) { if (!ALIGNS.includes(a.text_align)) throw new Error(`text_align is one of ${ALIGNS.join(', ')}`); setAlign(G, a.text_align); did.push(`text ${a.text_align}`); }
+      if (a.font != null) { setFont(G, String(a.font)); did.push(`font ${a.font}`); }
+      if (a.fill !== undefined) { if (a.fill !== '' && a.fill !== null && !isColor(a.fill) && !isVar(a.fill)) throw new Error('fill is a #rrggbb colour, or "" for none'); G.p.ffill = a.fill || ''; did.push(a.fill ? `fill ${a.fill}` : 'no fill'); }
+      if (a.fill_opacity != null) { G.p.fopacity = clampPct(a.fill_opacity); did.push(`fill ${G.p.fopacity}%`); }
+      if (!did.length) throw new Error('give font, text_align, center, fill or fill_opacity');
+      refresh(); status(`Agent: ${G.name}: ${did.join(', ')}`);
+      return { ok: true, message: `${G.name}: ${did.join(', ')}`, style: styleOut(G) };
+    },
+    save_screen_png: async a => {
+      const G = findScreen(a.screen ?? a.id); await Fonts.ready(S.layers);
+      const c = shot(G, Math.max(.25, Math.min(4, +a.scale || 1)), true);
+      return { ok: true, w: c.width, h: c.height, see_through: seeThrough(G), png: c.toDataURL('image/png') };
+    },
     set_start_screen: a => { const G = findScreen(a.screen ?? a.id); S.protoStart = G.id; refresh(); return { ok: true, message: `The prototype starts on ${G.name}` }; },
     move_into_screen: a => {
       const ids = (a.layers?.length ? a.layers : [a.layer ?? a.id]).map(x => find(x)), G = a.screen != null ? findScreen(a.screen) : null;
@@ -522,5 +622,5 @@ const Proto = (() => {
   });
 
   wire();
-  return { SIZES, screens, isScreen, addScreen, nextScreen, link, panelHTML, present, close, back, copyCSS, cssFor, menu, canvasMenu, setStart, startScreen, get presenting() { return !!pv; }, get current() { return pv?.now.id ?? null; } };
+  return { SIZES, screens, isScreen, addScreen, setFont, setAlign, savePNG, seeThrough, nextScreen, link, panelHTML, present, close, back, copyCSS, cssFor, menu, canvasMenu, setStart, startScreen, get presenting() { return !!pv; }, get current() { return pv?.now.id ?? null; } };
 })();

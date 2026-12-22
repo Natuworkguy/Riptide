@@ -411,7 +411,7 @@ const Design = (() => {
       if (B && first.get(B.id) === i && visibleAt(B, t)) { const G = B;
         const o = state(G, t), R = recorder(); R.roundRect(-o.w / 2, -o.h / 2, o.w, o.h, Math.max(0, Math.min(+o.fradius || 0, Math.abs(o.w) / 2, Math.abs(o.h) / 2)));
         const tr = fm(frameM(G)), a = Math.max(0, Math.min(1, o.opacity));
-        if (isColor(o.ffill) || isColor(o.fstroke)) body.push(`<path transform="${tr}" d="${R.d}"${a < .999 ? ` opacity="${r2(a)}"` : ''} fill="${isColor(o.ffill) ? escA(col(o.ffill)) : 'none'}"${isColor(o.fstroke) ? ` stroke="${escA(col(o.fstroke))}" stroke-width="2"` : ''}/>`);
+        if (isColor(o.ffill) || isColor(o.fstroke)) body.push(`<path transform="${tr}" d="${R.d}"${a < .999 ? ` opacity="${r2(a)}"` : ''} fill="${isColor(o.ffill) ? escA(col(o.ffill)) : 'none'}"${isColor(o.ffill) && fillAlpha(o) < .999 ? ` fill-opacity="${r2(fillAlpha(o))}"` : ''}${isColor(o.fstroke) ? ` stroke="${escA(col(o.fstroke))}" stroke-width="2"` : ''}/>`);
         if (G.p.clip !== false) { const id = 'c' + ++n; defs.push(`<clipPath id="${id}"><path transform="${tr}" d="${R.d}"/></clipPath>`); body.push(`<g clip-path="url(#${id})">`); open.set(G.id, true); }
         else open.set(G.id, false);
       }

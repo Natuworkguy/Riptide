@@ -16,8 +16,11 @@ import base64
 import sys
 import json
 import os
+import tempfile
 import urllib.error
+import urllib.parse
 import urllib.request
+import uuid
 from typing import Any, Literal
 
 import anyio
@@ -59,7 +62,12 @@ mcp = MCPServer(
         "tools refuse to act. Use see_frames to look at "
         "the animation (a contact sheet over time) and see_frame for one moment. Coordinates are canvas pixels with "
         "x,y at the layer's centre; times are seconds. Colours are hex strings. list_capabilities gives every layer "
-        "type's properties, the easing names, presets and blend modes. All edits appear live and can be undone."
+        "type's properties, the easing names, presets and blend modes. All edits appear live and can be undone. "
+        "To edit footage: add_video brings in a file, get_timeline shows the cut (each clip's place and the part of its "
+        "file it plays), and trim_clip, split_clip, cut_range, sequence_clips, set_transition and set_speed cut it; "
+        "transcribe (or set_transcript) gives clips their words, so get_transcript, cut_words, remove_fillers and "
+        "make_captions(source=\"speech\") edit and caption by what is said; check_edit, see_frames and export_audio "
+        "review it, and render_video makes the finished file."
     ),
 )
 
@@ -978,7 +986,7 @@ async def ungroup_layers(layer: str) -> dict:
 
 @mcp.tool()
 async def make_captions(text: str = "", start: float | None = None, end: float | None = None, rate: float | None = None,
-                        lines: list[dict] | None = None, source: Literal["text", "world"] = "text",
+                        lines: list[dict] | None = None, source: Literal["text", "world", "speech"] = "text",
                         style: Literal["pop", "punch", "clean"] = "pop", words: int | None = None,
                         place: Literal["top", "middle", "low", "bottom"] | float = "low", size: float | None = None,
                         font: str | None = None, color: str | None = None, outline: str | None = None,
@@ -991,9 +999,13 @@ async def make_captions(text: str = "", start: float | None = None, end: float |
     said over the picture as a voice-over, between what they say on screen). A word in *stars* is
     drawn in the accent colour (yellow by default). style "pop" is one word at a time, white with a thick black
     outline, upper case; "punch" two or three words; "clean" a short line with a soft shadow. `words` sets how many
-    at most to a caption, `place` where they sit (or a y in pixels), `size` their size in pixels."""
+    at most to a caption, `place` where they sit (or a y in pixels), `size` their size in pixels. source "speech"
+    captions what is said in the video and audio clips, word for word as it is heard, from their transcripts
+    (transcribe or set_transcript first); start and end then caption only that stretch."""
     a: dict = {"style": style}
-    if source == "world":
+    if source == "speech":
+        a["from"] = "speech"
+    elif source == "world":
         a["from"] = "world"
         if lines:
             a["lines"] = lines
@@ -1541,9 +1553,12 @@ async def delete_audio_clip(clip: str) -> dict:
 
 @mcp.tool()
 async def set_audio_track(track: str, name: str | None = None, volume: float | None = None,
-                          muted: bool | None = None, delete: bool = False) -> dict:
-    """Rename an audio track, set its volume (0-1) or mute it, or delete it with all its clips."""
-    return await acall("set_audio_track", {"track": track, "name": name, "volume": volume, "muted": muted, "delete": delete or None})
+                          muted: bool | None = None, duck: bool | None = None, delete: bool = False) -> dict:
+    """Rename an audio track, set its volume (0-1) or mute it, or delete it with all its clips. duck true makes it
+    dip under voices: while a video clip's own sound is loud (someone talking) the track eases down, and back up
+    after, as music under a talking head should."""
+    return await acall("set_audio_track", {"track": track, "name": name, "volume": volume, "muted": muted, "duck": duck,
+                                           "delete": delete or None})
 
 
 @mcp.tool()
@@ -1839,6 +1854,286 @@ async def css_of(layers: list[str]) -> dict:
     """CSS for LAYERS (ids or names): size, fill, gradient, corners, border, shadow, blur, type and flex layout.
     A screen gives the CSS of everything in it, placed where it sits."""
     return await acall("css_of", {"layers": layers})
+
+
+# ---------- the cutting room: editing footage as an editor does ----------
+# A clip is a video (or image) layer; times are seconds on the timeline (or "bar:beat" with a tempo) unless a tool
+# says a time is in the clip's own file. get_timeline shows the cut; see_frames and check_edit review it; render_video
+# makes the finished file.
+VIDEO_TYPES = {".mp4": "video/mp4", ".m4v": "video/mp4", ".mov": "video/quicktime", ".webm": "video/webm",
+               ".mkv": "video/x-matroska", ".ogv": "video/ogg"}
+
+
+def upload(path: str, name: str, timeout: float = 600) -> str:
+    """Send the file at PATH to the Riptide server, which keeps it for the editor to fetch; its address there."""
+    try:
+        with open(path, "rb") as f:
+            # its length given, so the file goes in one piece (not every server takes a chunked upload)
+            req = urllib.request.Request(f"{RIPTIDE}/api/live/media?name={urllib.parse.quote(name)}", data=f, method="POST",
+                                         headers={**headers(), "Content-Type": "application/octet-stream",
+                                                  "Content-Length": str(os.path.getsize(path))})
+            with urllib.request.urlopen(req, timeout=timeout) as r:
+                return json.loads(r.read())["url"]
+    except urllib.error.HTTPError as e:
+        refused(e)
+        raise RiptideError(f"The Riptide server would not take the file ({e.code}): is it an older Riptide? Update it.") from None
+    except urllib.error.URLError:
+        raise RiptideError(f"Cannot reach the Riptide server at {RIPTIDE}. Start it with: .venv/bin/python server.py") from None
+
+
+@mcp.tool()
+async def add_video(path: str, at_time: float | str | None = None, name: str | None = None, cover: bool = True,
+                    muted: bool = False) -> dict:
+    """Add a video file from this computer (mp4, mov, m4v, webm, mkv; up to 500 MB; H.264 or HEVC in MP4 or MOV
+    play everywhere) as a clip with its own sound. It starts at at_time (the playhead if not given; the timeline grows
+    to fit it) and, with cover, fills the frame. muted brings it in silent (b-roll over someone talking). Returns its
+    layer id, its asset id, its length and size."""
+    p = os.path.abspath(os.path.expanduser(path))
+    ext = os.path.splitext(p)[1].lower()
+    if ext not in VIDEO_TYPES:
+        raise RiptideError(f"Not a video file I can use: {ext or 'no extension'}. Use one of {', '.join(VIDEO_TYPES)}")
+    if not os.path.isfile(p):
+        raise RiptideError(f"No such file: {p}")
+    if os.path.getsize(p) > 500e6:
+        raise RiptideError("That file is over 500 MB: cut it into parts, or make a smaller copy, first")
+    must_pick()
+    url = await anyio.to_thread.run_sync(lambda: upload(p, os.path.basename(p)))
+    return await acall("add_video", {"url": url, "file": os.path.basename(p), "type": VIDEO_TYPES[ext], "at": at_time,
+                                     "name": name, "cover": cover, "muted": muted or None}, timeout=600)
+
+
+@mcp.tool()
+async def get_timeline(everything: bool = False) -> dict:
+    """The cut, as an editor sees it: every clip in the order it plays (video, image, 3D world, text and groups),
+    each with its start, end and length on the timeline and, for video, the part of its file it plays (source_in,
+    source_out), its speed, transitions and whether it has a transcript; the audio tracks and their clips; the gaps
+    where nothing but the background shows; and the markers. everything lists every layer, shapes included."""
+    return await acall("get_timeline", {"all": everything or None})
+
+
+@mcp.tool()
+async def trim_clip(layer: str, start: float | str | None = None, end: float | str | None = None,
+                    length: float | None = None, source_in: float | None = None, ripple: bool = False) -> dict:
+    """Trim a clip: start and end are its new start and end on the timeline (seconds). The frames stay where they
+    are, as when dragging a clip's edge: a later start skips into the clip, an earlier one shows more of it (as far
+    as its file has). length sets its end from its start. source_in slips it: the clip stays where it is on the
+    timeline but plays its file from that second. ripple moves everything after the clip's old end by as much as its
+    end moved, so no gap opens or overlap forms."""
+    return await acall("trim_clip", {"id": layer, "start": start, "end": end, "length": length, "source_in": source_in,
+                                     "ripple": ripple or None})
+
+
+@mcp.tool()
+async def split_clip(layer: str, at: float | str | list[float | str]) -> dict:
+    """Split a clip in two at a time on the timeline (or into several, at a list of times). Each piece goes on
+    playing from the right frame of its file and can then be trimmed, moved, graded or deleted on its own."""
+    return await acall("split_clip", {"id": layer, "at": at})
+
+
+@mcp.tool()
+async def move_clip(layers: str | list[str], start: float | str | None = None, by: float | None = None) -> dict:
+    """Move clips along the timeline with their keyframes (and a group with what is in it): start puts the first of
+    them at that time, by moves them all by so many seconds (negative is earlier)."""
+    return await acall("move_clip", {"id": layers, "start": start, "by": by})
+
+
+@mcp.tool()
+async def cut_range(start: float | str, end: float | str) -> dict:
+    """Cut the stretch from start to end out of the whole film, as a ripple delete in an editor: every clip and
+    sound in it goes, whatever plays across it is cut in two around it (each piece on the right frame), and
+    everything after it moves up, keyframes, audio clips and markers with it. The film is that much shorter.
+    Animations and 3D worlds that play across it carry on rather than jump."""
+    return await acall("cut_range", {"start": start, "end": end})
+
+
+@mcp.tool()
+async def ripple_delete(layers: str | list[str], close_gap: bool = True) -> dict:
+    """Delete clips and close the gap they leave: everything after them moves up. When something else still shows
+    in that stretch (a clip on another layer), nothing moves, as in an editor."""
+    return await acall("ripple_delete", {"id": layers, "close_gap": close_gap})
+
+
+@mcp.tool()
+async def sequence_clips(layers: list[str], start: float | str = 0, lengths: list[float] | None = None,
+                         length: float | None = None, gap: float = 0, beats: int | None = None,
+                         transition: str | None = None, transition_length: float = 0.4,
+                         fit_timeline: bool = True) -> dict:
+    """Lay clips one after another in the order given, from start: a rough cut, or a montage. Each keeps the part of
+    its file it starts on; lengths (one per clip) or length cuts each one that long; beats cuts each on the music's
+    beat, so many beats long (find_beats finds them; needs music with a clear beat). transition puts one between each
+    clip and the next (fade, dipblack, wipe, slide, push, zoom...: list_capabilities transitions), overlapping them by
+    transition_length. Each later clip sits above the one before. fit_timeline ends the film where the last clip ends."""
+    return await acall("sequence_clips", {"ids": layers, "start": start, "lengths": lengths, "length": length, "gap": gap,
+                                          "beats": beats, "transition": transition, "transition_length": transition_length,
+                                          "fit_timeline": fit_timeline}, timeout=180)
+
+
+@mcp.tool()
+async def set_transition(layer: str, kind: str = "fade", side: Literal["in", "out", "next"] = "next",
+                         duration: float = 0.5, direction: Literal["left", "right", "up", "down"] | None = None) -> dict:
+    """A transition on a clip: side "next" goes from this clip into the one that starts where it ends (they are
+    made to overlap by the duration, the clip on top playing through it); "in" or "out" on the clip alone (a fade
+    from or to the background). kind: fade (crossfade), dipblack, dipwhite, wipe, slide, push, zoom, blur and more
+    (list_capabilities transitions), or none to take one off. direction is for wipe, slide and push."""
+    return await acall("set_transition", {"id": layer, "kind": kind, "side": side, "duration": duration, "direction": direction})
+
+
+@mcp.tool()
+async def set_speed(layer: str, speed: float | None = None, ramp_to: float | None = None,
+                    ramp_start: float | str | None = None, ramp_end: float | str | None = None,
+                    reverse: bool | None = None, keep_length: bool = False) -> dict:
+    """A clip's speed in % (50 is half speed, 200 double, 0 a still frame). By default the clip plays the same part of
+    its file, so it grows longer slowed down and shorter sped up; keep_length keeps its length instead. ramp_to ramps
+    from speed (or its speed now) to ramp_to between ramp_start and ramp_end (the whole clip if left out), eased, for
+    a speed ramp. reverse plays it backwards. Its sound follows the speed (higher when faster)."""
+    return await acall("set_speed", {"id": layer, "speed": speed, "ramp_to": ramp_to, "ramp_start": ramp_start,
+                                     "ramp_end": ramp_end, "reverse": reverse, "keep_length": keep_length or None})
+
+
+@mcp.tool()
+async def hold_frame(layer: str, at: float | str, seconds: float = 2) -> dict:
+    """Freeze a clip on the frame at a time for so many seconds, then play on: the rest of the clip moves later."""
+    return await acall("hold_frame", {"id": layer, "at": at, "seconds": seconds})
+
+
+@mcp.tool()
+async def transcribe(clip: str, language: str | None = None) -> dict:
+    """Find the words said in a clip (a video layer, or an audio clip's id), each with its time, and keep them with
+    the clip's file, so every piece cut from it knows its words. This uses the speech to text command set up for
+    Riptide (RIPTIDE_TRANSCRIBER, on the computer this MCP server runs on). If none is set up, run the sound from
+    export_audio(clip=...) through your own speech to text and give the words with set_transcript. Then
+    get_transcript, cut_words, remove_fillers and make_captions(source="speech") work from them."""
+    import transcribe as speech
+    got = await acall("speech_audio", {"clip": clip}, timeout=300)
+    wav = base64.b64decode(got["wav"])
+    try:
+        words = await asyncio.to_thread(speech.transcribe, wav, language)
+    except speech.NoEngine as e:
+        raise RiptideError(str(e)) from None
+    except RuntimeError as e:
+        raise RiptideError(str(e)) from None
+    if not words:
+        raise RiptideError(f"No words were heard in {got.get('file') or clip}")
+    return await acall("set_transcript", {"clip": clip, "words": words, "times": "source"})
+
+
+@mcp.tool()
+async def set_transcript(clip: str, words: list[dict], times: Literal["source", "timeline"] = "source",
+                         replace: bool = True) -> dict:
+    """Give a clip (a video layer, or an audio clip's id) the words said in it, from any speech to text:
+    [{"word": "Hello", "start": 0.42, "end": 0.71}, ...] ("text" or "w" also name the word, "t" the start). times
+    "source" means seconds into the clip's file (what speech to text gives for export_audio(clip=...)); "timeline"
+    means seconds on the timeline as the clip plays now. The words are kept with the file, so pieces cut from it
+    keep theirs. replace false adds them to the words it has, replacing only those they overlap."""
+    return await acall("set_transcript", {"clip": clip, "words": words, "times": times, "replace": replace})
+
+
+@mcp.tool()
+async def get_transcript(start: float | str | None = None, end: float | str | None = None, find: str | None = None) -> dict:
+    """Every word heard on the timeline as the film plays now, numbered in order, with its time and the clip it comes
+    from, and the whole as text with each word's number ("[12] so"). start and end keep to a stretch. find gives
+    where a phrase is said (word numbers and time), for cut_words or for placing b-roll, a punch-in or a title."""
+    return await acall("get_transcript", {"start": start, "end": end, "find": find})
+
+
+@mcp.tool()
+async def cut_words(from_word: int | None = None, to_word: int | None = None, ranges: list[list[int]] | None = None,
+                    phrase: str | None = None, occurrence: int | Literal["all"] = 1) -> dict:
+    """Edit the film by its words: cut words out as if deleting them from the transcript, picture and sound with
+    them, everything after moving up. Give from_word and to_word (word numbers from get_transcript, both cut), or
+    ranges [[from, to], ...] to cut several at once, or a phrase as said (its occurrence: 1 is the first, "all" every
+    one). Each cut takes the pause after the words with it (up to a third of a second). Word numbers change after a
+    cut: get_transcript again before the next."""
+    return await acall("cut_words", {"from": from_word, "to": to_word, "ranges": ranges, "phrase": phrase, "occurrence": occurrence})
+
+
+@mcp.tool()
+async def remove_fillers(words: list[str] | None = None, repeats: bool = True) -> dict:
+    """Take filler words out of everything said: um, uh, er, ah, hmm and the like (or the words given), and with
+    repeats a word said twice in a row ("the the"). Needs the clips' transcripts (transcribe). For long silences use
+    remove_pauses, which listens to the sound itself."""
+    return await acall("remove_fillers", {"words": words, "repeats": repeats})
+
+
+@mcp.tool()
+async def export_audio(clip: str | None = None, start: float | str | None = None, end: float | str | None = None,
+                       save_to: str | None = None) -> dict:
+    """Sound as a WAV file on this computer: with clip (a video layer, or an audio clip's id), that clip's whole file
+    at 16 kHz in one channel, the form speech to text wants (its times are the file's own, for set_transcript); without
+    one, the film's mix as it plays, from start to end, to listen to the edit. Returns the file's path."""
+    got = await acall("export_audio", {"clip": clip, "start": start, "end": end}, timeout=300)
+    data = base64.b64decode(got.pop("wav"))
+    if save_to:
+        p = os.path.abspath(os.path.expanduser(save_to))
+    else:
+        folder = os.path.join(tempfile.gettempdir(), "riptide-audio")
+        os.makedirs(folder, exist_ok=True)
+        stem = "".join(c if c.isalnum() or c in "-_" else "-" for c in os.path.splitext(got.get("file") or "mix")[0])[:60] or "mix"
+        p = os.path.join(folder, f"{stem}-{uuid.uuid4().hex[:6]}.wav")
+    with open(p, "wb") as f:
+        f.write(data)
+    return {"ok": True, "path": p, "bytes": len(data), **{k: v for k, v in got.items() if k != "ok"}}
+
+
+@mcp.tool()
+async def punch_in(layer: str, at: float | str | list[float | str], zoom: float = 1.15,
+                   until: float | str | list[float | str] | None = None, hold: float | None = None,
+                   mode: Literal["cut", "push"] = "cut", duration: float | None = None,
+                   focus: list[float] | None = None) -> dict:
+    """Punch in on a clip, as editors do on a talking head: at a time (or a list of times, a word or beat each), the
+    picture jumps (mode "cut") or eases (mode "push", over duration seconds, about 0.5) zoom times closer, and goes
+    back at until (one per time) or after hold seconds, or stays. focus [x, y] is the point of the canvas to close
+    in on (a face), which stays where it is; the clip's middle if left out."""
+    return await acall("punch_in", {"id": layer, "at": at, "zoom": zoom, "until": until, "hold": hold, "mode": mode,
+                                    "duration": duration, "focus": focus})
+
+
+@mcp.tool()
+async def reframe(aspect: str | None = None, width: int | None = None, height: int | None = None,
+                  focus: float | list[dict] | None = None, follow: Literal["person"] | None = None,
+                  layers: list[str] | None = None, every: float = 0.5) -> dict:
+    """Change the film's frame shape, such as "9:16" for a vertical short from a wide video ("16:9", "1:1", "4:5",
+    "4:3", "21:9", or a width and height), and refit the clips that filled the old frame to fill the new one. focus
+    is where across each clip its subject is, 0 (left edge) to 1 (right), kept in the middle of the frame: one number,
+    or keys [{"t": seconds, "x": 0-1}] for a subject that moves. follow "person" finds the person in each clip every
+    `every` seconds with Riptide's cut-out (set up the first time) and keeps them in frame. layers refits only those."""
+    return await acall("reframe", {"aspect": aspect, "width": width, "height": height, "focus": focus, "follow": follow,
+                                   "layers": layers, "every": every}, timeout=1800)
+
+
+@mcp.tool()
+async def match_color(layer: str, to: str, amount: float = 1) -> dict:
+    """Grade a clip so its colour matches another's: its exposure, white balance (temp, tint), contrast and
+    saturation are set from both clips' frames, so two cameras or two lights cut together. amount 0 to 1 is how far.
+    A look on top of both (an adjust layer) then grades them alike."""
+    return await acall("match_color", {"id": layer, "to": to, "amount": amount}, timeout=180)
+
+
+@mcp.tool()
+async def check_edit() -> dict:
+    """Look the cut over for what an editor would fix before it goes out: gaps where only the background shows,
+    flash frames (a clip on screen under a quarter second), transitions longer than their clip, clips that run past
+    the end of their file (their last frame holds), two clips' own sound playing at once, audio running past the end,
+    captions too near the edge, missing media. Then see_frames and export_audio to look and listen."""
+    return await acall("check_edit")
+
+
+@mcp.tool()
+async def render_video(format: Literal["mp4", "webm", "mov", "gif", "png"] = "mp4", resolution: int = 1080,
+                       fps: Literal[24, 25, 30, 60] = 30, quality: Literal["draft", "standard", "high", "max"] = "high",
+                       aspect: Literal["canvas", "16:9", "9:16", "1:1", "4:5"] = "canvas",
+                       fit: Literal["fill", "fit"] = "fill", start: float | str | None = None,
+                       end: float | str | None = None, audio: bool = True, transparent: bool = False,
+                       name: str | None = None, folder: str | None = None) -> dict:
+    """Render the film to a video file, as the editor's Export does, and save it on the computer the Riptide server
+    runs on: in folder (default the Riptide Renders folder in Movies, or in the home folder), named name (default the
+    project's). resolution is the short side in pixels (1080 makes 1920×1080 wide or 1080×1920 tall; 0 is the canvas
+    size); aspect another frame shape, filled (cropped) or fitted (bars); start and end render a stretch; png is a zip
+    of frames; mov and webm can be transparent. The editor's window shows the progress; it takes a while for long
+    films. Returns the file's path."""
+    return await acall("render_video", {"format": format, "resolution": resolution, "fps": fps, "quality": quality,
+                                        "aspect": aspect, "fit": fit, "start": start, "end": end, "audio": audio,
+                                        "transparent": transparent or None, "name": name, "folder": folder}, timeout=7200)
 
 
 @mcp.tool()

@@ -122,7 +122,7 @@ const CUTP = ['cutout', 'cutEdge', 'cutGrow'];
 const FILLP = ['fillBehind', 'fillBlur', 'fillDim'];
 // turned on X and Y and pushed back in depth: any layer with 3D on, and the 3D layers themselves
 const DEPTH = ['rotX', 'rotY', 'z'];
-const FLAT = [...COMMON, 'three', ...DEPTH, ...REPEAT, ...ALONG, ...STYLE, ...MBLUR, ...CPIN];
+const FLAT = [...COMMON, 'three', ...DEPTH, ...REPEAT, ...ALONG, ...STYLE, ...MBLUR, ...CPIN, 'pinX', 'pinY'];
 // Physics: what a layer does when it falls, and the scene's gravity, walls and air, set from any layer
 const PHYS = [...Physics.FIELDS, ...Physics.SCENE];
 // A frame is a group with frame on: a box of its own colour and corners behind its layers that can clip them, and
@@ -162,10 +162,10 @@ const PROPS = {
   // a whole place to film (world3d.js): the 3D shapes and models above it stand in it
   world:   ['opacity', ...FILLP, ...ADJUST, ...FINISH, ...DEVP, ...World.FIELDS],
   // a group (see groupOf): draws nothing itself, and moves, turns, scales and fades its layers with its box
-  group:   ['x', 'y', 'w', 'h', 'rotation', 'scale', 'sx', 'sy', 'opacity', 'combine', ...FRAMEP, ...GTIME, ...STYLE],
+  group:   ['x', 'y', 'w', 'h', 'rotation', 'scale', 'sx', 'sy', 'opacity', 'pinX', 'pinY', 'combine', ...FRAMEP, ...GTIME, ...STYLE],
 };
 ANIM.push(...REPEAT, ...STYLE, ...CPIN.slice(1), ...Particles.KEYS.filter(k => !['ptKind', 'ptRate', 'ptBurst', 'ptStop', 'ptLife', 'ptSeed'].includes(k)), ...Letters.KEYS.filter(k => k !== 'ltOrder'), 'mbAngle', 'alongAt', 'alongLift', 'gtime', 'frost', 'frostTint', 'frostEdge', 'marker', ...World.NUMBERS, ...World.COLORS, 'form', 'fitPad', 'followMix', 'wordGap', 'fillBlur', 'fillDim', 'ffill', 'fopacity', 'fstroke', 'fradius', 'gap', 'pad');
-const GROUPS = [['Transform', ['x', 'y', 'w', 'h', 'd', 'rotation', 'scale', 'sx', 'sy']], ['Corner pin', CPIN], ['Crop', CROPP], ['Frame', FRAMEP], ['Own time', GTIME],
+const GROUPS = [['Transform', ['x', 'y', 'w', 'h', 'd', 'rotation', 'scale', 'sx', 'sy']], ['Constraints', ['pinX', 'pinY']], ['Corner pin', CPIN], ['Crop', CROPP], ['Frame', FRAMEP], ['Own time', GTIME],
   ['3D', ['three', 'shape', 'rotX', 'rotY', 'z', 'material', 'lightAngle']], ['Camera', ['follow', 'followMix', 'orbit', 'tilt', 'dolly', 'zoom']], ['Fit around', ['fit', 'fitPad']],
   ['Drawing', ['pathd', 'vb', 'ink', 'marker', 'pfill']], ['Frosted glass', GLASSP], ['Style', ['fill', 'grad', 'mid1', 'mid2', 'mid3', 'fill2', 'gradAngle', 'gradMorph', 'stroke', 'strokeWidth', 'radius', 'points', 'wobble', 'morph', 'seed', 'form', 'sweep', 'opacity']],
   ['Text', ['text', 'font', 'weight', 'size', 'lineh', 'wrapW', 'italic', 'align', 'tcase', 'spacing', 'wordGap', 'reveal', 'retype']], ['Changing words', ['words', 'wordTimes', 'wordStart', 'wordEvery', 'wordMove', 'wordFill']], ['Pose', ['side', 'limb', 'caps', ...Figure.JOINTS]], ['Physics', PHYS],
@@ -182,7 +182,7 @@ const LABEL = { gstart: 'Start at s', gspeed: 'Speed %', gloop: 'Loop every s', 
   smear: 'Smear px', smearDir: 'Smear to°', smearAt: 'Brighter than %',
   film: 'Film %', filmGrain: 'Grain %', filmHalo: 'Halation %', filmWeave: 'Gate weave px', filmFade: 'Fade %',
   flute: 'Rib width px', fluteDir: 'Ribs run', fluteBend: 'Bend %', fluteStreak: 'Streak px', fluteLines: 'Fine lines %', fluteShine: 'Shine %', fluteChroma: 'Colour split px', fluteShift: 'Slide px',
-  ...Styles.LABEL, ...Letters.LABEL, ...Particles.LABEL, combine: 'Combine', mblur: 'Motion blur', mbAngle: 'Shutter °', cpin: 'Corner pin', cp1x: '↖ across', cp1y: '↖ down', cp2x: '↗ across', cp2y: '↗ down', cp3x: '↘ across', cp3y: '↘ down', cp4x: '↙ across', cp4y: '↙ down', along: 'On the line', alongAt: 'Along %', alongTurn: 'Turn with it', alongLift: 'Lift px',
+  ...Styles.LABEL, ...Letters.LABEL, ...Particles.LABEL, combine: 'Combine', mblur: 'Motion blur', mbAngle: 'Shutter °', pinX: 'Across', pinY: 'Down', cpin: 'Corner pin', cp1x: '↖ across', cp1y: '↖ down', cp2x: '↗ across', cp2y: '↗ down', cp3x: '↘ across', cp3y: '↘ down', cp4x: '↙ across', cp4y: '↙ down', along: 'On the line', alongAt: 'Along %', alongTurn: 'Turn with it', alongLift: 'Lift px',
   rep: 'Copies', repX: 'Step X', repY: 'Step Y', repRot: 'Turn each °', repScale: 'Size each %', repFade: 'Fade to %', repDelay: 'Delay each s',
   echo: 'Echoes', echoGap: 'Echo gap s', echoFade: 'Echo fade %', echoScale: 'Echo grow %', zblur: 'Zoom blur',
   fillBehind: 'Blurred fill', fillBlur: 'Fill blur', fillDim: 'Fill brightness %', cutout: 'Cut out person', cutEdge: 'Edge soft', cutGrow: 'Grow', count: 'Lines', lineLen: 'Length %', thick: 'Thickness', hole: 'Clear middle %', rush: 'Rush %', thing: 'In front', cover: 'Covers %', holeX: 'Clear spot x %', holeY: 'Clear spot y %', soft: 'Out of focus %', drift: 'Drift', glints: 'Glints',
@@ -202,7 +202,7 @@ const CAMERA_LABEL = { x: 'Aim X', y: 'Aim Y', rotation: 'Roll°' };
 Object.assign(LABEL, World.LABELS, Photo.LABELS);
 const STEP = { repDelay: .01, echoGap: .01, gradMorph: 1, opacity: .05, scale: .05, sx: .05, sy: .05, reveal: .05, erase: .05, zoom: .05, expo: .05, gamma: .05, straighten: .1, ...World.STEP };
 const PALETTE = ['#7c5cff', '#ff5c8a', '#20c997', '#ffb020', '#3fa9ff', '#ff7a45'];
-const DEFAULTS = { ...Styles.DEFAULTS, ...Letters.DEFAULTS, ...Particles.DEFAULTS, combine: 'none', mblur: false, mbAngle: 180, cpin: false, cp1x: 0, cp1y: 0, cp2x: 0, cp2y: 0, cp3x: 0, cp3y: 0, cp4x: 0, cp4y: 0, along: '', alongAt: 0, alongTurn: false, alongLift: 0, rep: 1, repX: 60, repY: 0, repRot: 0, repScale: 100, repFade: 100, repDelay: 0, gstart: 0, gspeed: 100, gloop: 0, gtime: 0, film: 0, filmGrain: 60, filmHalo: 50, filmWeave: 1.5, filmFade: 40, fillBehind: false, fillBlur: 40, fillDim: 55, smear: 0, smearDir: 0, smearAt: 55, flute: 0, fluteDir: 'down', fluteBend: 40, fluteStreak: 30, fluteLines: 55, fluteShine: 40, fluteChroma: 3, fluteShift: 0, echo: 0, echoGap: .05, echoFade: 80, echoScale: 0, zblur: 0, cutout: false, cutEdge: 2, cutGrow: 0,
+const DEFAULTS = { ...Styles.DEFAULTS, ...Letters.DEFAULTS, ...Particles.DEFAULTS, combine: 'none', mblur: false, mbAngle: 180, pinX: '', pinY: '', cpin: false, cp1x: 0, cp1y: 0, cp2x: 0, cp2y: 0, cp3x: 0, cp3y: 0, cp4x: 0, cp4y: 0, along: '', alongAt: 0, alongTurn: false, alongLift: 0, rep: 1, repX: 60, repY: 0, repRot: 0, repScale: 100, repFade: 100, repDelay: 0, gstart: 0, gspeed: 100, gloop: 0, gtime: 0, film: 0, filmGrain: 60, filmHalo: 50, filmWeave: 1.5, filmFade: 40, fillBehind: false, fillBlur: 40, fillDim: 55, smear: 0, smearDir: 0, smearAt: 55, flute: 0, fluteDir: 'down', fluteBend: 40, fluteStreak: 30, fluteLines: 55, fluteShine: 40, fluteChroma: 3, fluteShift: 0, echo: 0, echoGap: .05, echoFade: 80, echoScale: 0, zblur: 0, cutout: false, cutEdge: 2, cutGrow: 0,
   count: 90, lineLen: 30, thick: 3, hole: 35, rush: 100, thing: 'ribbon', cover: 60, holeX: 56, holeY: 55, soft: 60, drift: 25, glints: 5, pathd: '', vb: '0 0 100 100', pfill: false, ink: 0, marker: 0, frost: 0, frostTint: 30, frostEdge: 60, boil: 0, vapor: 0, morph: 0, wobble: 40, seed: 1, rotation: 0, scale: 1, sx: 1, sy: 1, opacity: 1, radius: 24, stroke: '#111111', strokeWidth: 0, blur: 0, shadow: 0, rgb: 0,
   words: '', wordGap: 0, wordTimes: '', wordStart: 1, wordEvery: .5, wordMove: .25, wordFill: '', fit: '', fitPad: 30, follow: '', followMix: 100,
   size: 120, text: 'Hello', weight: 800, spacing: 0, reveal: 1, erase: 0, retype: '', font: 'Inter', italic: false, align: 'center', tcase: 'none', lineh: 110, wrapW: 0,
@@ -1596,7 +1596,7 @@ function layoutFrames(t) {
     if (G.type !== 'group' || !G.p.frame) continue;
     const kids = groupKids(G); if (!kids.length) continue;
     const cen = G.p.center || 'none', cx = cen === 'x' || cen === 'both', cy = cen === 'y' || cen === 'both';
-    if ((G.p.layout || 'none') === 'none') { if (cx || cy) centreKids(G, kids, t, cx, cy); continue; }
+    if ((G.p.layout || 'none') === 'none') { pinKids(G, kids, t); if (cx || cy) centreKids(G, kids, t, cx, cy); continue; }
     const gap = Math.max(0, +state(G, t).gap || 0), pad = Math.max(0, +state(G, t).pad || 0), al = G.p.alignItems || 'center', lay = G.p.layout;
     const box = kids.map(L => { const b = bounds(L, t), r = Math.abs(b.o.rotation || 0) % 180 > 45 && Math.abs(b.o.rotation || 0) % 180 < 135;
       const w = b.w * Math.abs(b.o.scale * b.o.sx), h = b.h * Math.abs(b.o.scale * b.o.sy); return { L, w: r ? h : w, h: r ? w : h }; });
@@ -1621,6 +1621,32 @@ function layoutFrames(t) {
     if (lay === 'col') { let y = y0 + spareY; for (const b of box) { put(b.L, along(x0, b.w, iw), y + b.h / 2); y += b.h + gap; } }
     else { let y = y0 + spareY; for (const ln of lines) { const lh = lineH(ln); let x = x0 + spareX(ln);
       for (const b of ln) { put(b.L, x + b.w / 2, along(y, b.h, lay === 'row' ? ih : lh)); x += b.w + gap; } y += lh + gap; } }
+  }
+}
+// Constraints: in a frame with no layout, each layer can be pinned to the frame's edges, so resizing the frame (by
+// hand, by an agent or keyed) carries it along. Across: Left (the default, as it was), Right, Left and right (it
+// stretches with the frame), Centre, or Scale (its place and width as a share of the frame's). Down: the same with
+// Top and Bottom. Only the frame's own resizing moves them: a layer moved by hand keeps where it was put. A layer
+// whose X, Y, W or H is keyframed keeps it.
+const PIN_X = [['', 'Left'], ['right', 'Right'], ['both', 'Left and right'], ['center', 'Centre'], ['scale', 'Scale']];
+const PIN_Y = [['', 'Top'], ['bottom', 'Bottom'], ['both', 'Top and bottom'], ['center', 'Centre'], ['scale', 'Scale']];
+function pinKids(G, kids, t) {
+  const o = state(G, t), e = [G.p.ax - o.w / 2, G.p.ax + o.w / 2, G.p.ay - o.h / 2, G.p.ay + o.h / 2], was = G.edges;
+  G.edges = e.map(v => Math.round(v * 1000) / 1000);
+  if (!Array.isArray(was) || was.every((v, i) => Math.abs(v - e[i]) < 1e-3)) return;
+  const r2 = v => Math.round(v * 100) / 100;
+  for (const [axis, lo, hi, P, W] of [['pinX', 0, 1, 'x', 'w'], ['pinY', 2, 3, 'y', 'h']]) {
+    const d0 = e[lo] - was[lo], d1 = e[hi] - was[hi]; if (Math.abs(d0) < 1e-3 && Math.abs(d1) < 1e-3) continue;
+    for (const L of kids) {
+      const how = L.p[axis] || ''; if (L.keys[P]?.length) continue;
+      const sized = PROPS[L.type]?.includes(W) && !L.keys[W]?.length;
+      if (!how) L.p[P] = r2(L.p[P] + d0);
+      else if (how === 'right' || how === 'bottom') L.p[P] = r2(L.p[P] + d1);
+      else if (how === 'center') L.p[P] = r2(L.p[P] + (d0 + d1) / 2);
+      else if (how === 'both') { L.p[P] = r2(L.p[P] + (d0 + d1) / 2); if (sized) L.p[W] = r2(Math.max(1, L.p[W] + d1 - d0)); }
+      else if (how === 'scale') { const span0 = was[hi] - was[lo], span = e[hi] - e[lo], k = span / (span0 || 1);
+        L.p[P] = r2(e[lo] + (L.p[P] - was[lo]) * k); if (sized) L.p[W] = r2(Math.max(1, L.p[W] * k)); }
+    }
   }
 }
 // A frame with no layout and Centre on keeps its layers, as one block, in its middle: they keep their places to each
@@ -2308,6 +2334,7 @@ function renderProps() {
     for (const [g, keys] of GROUPS) {
       const ks = keys.filter(k => list.includes(k)); if (!ks.length) continue;
       if (still && MOVING_GROUPS.includes(g)) continue;
+      if (g === 'Constraints' && !(groupOf(L)?.p.frame && (groupOf(L).p.layout || 'none') === 'none')) continue;
       h += `<div class="sec"><div class="sech">${g}</div><div class="grid">`;
       if (g === 'Camera' && L.type === 'camera') { const dft = S.defaultCam === L.id, many = S.layers.filter(M => M.type === 'camera').length > 1;
         h += `<div class="btnrow wide"><button class="tb small${dft ? ' on' : ''}" data-cmd="defaultcam" title="${dft ? 'Stop using it as the default camera' : 'Film through it unless a shorter camera clip cuts in'}">${dft ? '★ Default camera' : 'Make it the default camera'}</button></div>
@@ -2340,6 +2367,7 @@ function renderProps() {
         if (Styles.SUB[k] && !(+o[Styles.SUB[k]] > 0) && !L.keys[Styles.SUB[k]]?.length) continue;
         if (k === 'mbAngle' && !o.mblur) continue;
         if (k.startsWith('cp') && k !== 'cpin' && CPIN.includes(k) && !o.cpin) continue;
+        if ((k === 'pinX' || k === 'pinY') && !(groupOf(L)?.p.frame && (groupOf(L).p.layout || 'none') === 'none')) continue;
         if ((k === 'gmapLo' || k === 'gmapHi') && !(+o.gmap > 0) && !L.keys.gmap?.length) continue;
         if (Grade.QUAL.includes(k) && k !== 'qual' && !o.qual) continue;
         if ((k === 'ltWaveLen' || k === 'ltWaveSpeed') && !+o.ltWave && !L.keys.ltWave?.length) continue;
@@ -2374,6 +2402,7 @@ function renderProps() {
         else if (k === 'reverse' || k === 'mute' || k === 'swayLoop' || k === 'rainPools') field = `<button class="switch ${v ? 'on' : ''}" data-cmd="${k}"${k === 'swayLoop' ? ' title="Fit the sway to the video, so its last frame meets its first"' : k === 'rainPools' ? ' title="The rain gathers in the low places into puddles that grow while it rains"' : ''}><span>${v ? 'On' : 'Off'}</span><i></i></button>`;
         else if (k === 'italic') field = `<button class="switch ${v ? 'on' : ''}" data-cmd="italic"><span>${v ? 'On' : 'Off'}</span><i></i></button>`;
         else if (k === 'combine') field = `<button class="selectbtn" data-menu="combine"><span>${(COMBINES.find(a => a[0] === (v || 'none')) || COMBINES[0])[1]}</span>${ICON.chev}</button>`;
+        else if (k === 'pinX' || k === 'pinY') field = `<button class="selectbtn" data-menu="${k}"><span>${((k === 'pinX' ? PIN_X : PIN_Y).find(a => a[0] === (v || '')) || ['', '?'])[1]}</span>${ICON.chev}</button>`;
         else if (k === 'ptKind') field = `<button class="selectbtn" data-menu="ptKind"><span>${(Particles.KINDS.find(a => a[0] === v) || Particles.KINDS[0])[1]}</span>${ICON.chev}</button>`;
         else if (k === 'ltOrder') field = `<button class="selectbtn" data-menu="ltOrder"><span>${(Letters.ORDERS.find(a => a[0] === v) || Letters.ORDERS[0])[1]}</span>${ICON.chev}</button>`;
         else if (k === 'align') field = `<button class="selectbtn" data-menu="align"><span>${(TEXT_ALIGNS.find(a => a[0] === v) || TEXT_ALIGNS[1])[1]}</span>${ICON.chev}</button>`;
@@ -2392,7 +2421,7 @@ function renderProps() {
         else if (k === 'phys') field = `<button class="selectbtn" data-menu="phys"><span>${(Physics.KINDS.find(x => x[0] === (v || 'none')) || Physics.KINDS[0])[1]}</span>${ICON.chev}</button>`;
         else if (k === 'walls') field = `<button class="selectbtn" data-menu="walls"><span>${(Physics.WALLS.find(x => x[0] === v) || Physics.WALLS[0])[1]}</span>${ICON.chev}</button>`;
         else field = `<input data-p="${k}" value="${fmt(v)}" inputmode="decimal" spellcheck="false" style="--n:${digits(fmt(v))}"${isFixed ? ' disabled' : ''}>`;
-        const wide = ['frame', 'ffill', 'fstroke', 'clip', 'layout', 'center', 'alignItems', 'hug', 'fill', 'fill2', 'thing', ...MIDS, 'grad', 'stroke', 'text', 'weight', 'font', 'italic', 'three', 'shape', 'form', 'material', 'phys', 'walls', 'sky', 'ground', 'render', 'letterbox', 'hdri', 'floorFinish', ...World.COLORS, 'mask', 'matte', 'lut', 'keyColor', 'chroma', 'minv', 'follow', 'fit', 'style', 'hands', 'pov', ...Styles.ON, ...Styles.COLORS, 'along', 'alongTurn', 'cpin', 'qual', 'qInvert', 'qShow', 'ptKind'].includes(k) ? ' wide' : '';
+        const wide = ['frame', 'ffill', 'fstroke', 'clip', 'layout', 'center', 'alignItems', 'hug', 'fill', 'fill2', 'thing', ...MIDS, 'grad', 'stroke', 'text', 'weight', 'font', 'italic', 'three', 'shape', 'form', 'material', 'phys', 'walls', 'sky', 'ground', 'render', 'letterbox', 'hdri', 'floorFinish', ...World.COLORS, 'mask', 'matte', 'lut', 'keyColor', 'chroma', 'minv', 'follow', 'fit', 'style', 'hands', 'pov', ...Styles.ON, ...Styles.COLORS, 'along', 'alongTurn', 'cpin', 'qual', 'qInvert', 'qShow', 'ptKind', 'pinX', 'pinY'].includes(k) ? ' wide' : '';
         // Keeping the proportions means nothing once either side is locked.
         const lock = k === 'w' && list.includes('h') && !L.fix?.w && !L.fix?.h ? `<button class="ib aspect ${aspectLocked(L) ? 'on' : ''}" data-cmd="aspect" title="${aspectLocked(L) ? 'Aspect ratio locked: click to unlock' : 'Lock aspect ratio'}">${aspectLocked(L) ? ICON.link : ICON.unlink}</button>` : '';
         const drop = MIDS.includes(k) ? `<button class="ib" data-cmd="delstop" data-k="${k}" title="Take this colour out of the gradient">${ICON.trash}</button>`
@@ -2774,6 +2803,8 @@ Pn.addEventListener('click', e => {
   }
   else if (t.dataset.menu === 'combine')
     UI.menu(t, COMBINES.map(([v, l]) => ({ value: v, label: l })), L.p.combine || 'none', v => { commit(); L.p.combine = v; refresh(); });
+  else if (t.dataset.menu === 'pinX' || t.dataset.menu === 'pinY') { const k = t.dataset.menu;
+    UI.menu(t, (k === 'pinX' ? PIN_X : PIN_Y).map(([v, l]) => ({ value: v, label: l })), L.p[k] || '', v => { commit(); for (const X of selLayers().length ? selLayers() : [L]) X.p[k] = v; refresh(); }); }
   else if (t.dataset.menu === 'ptKind')
     UI.menu(t, Particles.KINDS.map(([v, l]) => ({ value: v, label: l })), L.p.ptKind || 'confetti', v => { commit(); Object.assign(L.p, Particles.PRESETS[v] || {}, { ptKind: v }); refresh(); status(`${L.name}: ${v}`); });
   else if (t.dataset.menu === 'ltOrder')

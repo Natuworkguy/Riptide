@@ -4498,6 +4498,9 @@ addEventListener('drop', async e => {
   if (!files.length) return;
   // timelines and layered pictures from other programs, with any media dropped along with them
   if (typeof Exchange !== 'undefined' && files.some(Exchange.takes)) return Exchange.open(files);
+  // a Lottie animation (a .json from a motion app) comes in as layers with their keys
+  if (typeof LottieIn !== 'undefined' && files.length === 1 && (/\.lottie$/i.test(files[0].name) || await LottieIn.isLottieFile(files[0])))
+    return LottieIn.open(files[0], time).catch(err => UI.alert('Could not bring in ' + files[0].name, err.message));
   // an SVG drawing comes in as shapes (or as a picture, when it leans on what shapes cannot carry)
   if (typeof SvgIn !== 'undefined' && files.length === 1 && SvgIn.isSvg(files[0])) { const r = cv.getBoundingClientRect(), k = S.w / r.width, inside = e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom;
     return SvgIn.open(files[0], inside ? { x: (e.clientX - r.left) * k, y: (e.clientY - r.top) * k } : {}).catch(err => UI.alert('Could not bring in ' + files[0].name, err.message)); }
@@ -5287,7 +5290,7 @@ function renderAssets() {
 const assetInput = Object.assign(document.createElement('input'), { type: 'file', accept: 'image/*,video/*,audio/*,.glb,.gltf,.obj,.swf,.psd,.otio,.edl', multiple: true });
 const modelInput = Object.assign(document.createElement('input'), { type: 'file', accept: '.glb,.gltf,.obj' });
 modelInput.onchange = async () => { const fs = [...modelInput.files]; modelInput.value = ''; const ids = await addAssets(fs); ids.forEach(id => addImageLayer(id)); };
-assetInput.onchange = async () => { const fs = [...assetInput.files]; assetInput.value = ''; if (typeof Exchange !== 'undefined' && fs.some(Exchange.takes)) return Exchange.open(fs); await addAssets(fs); };
+assetInput.onchange = async () => { const fs = [...assetInput.files]; assetInput.value = ''; if (typeof LottieIn !== 'undefined' && fs.length === 1 && await LottieIn.isLottieFile(fs[0])) return LottieIn.open(fs[0], time).catch(err => UI.alert('Could not bring in ' + fs[0].name, err.message)); if (typeof Exchange !== 'undefined' && fs.some(Exchange.takes)) return Exchange.open(fs); await addAssets(fs); };
 $('#assetUpload').onclick = () => assetInput.click();
 $('#assetGrid').addEventListener('click', async e => {
   if (e.target.closest('#assetEmpty')) return assetInput.click();

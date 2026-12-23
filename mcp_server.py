@@ -980,6 +980,22 @@ async def group_layers(layers: list[str], frame: bool = False, layout: Literal["
 
 
 @mcp.tool()
+async def make_proxies(clips: list[str] | None = None, all: bool = False) -> dict:
+    """Make light copies (proxies) of heavy footage so editing plays and scrubs smoothly: 540 lines, a keyframe
+    every half second, made with ffmpeg on this computer. Every export still reads the footage itself at full
+    quality. CLIPS names the clips; all=True copies every clip's footage; neither copies footage over 1080p or 100 MB.
+    Footage the browser can't play at all (ProRes, DNxHD, AVI) already gets a full-size playable copy when added."""
+    args = {"clips": clips, "all": all}
+    return await acall("make_proxies", {k: v for k, v in args.items() if v}, timeout=3600)
+
+
+@mcp.tool()
+async def use_proxies(on: bool = True) -> dict:
+    """Edit with the light copies (on) or with the footage itself (off). Exports always use the footage itself."""
+    return await acall("use_proxies", {"on": on})
+
+
+@mcp.tool()
 async def sync_clips(clips: list[str]) -> dict:
     """Line up video clips of the same moment by their own sound (claps, words, hits), to a few milliseconds: the
     first clip stays where it is and each other slides in time to match it (a head that would go before 0 is trimmed).

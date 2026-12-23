@@ -4665,7 +4665,16 @@ async function addVideoAsset(f) {
   if (f.size > 500e6) { status(`${f.name} is over 500 MB`); return null; }
   const url = URL.createObjectURL(f), v = document.createElement('video'); v.muted = true; v.preload = 'metadata'; v.src = url;
   const ok = await new Promise(r => { v.onloadedmetadata = () => r(true); v.onerror = () => r(false); setTimeout(() => r(false), 15000); });
-  if (!ok || !v.videoWidth) { URL.revokeObjectURL(url); status(`This browser cannot play ${f.name} (try MP4/H.264 or WebM)`); return null; }
+  if (!ok || !v.videoWidth) {
+    URL.revokeObjectURL(url);
+    // footage the browser can't play (ProRes, DNxHD, AVI...): a full-size copy it can, made on this computer
+    if (typeof Proxies !== 'undefined' && !f._copy) {
+      status(`This browser can't play ${f.name}: making a copy it can…`);
+      try { const c = await Proxies.playable(f); c._copy = true; const id = await addVideoAsset(c); if (id) { S.assets[id].name = f.name; S.assets[id].converted = true; status(`Made a playable copy of ${f.name}`); } return id; }
+      catch (e) { status(`This browser cannot play ${f.name}, and ${e.message}`); return null; }
+    }
+    status(`This browser cannot play ${f.name} (try MP4/H.264 or WebM)`); return null;
+  }
   const id = 'v' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
   VBLOB[id] = f; VURL[id] = url;
   S.assets[id] = { kind: 'video', name: f.name, w: v.videoWidth, h: v.videoHeight, dur: v.duration };
@@ -4700,12 +4709,15 @@ function clipVolume(L, t) {
   return Math.max(0, (o.vol ?? 100) / 100) * fi * fo;
 }
 function videoEl(L) {
-  const url = VURL[L.p.asset]; if (!url) return null;
-  let v = VEL[L.id];
+  // while editing, a clip with a light copy (proxy.js) plays that; exports always use the footage itself
+  const light = !exporting && !fullFrames && typeof Proxies !== 'undefined' ? Proxies.url(L.p.asset) : null, url = light || VURL[L.p.asset]; if (!url) return null;
+  const key = light ? L.id + ':p' : L.id, other = VEL[light ? L.id : L.id + ':p'];
+  if (other && !other.paused) { other.pause(); other.muted = true; }
+  let v = VEL[key];
   if (!v || v._url !== url) {
     v = document.createElement('video'); v.muted = true; v.playsInline = true; v.preload = 'auto'; v._url = url; v.src = url;
     v.addEventListener('seeked', () => { if (!playing) render(); }); v.addEventListener('loadeddata', () => render());
-    VEL[L.id] = v;
+    VEL[key] = v;
   }
   return v;
 }
@@ -4737,20 +4749,28 @@ function syncVideos() {
   }
 }
 let exporting = false;
+// from a frame's seek until the frame has been drawn (every export draws right after its seek), footage is read at
+// full size, not from its light copy; FULLGEN keeps an earlier frame's end from cutting a later frame's seek short
+let fullFrames = false, FULLGEN = 0;
 async function seekVideos(t) {
-  exporting = true;
+  exporting = true; const gen = ++FULLGEN; fullFrames = true;
   await R3D.ready();
   await World.prepareFrame?.(t);
   await Promise.all(S.layers.filter(L => L.type === 'video' && visibleAt(L, t)).map(L => new Promise(res => {
     const v = videoEl(L); if (!v) return res(); v.pause();
     const ct = clipT(L, t); if (Math.abs(v.currentTime - ct) < .001 && v.readyState >= 2) return res();
+    if (v.readyState < 1) {   // a clip's element that has only just been made: seek once it knows its length
+      const go = () => { v.removeEventListener('loadedmetadata', go); clearTimeout(wait); v.addEventListener('seeked', done); v.currentTime = ct; },
+        done = () => { v.removeEventListener('seeked', done); clearTimeout(to); res(); }, wait = setTimeout(go, 5000), to = setTimeout(done, 8000);
+      return v.addEventListener('loadedmetadata', go);
+    }
     const done = () => { v.removeEventListener('seeked', done); clearTimeout(to); res(); }, to = setTimeout(done, 3000);
     v.addEventListener('seeked', done); v.currentTime = ct;
   })));
   // people cut out of a picture or a video: each frame's cut-out is in before it is filmed
   await Cutout.ready(S.layers.filter(L => (L.type === 'video' || L.type === 'image') && L.p.cutout && visibleAt(L, t))
     .map(L => [L, L.type === 'video' ? videoFrame(L, t) : imageFor(L.p.asset)]));
-  exporting = false;
+  exporting = false; setTimeout(() => { if (FULLGEN === gen) fullFrames = false; }, 0);
 }
 async function addAssets(files) {
   S.assets ||= {}; const ids = [];

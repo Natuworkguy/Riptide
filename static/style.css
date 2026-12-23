@@ -303,6 +303,11 @@ canvas#c{display:block;max-width:100%;max-height:100%;box-shadow:0 0 0 1px #2e2e
 .check.on i::after{content:"";width:6px;height:3px;border:solid #fff;border-width:0 0 1.5px 1.5px;transform:rotate(-45deg) translate(1px,-1px)}
 .check:disabled{opacity:.4}
 .formnote{font-size:11px;color:var(--faint);margin:-4px 0 12px;line-height:1.5}
+.lookpaste{width:440px}
+.lookgrid{display:grid;grid-template-columns:1fr 1fr;gap:10px 16px;margin:4px 0 12px}
+.lookall{display:flex;gap:14px;margin:0 0 16px}
+.linkbtn{color:var(--accent);font-size:11px}
+.linkbtn:hover{text-decoration:underline}
 .xq{display:flex;flex-direction:column;gap:6px;margin:0 0 14px}
 .xq h4{margin:0 0 2px;font-size:11px;font-weight:600;color:var(--dim)}
 .xqi{display:flex;align-items:center;gap:10px;padding:6px 6px 6px 10px;border:1px solid var(--line-2);border-radius:var(--r);background:var(--panel-2)}

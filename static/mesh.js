@@ -119,13 +119,43 @@ const Mesh = (() => {
     g.computeVertexNormals(); g.userData.tri = tri;
     return g;
   }
+  // ----- modifiers: worked out each time it is drawn, so the mesh itself stays as it was until Apply -----
+  // Mirror: the other half across the prop's own middle (X, Y or Z), the points on the middle shared, so the two
+  // halves are one surface and round off as one. Copies: the mesh again and again, each moved on by Copy step (m;
+  // left at 0 it steps by the mesh's own width, so the copies just touch). Mirror comes first, then copies, then
+  // subdivision.
+  const modsKey = P => `${P.mirror || ''}|${Math.round(+P.arrayN || 1)}|${(P.arrayStep || []).join(',')}`;
+  function mirrorMesh(m, ax, eps = 1e-4) {
+    const nv = m.v.length / 3, map = new Int32Array(nv), v = m.v.slice();
+    for (let i = 0; i < nv; i++) { if (Math.abs(m.v[i * 3 + ax]) < eps) { map[i] = i; continue; } const p = V(m, i); p[ax] = -p[ax]; map[i] = v.length / 3; v.push(...p); }
+    return { v, f: [...m.f.map(f => f.slice()), ...m.f.map(f => f.map(i => map[i]).reverse())] };
+  }
+  function copiesOf(m, n, step) {
+    const nv = m.v.length / 3; if (!step.some(x => Math.abs(x) > 1e-9)) {
+      let lo = Infinity, hi = -Infinity; for (let i = 0; i < nv; i++) { lo = Math.min(lo, m.v[i * 3]); hi = Math.max(hi, m.v[i * 3]); } step = [hi - lo || 1, 0, 0]; }
+    const v = [], f = [];
+    for (let k = 0; k < n; k++) { for (let i = 0; i < nv; i++) v.push(m.v[i * 3] + step[0] * k, m.v[i * 3 + 1] + step[1] * k, m.v[i * 3 + 2] + step[2] * k); for (const face of m.f) f.push(face.map(i => i + k * nv)); }
+    return { v, f };
+  }
+  function modified(P, m = P.mesh) {
+    const ax = { x: 0, y: 1, z: 2 }[P.mirror]; if (ax != null) m = mirrorMesh(m, ax);
+    const n = Math.max(1, Math.min(64, Math.round(+P.arrayN || 1))); if (n > 1) m = copiesOf(m, n, (P.arrayStep || [0, 0, 0]).map(Number));
+    return m;
+  }
+  const hasMods = P => !!P.mirror || Math.round(+P.arrayN || 1) > 1;
+  // while it is edited: the cage and what the modifiers add, the added faces not pickable (their faces read -1)
+  function editGeometry(P) {
+    const F = P.mesh.f.length, g = geometry(hasMods(P) ? modified(P) : P.mesh, 0, !!P.smooth);
+    if (g.userData.tri) g.userData.tri = g.userData.tri.map(fi => fi < F ? fi : -1); return g;
+  }
+  function applyMods(P) { if (!hasMods(P)) return; const m = modified(P); m.v = m.v.map(r4); P.mesh = m; delete P.mirror; delete P.arrayN; delete P.arrayStep; state_.sel.clear(); changed(P); say(`Applied: ${m.f.length} faces now`); }
   // in the world: built again when the mesh changes; while it is being edited, its cage as it is
   const built = new Map();
   World.custom.mesh = P => {
     if (!P.mesh?.v?.length) return null;
-    const lvl = state_.editing === P.id ? 0 : Math.max(0, Math.round(+P.subdiv || 0)), key = `${P.meshRev || 0}|${lvl}|${!!P.smooth}`;
+    const editing = state_.editing === P.id, lvl = editing ? 0 : Math.max(0, Math.round(+P.subdiv || 0)), key = `${P.meshRev || 0}|${lvl}|${!!P.smooth}|${modsKey(P)}|${editing}`;
     let c = built.get(P.id);
-    if (!c || c.key !== key) { c?.g.dispose(); c = { key, g: geometry(P.mesh, lvl, !!P.smooth && lvl >= 0) }; built.set(P.id, c); }
+    if (!c || c.key !== key) { c?.g.dispose(); c = { key, g: editing ? editGeometry(P) : geometry(hasMods(P) ? modified(P) : P.mesh, lvl, !!P.smooth && lvl >= 0) }; built.set(P.id, c); }
     return c.g;
   };
   World.PARTS.push('mesh');
@@ -171,8 +201,8 @@ const Mesh = (() => {
       live(P); });
   }
   // the mesh redrawn at once, without building the whole world again
-  function live(P) { const mesh = meshNode(); if (!mesh) return; const g = geometry(P.mesh, 0, !!P.smooth); mesh.geometry = g;
-    P.meshRev = (P.meshRev || 0) + 1; built.set(P.id, { key: `${P.meshRev}|0|${!!P.smooth}`, g }); SceneEd.redraw(); }
+  function live(P) { const mesh = meshNode(); if (!mesh) return; const g = editGeometry(P); mesh.geometry = g;
+    P.meshRev = (P.meshRev || 0) + 1; built.set(P.id, { key: `${P.meshRev}|0|${!!P.smooth}|${modsKey(P)}|true`, g }); SceneEd.redraw(); }
 
   // ----- tools -----
   function extrude(P, dist = .1) {
@@ -291,7 +321,7 @@ const Mesh = (() => {
     } else {
       const ray = new T.Raycaster(); ray.setFromCamera(new T.Vector2(x / r.width * 2 - 1, -y / r.height * 2 + 1), a.cam);
       const h = ray.intersectObject(mesh, false)[0];
-      if (h) { const fi = mesh.geometry.userData.tri?.[h.faceIndex]; if (fi != null) { if (state_.sel.has(fi) && e.shiftKey) state_.sel.delete(fi); else state_.sel.add(fi); } }
+      if (h) { const fi = mesh.geometry.userData.tri?.[h.faceIndex]; if (fi != null && fi >= 0) { if (state_.sel.has(fi) && e.shiftKey) state_.sel.delete(fi); else state_.sel.add(fi); } }
     }
     placePivot(P); SceneEd.refreshUI();
   }
@@ -364,7 +394,11 @@ const Mesh = (() => {
         h += `<div class="acts">${b('edit', P.type === 'mesh' ? 'Edit mesh' : 'Make editable', 'Tab')}${b('sculpt', 'Sculpt')}</div>`;
         if (P.type === 'mesh') h += `<label class="f"><span>Subdivide</span><input type="number" min="0" max="4" step="1" data-k="subdiv" value="${+P.subdiv || 0}"></label>
           <label class="f"><span>Smooth</span><select data-k="smooth"><option value="">Flat</option><option value="1"${P.smooth ? ' selected' : ''}>Smooth</option></select></label>
-          <div class="acts">${+P.subdiv ? b('apply', 'Apply subdivision') : ''}</div>`;
+          <div class="acts">${+P.subdiv ? b('apply', 'Apply subdivision') : ''}</div>
+          <label class="f"><span>Mirror</span><select data-k="mirror"><option value="">Off</option>${['x', 'y', 'z'].map(a => `<option value="${a}"${P.mirror === a ? ' selected' : ''}>Across ${a.toUpperCase()}</option>`).join('')}</select></label>
+          <label class="f"><span>Copies</span><input type="number" min="1" max="64" step="1" data-k="arrayN" value="${Math.round(+P.arrayN || 1)}"></label>
+          ${Math.round(+P.arrayN || 1) > 1 ? `<div class="vec"><div class="vh"><span>Copy step m</span></div><div class="v3">${[0, 1, 2].map(i => `<input type="number" step=".05" data-k="arrayStep" data-i="${i}" value="${+(P.arrayStep || [0, 0, 0])[i] || 0}" title="${'XYZ'[i]}; all three at 0 steps by its own width">`).join('')}</div></div>` : ''}
+          <div class="acts">${hasMods(P) ? b('applymods', 'Apply mirror and copies') : ''}</div>`;
         h += `<div class="acts">${b('ADDITION', 'Join with…', 'Then pick the other prop')}${b('SUBTRACTION', 'Cut with…', 'Then pick the prop to cut away')}${b('INTERSECTION', 'Keep overlap with…')}</div>`;
         if (state_.pending) h += `<p class="note">Now pick the other prop in the view.</p>`;
         return h;
@@ -386,6 +420,7 @@ const Mesh = (() => {
       if (a === 'edit') startEdit(P);
       else if (a === 'sculpt') { startEdit(P); state_.sculpt = true; ed().gizmo.detach(); SceneEd.refreshUI(); }
       else if (a === 'apply') applySubdiv(P);
+      else if (a === 'applymods') applyMods(P);
       else if (a === 'subdivide' && E) { E.subdiv = 1; applySubdiv(E); }
       else if (['ADDITION', 'SUBTRACTION', 'INTERSECTION'].includes(a)) { state_.pending = { a: P.id, op: a }; say('Now pick the other prop'); SceneEd.refreshUI(); }
       else if (!E) return false;
@@ -404,5 +439,5 @@ const Mesh = (() => {
     for (const h of ray.intersectObject(a.B.props, true)) { let n = h.object; while (n && !n.userData.partId) n = n.parent; if (n) return n.userData.partId; }
     return null;
   }
-  return { editable, subdivide, geometry, makeEditable, startEdit, stopEdit, booleanWith, get state() { return state_; }, brush, extrude, inset, loopCut };
+  return { editable, subdivide, geometry, modified, applyMods, makeEditable, startEdit, stopEdit, booleanWith, get state() { return state_; }, brush, extrude, inset, loopCut };
 })();

@@ -62,7 +62,7 @@ const Cutter = (() => {
     const made = []; let tl = t0; const idx = S.layers.indexOf(L);
     keep.forEach(([s, e], i) => {
       const P = i ? JSON.parse(JSON.stringify(L)) : L;
-      if (i) { P.id = uid++; P.name = `${L.name} (${i + 1})`; P.tin = null; }
+      if (i) { P.id = uid++; P.name = `${L.name} (${i + 1})`; P.tin = opts.smooth ? { kind: 'smooth', dur: Math.max(1 / FPS, Math.min(+opts.smooth > 0 && opts.smooth !== true ? +opts.smooth : .3, (e - s) / 2)), dir: 'left' } : null; }
       if (i < keep.length - 1) P.tout = null;
       P.p.vin = s; P.in = tl; P.out = tl + (e - s); tl = P.out; made.push(P);
     });
@@ -268,8 +268,9 @@ const Cutter = (() => {
       const r = roll(L, +a.by || 0, a.edge === 'in' || a.edge === 'out' ? a.edge : (a.edge ? null : 'out')); refresh();
       return { ok: true, message: `moved the cut between ${r.first} and ${r.second} by ${r.moved}s, to ${r.cut}s`, ...r }; },
     remove_pauses: async a => { const L = S.layers.find(l => l.id === +a.id) || S.layers.find(l => l.name === a.id); if (!L) throw new Error(`No layer ${a.id}`);
-      const r = await removePauses(L, { floor: a.below_db ?? null, longest: a.longer_than ?? .45, pad: a.keep ?? .12, ripple: a.ripple !== false });
-      return { ok: true, message: r.removed ? `took ${r.removed}s of pauses out of ${L.name} in ${r.cuts} cuts` : `${L.name} has no pauses that long`, ...r }; },
+      if (a.smooth != null && a.smooth !== false && a.smooth !== true && !(+a.smooth > 0)) throw new Error('smooth: true, or the smooth cut\'s length in seconds');
+      const r = await removePauses(L, { floor: a.below_db ?? null, longest: a.longer_than ?? .45, pad: a.keep ?? .12, ripple: a.ripple !== false, smooth: a.smooth || false });
+      return { ok: true, message: r.removed ? `took ${r.removed}s of pauses out of ${L.name} in ${r.cuts} cuts${a.smooth ? ', each one a smooth cut' : ''}` : `${L.name} has no pauses that long`, ...r }; },
     split_at_cuts: async a => { const L = S.layers.find(l => l.id === +a.id) || S.layers.find(l => l.name === a.id); if (!L) throw new Error(`No layer ${a.id}`);
       const r = await splitAtCuts(L, { strength: a.sensitivity ?? 1 });
       return { ok: true, message: r.cuts.length ? `split ${L.name} into ${r.layers.length} shots` : `found no cuts in ${L.name}`, ...r }; },
@@ -278,6 +279,8 @@ const Cutter = (() => {
   function menu(L) {
     return [{ label: 'Remove pauses', act: async () => { status('Listening for pauses…');
         try { const r = await removePauses(L); status(r.removed ? `Took ${fmtTime(r.removed)} of pauses out, in ${r.cuts} cuts` : 'No pauses long enough to take out'); } catch (err) { status(err.message); } } },
+      { label: 'Remove pauses, smoothing the cuts', act: async () => { status('Listening for pauses…');
+        try { const r = await removePauses(L, { smooth: true }); status(r.removed ? `Took ${fmtTime(r.removed)} of pauses out, in ${r.cuts} smooth cuts` : 'No pauses long enough to take out'); } catch (err) { status(err.message); } } },
       { label: 'Split at scene cuts', act: async () => { status('Looking for cuts…');
         try { const r = await splitAtCuts(L); status(r.cuts.length ? `Split into ${r.layers.length} shots` : 'No cuts found'); } catch (err) { status(err.message); } } }];
   }

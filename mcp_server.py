@@ -929,13 +929,15 @@ async def delete_layer(layer: str) -> dict:
 
 @mcp.tool()
 async def remove_pauses(layer: str, below_db: float | None = None, longer_than: float = 0.45, keep: float = 0.12,
-                        ripple: bool = True) -> dict:
+                        ripple: bool = True, smooth: bool | float = False) -> dict:
     """Take the pauses out of a video clip that has someone talking: the stretches where its own sound is quiet
     (under below_db, by default well under the take's own speaking level) for longer than longer_than seconds,
     keeping `keep` seconds of each next to the words. The clip becomes back-to-back pieces from where it started,
-    and with ripple, everything after it moves up to close the gap. The clip must be at 100% and forwards."""
+    and with ripple, everything after it moves up to close the gap. The clip must be at 100% and forwards.
+    smooth: true (or a length in seconds, 0.3 by default) puts a smooth cut on each join, so the picture flows
+    across the jump instead of snapping."""
     return await acall("remove_pauses", {"id": layer, "below_db": below_db, "longer_than": longer_than, "keep": keep,
-                                         "ripple": ripple})
+                                         "ripple": ripple, "smooth": smooth})
 
 
 @mcp.tool()
@@ -2900,7 +2902,9 @@ async def set_transition(layer: str, kind: str = "fade", side: Literal["in", "ou
     """A transition on a clip: side "next" goes from this clip into the one that starts where it ends (they are
     made to overlap by the duration, the clip on top playing through it); "in" or "out" on the clip alone (a fade
     from or to the background). kind: fade (crossfade), dipblack, dipwhite, wipe, slide, push, zoom, blur and more
-    (list_capabilities transitions), or none to take one off. direction is for wipe, slide and push."""
+    (list_capabilities transitions), or none to take one off. direction is for wipe, slide and push.
+    kind smooth (video only) hides a jump cut inside one shot, such as those remove_pauses leaves: the picture flows
+    from one side's frame to the other's; with side "next" the clips stay back to back, nothing overlaps."""
     return await acall("set_transition", {"id": layer, "kind": kind, "side": side, "duration": duration, "direction": direction})
 
 

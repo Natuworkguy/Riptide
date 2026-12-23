@@ -78,16 +78,17 @@ const Tween = (() => {
   // points are followed on a grid over smaller copies of the frames, A to B and B to A (a point that does not come
   // back is dropped); each is put where it is at the in-between moment, the moving thing over what it passes
   // (the bigger move wins), the gaps are filled from their neighbours and odd vectors are smoothed away
-  function field(A, B, u) {
+  // deep (for a smooth cut, where the jump is bigger than one frame's move): one more level and a wider window
+  function field(A, B, u, deep = false) {
     const sw = Math.min(480, A.width), sh = Math.round(sw * A.height / A.width), small = c => { const k = document.createElement('canvas'); k.width = sw; k.height = sh; const g = k.getContext('2d', { willReadFrequently: true }); g.drawImage(c, 0, 0, sw, sh); return Track.grey(g.getImageData(0, 0, sw, sh).data, sw, sh); };
-    const PA = Track.pyramid(small(A)), PB = Track.pyramid(small(B)), S4 = 6, gw = Math.ceil(sw / S4) + 1, gh = Math.ceil(sh / S4) + 1;
+    const lv = deep ? 5 : 4, R = deep ? 6 : 4, PA = Track.pyramid(small(A), lv), PB = Track.pyramid(small(B), lv), S4 = 6, gw = Math.ceil(sw / S4) + 1, gh = Math.ceil(sh / S4) + 1;
     const fx = new Float32Array(gw * gh), fy = new Float32Array(gw * gh), mag = new Float32Array(gw * gh).fill(-1), ok = new Uint8Array(gw * gh);
     const drop = (x, y, vx, vy) => { const i = Math.round(x / S4), j = Math.round(y / S4); if (i < 0 || j < 0 || i >= gw || j >= gh) return; const n = j * gw + i, m = vx * vx + vy * vy;
       if (m > mag[n]) { mag[n] = m; fx[n] = vx; fy[n] = vy; ok[n] = 1; } };
     for (const [P, Q, k, sign] of [[PA, PB, u, 1], [PB, PA, 1 - u, -1]])
       for (let j = 0; j < gh; j++) for (let i = 0; i < gw; i++) {
-        const x = Math.min(sw - 1, i * S4), y = Math.min(sh - 1, j * S4), q = Track.lk(P, Q, x, y, 4); if (!q) continue;
-        const b = Track.lk(Q, P, q[0], q[1], 4); if (!b || Math.hypot(b[0] - x, b[1] - y) > 1) continue;
+        const x = Math.min(sw - 1, i * S4), y = Math.min(sh - 1, j * S4), q = Track.lk(P, Q, x, y, R); if (!q) continue;
+        const b = Track.lk(Q, P, q[0], q[1], R); if (!b || Math.hypot(b[0] - x, b[1] - y) > 1) continue;
         const vx = q[0] - x, vy = q[1] - y; drop(x + k * vx, y + k * vy, sign * vx, sign * vy);
       }
     // fill the gaps (plain patches, where nothing can be followed) from what is around them
@@ -106,8 +107,8 @@ const Tween = (() => {
     return { fx: med(fx), fy: med(fy), gw, gh, k: A.width / sw, S4 };
   }
   // each pixel of the in-between frame: from A, back along its move, and from B, ahead along it, mixed by how far between
-  function flow(A, B, u) {
-    const F = field(A, B, u), W = A.width, H = A.height, a = A.getContext('2d').getImageData(0, 0, W, H).data, b = B.getContext('2d').getImageData(0, 0, W, H).data;
+  function flow(A, B, u, deep = false) {
+    const F = field(A, B, u, deep), W = A.width, H = A.height, a = A.getContext('2d').getImageData(0, 0, W, H).data, b = B.getContext('2d').getImageData(0, 0, W, H).data;
     const c = document.createElement('canvas'); c.width = W; c.height = H; const g = c.getContext('2d'), im = g.createImageData(W, H), o = im.data;
     const step = F.S4 * F.k, gw = F.gw, X = F.fx, Y = F.fy, K = F.k, W4 = W * 4;
     for (let y = 0; y < H; y++) {
@@ -130,5 +131,47 @@ const Tween = (() => {
     }
     g.putImageData(im, 0, 0); return c;
   }
-  return { frame, prepare, grid, make, clear: () => cache.clear() };
+  // ----- Smooth cut: a jump inside one shot (Remove pauses leaves them) hidden by flowing from one side's frame -----
+  // to the other's. On a clip's start (its transition in) the picture flows from the last frame of the clip that ends
+  // there to this clip's own frame where the transition ends; on its end (out), from its own frame where the transition
+  // starts to the first frame of the clip that starts there. The two ends match the frames either side exactly, so
+  // nothing jumps; the picture moves from one to the other while the sound plays on. Made for cuts in one shot: the
+  // other clip's frame is taken in this clip's own framing.
+  const cuts = new Map(), cutBusy = new Set();
+  const half = () => .5 / (typeof FPS !== 'undefined' ? FPS : 30);
+  function partner(L, out) {
+    const at = out ? lout(L) : lin(L);
+    return S.layers.filter(o => o !== L && o.type === 'video' && !o.hidden && o.p.asset && S.assets[o.p.asset] && Math.abs((out ? lin(o) : lout(o)) - at) < 3 * half())
+      .sort((a, b) => (b.p.asset === L.p.asset) - (a.p.asset === L.p.asset) || Math.abs((out ? lin(a) : lout(a)) - at) - Math.abs((out ? lin(b) : lout(b)) - at))[0] || null;
+  }
+  // what the smooth cut needs at T: the two clips and source times, and how far between (0 to 1), or null
+  function cutAt(L, t) {
+    if (L.type !== 'video') return null;
+    const tr = typeof transitionAt === 'function' ? transitionAt(L, t) : null; if (!tr || tr.kind !== 'smooth') return null;
+    const P = partner(L, tr.out); if (!P) return null;
+    const lead = 2 * half(), raw = tr.out ? 1 - tr.p : tr.p, u = raw * raw * (3 - 2 * raw);
+    const A = tr.out ? [L, clipT(L, lout(L) - (L.tout.dur || 0))] : [P, clipT(P, Math.max(lin(P), lout(P) - lead))];
+    const B = tr.out ? [P, clipT(P, lin(P))] : [L, clipT(L, lin(L) + (L.tin.dur || 0))];
+    return { A, B, u, key: `${A[0].p.asset}@${A[1].toFixed(4)}>${B[0].p.asset}@${B[1].toFixed(4)}|${u.toFixed(3)}` };
+  }
+  async function makeCut(L, c) {
+    const a = S.assets[L.p.asset], W = Math.min(a.w || 1280, 1920), H = Math.round(W * (a.h || 720) / (a.w || 1280));
+    const grab = async ([X, at]) => { const v = el(X.p.asset); if (!v) return null; await seek(v, at); const k = document.createElement('canvas'); k.width = W; k.height = H; k.getContext('2d').drawImage(v, 0, 0, W, H); return k; };
+    const A = await grab(c.A), B = await grab(c.B); if (!A || !B) return null;
+    const out = c.u < .001 ? A : c.u > .999 ? B : flow(A, B, c.u, true);
+    cuts.set(c.key, out); while (cuts.size > 64) cuts.delete(cuts.keys().next().value);
+    return out;
+  }
+  // the smooth cut's frame for L at T, if it is ready (while paused or exporting it is set going)
+  function cut(L, t) {
+    const c = cutAt(L, t); if (!c) return null;
+    const hit = cuts.get(c.key); if (hit) return hit;
+    if (!playing && !exporting && !cutBusy.has(c.key)) { cutBusy.add(c.key); makeCut(L, c).catch(() => {}).finally(() => { cutBusy.delete(c.key); render(); }); }
+    return null;
+  }
+  async function prepareCuts(t) {
+    for (const L of S.layers) { if (L.type !== 'video' || !visibleAt(L, t)) continue; const c = cutAt(L, t); if (c && !cuts.has(c.key)) await makeCut(L, c).catch(() => {}); }
+  }
+  async function prepareAll(t) { await prepare(t); await prepareCuts(t); }
+  return { frame, prepare: prepareAll, grid, make, cut, cutAt, partner, clear: () => { cache.clear(); cuts.clear(); } };
 })();

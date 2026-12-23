@@ -22,16 +22,17 @@ const AudioFX = (() => {
 #props .btnrow.afxbtns{flex-wrap:wrap;row-gap:4px}
 #props .btnrow.afxbtns .tb{flex:1 1 auto}
 ` }));
-  const DEF = { nr: 0, hum: 0, lowcut: 0, low: 0, mid: 0, midF: 1000, pres: 0, high: 0, level: 0, deess: 0, gain: 0 };
+  const DEF = { nr: 0, hum: 0, lowcut: 0, low: 0, mid: 0, midF: 1000, pres: 0, high: 0, level: 0, deess: 0, gain: 0, verb: 0, verbSize: 40, echo: 0, echoMs: 350, echoFb: 35 };
   const FIELDS = Object.keys(DEF);
-  const LIMITS = { nr: [0, 100], hum: [0, 60], lowcut: [0, 500], low: [-18, 18], mid: [-18, 18], midF: [150, 6000], pres: [-18, 18], high: [-18, 18], level: [0, 100], deess: [0, 100], gain: [-30, 30] };
-  const LABELS = { nr: 'Noise', hum: 'Hum', lowcut: 'Low cut', low: 'Low', mid: 'Mid', midF: 'Mid at', pres: 'Presence', high: 'High', level: 'Level', deess: 'De-ess', gain: 'Gain' };
-  const TIPS = { nr: 'Noise reduction: how much of the steady background (hiss, fans, air, room tone) to take away',
+  const LIMITS = { verb: [0, 100], verbSize: [0, 100], echo: [0, 100], echoMs: [20, 2000], echoFb: [0, 90], nr: [0, 100], hum: [0, 60], lowcut: [0, 500], low: [-18, 18], mid: [-18, 18], midF: [150, 6000], pres: [-18, 18], high: [-18, 18], level: [0, 100], deess: [0, 100], gain: [-30, 30] };
+  const LABELS = { verb: 'Reverb', verbSize: 'Room', echo: 'Echo', echoMs: 'Echo every', echoFb: 'Repeats', nr: 'Noise', hum: 'Hum', lowcut: 'Low cut', low: 'Low', mid: 'Mid', midF: 'Mid at', pres: 'Presence', high: 'High', level: 'Level', deess: 'De-ess', gain: 'Gain' };
+  const TIPS = { verb: 'How much of the room it sounds in: the sound with its reflections, mixed in', verbSize: 'How big the room is: a small booth at 0, a hall at 70, a cathedral at 100',
+    echo: 'How loud the echoes are, mixed in', echoMs: 'The time between echoes: 100 to 200 ms is a slap off a wall, 300 to 600 ms a canyon', echoFb: 'How much of each echo comes back again: more makes a longer trail', nr: 'Noise reduction: how much of the steady background (hiss, fans, air, room tone) to take away',
     lowcut: 'Cuts the rumble below this: handling noise, traffic, wind. 80 to 100 Hz suits most voices', low: 'Body, at 120 Hz and below',
     mid: 'Boxiness or honk, around Mid at', midF: 'Where Mid works: 250 to 500 Hz for a boxy room, 1 to 2 kHz for honk', pres: 'Clarity and closeness, at 4 kHz',
     high: 'Air and sparkle, at 9 kHz and up', level: 'Evens out loud and quiet words, like a compressor', deess: 'Softens harsh s and sh sounds', gain: 'Louder or quieter, after the rest' };
-  const UNITS = { nr: '%', lowcut: 'Hz', low: 'dB', mid: 'dB', midF: 'Hz', pres: 'dB', high: 'dB', level: '%', deess: '%', gain: 'dB' };
-  const STEPS = { nr: 1, lowcut: 5, low: .5, mid: .5, midF: 10, pres: .5, high: .5, level: 1, deess: 1, gain: .5 };
+  const UNITS = { verb: '%', verbSize: '%', echo: '%', echoMs: 'ms', echoFb: '%', nr: '%', lowcut: 'Hz', low: 'dB', mid: 'dB', midF: 'Hz', pres: 'dB', high: 'dB', level: '%', deess: '%', gain: 'dB' };
+  const STEPS = { verb: 1, verbSize: 1, echo: 1, echoMs: 10, echoFb: 1, nr: 1, lowcut: 5, low: .5, mid: .5, midF: 10, pres: .5, high: .5, level: 1, deess: 1, gain: .5 };
   const EQS = [
     ['flat', 'Flat', { lowcut: 0, low: 0, mid: 0, midF: 1000, pres: 0, high: 0 }],
     ['voice', 'Voice: clear and close', { lowcut: 90, low: 1, mid: -2.5, midF: 350, pres: 3, high: 2 }],
@@ -47,7 +48,8 @@ const AudioFX = (() => {
   const CEIL = Math.pow(10, -1.5 / 20);                 // the limiter's ceiling: −1.5 dB, so the peaks between samples stay under −1
   const clampF = (k, v) => { const [a, b] = LIMITS[k]; v = +v; return !isFinite(v) ? DEF[k] : Math.max(a, Math.min(b, v)); };
   const norm = f => { const o = { ...DEF }; if (f) for (const k of FIELDS) if (f[k] != null) o[k] = k === 'hum' ? (+f[k] === 50 || +f[k] === 60 ? +f[k] : 0) : clampF(k, f[k]); return o; };
-  const on = f => !!f && FIELDS.some(k => k !== 'midF' && +f[k]);
+  const SHAPE = new Set(['midF', 'verbSize', 'echoMs', 'echoFb']);           // settings that only say how, not how much
+  const on = f => !!f && FIELDS.some(k => !SHAPE.has(k) && +f[k]);
   const cleans = f => !!f && (+f.nr > 0 || +f.deess > 0);
   const db = v => v > 0 ? 20 * Math.log10(v) : -Infinity;
   const r1 = v => Math.round(v * 10) / 10;
@@ -233,7 +235,21 @@ registerProcessor('riptide-clean', RiptideClean);`;
     n.hp = bq('highpass', 10, .7071); n.hum = [1, 2, 3, 4].map(() => bq('peaking', 1000, 1));
     n.low = bq('lowshelf', 120); n.mid = bq('peaking', 1000, .9); n.pres = bq('peaking', 4200, 1.1); n.high = bq('highshelf', 9000);
     n.comp = ctx.createDynamicsCompressor(); x.connect(n.comp); n.out = ctx.createGain(); n.comp.connect(n.out);
+    // echo: a delay that feeds back into itself; reverb: the sound in a room made of decaying noise; both mixed in
+    n.dl = ctx.createDelay(2.5); n.fb = ctx.createGain(); n.echo = ctx.createGain(); n.comp.connect(n.dl); n.dl.connect(n.fb); n.fb.connect(n.dl); n.dl.connect(n.echo); n.echo.connect(n.out);
+    n.conv = ctx.createConvolver(); n.verb = ctx.createGain(); n.comp.connect(n.conv); n.conv.connect(n.verb); n.verb.connect(n.out);
     setChain(n, fx); return n;
+  }
+  // a room: two channels of noise dying away over its reverb time (60 dB down), the same noise every time so the
+  // preview and the export sound alike; the first 8 ms left out as the sound's own way to the walls
+  const ROOMS = new Map();
+  function room(ctx, size) {
+    const key = ctx.sampleRate + ':' + Math.round(size); if (ROOMS.has(key)) return ROOMS.get(key);
+    const T = .25 + 5.75 * Math.pow(Math.max(0, Math.min(100, size)) / 100, 1.6), sr = ctx.sampleRate, n = Math.max(1, Math.ceil(T * sr)), pre = Math.round(.008 * sr);
+    const b = ctx.createBuffer(2, n + pre, sr); let seed = 12345;
+    const rnd = () => (seed = (seed * 1664525 + 1013904223) >>> 0) / 4294967296 * 2 - 1;
+    for (let c = 0; c < 2; c++) { const d = b.getChannelData(c); for (let i = 0; i < n; i++) d[i + pre] = rnd() * Math.exp(-6.9 * i / n); }
+    if (ROOMS.size > 24) ROOMS.clear(); ROOMS.set(key, b); return b;
   }
   function setChain(n, fx0, zeroGain) {
     const f = norm(fx0), ctx = n.ctx, live = !(ctx instanceof OfflineAudioContext), t = ctx.currentTime;
@@ -244,6 +260,9 @@ registerProcessor('riptide-clean', RiptideClean);`;
     const L = f.level / 100;
     put(n.comp.threshold, L > 0 ? -6 - 30 * L : 0); put(n.comp.ratio, 1 + 5 * L); put(n.comp.knee, L > 0 ? 8 : 0); put(n.comp.attack, .005); put(n.comp.release, .2);
     put(n.out.gain, zeroGain ? 1 : Math.pow(10, f.gain / 20));
+    put(n.dl.delayTime, f.echoMs / 1000); put(n.fb.gain, f.echoFb / 100); put(n.echo.gain, f.echo / 100 * .8);
+    if (f.verb > 0 && n.room !== f.verbSize) { n.room = f.verbSize; n.conv.buffer = room(ctx, f.verbSize); }
+    put(n.verb.gain, f.verb > 0 ? f.verb / 100 * 1.2 : 0);
     n.wk?.port.postMessage({ nr: f.nr, deess: f.deess });
   }
 
@@ -453,6 +472,9 @@ registerProcessor('riptide-clean', RiptideClean);`;
       <div class="row wide afx"><label>Match</label><button class="selectbtn" data-afxmenu="match" data-owner="${key}"><span>Make it as loud as…</span>${ICON.chev}</button></div>
       <p class="pnote afxnote" data-meas="${key}">${m && isFinite(m.lufs) ? `${lu(m.lufs)} LUFS, peaks at ${sgn(m.peak)} dB` : 'Measure it to see how loud it is, the way broadcasters do'}</p>
       <div class="btnrow wide"><button class="tb small" data-afx="measure" data-owner="${key}">Measure</button></div>
+      </div></div>
+      <div class="sec afxsec" data-owner="${key}"><div class="sech">Space</div><div class="grid">
+      ${row('verb')}${row('verbSize')}${row('echo')}${row('echoMs')}${row('echoFb')}
       </div></div>`;
   }
   function mixNote(m) {
@@ -588,7 +610,8 @@ registerProcessor('riptide-clean', RiptideClean);`;
   addCmd('Sound', 'Measure loudness of the mix', '', async () => { status('Measuring…'); const m = await measure(null); if (!m) return status('Nothing to measure: add some sound first'); MEAS.set('mix', m); renderProps(); status(`The mix measures ${lu(m.lufs)} LUFS, loudest moment ${lu(m.short)} LUFS, peaks at ${sgn(m.peak)} dB`); });
 
   // ---------- for agents ----------
-  const AKEY = { noise_reduction: 'nr', hum: 'hum', low_cut: 'lowcut', low: 'low', mid: 'mid', mid_hz: 'midF', presence: 'pres', high: 'high', level: 'level', de_ess: 'deess', gain: 'gain' };
+  const AKEY = { noise_reduction: 'nr', hum: 'hum', low_cut: 'lowcut', low: 'low', mid: 'mid', mid_hz: 'midF', presence: 'pres', high: 'high', level: 'level', de_ess: 'deess', gain: 'gain',
+    reverb: 'verb', room: 'verbSize', echo: 'echo', echo_ms: 'echoMs', echo_repeats: 'echoFb' };
   const fxOut = f => { const o = norm(f), r = {}; for (const [a, k] of Object.entries(AKEY)) r[a] = o[k]; return r; };
   function ownerArg(a) {
     if (a.layer != null) { const L = S.layers.find(l => l.id === +a.layer) || S.layers.find(l => l.name === String(a.layer));

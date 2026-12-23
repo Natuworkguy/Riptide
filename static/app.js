@@ -75,7 +75,7 @@ function curveSVG(name, w = 34, h = 22, fn = null) {
 const ANIM = ['x', 'y', 'w', 'h', 'rotation', 'scale', 'sx', 'sy', 'opacity', 'radius', 'fill', 'fill2', 'mid1', 'mid2', 'mid3', 'gradAngle', 'gradMorph', 'stroke', 'strokeWidth',
   'blur', 'shadow', 'rgb', 'size', 'reveal', 'erase', 'sweep', 'spacing', 'bright', 'contrast', 'sat', 'hue', 'gray', 'sepia', 'invert',
   'boil', 'vapor', 'echo', 'echoGap', 'echoFade', 'echoScale', 'zblur', 'film', 'filmGrain', 'filmHalo', 'filmWeave', 'filmFade', 'smear', 'smearAt', 'flute', 'fluteBend', 'fluteStreak', 'fluteLines', 'fluteShine', 'fluteChroma', 'fluteShift', 'cutEdge', 'cutGrow', 'count', 'lineLen', 'thick', 'hole', 'rush', 'cover', 'holeX', 'holeY', 'soft', 'drift', 'glints', 'morph', 'wobble', 'rotX', 'rotY', 'z', 'd', 'lightAngle', 'orbit', 'tilt', 'dolly', 'zoom', ...Figure.JOINTS, 'side', 'limb', 'caps', 'lineh', 'speed', 'vol',
-  'mx', 'my', 'mw', 'mh', 'mround', 'feather', 'keyTol', 'keySoft', 'spill', ...Grade.GRADE, ...Grade.WHEELS, ...Grade.KEEP, 'vig', 'vigSize', 'lutMix', ...Photo.DEV];
+  'mx', 'my', 'mw', 'mh', 'mround', 'feather', 'keyTol', 'keySoft', 'spill', ...Grade.GRADE, ...Grade.WHEELS, ...Grade.KEEP, ...Grade.TONE, 'vig', 'vigSize', 'lutMix', ...Photo.DEV];
 const ADJUST = ['bright', 'contrast', 'sat', 'hue', 'gray', 'sepia', 'invert'];
 // Frosted glass: a shape that blurs whatever is under it, tinted with its own fill and lit along its edge (see glassPane)
 const GLASSP = ['frost', 'frostTint', 'frostEdge'];
@@ -85,7 +85,7 @@ const CLIP = ['speed', 'reverse', 'vol', 'mute', 'afadeIn', 'afadeOut'];
 // edges), or the layer above it used as its matte; a colour grade; a vignette; a 3D LUT
 const MASK = ['mask', 'matte', 'mx', 'my', 'mw', 'mh', 'mround', 'feather', 'minv'];
 const LOOKP = ['vig', 'vigSize', 'lut', 'lutMix'];
-const FINISH = [...MASK, 'mpts', ...Grade.GRADE, 'wheels', ...Grade.WHEELS, 'curves', ...Grade.KEEP, ...LOOKP];
+const FINISH = [...MASK, 'mpts', ...Grade.GRADE, 'wheels', ...Grade.WHEELS, 'curves', ...Grade.KEEP, ...Grade.TONE, ...LOOKP];
 // Developing a photo (photo.js): highlights, shadows, whites, blacks, clarity, texture, dehaze, vibrance, noise
 // reduction and the colour mixer; on pictures, video, adjustment layers and 3D worlds. Pictures and video can be
 // cropped and straightened and take local adjustments (brush, radial, linear); pictures can have spots healed.
@@ -167,12 +167,12 @@ const GROUPS = [['Transform', ['x', 'y', 'w', 'h', 'd', 'rotation', 'scale', 'sx
   ['Drawing', ['pathd', 'vb', 'ink', 'marker', 'pfill']], ['Frosted glass', GLASSP], ['Style', ['fill', 'grad', 'mid1', 'mid2', 'mid3', 'fill2', 'gradAngle', 'gradMorph', 'stroke', 'strokeWidth', 'radius', 'points', 'wobble', 'morph', 'seed', 'form', 'sweep', 'opacity']],
   ['Text', ['text', 'font', 'weight', 'size', 'lineh', 'wrapW', 'italic', 'align', 'tcase', 'spacing', 'wordGap', 'reveal', 'retype']], ['Changing words', ['words', 'wordTimes', 'wordStart', 'wordEvery', 'wordMove', 'wordFill']], ['Pose', ['side', 'limb', 'caps', ...Figure.JOINTS]], ['Physics', PHYS],
   ['Clip', CLIP], ['Vertical short', FILLP], ['Speed lines', ['count', 'lineLen', 'thick', 'hole', 'rush']], ['Shoot through', ['thing', 'cover', 'holeX', 'holeY', 'soft', 'drift', 'glints']], ['Effects', ['blur', 'zblur', 'shadow', 'rgb', 'boil', 'vapor', ...MBLUR]], ['Combine shapes', ['combine']], ['Letter by letter', Letters.KEYS], ['Layer styles', STYLE], ['Echo', ECHO], ['Repeat', REPEAT], ['Along a path', ALONG], ['16 mm film', FILM], ['Pixel smear', SMEAR], ['Fluted glass', FLUTE], ['Cut out', CUTP], ['Adjust', ADJUST], ['Green screen', KEYP], ['Mask', MASK],
-  ['Grade', Grade.GRADE], ['Colour wheels', ['wheels']], ['Develop', Photo.DEV], ['Curves', ['curves']], ['Colour mixer', ['hsl']], ['Healing', ['heal']], ['Local adjustments', ['local']], ['Keep one colour', Grade.KEEP], ['Vignette and LUT', LOOKP]];
+  ['Grade', Grade.GRADE], ['Colour wheels', ['wheels']], ['Develop', Photo.DEV], ['Curves', ['curves']], ['Colour mixer', ['hsl']], ['Healing', ['heal']], ['Local adjustments', ['local']], ['Tone', Grade.TONE], ['Keep one colour', Grade.KEEP], ['Vignette and LUT', LOOKP]];
 GROUPS.splice(1, 0, ...World.GROUPS);
 const LABEL = { gstart: 'Start at s', gspeed: 'Speed %', gloop: 'Loop every s', gtime: 'Time s', w: 'Width', h: 'Height', x: 'X', y: 'Y', rotation: 'Rotate', scale: 'Scale', sx: 'Stretch X', sy: 'Stretch Y',
   opacity: 'Opacity', radius: 'Corners', fill: 'Fill', grad: 'Gradient', fill2: 'Fill 2', mid1: 'Via', mid2: 'Via 2', mid3: 'Via 3', gradAngle: 'Angle°', gradMorph: 'To radial %', stroke: 'Stroke', strokeWidth: 'Stroke W', blur: 'Blur', shadow: 'Shadow', rgb: 'RGB split',
   size: 'Font size', text: 'Text', points: 'Points', pathd: 'Path', vb: 'View box', pfill: 'Fill it', ink: 'Ink taper %', boil: 'Boil', vapor: 'Vaporize %', morph: 'Morph', wobble: 'Wobble', seed: 'Seed', form: 'Shape', weight: 'Weight', reveal: 'Reveal', erase: 'Erased', retype: 'Retype to', sweep: 'Sweep°', spacing: 'Tracking',
-  font: 'Font', italic: 'Italic', align: 'Align', tcase: 'Case', lineh: 'Leading', wrapW: 'Wrap at px', marker: 'Marker %', frost: 'Frost blur', frostTint: 'Tint %', frostEdge: 'Edge light %',
+  font: 'Font', italic: 'Italic', align: 'Align', tcase: 'Case', lineh: 'Leading', wrapW: 'Wrap at px', gmap: 'Gradient map %', gmapLo: 'Dark to', gmapHi: 'Light to', poster: 'Posterize', thresh: 'Threshold', marker: 'Marker %', frost: 'Frost blur', frostTint: 'Tint %', frostEdge: 'Edge light %',
   words: 'Words', wordGap: 'Word gap %', wordTimes: 'Change at', wordStart: 'First change s', wordEvery: 'Then every s', wordMove: 'Change takes s', wordFill: 'Word colour',
   fit: 'Fit around', fitPad: 'Padding', follow: 'Follow layer', followMix: 'Follow %',
   mask: 'Mask', matte: 'Track matte', mx: 'Mask X', my: 'Mask Y', mw: 'Mask W', mh: 'Mask H', mround: 'Corners', feather: 'Feather',
@@ -205,7 +205,7 @@ const DEFAULTS = { ...Styles.DEFAULTS, ...Letters.DEFAULTS, combine: 'none', mbl
   size: 120, text: 'Hello', weight: 800, spacing: 0, reveal: 1, erase: 0, retype: '', font: 'Inter', italic: false, align: 'center', tcase: 'none', lineh: 110, wrapW: 0,
   speed: 100, reverse: false, vol: 100, mute: false, afadeIn: 0, afadeOut: 0,
   mask: 'none', matte: 'none', mx: 0, my: 0, mw: 0, mh: 0, mround: 0, feather: 0, minv: false,
-  chroma: false, keyColor: '#00b140', keyTol: 30, keySoft: 15, spill: 50, ...Grade.NEUTRAL, ...Grade.WHEELS_NEUTRAL, ...Grade.KEEP_NEUTRAL, vig: 0, vigSize: 60, lut: '', lutMix: 100, sweep: 270, points: 5, w: 300, h: 300,
+  chroma: false, keyColor: '#00b140', keyTol: 30, keySoft: 15, spill: 50, ...Grade.NEUTRAL, ...Grade.WHEELS_NEUTRAL, ...Grade.KEEP_NEUTRAL, ...Grade.TONE_NEUTRAL, vig: 0, vigSize: 60, lut: '', lutMix: 100, sweep: 270, points: 5, w: 300, h: 300,
   bright: 100, contrast: 100, sat: 100, hue: 0, gray: 0, sepia: 0, invert: 0, grad: 'none', gradAngle: 90, gradMorph: 0, mid1: '', mid2: '', mid3: '',
   three: false, rotX: 0, rotY: 0, z: 0, d: 300, shape: 'cube', material: 'glossy', lightAngle: -45, orbit: 0, tilt: 0, dolly: 0, zoom: 1,
   phys: 'none', bounce: 40, friction: 30, mass: 1, vx: 0, vy: 0, spin: 0, physAt: 0, side: 0, limb: 100, caps: 100,
@@ -224,7 +224,7 @@ const GRADS = [['none', 'None'], ['linear', 'Linear'], ['radial', 'Radial']];
 const MIDS = ['mid1', 'mid2', 'mid3'];
 // properties typed as a line of text in the inspector
 const TEXT_P = ['vb', 'words', 'wordTimes', 'fit', 'follow', 'along'];
-const COLORS = ['fill', 'fill2', ...MIDS, 'stroke', 'keyColor', 'wordFill', 'ffill', 'fstroke', ...Styles.COLORS, ...World.COLORS];
+const COLORS = ['fill', 'fill2', ...MIDS, 'stroke', 'keyColor', 'wordFill', 'ffill', 'fstroke', ...Styles.COLORS, 'gmapLo', 'gmapHi', ...World.COLORS];
 // colours that can be left empty: a frame with no fill or no border
 const NOCOLOR = ['ffill', 'fstroke'];
 function fillOf(c, o, w, h) {
@@ -1320,7 +1320,7 @@ const maskOn = L => L.p.mask === 'rect' || L.p.mask === 'ellipse' || (L.p.mask =
 function finishes(L) {
   const p = L.p;
   return L.type === 'adjust' || maskOn(L) || !!L.pmask?.paint?.length || (p.matte || 'none') !== 'none' || p.chroma || +p.zblur > 0 || !!L.keys.zblur?.length || +p.smear > 0 || !!L.keys.smear?.length || +p.flute > 0 || !!L.keys.flute?.length || !!(p.lut && S.luts?.[p.lut])
-    || (L.type !== 'group' && Styles.on(L)) || Grade.graded(p, p.curves) || +p.vig > 0 || keyedAny(L, [...Grade.GRADE, ...Grade.WHEELS, 'keep', 'vig']) || Photo.needs(L);
+    || (L.type !== 'group' && Styles.on(L)) || Grade.graded(p, p.curves) || +p.vig > 0 || keyedAny(L, [...Grade.GRADE, ...Grade.WHEELS, ...Grade.TONE, 'keep', 'vig']) || Photo.needs(L);
 }
 // scratch sheets the size of the canvas being drawn, reused frame to frame
 const SHEETS = [];
@@ -2331,6 +2331,7 @@ function renderProps() {
         if (k === 'vigSize' && !(o.vig > 0) && !L.keys.vig?.length) continue;
         if (Styles.SUB[k] && !(+o[Styles.SUB[k]] > 0) && !L.keys[Styles.SUB[k]]?.length) continue;
         if (k === 'mbAngle' && !o.mblur) continue;
+        if ((k === 'gmapLo' || k === 'gmapHi') && !(+o.gmap > 0) && !L.keys.gmap?.length) continue;
         if ((k === 'ltWaveLen' || k === 'ltWaveSpeed') && !+o.ltWave && !L.keys.ltWave?.length) continue;
         if (Grade.KEEP.includes(k) && k !== 'keep' && !(+o.keep > 0) && !L.keys.keep?.length) continue;
         if (k === 'curves') { h += curvesHTML(L); continue; }

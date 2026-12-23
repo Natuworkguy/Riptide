@@ -63,8 +63,24 @@ const Grade = (() => {
   // keeping one colour (below): how much, which hue, how wide either side of it, how soft its edge
   const KEEP = ['keep', 'keepHue', 'keepRange', 'keepSoft'];
   const KEEP_NEUTRAL = { keep: 0, keepHue: 0, keepRange: 20, keepSoft: 15 };
+  // Tone: a gradient map (the picture's light from dark to light laid on two colours of one's own, Gradient map % of
+  // the way), posterize (Posterize levels a channel, 2 to 32; 0 is off) and threshold (black below Threshold, white
+  // above; 0 is off), each after the grade and any LUT, as adjustments stacked on top
+  const TONE = ['gmap', 'gmapLo', 'gmapHi', 'poster', 'thresh'];
+  const TONE_NEUTRAL = { gmap: 0, gmapLo: '#000000', gmapHi: '#ffffff', poster: 0, thresh: 0 };
+  const toneOn = o => +o.gmap > 0 || +o.poster >= 2 || +o.thresh > 0;
+  function tone(d, o) {
+    const gm = clamp((+o.gmap || 0) / 100, 0, 1), lo = hexRGB(o.gmapLo || '#000000'), hi = hexRGB(o.gmapHi || '#ffffff'), lv = Math.round(+o.poster || 0), th = +o.thresh || 0;
+    const P = lv >= 2 ? new Uint8Array(256).map((_, v) => Math.round(Math.round(v / 255 * (Math.min(32, lv) - 1)) * 255 / (Math.min(32, lv) - 1))) : null;
+    for (let i = 0; i < d.length; i += 4) {
+      if (!d[i + 3]) continue;
+      if (gm > 0) { const y = (.2126 * d[i] + .7152 * d[i + 1] + .0722 * d[i + 2]) / 255; for (let c = 0; c < 3; c++) d[i + c] += (lo[c] + (hi[c] - lo[c]) * y - d[i + c]) * gm; }
+      if (P) { d[i] = P[d[i]]; d[i + 1] = P[d[i + 1]]; d[i + 2] = P[d[i + 2]]; }
+      if (th > 0) { const v = .2126 * d[i] + .7152 * d[i + 1] + .0722 * d[i + 2] >= th ? 255 : 0; d[i] = d[i + 1] = d[i + 2] = v; }
+    }
+  }
   // whether the grade changes anything: a layer left neutral is drawn straight, with no pixel work
-  const graded = (o, curves) => GRADE.some(k => Math.abs((+o[k] || 0) - NEUTRAL[k]) > 1e-4 && o[k] != null) || wheelsOn(o) || curvesOn(curves) || +o.keep > 0;
+  const graded = (o, curves) => GRADE.some(k => Math.abs((+o[k] || 0) - NEUTRAL[k]) > 1e-4 && o[k] != null) || wheelsOn(o) || curvesOn(curves) || +o.keep > 0 || toneOn(o);
   // The grade, as one table per channel: white balance and exposure, then levels, then the colour wheels, then the
   // channel's own curve, then the RGB curve. Built once per change, so grading a frame is three lookups a pixel.
   const tableCache = new Map();
@@ -194,7 +210,8 @@ const Grade = (() => {
         }
       }
     }
+    if (toneOn(o)) tone(d, o);
   }
 
-  return { GRADE, NEUTRAL, WHEELS, WHEELS_NEUTRAL, WHEEL_NAMES, wheelsOn, wheelParts, huePush, KEEP, KEEP_NEUTRAL, keepOne, IDENTITY, graded, curvesOn, isIdentity, curveTable, sample, parseCube, apply, key, tables };
+  return { TONE, TONE_NEUTRAL, toneOn, GRADE, NEUTRAL, WHEELS, WHEELS_NEUTRAL, WHEEL_NAMES, wheelsOn, wheelParts, huePush, KEEP, KEEP_NEUTRAL, keepOne, IDENTITY, graded, curvesOn, isIdentity, curveTable, sample, parseCube, apply, key, tables };
 })();

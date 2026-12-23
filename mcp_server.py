@@ -2002,6 +2002,23 @@ async def paint_pixels(layer: str, steps: list[dict]) -> dict:
 
 
 @mcp.tool()
+async def set_expression(layer: str, property: str, expression: str | None = None) -> dict:
+    """Drive one of a layer's numbers with a formula, worked out at every frame in the preview and every export. The
+    formula sees: value (what the keyframes give at that moment), time (seconds), frame, fps, duration, width and
+    height (the canvas), index (the layer's place, 1 at the bottom), inPoint and outPoint, and the layer's other
+    numbers by name (x, y, w, h, scale, rotation, opacity, ...). Functions: wiggle(freq, amount, octaves, seed) (the
+    value shaken smoothly), loop('cycle' | 'pingpong' | 'offset') (the keyframes played again after the last one),
+    valueAt(t), layer('Name', 'x', at_time) (another layer's number), linear(x, x0, x1, y0, y1) and ease(...) (map one
+    range onto another, held at the ends), noise(x, seed), random(lo, hi, seed) (fixed per layer), beat() (seconds
+    since the last beat), sin, cos, tan, atan2, abs, min, max, clamp, round(v, digits), floor, ceil, sqrt, pow, exp,
+    log, mix, degrees, radians, PI. Operators: + - * / % ^, comparisons, && || ! and a ? b : c. Examples:
+    "time * 90" for rotation, "wiggle(2, 20)" for x, "loop('pingpong')", "layer('Ball', 'y') - 80",
+    "ease(time, 1, 2, 0, 1)" for opacity. Leave expression out (or empty) to take the formula off that property.
+    The answer gives the value it works out to at the playhead, or why the formula doesn't read."""
+    return await acall("set_expression", {"layer": layer, "property": property, "expression": expression})
+
+
+@mcp.tool()
 async def rasterize_layer(layer: str, at_time: float | str | None = None) -> dict:
     """Turn a layer (text, a shape, a 3D world, anything that draws) into a picture of what it shows at AT_TIME (the
     playhead if not given), in its place, to paint on with paint_pixels. Its animation is not kept: the picture is

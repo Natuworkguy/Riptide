@@ -61,13 +61,21 @@ const Pixels = (() => {
     g.fillStyle = gr; g.beginPath(); g.arc(n / 2, n / 2, r, 0, Math.PI * 2); g.fill(); return t;
   }
   // a stroke of stamps along POINTS, on a sheet of its own (so its opacity is the stroke's, not each stamp's)
+  // A point may carry a third number, how hard a pen pressed there (0 to 1): the stamps there are that much of the
+  // brush's size (a tenth at the lightest touch), the stamps between two points eased from one to the other.
+  const PRESS_MIN = .1, wide = p => PRESS_MIN + (1 - PRESS_MIN) * clamp(p, 0, 1);
   function strokeSheet(op, w, h) {
-    const s = canvasOf(w, h), g = s.getContext('2d'), size = Math.max(1, op.size || 20), T = tip(size, (op.hardness ?? 80) / 100, op.do === 'erase' ? '#000000' : op.color || '#000000');
-    const step = Math.max(1, size * .12), P = op.points || [], put = (x, y) => g.drawImage(T, x - T.width / 2, y - T.height / 2);
-    if (P.length) put(P[0][0], P[0][1]);
+    const s = canvasOf(w, h), g = s.getContext('2d'), size = Math.max(1, op.size || 20), hard = (op.hardness ?? 80) / 100, col = op.do === 'erase' ? '#000000' : op.color || '#000000';
+    let P = op.points || []; const pressed = P.some(q => q.length > 2), tips = new Map();
+    // a point with no pressure in a pressed stroke takes the one before it
+    if (pressed) { let last = P.find(q => q.length > 2)[2]; P = P.map(q => q.length > 2 ? (last = q[2], q) : [q[0], q[1], last]); }
+    const tipOf = sz => { const k = Math.max(1, Math.round(sz * 2) / 2); let t = tips.get(k); if (!t) { t = tip(k, hard, col); tips.set(k, t); } return t; };
+    const put = (x, y, pr) => { const T = tipOf(pressed ? size * wide(pr) : size); g.drawImage(T, x - T.width / 2, y - T.height / 2); };
+    if (P.length) put(P[0][0], P[0][1], P[0][2] ?? 1);
     for (let i = 1; i < P.length; i++) {
-      const [ax, ay] = P[i - 1], [bx, by] = P[i], L = Math.hypot(bx - ax, by - ay), n = Math.floor(L / step);
-      for (let k = 1; k <= n; k++) put(ax + (bx - ax) * k / n, ay + (by - ay) * k / n);
+      const [ax, ay, ap = 1] = P[i - 1], [bx, by, bp = 1] = P[i], L = Math.hypot(bx - ax, by - ay);
+      const step = Math.max(1, (pressed ? size * wide(Math.min(ap, bp)) : size) * .12), n = Math.floor(L / step);
+      for (let k = 1; k <= n; k++) put(ax + (bx - ax) * k / n, ay + (by - ay) * k / n, ap + (bp - ap) * k / n);
     }
     return s;
   }
@@ -314,7 +322,7 @@ const Pixels = (() => {
   const bar = Object.assign(document.createElement('div'), { id: 'pixbar', hidden: true }); stage.append(bar);
   let tool = null;   // { id, mode, color, size, hard, opacity, tol, drag, hover }
   const layerOf = () => tool && S.layers.find(l => l.id === tool.id) || null;
-  const keep = { mode: 'brush', color: '#e8553d', size: 24, hard: 80, opacity: 100, tol: 32, liq: 'push', strength: 50, tone: 'dodge', focus: 'blur', grad: 'linear', gradTo: 'clear', color2: '#ffffff' };
+  const keep = { mode: 'brush', color: '#e8553d', size: 24, hard: 80, opacity: 100, smooth: 0, press: true, tol: 32, liq: 'push', strength: 50, tone: 'dodge', focus: 'blur', grad: 'linear', gradTo: 'clear', color2: '#ffffff' };
   function place() {
     const r = cv.getBoundingClientRect(), s = stage.getBoundingClientRect(), dpr = devicePixelRatio || 1;
     Object.assign(over.style, { left: r.left - s.left + 'px', top: r.top - s.top + 'px', width: r.width + 'px', height: r.height + 'px' });
@@ -377,7 +385,7 @@ const Pixels = (() => {
       <div class="grp" data-show="tone" data-pic><div class="seg">${TONE.map(([k, l]) => `<button class="tb small" data-tone="${k}">${l}</button>`).join('')}</div></div>
       <div class="grp" data-show="focus" data-pic><div class="seg">${FOCUS.map(([k, l]) => `<button class="tb small" data-focus="${k}">${l}</button>`).join('')}</div></div>
       <div class="grp" data-show="clone heal" data-pic><span class="lab" data-src></span></div>
-      ${range('Size', 'size', 1, 400, 'brush erase liquify clone heal tone focus')}${range('Strength', 'strength', 1, 100, 'liquify tone focus')}${range('Hardness', 'hard', 0, 100, 'brush erase clone heal')}${range('Opacity', 'opacity', 1, 100, 'brush erase bucket gradient clone heal')}${range('Tolerance', 'tol', 0, 100, 'bucket wand')}
+      ${range('Size', 'size', 1, 400, 'brush erase liquify clone heal tone focus')}${range('Strength', 'strength', 1, 100, 'liquify tone focus')}${range('Hardness', 'hard', 0, 100, 'brush erase clone heal')}${range('Smoothing', 'smooth', 0, 100, 'brush erase clone heal tone focus liquify')}<div class="grp" data-show="brush erase"><button class="tb small" data-act="press" title="With a pen or a stylus, pressing harder paints a wider line">Pen pressure</button></div>${range('Opacity', 'opacity', 1, 100, 'brush erase bucket gradient clone heal')}${range('Tolerance', 'tol', 0, 100, 'bucket wand')}
       <div class="grp" data-show="sel"><button class="tb small" data-act="invert" title="Select what is not selected (⇧⌘I)">Invert</button><button class="tb small" data-act="deselect" title="Select nothing (⌘D)">Deselect</button>
         <button class="tb small" data-act="fill" title="Fill the selection with the colour">Fill</button><button class="tb small" data-act="clear" title="Clear what is selected (⌫)">Delete</button>
         <button class="tb small" data-act="around" data-pic title="Take out what is selected and rebuild it from what is round it (⇧⌫)">Fill from around</button>
@@ -398,7 +406,8 @@ const Pixels = (() => {
     bar.querySelectorAll('[data-tone]').forEach(b => b.classList.toggle('on', b.dataset.tone === tool.tone));
     bar.querySelectorAll('[data-focus]').forEach(b => b.classList.toggle('on', b.dataset.focus === tool.focus));
     const sl = bar.querySelector('[data-src]'); if (sl) sl.textContent = tool.src ? 'Copying from the spot you ⌥-clicked' : '⌥-click where to copy from';
-    for (const k of ['size', 'hard', 'opacity', 'tol', 'strength']) {
+    bar.querySelector('[data-act="press"]')?.classList.toggle('on', !!tool.press);
+    for (const k of ['size', 'hard', 'opacity', 'tol', 'strength', 'smooth']) {
       const el = bar.querySelector(`[data-set="${k}"]`); if (el && document.activeElement !== el) el.value = tool[k];
       const v = bar.querySelector(`[data-val="${k}"]`); if (v) v.textContent = k === 'size' ? `${Math.round(tool[k])} px` : `${Math.round(tool[k])}%`;
     }
@@ -430,6 +439,7 @@ const Pixels = (() => {
   function act(what) {
     const L = layerOf(); if (!L) return;
     if (what === 'done') return end();
+    if (what === 'press') { tool.press = keep.press = !tool.press; sync(); return status(tool.press ? 'Pen pressure on: pressing harder with a pen paints wider' : 'Pen pressure off: every stroke keeps the brush\'s size'); }
     if (what === 'copy') return onMask() ? null : toLayer(L);
     if (what === 'nomask') { delete L.pmask; MASKS.delete(L.id); SEL.delete('m' + L.id); end(true); refresh(); return status(`${L.name} has no painted mask now`); }
     if (what === 'showall') { addMask(L, { do: 'deselect' }); addMask(L, { do: 'fill', color: '#ffffff' }); refresh(); sync(); return paintOver(); }
@@ -526,7 +536,7 @@ const Pixels = (() => {
     if (m === 'wand' && !onMask()) { add(L, { do: 'select', kind: 'wand', at: [r1(p[0]), r1(p[1])], tolerance: tool.tol, ...(sm ? { mode: sm } : {}) }); refresh(); sync(); return paintOver(); }
     if (onMask() && m === 'brush') {
       const S0 = maskSurface(L), before = canvasOf(S0.cv.width, S0.cv.height); before.getContext('2d').drawImage(S0.cv, 0, 0);
-      tool.drag = { mode: m, points: [[r1(p[0]), r1(p[1])]], before, id: 'm' + L.id, mask: true };
+      tool.drag = { mode: m, points: [ptOf(p, e, m)], before, id: 'm' + L.id, mask: true, lazy: p.slice() };
       try { cv.setPointerCapture(e.pointerId); } catch {}
       drawLive(L); return;
     }
@@ -535,7 +545,7 @@ const Pixels = (() => {
       if ((m === 'clone' || m === 'heal') && !tool.from) tool.from = keep.from = [r1(tool.src[0] - p[0]), r1(tool.src[1] - p[1])];
       const id = paintable(L), im = imageFor(id); if (!ready(im) || !im._sig) { refresh(false, false); }
       const pic = imageFor(id), [w, h] = sizeOf(pic), before = canvasOf(w, h); before.getContext('2d').drawImage(pic, 0, 0);
-      tool.drag = { mode: m, points: [[r1(p[0]), r1(p[1])]], before, id };
+      tool.drag = { mode: m, points: [ptOf(p, e, m)], before, id, lazy: p.slice() };
       try { cv.setPointerCapture(e.pointerId); } catch {}
       // pucker, bloat and twirl go on while the brush is held still
       if (m === 'liquify' && tool.liq !== 'push') tool.drag.hold = setInterval(() => { const d = tool?.drag; if (!d) return; d.points.push(d.points[d.points.length - 1].slice()); drawLive(L); }, 60);
@@ -544,6 +554,17 @@ const Pixels = (() => {
     tool.drag = { mode: m, from: p, to: p, points: [[r1(p[0]), r1(p[1])]], sm };
     try { cv.setPointerCapture(e.pointerId); } catch {}
   }, true);
+  // a point as kept: a pen's pressure goes with it on brush and eraser strokes, when Pen pressure is on
+  const r2 = v => Math.round(v * 100) / 100;
+  const ptOf = (p, e, mode) => e.pointerType === 'pen' && tool.press && (mode === 'brush' || mode === 'erase') && e.pressure > 0 ? [r1(p[0]), r1(p[1]), r2(e.pressure)] : [r1(p[0]), r1(p[1])];
+  // Smoothing: the line follows the pointer on a string as long as SMOOTH% of the brush (and at least a few pixels),
+  // so a shaky hand draws a steady line; the stroke catches up with the pointer where it is let go
+  function follow(d, p, e) {
+    if (!(tool.smooth > 0)) return ptOf(p, e, d.mode);
+    const R = tool.smooth / 100 * Math.max(12, tool.size * 1.5), q = d.lazy || p, dx = p[0] - q[0], dy = p[1] - q[1], L = Math.hypot(dx, dy);
+    if (L <= R) return null;
+    d.lazy = [q[0] + dx * (L - R) / L, q[1] + dy * (L - R) / L]; return ptOf(d.lazy, e, d.mode);
+  }
   // the step a stroke makes, as drawn and as kept
   function strokeOp(d, kept) {
     const n = v => kept ? Math.round(v) : v;
@@ -565,7 +586,7 @@ const Pixels = (() => {
     if (!tool) return; const L = layerOf(); if (!L) return; e.stopImmediatePropagation();
     tool.hover = toCanvas(e); const d = tool.drag;
     if (d) { const p = srcAt(L, e); if (p) {
-      if (STROKING.has(d.mode)) { const q = d.points[d.points.length - 1]; if (Math.hypot(p[0] - q[0], p[1] - q[1]) >= Math.max(1, tool.size * .1)) { d.points.push([r1(p[0]), r1(p[1])]); drawLive(L); } }
+      if (STROKING.has(d.mode) || d.mask) { const f = follow(d, p, e), q = d.points[d.points.length - 1]; if (f && Math.hypot(f[0] - q[0], f[1] - q[1]) >= Math.max(1, tool.size * .1)) { d.points.push(f); drawLive(L); } }
       else if (d.mode === 'lasso') d.points.push([r1(p[0]), r1(p[1])]);
       else d.to = p; } }
     ants = (ants + 1) % 64; paintOver();
@@ -573,6 +594,7 @@ const Pixels = (() => {
   cv.addEventListener('pointerup', e => {
     if (!tool) return; const L = layerOf(); if (!L) return; e.stopImmediatePropagation();
     const d = tool.drag; tool.drag = null; if (!d) return;
+    if ((STROKING.has(d.mode) || d.mask) && tool.smooth > 0) { const p = srcAt(L, e), q = d.points[d.points.length - 1]; if (p && Math.hypot(p[0] - q[0], p[1] - q[1]) >= 1) d.points.push(q.length > 2 ? [r1(p[0]), r1(p[1]), q[2]] : [r1(p[0]), r1(p[1])]); }
     if (d.mask) {
       const P = L.pmask, op = { do: 'brush', points: d.points, size: Math.round(tool.size), hardness: Math.round(tool.hard), opacity: Math.round(tool.opacity), color: tool.color };
       P.paint.push(op); SIG.delete(P.paint); const m = MASKS.get(L.id); if (m) { m.sig = sigOf(P.paint); m.alpha = null; }

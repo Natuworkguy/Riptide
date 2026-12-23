@@ -2696,7 +2696,7 @@ async def set_behaviour(part: str, kind: str, text: str | None = None, angle: fl
 async def set_mesh_modifiers(part: str | None = None, mirror: str | None = None, copies: int | None = None,
                              copy_step: list[float] | None = None, thickness: float | None = None,
                              bevel: float | None = None, bevel_segments: int | None = None,
-                             deform: Literal["", "bend", "twist", "taper", "stretch"] | None = None,
+                             deform: Literal["", "bend", "twist", "taper", "stretch", "coil", "wave"] | None = None,
                              deform_amount: float | None = None, deform_axis: Literal["x", "y", "z"] | None = None,
                              subdivide: int | None = None, smooth: bool | None = None, apply: bool = False) -> dict:
     """A 3D shape's live modifiers, as in a modelling program: the shape picked in the 3D view (or PART, by id or
@@ -2704,8 +2704,9 @@ async def set_mesh_modifiers(part: str | None = None, mirror: str | None = None,
     metres apart; bevel rounds every sharp edge (30 degrees or more) back that many metres, over bevel_segments
     (1 a flat chamfer); thickness gives the surface walls that thick in metres (a closed shape becomes hollow, a sheet a
     slab; below 0 outward); deform bends it into an arc (deform_amount degrees over its length), twists it (degrees end
-    to end), tapers it (percent bigger at the + end, smaller at the -) or stretches it (percent longer, thinner so its
-    volume stays), along deform_axis (y if left out; "" turns it off); subdivide 0 to 4 rounds it off; smooth shades
+    to end), tapers it (percent bigger at the + end, smaller at the -), stretches it (percent longer, thinner so its
+    volume stays), winds it into a coil like a spring (degrees, 360 a turn; the turns never touch) or lays it along two
+    waves (percent of its length from crest to trough), along deform_axis (y if left out; "" turns it off); subdivide 0 to 4 rounds it off; smooth shades
     it smooth. They change what is shown until apply=True bakes them into its points."""
     a: dict = {"apply": apply}
     if part is not None:

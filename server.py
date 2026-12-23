@@ -43,6 +43,7 @@ import footage
 import music
 import ruffle
 import native
+import transcribe as speech
 import updater
 import voices
 from launch import fingerprint, open_link
@@ -607,6 +608,23 @@ def cutout_mask():
         return Response(cutout.mask(request.get_data()), mimetype="image/png")
     except cutout.CutoutError as exc:
         return jsonify({"error": str(exc)}), 400
+
+
+@app.get("/api/speech/status")
+def speech_status():
+    # whether a speech to text command is set up (transcribe.py, RIPTIDE_TRANSCRIBER) for Edit by words
+    return jsonify({"ready": bool(speech.command())})
+
+
+@app.post("/api/speech/words")
+def speech_words():
+    # the words said in the 16 kHz mono WAV sent, each with its times, from the speech to text command set up
+    try:
+        return jsonify({"words": speech.transcribe(request.get_data(), request.args.get("language") or None)})
+    except speech.NoEngine as exc:
+        return jsonify({"error": str(exc), "engine": False}), 409
+    except RuntimeError as exc:
+        return jsonify({"error": str(exc)}), 502
 
 
 @app.get("/api/cutout/status")

@@ -84,6 +84,14 @@ const HistoryPanel = (() => {
       if (ch.length === 1) return `Edited the sound ${sn(cb.get(ch[0]))}`;
       return (A.audioTracks || []).length !== (B.audioTracks || []).length ? 'Changed the sound tracks' : 'Edited the sound';
     }
+    if (!same(A.comments, B.comments)) {
+      const ca = new Map((A.comments || []).map(c => [c.id, c])), cb = new Map((B.comments || []).map(c => [c.id, c]));
+      const add = [...cb.values()].find(c => !ca.has(c.id)), del = [...ca.values()].find(c => !cb.has(c.id));
+      if (add) return `Comment ${add.n}: ${add.text.length > 40 ? add.text.slice(0, 40) + '…' : add.text}`;
+      if (del) return `Deleted comment ${del.n}`;
+      const ch = [...cb.values()].find(c => !same(ca.get(c.id), c));
+      if (ch) { const o = ca.get(ch.id); return o.done !== ch.done ? `${ch.done ? 'Resolved' : 'Opened again'} comment ${ch.n}` : (ch.replies || []).length > (o.replies || []).length ? `Replied to comment ${ch.n}` : `Changed comment ${ch.n}`; }
+    }
     const top = diffKeys(A, B).filter(k => !['layers', 'audioTracks', 'mode'].includes(k));
     const say = { w: 'Resized the frame', h: 'Resized the frame', dur: 'Changed the length', bg: 'Changed the background', markers: 'Changed the markers', guides: 'Moved the guides', mix: 'Changed the mix', assets: 'Changed the media', sounds: 'Changed the media', fonts: 'Added a font', fps: 'Changed the frame rate', vars: 'Changed the variables' };
     if (top.length) return say[top[0]] || `Changed ${lab(top[0]).toLowerCase()}`;

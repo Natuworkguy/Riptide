@@ -1262,12 +1262,12 @@ html:not(.calm) :is(.tb,.btn,.ib,.tool,.seg button,.mitem):active:not(:disabled)
 .meterpop .mbtns{display:flex;flex-wrap:wrap;justify-content:flex-start;gap:8px;margin-top:2px}
 .meterpop .mbtns .btn{height:26px;padding:0 12px}
 
-/* rulers and guides over the canvas */
+/* rulers and guides over the canvas (cvruler: the timeline's own ruler row is .trow.ruler) */
 #stage.rulers .checker{inset:58px 24px 24px 46px}
-.ruler{position:absolute;z-index:1;display:block}
-.ruler[hidden]{display:none}
-.ruler.rtop{cursor:row-resize}.ruler.rleft{cursor:col-resize}
-.ruler.rcorner{background:#1d1d1d;border-right:1px solid #2a2a2a;border-bottom:1px solid #2a2a2a;box-sizing:border-box}
+.cvruler{position:absolute;z-index:1;display:block}
+.cvruler[hidden]{display:none}
+.cvruler.rtop{cursor:row-resize}.cvruler.rleft{cursor:col-resize}
+.cvruler.rcorner{background:#1d1d1d;border-right:1px solid #2a2a2a;border-bottom:1px solid #2a2a2a;box-sizing:border-box}
 
 /* History: every step, and versions */
 .histpop{padding:14px;width:320px;display:flex;flex-direction:column;gap:10px}
@@ -1285,3 +1285,28 @@ html:not(.calm) :is(.tb,.btn,.ib,.tool,.seg button,.mitem):active:not(:disabled)
 .histpop .hrow.now{background:#2b3a52;border-color:#3d5a85}
 .histpop .hrow.later{opacity:.5;font-style:italic}
 .histpop .note{margin:0;color:var(--dim);font-size:11px;line-height:1.45}
+
+/* Comments: pins on the canvas, their threads, the list and ticks on the timeline */
+#c.placing{cursor:crosshair}
+#c.overpin{cursor:pointer}
+.cmpop{padding:14px;width:300px;display:flex;flex-direction:column;gap:10px}
+.cmpop .cmhead{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.cmpop .cmhead b{font-size:13px;font-weight:600}
+.cmpop .cmhead span{color:var(--dim);font-size:11px}
+.cmpop .cmmsg{display:flex;flex-direction:column;gap:4px;padding-bottom:8px;border-bottom:1px solid #333}
+.cmpop .cmby{display:flex;align-items:baseline;justify-content:space-between;gap:10px;font-size:12px}
+.cmpop .cmby small{color:var(--dim);font-size:11px}
+.cmpop .cmmsg p{margin:0;font-size:12px;line-height:1.45;white-space:pre-wrap;overflow-wrap:anywhere}
+.cmpop textarea{width:100%;box-sizing:border-box;resize:vertical;background:#1c1c1c;border:1px solid #3a3a3a;border-radius:5px;color:var(--text);font:inherit;font-size:12px;padding:8px}
+.cmpop .cmbtns{display:flex;flex-wrap:wrap;align-items:center;justify-content:flex-start;gap:8px}
+.cmpop .cmrows{display:flex;flex-direction:column;gap:4px;max-height:46vh;overflow:auto}
+.cmpop .cmrow{display:flex;align-items:baseline;gap:10px;width:100%;text-align:left;background:none;border:1px solid transparent;border-radius:5px;padding:6px 8px;color:var(--text);font:inherit;font-size:12px;cursor:pointer}
+.cmpop .cmrow:hover{background:#2f2f2f}
+.cmpop .cmrow b{flex:none;min-width:18px;height:18px;border-radius:9px;background:#ffb020;color:#1a1a1a;font-size:11px;display:inline-flex;align-items:center;justify-content:center}
+.cmpop .cmrow.done b{background:#8a8f98}
+.cmpop .cmrow span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.cmpop .cmrow small{flex:none;color:var(--dim);font-size:11px}
+.cmpop .note{margin:0;color:var(--dim);font-size:11px;line-height:1.45}
+.cmk{position:absolute;top:1px;min-width:14px;height:14px;margin-left:-7px;padding:0 3px;box-sizing:border-box;border-radius:7px;background:#ffb020;color:#1a1a1a;font-size:9px;font-weight:700;line-height:14px;text-align:center;cursor:pointer;z-index:3}
+.cmk.done{background:#8a8f98}
+#cmBtn.on{color:#ffb020}

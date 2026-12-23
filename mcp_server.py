@@ -2253,6 +2253,19 @@ async def export_pictures(path: str, scale: float = 1, layers: list[str] | None 
 
 
 @mcp.tool()
+async def set_guides(x: list[float] | None = None, y: list[float] | None = None, add: bool = False,
+                     show: bool | None = None) -> dict:
+    """Lay guides on the canvas: X are up-and-down lines at those pixels from the left, Y lines across at those
+    pixels from the top. Layers snap to them when moved or resized by hand. They replace the guides there were
+    unless ADD; an empty list clears that kind. SHOW turns the rulers and guides on or off. Never in an export."""
+    a = {"add": add}
+    for k, v in (("x", x), ("y", y), ("show", show)):
+        if v is not None:
+            a[k] = v
+    return await acall("set_guides", a)
+
+
+@mcp.tool()
 async def import_svg(path: str, x: float | None = None, y: float | None = None, width: float | None = None,
                      picture_ok: bool = True) -> dict:
     """Bring an SVG file (a logo, an icon, an illustration) in as shapes that can be changed and animated: each

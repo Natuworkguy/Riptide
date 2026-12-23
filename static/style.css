@@ -1248,3 +1248,10 @@ html:not(.calm) :is(.tb,.btn,.ib,.tool,.seg button,.mitem):active:not(:disabled)
 .meterpop .note{margin:0;color:var(--dim);font-size:11px;line-height:1.45}
 .meterpop .mbtns{display:flex;flex-wrap:wrap;justify-content:flex-start;gap:8px;margin-top:2px}
 .meterpop .mbtns .btn{height:26px;padding:0 12px}
+
+/* rulers and guides over the canvas */
+#stage.rulers .checker{inset:58px 24px 24px 46px}
+.ruler{position:absolute;z-index:1;display:block}
+.ruler[hidden]{display:none}
+.ruler.rtop{cursor:row-resize}.ruler.rleft{cursor:col-resize}
+.ruler.rcorner{background:#1d1d1d;border-right:1px solid #2a2a2a;border-bottom:1px solid #2a2a2a;box-sizing:border-box}

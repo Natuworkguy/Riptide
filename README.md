@@ -483,6 +483,7 @@ own speech to text and hands the words back with `set_transcript`.
 Set `RIPTIDE_URL` if the editor is not at http://127.0.0.1:5173. With several tabs open, the newest one is used.
 
 Snapping: dragging an object snaps its edges and centre to the canvas and to other layers, with red guide lines;
+Rulers and guides: Alt+Shift+R (or the ruler button over the canvas) puts rulers along the top and left of the canvas, in its own pixels. Drag out of a ruler to lay a guide, a thin line across the canvas that layers snap to as they are moved or resized; drag a guide to move it (it snaps to the canvas's edges and middle and the selected layer's edges), drag it off the canvas to take it away, and double-click it to type where it goes. Guides are kept with the project and never show in an export. Agents use `set_guides`.
 hold Alt or Cmd to move freely.
 
 Canvas size: the Composition **Preset** menu has social (Instagram, Story/Reel, TikTok, Shorts, X, LinkedIn, Facebook),

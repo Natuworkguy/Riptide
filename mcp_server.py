@@ -2332,6 +2332,25 @@ async def import_svg(path: str, x: float | None = None, y: float | None = None, 
 
 
 @mcp.tool()
+async def import_lottie(path: str, at: float = 0) -> dict:
+    """Bring a Lottie animation (the .json that motion apps export for apps and web pages) in as layers that can be
+    changed: rectangles, ovals and drawn lines with their fills, strokes, gradients and trims, solids, embedded
+    pictures and text, every move, turn, size, fade and colour keyed and eased as in the file. Parented layers follow
+    their parents; layers with several shapes, and nested compositions, get a see-through leader their pieces follow.
+    Into an empty project it sets the canvas size and length; into one with layers it all follows one leader in the
+    canvas's middle, sized to fit, starting AT seconds. Returns what was made and what the file had that could not be
+    kept (masks, effects, expressions, repeaters, outlines that change shape)."""
+    p = os.path.abspath(os.path.expanduser(path))
+    if not os.path.isfile(p):
+        raise RiptideError(f"No such file: {p}")
+    if p.lower().endswith(".lottie"):
+        raise RiptideError("A .lottie file is a zip: unzip it and pass the .json inside (in its animations folder)")
+    with open(p, encoding="utf-8", errors="replace") as f:
+        text = f.read()
+    return await acall("import_lottie", {"text": text, "name": os.path.splitext(os.path.basename(p))[0], "at": at}, timeout=300)
+
+
+@mcp.tool()
 async def export_pdf(path: str, scale: float = 2, frames: list[str] | None = None, at_time: float | None = None) -> dict:
     """Write the frames (screens, cards, slides) as one PDF at PATH, a page each in reading order (left to right, then
     top to bottom), each page the frame's size with a lossless picture of it SCALE times its size inside (2 is sharp on

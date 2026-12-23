@@ -80,7 +80,7 @@ const ADJUST = ['bright', 'contrast', 'sat', 'hue', 'gray', 'sepia', 'invert'];
 // Frosted glass: a shape that blurs whatever is under it, tinted with its own fill and lit along its edge (see glassPane)
 const GLASSP = ['frost', 'frostTint', 'frostEdge'];
 // a video clip's own time and sound: its speed (keyframed, a ramp), playing backwards, and its volume and fades
-const CLIP = ['speed', 'reverse', 'vol', 'mute', 'afadeIn', 'afadeOut'];
+const CLIP = ['speed', 'reverse', 'tween', 'vol', 'mute', 'afadeIn', 'afadeOut'];
 // Finishing, on any layer that draws: a mask cut from it (a box, an oval or a shape drawn point by point, with soft
 // edges), or the layer above it used as its matte; a colour grade; a vignette; a 3D LUT
 const MASK = ['mask', 'matte', 'mx', 'my', 'mw', 'mh', 'mround', 'feather', 'minv'];
@@ -132,7 +132,7 @@ const GTIME = ['gstart', 'gspeed', 'gloop', 'gtime'];
 const FRAMEP = ['frame', 'ffill', 'fopacity', 'fstroke', 'fradius', 'clip', 'layout', 'center', 'gap', 'pad', 'alignItems', 'hug'];
 // a frame's layout grid (layoutgrid.js): columns, rows or a square grid drawn over it while designing, to line things up on
 const LGRID = ['lgKind', 'lgCount', 'lgGutter', 'lgMargin', 'lgSize'];
-const FRAME_CHOICES = { layout: [['none', 'None'], ['row', 'Row'], ['col', 'Column'], ['wrap', 'Wrap']], alignItems: [['start', 'Start'], ['center', 'Centre'], ['end', 'End']],
+const FRAME_CHOICES = { tween: [['none', 'Repeat frames'], ['blend', 'Blend frames'], ['flow', 'Optical flow']], layout: [['none', 'None'], ['row', 'Row'], ['col', 'Column'], ['wrap', 'Wrap']], alignItems: [['start', 'Start'], ['center', 'Centre'], ['end', 'End']],
   // keeps what is in the frame in its middle: across, up and down, or both (along a layout, when the frame does not hug)
   center: [['none', 'Off'], ['x', 'Across'], ['y', 'Up and down'], ['both', 'Both ways']],
   lgKind: [['none', 'None'], ['columns', 'Columns'], ['rows', 'Rows'], ['grid', 'Square grid']] };
@@ -193,7 +193,7 @@ const LABEL = { lgKind: 'Grid', lgCount: 'Count', lgGutter: 'Gutter', lgMargin: 
   temp: 'Warmth', tint: 'Tint', expo: 'Exposure', lvBlack: 'In black', gamma: 'Gamma', lvWhite: 'In white', outBlack: 'Out black',
   outWhite: 'Out white', liftHue: 'Lift hue°', liftAmt: 'Lift colour %', liftLum: 'Lift', gammaHue: 'Gamma hue°', gammaAmt: 'Gamma colour %', gammaLum: 'Gamma (mids)',
   gainHue: 'Gain hue°', gainAmt: 'Gain colour %', gainLum: 'Gain', offHue: 'Offset hue°', offAmt: 'Offset colour %', offLum: 'Offset', keep: 'Grey the rest %', keepHue: 'Keep hue°', keepRange: 'Hue range°', keepSoft: 'Edge soft°', vig: 'Vignette', vigSize: 'Size %', lut: 'LUT', lutMix: 'LUT mix %',
-  speed: 'Speed %', reverse: 'Reverse', vol: 'Volume %', mute: 'Mute', afadeIn: 'Fade in s', afadeOut: 'Fade out s',
+  speed: 'Speed %', reverse: 'Reverse', tween: 'Slow motion', vol: 'Volume %', mute: 'Mute', afadeIn: 'Fade in s', afadeOut: 'Fade out s',
   bright: 'Brightness', contrast: 'Contrast', sat: 'Saturation', hue: 'Hue°', gray: 'Grayscale', sepia: 'Sepia', invert: 'Invert',
   three: '3D layer', shape: 'Shape', rotX: 'Rotate X', rotY: 'Rotate Y', z: 'Depth', d: 'Thickness', material: 'Material', lightAngle: 'Light°',
   orbit: 'Orbit°', tilt: 'Tilt°', dolly: 'Dolly', zoom: 'Zoom', ...Figure.LABELS,
@@ -209,7 +209,7 @@ const DEFAULTS = { lgKind: 'none', lgCount: 12, lgGutter: 20, lgMargin: 32, lgSi
   count: 90, lineLen: 30, thick: 3, hole: 35, rush: 100, thing: 'ribbon', cover: 60, holeX: 56, holeY: 55, soft: 60, drift: 25, glints: 5, pathd: '', vb: '0 0 100 100', pfill: false, ink: 0, marker: 0, frost: 0, frostTint: 30, frostEdge: 60, boil: 0, vapor: 0, morph: 0, wobble: 40, seed: 1, rotation: 0, scale: 1, sx: 1, sy: 1, opacity: 1, radius: 24, stroke: '#111111', strokeWidth: 0, blur: 0, shadow: 0, rgb: 0,
   words: '', wordGap: 0, wordTimes: '', wordStart: 1, wordEvery: .5, wordMove: .25, wordFill: '', fit: '', fitPad: 30, follow: '', followMix: 100,
   size: 120, text: 'Hello', weight: 800, spacing: 0, reveal: 1, erase: 0, retype: '', font: 'Inter', italic: false, align: 'center', tcase: 'none', lineh: 110, wrapW: 0,
-  speed: 100, reverse: false, vol: 100, mute: false, afadeIn: 0, afadeOut: 0,
+  speed: 100, reverse: false, tween: 'none', vol: 100, mute: false, afadeIn: 0, afadeOut: 0,
   mask: 'none', matte: 'none', mx: 0, my: 0, mw: 0, mh: 0, mround: 0, feather: 0, minv: false,
   chroma: false, keyColor: '#00b140', keyTol: 30, keySoft: 15, spill: 50, ...Grade.NEUTRAL, ...Grade.WHEELS_NEUTRAL, ...Grade.KEEP_NEUTRAL, ...Grade.TONE_NEUTRAL, ...Grade.QUAL_NEUTRAL, vig: 0, vigSize: 60, lut: '', lutMix: 100, sweep: 270, points: 5, w: 300, h: 300,
   bright: 100, contrast: 100, sat: 100, hue: 0, gray: 0, sepia: 0, invert: 0, grad: 'none', gradAngle: 90, gradMorph: 0, mid1: '', mid2: '', mid3: '',
@@ -989,7 +989,7 @@ function drawContent(c, L, o, t) {
     shapePath(c, L, o);
     if (L.type === 'image' || L.type === 'video') {
       const img = L.type === 'video' ? videoFrame(L, t) : imageFor(L.p.asset);
-      const have = L.type === 'video' ? img?.readyState >= 2 : img?.complete && img.naturalWidth;
+      const have = L.type === 'video' ? img instanceof HTMLCanvasElement || img?.readyState >= 2 : img?.complete && img.naturalWidth;
       // cropped, straightened or healed: photo.js draws it
       if (have && Photo.draw(c, L, o, img)) { /* drawn */ } else {
       c.save(); c.clip();
@@ -2491,6 +2491,8 @@ function renderProps() {
         if ((k === 'wordStart' || k === 'wordEvery') && String(o.wordTimes || '').trim()) continue;
         if ((k === 'fitPad' && !o.fit) || (k === 'followMix' && !o.follow)) continue;
         if (FRAMEP.includes(k) && k !== 'frame' && !o.frame) continue;
+        // Slow motion only matters on a clip that is slowed down (or ramps)
+        if (k === 'tween' && !((o.speed ?? 100) < 100 || L.keys.speed?.length || L.p.tween !== 'none')) continue;
         if (LGRID.includes(k) && (!o.frame || (k !== 'lgKind' && (o.lgKind || 'none') === 'none') || (k === 'lgSize' && o.lgKind !== 'grid') || (k !== 'lgKind' && k !== 'lgSize' && o.lgKind === 'grid'))) continue;
         if (['gap', 'pad', 'alignItems', 'hug'].includes(k) && (o.layout || 'none') === 'none') continue;
         if (k === 'fopacity' && !o.ffill && !L.keys.fopacity?.length) continue;
@@ -2533,7 +2535,7 @@ function renderProps() {
         else if (k === 'phys') field = `<button class="selectbtn" data-menu="phys"><span>${(Physics.KINDS.find(x => x[0] === (v || 'none')) || Physics.KINDS[0])[1]}</span>${ICON.chev}</button>`;
         else if (k === 'walls') field = `<button class="selectbtn" data-menu="walls"><span>${(Physics.WALLS.find(x => x[0] === v) || Physics.WALLS[0])[1]}</span>${ICON.chev}</button>`;
         else field = `<input data-p="${k}" value="${fmt(v)}" inputmode="decimal" spellcheck="false" style="--n:${digits(fmt(v))}"${isFixed ? ' disabled' : ''}>`;
-        const wide = ['frame', 'ffill', 'fstroke', 'clip', 'layout', 'lgKind', 'center', 'alignItems', 'hug', 'fill', 'fill2', 'thing', ...MIDS, 'grad', 'stroke', 'text', 'weight', 'font', 'italic', 'three', 'shape', 'form', 'material', 'phys', 'walls', 'sky', 'ground', 'render', 'letterbox', 'hdri', 'floorFinish', ...World.COLORS, 'mask', 'matte', 'lut', 'keyColor', 'chroma', 'minv', 'follow', 'fit', 'style', 'hands', 'pov', ...Styles.ON, ...Styles.COLORS, 'along', 'alongTurn', 'cpin', 'qual', 'qInvert', 'qShow', 'ptKind', 'pinX', 'pinY'].includes(k) ? ' wide' : '';
+        const wide = ['frame', 'ffill', 'fstroke', 'clip', 'layout', 'lgKind', 'tween', 'center', 'alignItems', 'hug', 'fill', 'fill2', 'thing', ...MIDS, 'grad', 'stroke', 'text', 'weight', 'font', 'italic', 'three', 'shape', 'form', 'material', 'phys', 'walls', 'sky', 'ground', 'render', 'letterbox', 'hdri', 'floorFinish', ...World.COLORS, 'mask', 'matte', 'lut', 'keyColor', 'chroma', 'minv', 'follow', 'fit', 'style', 'hands', 'pov', ...Styles.ON, ...Styles.COLORS, 'along', 'alongTurn', 'cpin', 'qual', 'qInvert', 'qShow', 'ptKind', 'pinX', 'pinY'].includes(k) ? ' wide' : '';
         // Keeping the proportions means nothing once either side is locked.
         const lock = k === 'w' && list.includes('h') && !L.fix?.w && !L.fix?.h ? `<button class="ib aspect ${aspectLocked(L) ? 'on' : ''}" data-cmd="aspect" title="${aspectLocked(L) ? 'Aspect ratio locked: click to unlock' : 'Lock aspect ratio'}">${aspectLocked(L) ? ICON.link : ICON.unlink}</button>` : '';
         const drop = MIDS.includes(k) ? `<button class="ib" data-cmd="delstop" data-k="${k}" title="Take this colour out of the gradient">${ICON.trash}</button>`
@@ -5154,6 +5156,8 @@ function videoEl(L) {
 }
 // while paused, keep each video parked on the right frame (a seek re-renders when it lands)
 function videoFrame(L, t) {
+  // slowed down with Slow motion: the frame made between the clip's own two, once it is ready
+  const tw = typeof Tween !== 'undefined' ? Tween.frame(L, t) : null; if (tw) return tw;
   const v = videoEl(L); if (!v) return null;
   if (!playing && !exporting) { const ct = clipT(L, t); if (Math.abs(v.currentTime - ct) > .02 && !v.seeking) v.currentTime = ct; }
   return v;
@@ -5198,6 +5202,8 @@ async function seekVideos(t) {
     const done = () => { v.removeEventListener('seeked', done); clearTimeout(to); res(); }, to = setTimeout(done, 3000);
     v.addEventListener('seeked', done); v.currentTime = ct;
   })));
+  // slowed clips with Slow motion: the frames between their own are made before this one is filmed
+  if (typeof Tween !== 'undefined') await Tween.prepare(t);
   // people cut out of a picture or a video: each frame's cut-out is in before it is filmed
   await Cutout.ready(S.layers.filter(L => (L.type === 'video' || L.type === 'image') && L.p.cutout && visibleAt(L, t))
     .map(L => [L, L.type === 'video' ? videoFrame(L, t) : imageFor(L.p.asset)]));

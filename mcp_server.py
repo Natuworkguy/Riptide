@@ -2569,13 +2569,16 @@ async def set_transition(layer: str, kind: str = "fade", side: Literal["in", "ou
 @mcp.tool()
 async def set_speed(layer: str, speed: float | None = None, ramp_to: float | None = None,
                     ramp_start: float | str | None = None, ramp_end: float | str | None = None,
-                    reverse: bool | None = None, keep_length: bool = False) -> dict:
+                    reverse: bool | None = None, keep_length: bool = False, smooth: str | None = None) -> dict:
     """A clip's speed in % (50 is half speed, 200 double, 0 a still frame). By default the clip plays the same part of
     its file, so it grows longer slowed down and shorter sped up; keep_length keeps its length instead. ramp_to ramps
     from speed (or its speed now) to ramp_to between ramp_start and ramp_end (the whole clip if left out), eased, for
-    a speed ramp. reverse plays it backwards. Its sound follows the speed (higher when faster)."""
+    a speed ramp. reverse plays it backwards. Its sound follows the speed (higher when faster). smooth: how a slowed
+    clip fills the time between its own frames: "none" (each frame held), "blend" (one fades into the next) or "flow"
+    (optical flow: each part of the picture is moved part of the way to where it goes, for smooth slow motion); made
+    in exports and the paused preview."""
     return await acall("set_speed", {"id": layer, "speed": speed, "ramp_to": ramp_to, "ramp_start": ramp_start,
-                                     "ramp_end": ramp_end, "reverse": reverse, "keep_length": keep_length or None})
+                                     "ramp_end": ramp_end, "reverse": reverse, "keep_length": keep_length or None, "smooth": smooth})
 
 
 @mcp.tool()

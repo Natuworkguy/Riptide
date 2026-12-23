@@ -512,6 +512,7 @@ const AgentEdit = (() => {
     set_speed: a => {
       const L = video(a.id), span = played(L, lout(L)), s0 = lin(L);
       if (a.reverse != null) L.p.reverse = !!a.reverse;
+      if (a.smooth != null) { if (!['none', 'blend', 'flow'].includes(a.smooth)) throw new Error('smooth is none, blend or flow'); L.p.tween = a.smooth; }
       if (a.ramp_to != null) {
         const from = +(a.speed ?? L.p.speed ?? 100), to = +a.ramp_to, t0 = a.ramp_start != null ? tm(a.ramp_start) : lin(L), t1 = a.ramp_end != null ? tm(a.ramp_end) : lout(L);
         delete L.keys.speed; setKey(L, 'speed', t0, from, a.ease || 'easeInOut'); setKey(L, 'speed', t1, to, 'easeInOut');
@@ -521,7 +522,7 @@ const AgentEdit = (() => {
         if (a.keep_length !== true && sp > 0) { L.out = frame(s0 + span * 100 / sp); grow(L.out); }
       }
       SPEEDTAB.delete(L.id); syncAudio(true);
-      return say(`"${L.name}" ${L.keys.speed?.length ? 'ramps its speed' : `plays at ${L.p.speed ?? 100}%`}${L.p.reverse ? ', backwards' : ''}`, { clip: clipInfo(L) });
+      return say(`"${L.name}" ${L.keys.speed?.length ? 'ramps its speed' : `plays at ${L.p.speed ?? 100}%`}${L.p.reverse ? ', backwards' : ''}${L.p.tween && L.p.tween !== 'none' ? `, with ${L.p.tween === 'flow' ? 'optical flow' : 'blended frames'} between its own` : ''}`, { clip: clipInfo(L) });
     },
     hold_frame: a => {
       const L = video(a.id); time = frame(tm(a.at)); sel = L.id;

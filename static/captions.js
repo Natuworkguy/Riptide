@@ -11,6 +11,8 @@ const Captions = (() => {
       stroke: '#000000', line: .1, tcase: 'upper', size: .068, shadow: 0, tin: 'pop', tinDur: .14, toutDur: 0 },
     clean: { label: 'Clean: a short line at a time with a soft shadow', words: 6, font: 'Inter', weight: 800, fill: '#ffffff',
       stroke: '', line: 0, tcase: 'none', size: .048, shadow: 22, tin: 'fade', tinDur: .12, toutDur: .1 },
+    subtitle: { label: 'Subtitles: a line or two at a time, plain white with a soft shadow, low in the frame', words: 10, font: 'Inter', weight: 600, fill: '#ffffff',
+      stroke: '', line: 0, tcase: 'none', size: .04, shadow: 18, tin: 'fade', tinDur: .05, toutDur: .05, place: 'bottom' },
   };
   const STYLE_LIST = Object.entries(STYLES).map(([k, s]) => [k, s.label]);
   const ACCENT = '#ffd23f', RATE = 2.8;
@@ -138,28 +140,30 @@ const Captions = (() => {
   // style (pop, punch or clean), words (a caption at most), place (top, middle, low, bottom, or y in pixels), size
   // (px), font, color, outline (colour), accent, upper (true or false)
   function make(a = {}) {
-    const st = STYLES[a.style] || STYLES.pop, words = timedWords(a);
+    const st = STYLES[a.style] || STYLES.pop, exact = Array.isArray(a.cues);
+    // subtitle cues are shown exactly as they come: their own words, lines and times
+    const words = exact ? a.cues.map(c => ({ w: String(c.text ?? '').trim(), t: +c.t, end: +c.end, who: '' })).filter(c => c.w && c.end > c.t).sort((x, y) => x.t - y.t) : timedWords(a);
     if (!words.length) return { n: 0, why: a.from === 'world' || a.from === 'characters' ? 'Nobody in a 3D world says anything yet: give a character lines to say first'
-      : a.from === 'speech' ? 'No clip on the timeline has a transcript yet: transcribe its speech first' : 'No words to caption' };
+      : a.from === 'speech' ? 'No clip on the timeline has a transcript yet: transcribe its speech first' : exact ? 'No subtitles to show' : 'No words to caption' };
     clear();
     const m = Math.min(S.w, S.h), size = Math.round(+a.size || st.size * m), per = clamp(Math.round(+a.words || st.words), 1, 12);
-    const y = typeof a.place === 'number' || (a.place != null && isFinite(+a.place)) ? +a.place : S.h * (PLACES[a.place] ?? PLACES.low);
+    const place = a.place ?? st.place, y = typeof place === 'number' || (place != null && isFinite(+place)) ? +place : S.h * (PLACES[place] ?? PLACES.low);
     const upper = a.upper ?? st.tcase === 'upper', accent = a.accent || ACCENT, fill = a.color || st.fill, stroke = a.outline || st.stroke;
     const base = { ...DEFAULTS, font: a.font || st.font, weight: st.weight, size, tcase: upper ? 'upper' : 'none', align: 'center', lineh: 100,
       fill, stroke: stroke || '#000000', strokeWidth: stroke ? Math.round(size * st.line * 2) : 0, shadow: st.shadow, x: S.w / 2, y };
-    const parts = chunks(words, per), made = [];
+    const parts = exact ? words.map(w => [w]) : chunks(words, per), made = [];
     parts.forEach((c, i) => {
       const next = parts[i + 1], startT = c[0].t, endT = c[c.length - 1].end;
       // held until the next one comes in, unless there is a real gap
-      const out = next && next[0].t - endT < .6 ? next[0].t : Math.min(S.dur, endT + .35);
+      const out = exact ? Math.min(S.dur, endT) : next && next[0].t - endT < .6 ? next[0].t : Math.min(S.dur, endT + .35);
       if (out - startT < 1 / 60 || startT >= S.dur) return;
-      const raw = c.map(w => w.w).join(' '), hot = /\*[^*]+\*/.test(raw), text = raw.replace(/\*/g, '');
-      const p = { ...base, text: wrap(text, base, S.w * .86), fill: hot ? accent : fill };
-      const L = makeLayer('text', p, 'Caption: ' + text.slice(0, 28));
+      const raw = c.map(w => w.w).join(' '), hot = !exact && /\*[^*]+\*/.test(raw), text = exact ? raw : raw.replace(/\*/g, '');
+      const p = { ...base, text: exact ? text.split('\n').map(l => wrap(l.trim(), base, S.w * .86)).join('\n') : wrap(text, base, S.w * .86), fill: hot ? accent : fill };
+      const L = makeLayer('text', p, 'Caption: ' + text.replace(/\s+/g, ' ').slice(0, 28));
       L.in = Math.max(0, Math.round(startT * 1000) / 1000); L.out = Math.round(Math.min(S.dur, out) * 1000) / 1000;
       const len = L.out - L.in;
       L.tin = { kind: st.tin, dur: Math.round(Math.min(st.tinDur, len * .5) * 1000) / 1000, dir: 'left' };
-      if (st.toutDur && !(next && next[0].t - endT < .6)) L.tout = { kind: 'fade', dur: Math.min(st.toutDur, len * .3), dir: 'left' };
+      if (st.toutDur && (exact || !(next && next[0].t - endT < .6))) L.tout = { kind: 'fade', dur: Math.min(st.toutDur, len * .3), dir: 'left' };
       made.push(L);
     });
     if (!made.length) return { n: 0, why: 'The words fall outside the timeline' };
@@ -187,10 +191,91 @@ const Captions = (() => {
     run({ ...G.captionSrc, style });
   }
 
+  // ----- subtitle files (.srt and .vtt), in and out -----
+  // a file's cues: times and text, with formatting tags, positioning codes and notes left out
+  function readSubs(text) {
+    const src = String(text ?? '').replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n');
+    const TIME = /(?:(\d+):)?(\d{1,2}):(\d{2})(?:[,.](\d{1,3}))?/, sec = m => (+(m[1] || 0)) * 3600 + +m[2] * 60 + +m[3] + (m[4] ? +m[4].padEnd(3, '0') / 1000 : 0);
+    const ENT = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ', lrm: '', rlm: '' };
+    const cues = [];
+    for (const block of src.split(/\n[ \t]*\n/)) {
+      const lines = block.split('\n'), k = lines.findIndex(l => l.includes('-->')); if (k < 0) continue;
+      const [a, b] = lines[k].split('-->'), ma = a.match(TIME), mb = b?.match(TIME); if (!ma || !mb) continue;
+      const body = lines.slice(k + 1).join('\n')
+        .replace(/\{\\[^}]*\}/g, '').replace(/<\d{1,2}:\d{2}[^>]*>/g, '').replace(/<\/?[a-zA-Z][^>]*>/g, '')
+        .replace(/&(amp|lt|gt|quot|apos|nbsp|lrm|rlm);/g, (_, e) => ENT[e]).replace(/&#(\d+);/g, (_, n) => String.fromCharCode(+n))
+        .split('\n').map(l => l.trim()).filter(Boolean).join('\n');
+      const t = sec(ma), end = sec(mb);
+      if (body && end > t) cues.push({ t: Math.round(t * 1000) / 1000, end: Math.round(end * 1000) / 1000, text: body });
+    }
+    if (!cues.length) throw new Error('No subtitles found in it: it should be an .srt or .vtt file with lines like 00:00:01,000 --> 00:00:03,500');
+    return cues.sort((x, y) => x.t - y.t);
+  }
+  // what was said, as subtitle lines: at most two lines of about 42 letters, a new one after a pause, a sentence or 6 s
+  function twoLines(s) {
+    if (s.length <= 42) return s;
+    const mid = s.length / 2; let best = -1;
+    for (let i = 0; i < s.length; i++) if (s[i] === ' ' && (best < 0 || Math.abs(i - mid) < Math.abs(best - mid))) best = i;
+    return best < 0 ? s : s.slice(0, best) + '\n' + s.slice(best + 1);
+  }
+  function subLines(words) {
+    const cues = []; let cur = [];
+    const said = ws => ws.map(w => w.w.replace(/\*/g, '')).join(' ');
+    const flush = () => { if (cur.length) cues.push({ t: cur[0].t, end: cur[cur.length - 1].end, text: twoLines(said(cur)) }); cur = []; };
+    words.forEach((w, i) => {
+      const prev = words[i - 1];
+      if (cur.length && (w.t - prev.end > .6 || said([...cur, w]).length > 84 || w.end - cur[0].t > 6 || w.who !== prev.who)) flush();
+      cur.push(w);
+      if (/[.!?]["')\]]?$/.test(w.w) && said(cur).length >= 16) flush();
+    });
+    flush();
+    // a short line stays up a second at least, never into the next one
+    cues.forEach((c, i) => { const next = cues[i + 1], want = Math.max(c.end, c.t + 1); c.end = next ? Math.min(want, next.t) : Math.min(want, S.dur); });
+    return cues.filter(c => c.end > c.t);
+  }
+  // the cues to write: the captions on the timeline as they show, or the lines of what is said in the clips
+  function cuesOut(from) {
+    const G = S.layers.find(isCaptions);
+    if (from !== 'speech' && G) return groupKids(G).filter(L => L.type === 'text' && !L.hidden).map(L => ({ t: lin(L), end: lout(L), text: String(L.p.text || '').replace(/\n{2,}/g, '\n').trim() }))
+      .filter(c => c.text && c.end > c.t && c.t < S.dur).sort((x, y) => x.t - y.t);
+    if (from === 'captions') return [];
+    return subLines(timedWords({ from: 'speech' }).filter(w => w.t < S.dur));
+  }
+  function writeSubs(cues, format = 'srt') {
+    const vtt = format === 'vtt', pad = (n, k = 2) => String(n).padStart(k, '0');
+    const stamp = s => { const ms = Math.max(0, Math.round(s * 1000)); return `${pad(Math.floor(ms / 3600000))}:${pad(Math.floor(ms / 60000) % 60)}:${pad(Math.floor(ms / 1000) % 60)}${vtt ? '.' : ','}${pad(ms % 1000, 3)}`; };
+    const body = c => vtt ? c.text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;') : c.text;
+    return (vtt ? 'WEBVTT\n\n' : '') + cues.map((c, i) => `${vtt ? '' : i + 1 + '\n'}${stamp(c.t)} --> ${stamp(c.end)}\n${body(c)}\n`).join('\n');
+  }
+  function importSubs(text, name = 'subtitles.srt', a = {}) {
+    let cues; try { cues = readSubs(text); } catch (e) { throw new Error(`${name}: ${e.message}`); }
+    const off = +a.offset || 0, moved = cues.map(c => ({ ...c, t: c.t + off, end: c.end + off })).filter(c => c.end > 0).map(c => ({ ...c, t: Math.max(0, c.t) }));
+    const r = make({ cues: moved, style: a.style && STYLES[a.style] ? a.style : 'subtitle', ...(a.place != null ? { place: a.place } : {}), ...(a.size ? { size: a.size } : {}), ...(a.font ? { font: a.font } : {}), ...(a.color ? { color: a.color } : {}) });
+    if (!r.n) throw new Error(cues.length ? `None of the ${cues.length} subtitles in ${name} fall inside the timeline (it is ${S.dur.toFixed(1)} s long)` : r.why);
+    return { ...r, cues: cues.length, past_the_end: cues.length - r.n, name };
+  }
+  const saveText = (text, name) => { const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(new Blob([text], { type: 'text/plain' })), download: name }); a.click(); };
+  function exportSubs(format) {
+    const cues = cuesOut(); if (!cues.length) return status('Nothing to write: make captions, or transcribe what is said in a clip, first');
+    saveText(writeSubs(cues, format), `${(typeof projectName !== 'undefined' && projectName || 'Riptide').replace(/[\\/:*?"<>|]+/g, '-')}.${format}`);
+    status(`Wrote ${cues.length} subtitle${cues.length > 1 ? 's' : ''} as .${format}${S.layers.some(isCaptions) ? ', from the captions' : ', from what is said'}`);
+  }
+  function pickSubs() {
+    const inp = Object.assign(document.createElement('input'), { type: 'file', accept: '.srt,.vtt,text/vtt' });
+    inp.onchange = async () => { const f = inp.files[0]; if (!f) return;
+      try { commit(); const r = importSubs(await f.text(), f.name); setSelection([r.G.id]); refresh();
+        status(`${r.n} subtitle${r.n > 1 ? 's' : ''} from ${f.name}${r.past_the_end ? `; ${r.past_the_end} ${r.past_the_end === 1 ? "falls" : "fall"} past the end of the timeline` : ''}: select one to change its words or times`); }
+      catch (e) { UI.alert('Could not bring in ' + f.name, e.message); } };
+    inp.click();
+  }
+
   const addCmd = (group, label, keys, run) => { const c = { group, label, keys: keys ? keys.split('|') : [], run }; COMMANDS.push(c); for (const k of c.keys) BINDINGS.set(k, c); };
   addCmd('Text', 'Captions from text…', '', () => fromText());
   addCmd('Text', 'Captions from what the characters say', '', () => run({ from: 'world', style: lastStyle() }));
   for (const [k, s] of Object.entries(STYLES)) addCmd('Text', `Captions style: ${s.label.split(':')[0]}`, '', () => restyle(k));
+  addCmd('Text', 'Import subtitles (.srt, .vtt)…', '', () => pickSubs());
+  addCmd('Text', 'Export subtitles (.srt)', '', () => exportSubs('srt'));
+  addCmd('Text', 'Export subtitles (.vtt)', '', () => exportSubs('vtt'));
   addCmd('Text', 'Remove captions', '', () => { const n = clear(); refresh(); status(n ? `Removed ${n} caption${n > 1 ? 's' : ''}` : 'No captions to remove'); });
 
   Object.assign(LIVE.ops, {
@@ -201,7 +286,17 @@ const Captions = (() => {
         captions: groupKids(r.G).map(L => ({ id: L.id, text: L.p.text, in: L.in, out: L.out })) };
     },
     remove_captions: () => { const n = clear(); refresh(); return { ok: true, message: `Removed ${n} caption(s)` }; },
+    import_subtitles: a => {
+      commit(); const r = importSubs(a?.text, a?.name || 'subtitles', a || {}); refresh();
+      return { ok: true, message: `${r.n} subtitles from ${r.name}${r.past_the_end ? `; ${r.past_the_end} ${r.past_the_end === 1 ? "falls" : "fall"} past the end of the timeline` : ''}`, group: r.G.id,
+        captions: groupKids(r.G).map(L => ({ id: L.id, text: L.p.text, in: L.in, out: L.out })) };
+    },
+    export_subtitles: a => {
+      const format = a?.format === 'vtt' ? 'vtt' : 'srt', cues = cuesOut(a?.from);
+      if (!cues.length) throw new Error(a?.from === 'speech' ? 'No clip on the timeline has a transcript yet' : 'Nothing to write: make captions, or transcribe what is said in a clip, first');
+      return { ok: true, format, text: writeSubs(cues, format), cues: cues.length, from: a?.from === 'speech' || !S.layers.some(isCaptions) ? 'speech' : 'captions' };
+    },
   });
 
-  return { STYLES, STYLE_LIST, make, clear, fromWorlds, timedWords, chunks, restyle };
+  return { STYLES, STYLE_LIST, make, clear, fromWorlds, timedWords, chunks, restyle, readSubs, writeSubs, importSubs, cuesOut, subLines };
 })();

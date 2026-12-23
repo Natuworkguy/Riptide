@@ -9,7 +9,8 @@ const Exchange = (() => {
   const ext = n => String(n || '').toLowerCase().split('.').pop();
   const base = n => decodeURIComponent(String(n || '').replace(/^file:\/\/[^/]*/, '').split(/[\\/]/).pop() || '');
   const TIMELINE = ['otio', 'edl'], PICTURE_FILE = ['psd'];
-  const takes = f => TIMELINE.includes(ext(f.name)) || PICTURE_FILE.includes(ext(f.name));
+  const SUBS = ['srt', 'vtt'];
+  const takes = f => TIMELINE.includes(ext(f.name)) || PICTURE_FILE.includes(ext(f.name)) || SUBS.includes(ext(f.name));
   // the layers a cut is made of: what shows on the timeline (never captions word by word, cameras or adjustments)
   const SKIP = new Set(['group', 'camera', 'adjust']);
   const inCut = L => !SKIP.has(L.type) && !(L.parent != null && groupOf(L)?.captions);
@@ -515,7 +516,9 @@ const Exchange = (() => {
     }
     for (const f of files.filter(takes)) {
       try {
-        if (ext(f.name) === 'psd') { const r = await openPsd(f); status(`Opened ${f.name}: ${r.layers} layer${r.layers === 1 ? '' : 's'}${r.folders ? `, ${r.folders} folder${r.folders === 1 ? '' : 's'}` : ''}${r.resized ? `, ${r.width}×${r.height}` : ''}`); }
+        if (SUBS.includes(ext(f.name))) { commit(); const r = Captions.importSubs(await f.text(), f.name); setSelection([r.G.id]);
+          status(`${r.n} subtitle${r.n === 1 ? '' : 's'} from ${f.name}${r.past_the_end ? `; ${r.past_the_end} ${r.past_the_end === 1 ? "falls" : "fall"} past the end of the timeline` : ''}: select one to change its words or times`); }
+        else if (ext(f.name) === 'psd') { const r = await openPsd(f); status(`Opened ${f.name}: ${r.layers} layer${r.layers === 1 ? '' : 's'}${r.folders ? `, ${r.folders} folder${r.folders === 1 ? '' : 's'}` : ''}${r.resized ? `, ${r.width}×${r.height}` : ''}`); }
         else {
           const r = place(readTimeline(await f.text(), f.name));
           status(`Brought in ${f.name}: ${r.layers} clip${r.layers === 1 ? '' : 's'}${r.sounds ? ` and ${r.sounds} sound${r.sounds === 1 ? '' : 's'}` : ''}`
@@ -525,13 +528,13 @@ const Exchange = (() => {
     }
     refresh();
   }
-  const pick = () => { const inp = Object.assign(document.createElement('input'), { type: 'file', multiple: true, accept: '.otio,.edl,.psd,image/*,video/*,audio/*' });
+  const pick = () => { const inp = Object.assign(document.createElement('input'), { type: 'file', multiple: true, accept: '.otio,.edl,.psd,.srt,.vtt,image/*,video/*,audio/*' });
     inp.onchange = () => { const fs = [...inp.files]; if (fs.length) open(fs); }; inp.click(); };
   const cmd = (label, run) => COMMANDS.push({ group: 'File', label, keys: [], run });
   cmd('Export the timeline for other editors (OTIO)…', () => { const r = otio(); save(r.text, fileName('otio'), 'application/json'); status(`Exported ${r.clips} clip${r.clips === 1 ? '' : 's'} on ${r.tracks} track${r.tracks === 1 ? '' : 's'}${r.stand_ins ? `; ${r.stand_ins} of Riptide's own layers go as named stand-ins` : ''}`); });
   cmd('Export the cut as an edit list (EDL)…', () => { const r = edl(); save(r.text, fileName('edl'), 'text/plain'); status(`Exported ${r.events} edit${r.events === 1 ? '' : 's'}: the clip on top at each moment${r.left_out ? `; ${r.left_out} layer${r.left_out === 1 ? '' : 's'} with no file left out` : ''}`); });
   cmd('Export this frame as a layered PSD…', async () => { status('Drawing each layer…'); const r = await psd(time); save(r.bytes, fileName('psd'), 'application/octet-stream'); status(`Exported ${r.layers} layer${r.layers === 1 ? '' : 's'}${r.folders ? ` in ${r.folders} folder${r.folders === 1 ? '' : 's'}` : ''} at ${fmtTime(time)}${r.skipped.length ? `; adjustment layers are drawn into the merged picture only` : ''}`); });
-  cmd('Import a timeline, edit list or PSD…', pick);
+  cmd('Import a timeline, edit list, PSD or subtitles…', pick);
 
   const b64 = bytes => { let s = ''; for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode(...bytes.subarray(i, i + 0x8000)); return btoa(s); };
   Object.assign(LIVE.ops, {

@@ -103,6 +103,8 @@ const ALONG = ['along', 'alongAt', 'alongTurn', 'alongLift'];
 const STYLE = Styles.KEYS;
 // motion blur: a moving layer drawn as it looks across the shutter (Shutter °, 180 is half a frame)
 const MBLUR = ['mblur', 'mbAngle'];
+// corner pin (cornerpin.js): the layer's four corners moved anywhere, the picture following in perspective
+const CPIN = ['cpin', 'cp1x', 'cp1y', 'cp2x', 'cp2y', 'cp3x', 'cp3y', 'cp4x', 'cp4y'];
 // Pixel smear: bright pixels dragged out into streaks, the datamosh look of a frame melting
 const SMEAR = ['smear', 'smearDir', 'smearAt'];
 // Fluted glass: the layer seen through a sheet of reeded glass, ribs side by side, each a little lens that squeezes and
@@ -120,7 +122,7 @@ const CUTP = ['cutout', 'cutEdge', 'cutGrow'];
 const FILLP = ['fillBehind', 'fillBlur', 'fillDim'];
 // turned on X and Y and pushed back in depth: any layer with 3D on, and the 3D layers themselves
 const DEPTH = ['rotX', 'rotY', 'z'];
-const FLAT = [...COMMON, 'three', ...DEPTH, ...REPEAT, ...ALONG, ...STYLE, ...MBLUR];
+const FLAT = [...COMMON, 'three', ...DEPTH, ...REPEAT, ...ALONG, ...STYLE, ...MBLUR, ...CPIN];
 // Physics: what a layer does when it falls, and the scene's gravity, walls and air, set from any layer
 const PHYS = [...Physics.FIELDS, ...Physics.SCENE];
 // A frame is a group with frame on: a box of its own colour and corners behind its layers that can clip them, and
@@ -161,8 +163,8 @@ const PROPS = {
   // a group (see groupOf): draws nothing itself, and moves, turns, scales and fades its layers with its box
   group:   ['x', 'y', 'w', 'h', 'rotation', 'scale', 'sx', 'sy', 'opacity', 'combine', ...FRAMEP, ...GTIME, ...STYLE],
 };
-ANIM.push(...REPEAT, ...STYLE, ...Letters.KEYS.filter(k => k !== 'ltOrder'), 'mbAngle', 'alongAt', 'alongLift', 'gtime', 'frost', 'frostTint', 'frostEdge', 'marker', ...World.NUMBERS, ...World.COLORS, 'form', 'fitPad', 'followMix', 'wordGap', 'fillBlur', 'fillDim', 'ffill', 'fopacity', 'fstroke', 'fradius', 'gap', 'pad');
-const GROUPS = [['Transform', ['x', 'y', 'w', 'h', 'd', 'rotation', 'scale', 'sx', 'sy']], ['Crop', CROPP], ['Frame', FRAMEP], ['Own time', GTIME],
+ANIM.push(...REPEAT, ...STYLE, ...CPIN.slice(1), ...Letters.KEYS.filter(k => k !== 'ltOrder'), 'mbAngle', 'alongAt', 'alongLift', 'gtime', 'frost', 'frostTint', 'frostEdge', 'marker', ...World.NUMBERS, ...World.COLORS, 'form', 'fitPad', 'followMix', 'wordGap', 'fillBlur', 'fillDim', 'ffill', 'fopacity', 'fstroke', 'fradius', 'gap', 'pad');
+const GROUPS = [['Transform', ['x', 'y', 'w', 'h', 'd', 'rotation', 'scale', 'sx', 'sy']], ['Corner pin', CPIN], ['Crop', CROPP], ['Frame', FRAMEP], ['Own time', GTIME],
   ['3D', ['three', 'shape', 'rotX', 'rotY', 'z', 'material', 'lightAngle']], ['Camera', ['follow', 'followMix', 'orbit', 'tilt', 'dolly', 'zoom']], ['Fit around', ['fit', 'fitPad']],
   ['Drawing', ['pathd', 'vb', 'ink', 'marker', 'pfill']], ['Frosted glass', GLASSP], ['Style', ['fill', 'grad', 'mid1', 'mid2', 'mid3', 'fill2', 'gradAngle', 'gradMorph', 'stroke', 'strokeWidth', 'radius', 'points', 'wobble', 'morph', 'seed', 'form', 'sweep', 'opacity']],
   ['Text', ['text', 'font', 'weight', 'size', 'lineh', 'wrapW', 'italic', 'align', 'tcase', 'spacing', 'wordGap', 'reveal', 'retype']], ['Changing words', ['words', 'wordTimes', 'wordStart', 'wordEvery', 'wordMove', 'wordFill']], ['Pose', ['side', 'limb', 'caps', ...Figure.JOINTS]], ['Physics', PHYS],
@@ -179,7 +181,7 @@ const LABEL = { gstart: 'Start at s', gspeed: 'Speed %', gloop: 'Loop every s', 
   smear: 'Smear px', smearDir: 'Smear to°', smearAt: 'Brighter than %',
   film: 'Film %', filmGrain: 'Grain %', filmHalo: 'Halation %', filmWeave: 'Gate weave px', filmFade: 'Fade %',
   flute: 'Rib width px', fluteDir: 'Ribs run', fluteBend: 'Bend %', fluteStreak: 'Streak px', fluteLines: 'Fine lines %', fluteShine: 'Shine %', fluteChroma: 'Colour split px', fluteShift: 'Slide px',
-  ...Styles.LABEL, ...Letters.LABEL, combine: 'Combine', mblur: 'Motion blur', mbAngle: 'Shutter °', along: 'On the line', alongAt: 'Along %', alongTurn: 'Turn with it', alongLift: 'Lift px',
+  ...Styles.LABEL, ...Letters.LABEL, combine: 'Combine', mblur: 'Motion blur', mbAngle: 'Shutter °', cpin: 'Corner pin', cp1x: '↖ across', cp1y: '↖ down', cp2x: '↗ across', cp2y: '↗ down', cp3x: '↘ across', cp3y: '↘ down', cp4x: '↙ across', cp4y: '↙ down', along: 'On the line', alongAt: 'Along %', alongTurn: 'Turn with it', alongLift: 'Lift px',
   rep: 'Copies', repX: 'Step X', repY: 'Step Y', repRot: 'Turn each °', repScale: 'Size each %', repFade: 'Fade to %', repDelay: 'Delay each s',
   echo: 'Echoes', echoGap: 'Echo gap s', echoFade: 'Echo fade %', echoScale: 'Echo grow %', zblur: 'Zoom blur',
   fillBehind: 'Blurred fill', fillBlur: 'Fill blur', fillDim: 'Fill brightness %', cutout: 'Cut out person', cutEdge: 'Edge soft', cutGrow: 'Grow', count: 'Lines', lineLen: 'Length %', thick: 'Thickness', hole: 'Clear middle %', rush: 'Rush %', thing: 'In front', cover: 'Covers %', holeX: 'Clear spot x %', holeY: 'Clear spot y %', soft: 'Out of focus %', drift: 'Drift', glints: 'Glints',
@@ -199,7 +201,7 @@ const CAMERA_LABEL = { x: 'Aim X', y: 'Aim Y', rotation: 'Roll°' };
 Object.assign(LABEL, World.LABELS, Photo.LABELS);
 const STEP = { repDelay: .01, echoGap: .01, gradMorph: 1, opacity: .05, scale: .05, sx: .05, sy: .05, reveal: .05, erase: .05, zoom: .05, expo: .05, gamma: .05, straighten: .1, ...World.STEP };
 const PALETTE = ['#7c5cff', '#ff5c8a', '#20c997', '#ffb020', '#3fa9ff', '#ff7a45'];
-const DEFAULTS = { ...Styles.DEFAULTS, ...Letters.DEFAULTS, combine: 'none', mblur: false, mbAngle: 180, along: '', alongAt: 0, alongTurn: false, alongLift: 0, rep: 1, repX: 60, repY: 0, repRot: 0, repScale: 100, repFade: 100, repDelay: 0, gstart: 0, gspeed: 100, gloop: 0, gtime: 0, film: 0, filmGrain: 60, filmHalo: 50, filmWeave: 1.5, filmFade: 40, fillBehind: false, fillBlur: 40, fillDim: 55, smear: 0, smearDir: 0, smearAt: 55, flute: 0, fluteDir: 'down', fluteBend: 40, fluteStreak: 30, fluteLines: 55, fluteShine: 40, fluteChroma: 3, fluteShift: 0, echo: 0, echoGap: .05, echoFade: 80, echoScale: 0, zblur: 0, cutout: false, cutEdge: 2, cutGrow: 0,
+const DEFAULTS = { ...Styles.DEFAULTS, ...Letters.DEFAULTS, combine: 'none', mblur: false, mbAngle: 180, cpin: false, cp1x: 0, cp1y: 0, cp2x: 0, cp2y: 0, cp3x: 0, cp3y: 0, cp4x: 0, cp4y: 0, along: '', alongAt: 0, alongTurn: false, alongLift: 0, rep: 1, repX: 60, repY: 0, repRot: 0, repScale: 100, repFade: 100, repDelay: 0, gstart: 0, gspeed: 100, gloop: 0, gtime: 0, film: 0, filmGrain: 60, filmHalo: 50, filmWeave: 1.5, filmFade: 40, fillBehind: false, fillBlur: 40, fillDim: 55, smear: 0, smearDir: 0, smearAt: 55, flute: 0, fluteDir: 'down', fluteBend: 40, fluteStreak: 30, fluteLines: 55, fluteShine: 40, fluteChroma: 3, fluteShift: 0, echo: 0, echoGap: .05, echoFade: 80, echoScale: 0, zblur: 0, cutout: false, cutEdge: 2, cutGrow: 0,
   count: 90, lineLen: 30, thick: 3, hole: 35, rush: 100, thing: 'ribbon', cover: 60, holeX: 56, holeY: 55, soft: 60, drift: 25, glints: 5, pathd: '', vb: '0 0 100 100', pfill: false, ink: 0, marker: 0, frost: 0, frostTint: 30, frostEdge: 60, boil: 0, vapor: 0, morph: 0, wobble: 40, seed: 1, rotation: 0, scale: 1, sx: 1, sy: 1, opacity: 1, radius: 24, stroke: '#111111', strokeWidth: 0, blur: 0, shadow: 0, rgb: 0,
   words: '', wordGap: 0, wordTimes: '', wordStart: 1, wordEvery: .5, wordMove: .25, wordFill: '', fit: '', fitPad: 30, follow: '', followMix: 100,
   size: 120, text: 'Hello', weight: 800, spacing: 0, reveal: 1, erase: 0, retype: '', font: 'Inter', italic: false, align: 'center', tcase: 'none', lineh: 110, wrapW: 0,
@@ -802,7 +804,9 @@ function drawLayer(c, L, t) {
     if (!World.draw(c, L, o, t)) { c.fillStyle = '#20232b'; c.fillRect(0, 0, S.w, S.h); } }
   else if (deep) R3D.draw(c, L, o, t, drawContent); else if (o.vapor > 0.05) drawVapor(c, L, o, t);
   else if (L.type === 'text' && o.along && typeof Along !== 'undefined' && Along.text(c, L, o, t)) { /* words on a line */ }
-  else if (L.pins?.length && typeof Puppet !== 'undefined' && Puppet.moved(L, t)) Puppet.draw(c, L, o, t, drawContent); else drawContent(c, L, o, t);
+  else if (typeof Puppet !== 'undefined' && (L.pins?.length && Puppet.moved(L, t) || typeof CornerPin !== 'undefined' && CornerPin.on(L, o)))
+    Puppet.draw(c, L, o, t, drawContent, typeof CornerPin !== 'undefined' ? CornerPin.map(L, o, t) : null);
+  else drawContent(c, L, o, t);
   // a dip covers the layer with black or white, all of it at the dip's middle
   if (fx?.dip && fx.dip.a > 0 && !deep) { c.filter = 'none'; c.shadowColor = 'transparent'; c.globalAlpha = Math.min(1, fx.dip.a * 1.4) * Math.min(1, o.opacity);
     c.fillStyle = fx.dip.color; c.fillRect(-fx.dip.w / 2, -fx.dip.h / 2, fx.dip.w, fx.dip.h); }
@@ -1343,7 +1347,7 @@ function maskPath(c, L, o) {
 // where on the canvas (in its pixels) the layer can have drawn anything: its box with room for blur and shadow;
 // the whole canvas while a transition might have pushed it further
 function pixelRegion(L, t, o, M, W, H) {
-  if (transitionAt(L, t) || o.zblur > 0 || o.echo >= 1 || o.rep >= 2 || Photo.wide === L.id) return { x: 0, y: 0, w: W, h: H };
+  if (transitionAt(L, t) || o.zblur > 0 || o.echo >= 1 || o.rep >= 2 || Photo.wide === L.id || o.cpin && typeof CornerPin !== 'undefined' && CornerPin.on(L, o)) return { x: 0, y: 0, w: W, h: H };
   let b = box(L, t), gk = 1; const G = groupOf(L);
   // a layer in a group shows where the group's move, turn and size put it
   if (G && !hull3d(L, t)) { const tg = INNER === G.id && OUTER != null ? OUTER : t, g = groupScale(G, tg);
@@ -2331,6 +2335,7 @@ function renderProps() {
         if (k === 'vigSize' && !(o.vig > 0) && !L.keys.vig?.length) continue;
         if (Styles.SUB[k] && !(+o[Styles.SUB[k]] > 0) && !L.keys[Styles.SUB[k]]?.length) continue;
         if (k === 'mbAngle' && !o.mblur) continue;
+        if (k.startsWith('cp') && k !== 'cpin' && CPIN.includes(k) && !o.cpin) continue;
         if ((k === 'gmapLo' || k === 'gmapHi') && !(+o.gmap > 0) && !L.keys.gmap?.length) continue;
         if ((k === 'ltWaveLen' || k === 'ltWaveSpeed') && !+o.ltWave && !L.keys.ltWave?.length) continue;
         if (Grade.KEEP.includes(k) && k !== 'keep' && !(+o.keep > 0) && !L.keys.keep?.length) continue;
@@ -2360,7 +2365,7 @@ function renderProps() {
         else if (k === 'weight') field = `<button class="selectbtn" data-menu="weight"><span>${WEIGHTS.find(w => w[0] == v)?.[1] || v}</span>${ICON.chev}</button>`;
         else if (k === 'font') field = `<button class="selectbtn" data-menu="font"><span style="font-family:${esc(Fonts.stack(v))}">${esc(v || 'Inter')}</span>${ICON.chev}</button>`;
         else if (k === 'mask' || k === 'matte' || k === 'lut') field = `<button class="selectbtn" data-menu="${k}"><span>${esc(k === 'lut' ? v || 'None' : ((k === 'mask' ? MASK_KINDS : TRACK_MATTES).find(x => x[0] === (v || 'none')) || ['', 'None'])[1])}</span>${ICON.chev}</button>`;
-        else if (k === 'minv' || k === 'chroma' || k === 'cutout' || k === 'fillBehind' || k === 'alongTurn' || k === 'mblur') field = `<button class="switch ${v ? 'on' : ''}" data-cmd="${k}"><span>${v ? 'On' : 'Off'}</span><i></i></button>`;
+        else if (k === 'minv' || k === 'chroma' || k === 'cutout' || k === 'fillBehind' || k === 'alongTurn' || k === 'mblur' || k === 'cpin') field = `<button class="switch ${v ? 'on' : ''}" data-cmd="${k}"><span>${v ? 'On' : 'Off'}</span><i></i></button>`;
         else if (k === 'reverse' || k === 'mute' || k === 'swayLoop' || k === 'rainPools') field = `<button class="switch ${v ? 'on' : ''}" data-cmd="${k}"${k === 'swayLoop' ? ' title="Fit the sway to the video, so its last frame meets its first"' : k === 'rainPools' ? ' title="The rain gathers in the low places into puddles that grow while it rains"' : ''}><span>${v ? 'On' : 'Off'}</span><i></i></button>`;
         else if (k === 'italic') field = `<button class="switch ${v ? 'on' : ''}" data-cmd="italic"><span>${v ? 'On' : 'Off'}</span><i></i></button>`;
         else if (k === 'combine') field = `<button class="selectbtn" data-menu="combine"><span>${(COMBINES.find(a => a[0] === (v || 'none')) || COMBINES[0])[1]}</span>${ICON.chev}</button>`;
@@ -2381,7 +2386,7 @@ function renderProps() {
         else if (k === 'phys') field = `<button class="selectbtn" data-menu="phys"><span>${(Physics.KINDS.find(x => x[0] === (v || 'none')) || Physics.KINDS[0])[1]}</span>${ICON.chev}</button>`;
         else if (k === 'walls') field = `<button class="selectbtn" data-menu="walls"><span>${(Physics.WALLS.find(x => x[0] === v) || Physics.WALLS[0])[1]}</span>${ICON.chev}</button>`;
         else field = `<input data-p="${k}" value="${fmt(v)}" inputmode="decimal" spellcheck="false" style="--n:${digits(fmt(v))}"${isFixed ? ' disabled' : ''}>`;
-        const wide = ['frame', 'ffill', 'fstroke', 'clip', 'layout', 'center', 'alignItems', 'hug', 'fill', 'fill2', 'thing', ...MIDS, 'grad', 'stroke', 'text', 'weight', 'font', 'italic', 'three', 'shape', 'form', 'material', 'phys', 'walls', 'sky', 'ground', 'render', 'letterbox', 'hdri', 'floorFinish', ...World.COLORS, 'mask', 'matte', 'lut', 'keyColor', 'chroma', 'minv', 'follow', 'fit', 'style', 'hands', 'pov', ...Styles.ON, ...Styles.COLORS, 'along', 'alongTurn'].includes(k) ? ' wide' : '';
+        const wide = ['frame', 'ffill', 'fstroke', 'clip', 'layout', 'center', 'alignItems', 'hug', 'fill', 'fill2', 'thing', ...MIDS, 'grad', 'stroke', 'text', 'weight', 'font', 'italic', 'three', 'shape', 'form', 'material', 'phys', 'walls', 'sky', 'ground', 'render', 'letterbox', 'hdri', 'floorFinish', ...World.COLORS, 'mask', 'matte', 'lut', 'keyColor', 'chroma', 'minv', 'follow', 'fit', 'style', 'hands', 'pov', ...Styles.ON, ...Styles.COLORS, 'along', 'alongTurn', 'cpin'].includes(k) ? ' wide' : '';
         // Keeping the proportions means nothing once either side is locked.
         const lock = k === 'w' && list.includes('h') && !L.fix?.w && !L.fix?.h ? `<button class="ib aspect ${aspectLocked(L) ? 'on' : ''}" data-cmd="aspect" title="${aspectLocked(L) ? 'Aspect ratio locked: click to unlock' : 'Lock aspect ratio'}">${aspectLocked(L) ? ICON.link : ICON.unlink}</button>` : '';
         const drop = MIDS.includes(k) ? `<button class="ib" data-cmd="delstop" data-k="${k}" title="Take this colour out of the gradient">${ICON.trash}</button>`
@@ -2392,6 +2397,7 @@ function renderProps() {
         h += `<div class="row${wide}${isFixed ? ' fixed' : ''}${driven ? ' driven' : ''}" data-row="${k}"${driven ? ' title="Worked out by a formula under Expressions"' : ''}>${kb}<label ${field.startsWith('<input') && !isFixed ? `data-scrub="${STEP[k] || 1}"` : ''}${String(lab).length > 9 ? ` title="${esc(lab)}"` : ''}>${lab}</label>${field}${drop}${pin}${lock}</div>`;
       }
       if (g === 'Transform' && typeof Puppet !== 'undefined' && Puppet.can(L)) h += `<div class="btnrow wide"><button class="tb small${Puppet.tool?.id === L.id ? ' on' : ''}" data-puppet title="Stick pins in the layer and drag them to bend it">${Puppet.tool?.id === L.id ? 'Done with pins' : L.pins?.length ? 'Puppet pins (' + L.pins.length + ')' : 'Puppet pins'}</button>${L.pins?.length ? '<button class="tb small" data-puppet-off title="Take every pin out">Take pins out</button>' : ''}</div>`;
+      if (g === 'Corner pin' && o.cpin && typeof CornerPin !== 'undefined') h += CornerPin.panel(L);
       if (g === 'Mask' && L.type !== 'camera') h += `<div class="btnrow wide"><button class="tb small" data-pmask title="Brush where the layer shows and where it is hidden">${L.pmask?.paint?.length ? 'Paint the mask' : 'Paint a mask'}</button>${L.pmask?.paint?.length ? '<button class="tb small" data-pmask-off title="Take the painted mask off">Remove painted mask</button>' : ''}</div>`;
       if (g === 'Mask' && (o.mask || 'none') !== 'none') h += `<div class="btnrow wide"><button class="tb small${maskEditing === L.id ? ' on' : ''}" data-cmd="maskedit">${maskEditing === L.id ? 'Done editing' : 'Edit on canvas'}</button>${o.mask === 'pen' ? '<button class="tb small" data-cmd="maskclear">Clear points</button>' : ''}</div>`;
       if (g === 'Green screen' && o.chroma) h += `<div class="btnrow wide"><button class="tb small" data-cmd="keypick" title="Pick the screen's colour from anywhere on screen">Pick the colour from the canvas</button></div>`;
@@ -2649,7 +2655,7 @@ Pn.addEventListener('click', e => {
   else if (t.dataset.cmd === 'makeshort') makeShort(L);
   else if (t.dataset.cmd === 'defaultcam') { if (S.defaultCam === L.id) { delete S.defaultCam; status('No default camera: the top camera on screen films'); }
     else { S.defaultCam = L.id; status(`${L.name} is the default camera: it films unless a shorter camera clip cuts in`); } refresh(); }
-  else if (t.dataset.cmd === 'minv' || t.dataset.cmd === 'chroma' || t.dataset.cmd === 'pfill' || t.dataset.cmd === 'cutout' || t.dataset.cmd === 'fillBehind' || t.dataset.cmd === 'alongTurn' || t.dataset.cmd === 'mblur') {
+  else if (t.dataset.cmd === 'minv' || t.dataset.cmd === 'chroma' || t.dataset.cmd === 'pfill' || t.dataset.cmd === 'cutout' || t.dataset.cmd === 'fillBehind' || t.dataset.cmd === 'alongTurn' || t.dataset.cmd === 'mblur' || t.dataset.cmd === 'cpin') {
     L.p[t.dataset.cmd] = !L.p[t.dataset.cmd];
     if (t.dataset.cmd === 'cutout' && L.p.cutout) status('Cutting out the person: the first time, Riptide sets it up and downloads its model (about 170 MB)');
     refresh(); }

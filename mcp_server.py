@@ -1253,6 +1253,31 @@ async def add_formula(tex: str, x: float | None = None, y: float | None = None, 
 
 
 @mcp.tool()
+async def corner_pin(layer: str, corners: list[list[float]] | None = None, at_time: float | None = None,
+                     remove: bool = False) -> dict:
+    """Corner pin: put a layer's four corners anywhere on the canvas and the picture, footage, words or shape between
+    them follows in true perspective, as a picture laid on a phone's screen, a poster on a wall or a sign seen from
+    the side. corners: four [x, y] points in the frame's pixels, top left, top right, bottom right, bottom left.
+    at_time keys them at that time (two calls at two times animate between them); without it they are set (or keyed
+    at the playhead, once the corners are keyed). remove takes the corner pin off."""
+    return await acall("corner_pin", {"layer": layer, "corners": corners, "at": at_time, "remove": remove or None})
+
+
+@mcp.tool()
+async def track_corners(layer: str, video: str | None = None, start: float | None = None, end: float | None = None,
+                        fps: float = 24) -> dict:
+    """Screen replacement: a corner pinned layer whose four corners sit on four corners in a video clip under it
+    (a phone's screen, a sign, a window) is keyed every frame so its corners follow them through the clip, from
+    start (the playhead if left out) to end (the clip's end). Pin the corners first with corner_pin on the frame to
+    start from. The corners must have texture round them; a corner that is lost ends the keys there."""
+    a: dict = {"layer": layer, "fps": fps}
+    for k, v in (("video", video), ("from", start), ("to", end)):
+        if v is not None:
+            a[k] = v
+    return await acall("track_corners", a, timeout=900)
+
+
+@mcp.tool()
 async def track_point(id: str | None = None, video: str | None = None, start: float | None = None, end: float | None = None,
                       fps: float = 24, with_layer: str | None = None, rotate: bool = True) -> dict:
     """Motion tracking: pin a layer to a spot in a video clip so it moves with it, as a label stuck to something

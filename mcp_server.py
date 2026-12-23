@@ -65,7 +65,7 @@ mcp = MCPServer(
         "x,y at the layer's centre; times are seconds. Colours are hex strings. list_capabilities gives every layer "
         "type's properties, the easing names, presets and blend modes. All edits appear live and can be undone. "
         "To edit footage: add_video brings in a file, get_timeline shows the cut (each clip's place and the part of its "
-        "file it plays), and trim_clip, split_clip, insert_clip, cut_range, sequence_clips, set_transition and set_speed cut it; "
+        "file it plays), and trim_clip, split_clip, split_all, ripple_trim, insert_clip, cut_range, sequence_clips, set_transition and set_speed cut it; "
         "transcribe (or set_transcript) gives clips their words, so get_transcript, cut_words, remove_fillers and "
         "make_captions(source=\"speech\") edit and caption by what is said; check_edit, see_frames and export_audio "
         "review it, and render_video makes the finished file."
@@ -2249,6 +2249,22 @@ async def split_clip(layer: str, at: float | str | list[float | str]) -> dict:
     """Split a clip in two at a time on the timeline (or into several, at a list of times). Each piece goes on
     playing from the right frame of its file and can then be trimmed, moved, graded or deleted on its own."""
     return await acall("split_clip", {"id": layer, "at": at})
+
+
+@mcp.tool()
+async def ripple_trim(side: str = "start", at_time: float | None = None) -> dict:
+    """Fast trimming, as editors do with the playhead: the clip under at_time (the playhead if not given; the
+    selected clip first, else the top video there) loses its start up to that time (side "start") or its end from
+    that time on (side "end"), and everything after closes up. The stretch is taken from the whole timeline, so
+    sound, keyframes and markers after it stay in step."""
+    return await acall("ripple_trim", {"side": side, "at": at_time})
+
+
+@mcp.tool()
+async def split_all(at_time: float | None = None) -> dict:
+    """Cut every clip, picture, text and shape playing across at_time (the playhead if not given) in two there, and
+    every audio clip under it, so each side can be moved, trimmed or deleted on its own."""
+    return await acall("split_all", {"at": at_time})
 
 
 @mcp.tool()

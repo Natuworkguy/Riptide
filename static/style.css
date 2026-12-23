@@ -1222,3 +1222,8 @@ html:not(.calm) :is(.tb,.btn,.ib,.tool,.seg button,.mitem):active:not(:disabled)
 .srctools .btn{display:flex;align-items:center;gap:6px}
 .modal.srcview .formnote{margin:0}
 .modal.srcview .mbtns{margin-top:0;gap:8px}
+/* an audio clip's level line and its points */
+.clip .levelline{position:absolute;inset:0;width:100%;height:100%;overflow:visible;pointer-events:none}
+.clip .levelline path{fill:none;stroke:#ffd84c;stroke-width:1.5;opacity:.9}
+.clip .vk{position:absolute;width:8px;height:8px;margin:-4px 0 0 -4px;box-sizing:border-box;border-radius:50%;background:#ffd84c;border:1.5px solid #3a2f0a;cursor:move;z-index:3;touch-action:none}
+.clip .vk:hover{transform:scale(1.25)}

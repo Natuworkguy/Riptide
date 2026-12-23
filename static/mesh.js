@@ -158,7 +158,100 @@ const Mesh = (() => {
   // halves are one surface and round off as one. Copies: the mesh again and again, each moved on by Copy step (m;
   // left at 0 it steps by the mesh's own width, so the copies just touch). Mirror comes first, then copies, then
   // subdivision.
-  const modsKey = P => `${P.mirror || ''}|${Math.round(+P.arrayN || 1)}|${(P.arrayStep || []).join(',')}|${+P.thick || 0}|${uvOk(P.mesh) ? 'uv' : ''}`;
+  const modsKey = P => `${P.mirror || ''}|${Math.round(+P.arrayN || 1)}|${(P.arrayStep || []).join(',')}|${+P.bevel || 0}|${+P.bevelSeg || 1}|${+P.thick || 0}|${uvOk(P.mesh) ? 'uv' : ''}`;
+  // Bevel: every sharp edge (where the faces meet at 30° or more) cut back W metres into both faces and rounded over
+  // SEG segments (1 is a flat chamfer); where sharp edges meet at a point, a patch closes the corner. Edges flatter than
+  // that, and open edges, stay as they are, so a curved surface keeps its shape and only its hard edges soften.
+  function bevel(m0, W, SEG = 1, limit = 30) {
+    const m = merge({ v: m0.v.slice(), f: m0.f.map(f => f.slice()) }, 1e-6), F = m.f, N = F.map(f => faceNormal(m, f)), out = { v: [], f: [] };
+    SEG = Math.max(1, Math.min(8, Math.round(SEG)));
+    // the edges: which two faces share each, and how sharply they meet
+    const E = new Map(); F.forEach((f, fi) => f.forEach((a, k) => { const b = f[(k + 1) % f.length], key = ek(a, b); (E.get(key) || E.set(key, []).get(key)).push({ fi, a, b, k }); }));
+    const cosLim = Math.cos(limit * Math.PI / 180), len = (a, b) => Math.hypot(...sub(V(m, a), V(m, b)));
+    const width = new Map();
+    for (const [key, uses] of E) { if (uses.length !== 2) { width.set(key, 0); continue; } const c = dot(N[uses[0].fi], N[uses[1].fi]); width.set(key, c <= cosLim + 1e-9 ? W : 0); }
+    // never more than a little under half of the shortest side of the faces either side
+    for (const [key, w] of E) { if (!width.get(key)) continue; let lim = Infinity; for (const u of w) { const f = F[u.fi]; for (let k = 0; k < f.length; k++) lim = Math.min(lim, len(f[k], f[(k + 1) % f.length])); } width.set(key, Math.min(width.get(key), lim * .45)); }
+    const put = p => { out.v.push(p[0], p[1], p[2]); return out.v.length / 3 - 1; };
+    // each face's corners, pulled in from its sharp edges (along its own plane)
+    const corner = F.map(() => []);
+    F.forEach((f, fi) => {
+      const n = N[fi], L = f.length; let cx = [0, 0, 0]; for (const v of f) cx = add(cx, V(m, v)); cx = mul(cx, 1 / L);
+      const inward = (a, b) => { let d = norm(cross(n, sub(V(m, b), V(m, a)))); const mid = mul(add(V(m, a), V(m, b)), .5); if (dot(d, sub(cx, mid)) < 0) d = mul(d, -1); return d; };
+      for (let i = 0; i < L; i++) {
+        const v = f[i], p = f[(i - 1 + L) % L], q = f[(i + 1) % L], wp = width.get(ek(p, v)) || 0, wn = width.get(ek(v, q)) || 0, P0 = V(m, v);
+        if (!wp && !wn) { corner[fi][i] = put(P0); continue; }
+        const np = inward(p, v), nn = inward(v, q);
+        // x . np = wp, x . nn = wn, x . n = 0
+        const det = dot(np, cross(nn, n));
+        let x;
+        if (Math.abs(det) < 1e-6) x = mul(np, Math.max(wp, wn));
+        else x = mul(add(add(mul(cross(nn, n), wp), mul(cross(n, np), wn)), mul(cross(np, nn), 0)), 1 / det);
+        corner[fi][i] = put(add(P0, x));
+      }
+    });
+    const cornerAt = (fi, v) => corner[fi][F[fi].indexOf(v)];
+    const orient = (q, want) => { const g = { v: out.v, f: [] }; const nq = faceNormal(g, q); return dot(nq, want) < 0 ? q.slice().reverse() : q; };
+    // the profile: an arc tangent to both faces, round where they meet square (centre A + B - C, C the old edge)
+    const arc = (A, C, B, s) => { const O = sub(add(A, B), C), u = s * Math.PI / 2; return add(add(O, mul(sub(A, O), Math.cos(u))), mul(sub(B, O), Math.sin(u))); };
+    // the face itself, made smaller
+    F.forEach((f, fi) => out.f.push(f.map((_, i) => corner[fi][i])));
+    // a strip along each sharp edge, its profile rounded about the old edge; PROF[key at v] its points from one face to the other
+    const prof = new Map();
+    for (const [key, uses] of E) {
+      if (!width.get(key)) continue; const [u1, u2] = uses, a = u1.a, b = u1.b, want = add(N[u1.fi], N[u2.fi]);
+      const ends = [a, b].map(v => { const A = out.v.slice(cornerAt(u1.fi, v) * 3, cornerAt(u1.fi, v) * 3 + 3), B = out.v.slice(cornerAt(u2.fi, v) * 3, cornerAt(u2.fi, v) * 3 + 3);
+        const ids = [cornerAt(u1.fi, v)]; for (let j = 1; j < SEG; j++) ids.push(put(arc(A, V(m, v), B, j / SEG))); ids.push(cornerAt(u2.fi, v)); prof.set(key + '@' + v, { ids, from: u1.fi }); return ids; });
+      for (let j = 0; j < SEG; j++) out.f.push(orient([ends[0][j], ends[1][j], ends[1][j + 1], ends[0][j + 1]], want));
+    }
+    // the corners: round each point, the faces' corners and the strips' ends in order
+    const nv = m.v.length / 3, faces = Array.from({ length: nv }, () => []);
+    F.forEach((f, fi) => f.forEach(v => faces[v].push(fi)));
+    for (let v = 0; v < nv; v++) {
+      const fs = faces[v]; if (!fs.length) continue;
+      // a patch only where three or more cut edges meet: where two do, as round a cylinder's rim, their strips meet end to end
+      const cut = new Set(); for (const fi of fs) { const f = F[fi], i = f.indexOf(v), L = f.length; for (const q of [f[(i - 1 + L) % L], f[(i + 1) % L]]) if (width.get(ek(q, v))) cut.add(ek(q, v)); }
+      if (cut.size < 3) continue;
+      // walk round the point: from a face, across its edge (v, next) to the face on the other side
+      const next = fi => { const f = F[fi], i = f.indexOf(v), q = f[(i + 1) % f.length], e = E.get(ek(v, q)); const o = e?.find(u => u.fi !== fi); return o ? { fi: o.fi, key: ek(v, q) } : null; };
+      let start = fs[0];
+      // on an open edge: start from the face whose previous side is open
+      for (const fi of fs) { const f = F[fi], i = f.indexOf(v), p = f[(i - 1 + f.length) % f.length]; if ((E.get(ek(p, v)) || []).length !== 2) { start = fi; break; } }
+      const ring = [], seen = new Set(); let fi = start, open = false;
+      while (fi != null && !seen.has(fi)) {
+        seen.add(fi); ring.push(cornerAt(fi, v)); const nx = next(fi);
+        if (!nx) { open = true; break; }
+        const pr = prof.get(nx.key + '@' + v); if (pr) { const ids = pr.from === fi ? pr.ids : pr.ids.slice().reverse(); ring.push(...ids.slice(1, -1)); }
+        fi = nx.fi;
+      }
+      if (open) continue;
+      const want = fs.reduce((s, x) => add(s, N[x]), [0, 0, 0]), uniq = ring.filter((x, i) => x !== ring[(i + 1) % ring.length]);
+      if (uniq.length < 3) continue;
+      if (SEG === 1 || uniq.length <= 3) out.f.push(orient(uniq, want));
+      else {
+        // a fan from a middle pushed out toward the old point, so the patch bulges as the strips do
+        let c = [0, 0, 0]; for (const id of uniq) c = add(c, out.v.slice(id * 3, id * 3 + 3)); c = mul(c, 1 / uniq.length); const mid = put(add(c, mul(sub(V(m, v), c), .4)));
+        for (let i = 0; i < uniq.length; i++) out.f.push(orient([uniq[i], uniq[(i + 1) % uniq.length], mid], want));
+      }
+    }
+    // the same point twice (an edge left as it was) is one point; faces with no area go
+    const g = weld(out, 1e-6 * Math.max(1e-3, W)), area = f => { const n = [0, 0, 0]; let s = n; for (let i = 1; i + 1 < f.length; i++) s = add(s, cross(sub(V(g, f[i]), V(g, f[0])), sub(V(g, f[i + 1]), V(g, f[0])))); return Math.hypot(...s); };
+    g.f = g.f.filter(f => area(f) > 1e-10);
+    return g;
+  }
+  // points closer than EPS made one (neighbouring cells are looked in too, so two points either side of a cell's edge
+  // still meet), and faces that lose a side to it shortened
+  function weld(m, eps) {
+    const cell = new Map(), map = [], v = [], key = (x, y, z) => x + ',' + y + ',' + z;
+    for (let i = 0; i < m.v.length / 3; i++) {
+      const p = [m.v[i * 3], m.v[i * 3 + 1], m.v[i * 3 + 2]], c = p.map(x => Math.floor(x / eps)); let hit = -1;
+      for (let dx = -1; dx <= 1 && hit < 0; dx++) for (let dy = -1; dy <= 1 && hit < 0; dy++) for (let dz = -1; dz <= 1 && hit < 0; dz++)
+        for (const j of cell.get(key(c[0] + dx, c[1] + dy, c[2] + dz)) || []) if (Math.hypot(v[j * 3] - p[0], v[j * 3 + 1] - p[1], v[j * 3 + 2] - p[2]) <= eps) { hit = j; break; }
+      if (hit < 0) { hit = v.length / 3; v.push(...p); const k = key(...c); (cell.get(k) || cell.set(k, []).get(k)).push(hit); }
+      map[i] = hit;
+    }
+    return { v, f: m.f.map(f => f.map(i => map[i]).filter((x, j, a) => x !== a[(j + 1) % a.length])).filter(f => f.length >= 3) };
+  }
   // Thickness: the surface given a thickness of T metres, inward (out of a closed shape, its walls: it becomes hollow,
   // as a printed shell; out of a sheet, a slab), or outward below 0. Each point moves along the way the faces round it
   // face, further where they meet at an angle so the walls stay the same thickness; open edges get a rim between the
@@ -200,16 +293,17 @@ const Mesh = (() => {
   function modified(P, m = P.mesh) {
     const ax = { x: 0, y: 1, z: 2 }[P.mirror]; if (ax != null) m = mirrorMesh(m, ax);
     const n = Math.max(1, Math.min(64, Math.round(+P.arrayN || 1))); if (n > 1) m = copiesOf(m, n, (P.arrayStep || [0, 0, 0]).map(Number));
+    if (+P.bevel > 0) m = bevel(m, +P.bevel, +P.bevelSeg || 1);
     if (+P.thick) m = solidify(m, +P.thick);
     return m;
   }
-  const hasMods = P => !!P.mirror || Math.round(+P.arrayN || 1) > 1 || !!+P.thick;
+  const hasMods = P => !!P.mirror || Math.round(+P.arrayN || 1) > 1 || !!+P.thick || +P.bevel > 0;
   // while it is edited: the cage and what the modifiers add, the added faces not pickable (their faces read -1)
   function editGeometry(P) {
     const F = P.mesh.f.length, g = geometry(hasMods(P) ? modified(P) : P.mesh, 0, !!P.smooth);
     if (g.userData.tri) g.userData.tri = g.userData.tri.map(fi => fi < F ? fi : -1); return g;
   }
-  function applyMods(P) { if (!hasMods(P)) return; const m = modified(P); m.v = m.v.map(r4); P.mesh = m; delete P.mirror; delete P.arrayN; delete P.arrayStep; delete P.thick; state_.sel.clear(); changed(P); say(`Applied: ${m.f.length} faces now`); }
+  function applyMods(P) { if (!hasMods(P)) return; const m = modified(P); m.v = m.v.map(r4); P.mesh = m; delete P.mirror; delete P.arrayN; delete P.arrayStep; delete P.thick; delete P.bevel; delete P.bevelSeg; state_.sel.clear(); changed(P); say(`Applied: ${m.f.length} faces now`); }
   // in the world: built again when the mesh changes; while it is being edited, its cage as it is
   const built = new Map();
   World.custom.mesh = P => {
@@ -536,8 +630,10 @@ const Mesh = (() => {
           <label class="f"><span>Mirror</span><select data-k="mirror"><option value="">Off</option>${['x', 'y', 'z'].map(a => `<option value="${a}"${P.mirror === a ? ' selected' : ''}>Across ${a.toUpperCase()}</option>`).join('')}</select></label>
           <label class="f"><span>Copies</span><input type="number" min="1" max="64" step="1" data-k="arrayN" value="${Math.round(+P.arrayN || 1)}"></label>
           ${Math.round(+P.arrayN || 1) > 1 ? `<div class="vec"><div class="vh"><span>Copy step m</span></div><div class="v3">${[0, 1, 2].map(i => `<input type="number" step=".05" data-k="arrayStep" data-i="${i}" value="${+(P.arrayStep || [0, 0, 0])[i] || 0}" title="${'XYZ'[i]}; all three at 0 steps by its own width">`).join('')}</div></div>` : ''}
+          <label class="f"><span>Bevel m</span><input type="number" min="0" step=".005" data-k="bevel" value="${+P.bevel || 0}" title="Rounds every sharp edge (30° or more) back this far into the faces either side"></label>
+          ${+P.bevel > 0 ? `<label class="f"><span>Segments</span><input type="number" min="1" max="8" step="1" data-k="bevelSeg" value="${Math.round(+P.bevelSeg || 1)}" title="1 is a flat chamfer; more rounds it over"></label>` : ''}
           <label class="f"><span>Thickness m</span><input type="number" step=".005" data-k="thick" value="${+P.thick || 0}" title="Gives the surface walls this thick: inward from a closed shape (it becomes hollow), or a slab from a sheet; below 0 outward"></label>
-          <div class="acts">${hasMods(P) ? b('applymods', 'Apply mirror, copies and thickness') : ''}</div>`;
+          <div class="acts">${hasMods(P) ? b('applymods', 'Apply the modifiers') : ''}</div>`;
         h += `<label class="f"><span>Keep %</span><input type="number" min="1" max="100" step="5" data-k="keepPct" value="${Math.round(+P.keepPct || 50)}"></label>
           <div class="acts">${b('simplify', 'Simplify', 'Fewer triangles, the same shape: keeps this share of them')}</div>`;
         h += `<div class="acts">${b('ADDITION', 'Join with…', 'Then pick the other prop')}${b('SUBTRACTION', 'Cut with…', 'Then pick the prop to cut away')}${b('INTERSECTION', 'Keep overlap with…')}</div>`;
@@ -600,12 +696,14 @@ const Mesh = (() => {
     if (a.mirror !== undefined) { if (a.mirror && !['x', 'y', 'z'].includes(a.mirror)) throw new Error('mirror: "x", "y", "z" or null'); if (a.mirror) P.mirror = a.mirror; else delete P.mirror; }
     if (a.copies != null) P.arrayN = Math.max(1, Math.min(64, Math.round(+a.copies) || 1));
     if (a.copy_step != null) { if (!(Array.isArray(a.copy_step) && a.copy_step.length === 3 && a.copy_step.every(Number.isFinite))) throw new Error('copy_step: [x, y, z] in metres'); P.arrayStep = a.copy_step; }
+    if (a.bevel != null) { const b = +a.bevel; if (!(b >= 0)) throw new Error('bevel: metres, 0 for none'); if (b) P.bevel = b; else delete P.bevel; }
+    if (a.bevel_segments != null) P.bevelSeg = Math.max(1, Math.min(8, Math.round(+a.bevel_segments) || 1));
     if (a.thickness != null) { const t = +a.thickness; if (!Number.isFinite(t)) throw new Error('thickness: metres (below 0 grows outward)'); if (t) P.thick = t; else delete P.thick; }
     if (a.subdivide != null) P.subdiv = Math.max(0, Math.min(4, Math.round(+a.subdivide) || 0));
     if (a.smooth != null) P.smooth = !!a.smooth || undefined;
     if (a.apply) { if (hasMods(P)) applyMods(P); if (+P.subdiv) applySubdiv(P); } else changed(P);
     const m = hasMods(P) ? modified(P) : P.mesh;
-    return { ok: true, message: `${P.name || 'Shape'}: ${m.f.length} faces${a.apply ? ' (applied)' : ''}`, faces: m.f.length, modifiers: { mirror: P.mirror || null, copies: Math.round(+P.arrayN || 1), thickness: +P.thick || 0, subdivide: +P.subdiv || 0, smooth: !!P.smooth } };
+    return { ok: true, message: `${P.name || 'Shape'}: ${m.f.length} faces${a.apply ? ' (applied)' : ''}`, faces: m.f.length, modifiers: { mirror: P.mirror || null, copies: Math.round(+P.arrayN || 1), bevel: +P.bevel || 0, bevel_segments: Math.round(+P.bevelSeg || 1), thickness: +P.thick || 0, subdivide: +P.subdiv || 0, smooth: !!P.smooth } };
   };
-  return { solidify, decimate, simplify, cube, sphere, cylinder, triangles, editable, subdivide, geometry, modified, applyMods, makeEditable, startEdit, stopEdit, booleanWith, get state() { return state_; }, brush, extrude, inset, loopCut, unwrap, uvOk, shaped, changed };
+  return { bevel, solidify, decimate, simplify, cube, sphere, cylinder, triangles, editable, subdivide, geometry, modified, applyMods, makeEditable, startEdit, stopEdit, booleanWith, get state() { return state_; }, brush, extrude, inset, loopCut, unwrap, uvOk, shaped, changed };
 })();

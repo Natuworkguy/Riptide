@@ -158,7 +158,33 @@ const Mesh = (() => {
   // halves are one surface and round off as one. Copies: the mesh again and again, each moved on by Copy step (m;
   // left at 0 it steps by the mesh's own width, so the copies just touch). Mirror comes first, then copies, then
   // subdivision.
-  const modsKey = P => `${P.mirror || ''}|${Math.round(+P.arrayN || 1)}|${(P.arrayStep || []).join(',')}|${uvOk(P.mesh) ? 'uv' : ''}`;
+  const modsKey = P => `${P.mirror || ''}|${Math.round(+P.arrayN || 1)}|${(P.arrayStep || []).join(',')}|${+P.thick || 0}|${uvOk(P.mesh) ? 'uv' : ''}`;
+  // Thickness: the surface given a thickness of T metres, inward (out of a closed shape, its walls: it becomes hollow,
+  // as a printed shell; out of a sheet, a slab), or outward below 0. Each point moves along the way the faces round it
+  // face, further where they meet at an angle so the walls stay the same thickness; open edges get a rim between the
+  // two sides.
+  function solidify(m0, t) {
+    const m = merge({ v: m0.v.slice(), f: m0.f.map(f => f.slice()) }, 1e-6), n = m.v.length / 3;
+    const vn = Array.from({ length: n }, () => [0, 0, 0]), fn = m.f.map(f => faceNormal(m, f)), around = Array.from({ length: n }, () => []);
+    m.f.forEach((f, i) => { let a = [0, 0, 0]; for (let k = 0; k < f.length; k++) { const p = V(m, f[k]), q = V(m, f[(k + 1) % f.length]);
+      a = add(a, [(p[1] - q[1]) * (p[2] + q[2]), (p[2] - q[2]) * (p[0] + q[0]), (p[0] - q[0]) * (p[1] + q[1])]); }
+      for (const v of f) { vn[v] = add(vn[v], a); around[v].push(i); } });
+    const inner = [];
+    for (let i = 0; i < n; i++) {
+      const u = norm(vn[i]); let c = 1; for (const fi of around[i]) c = Math.min(c, Math.max(.3, dot(u, fn[fi])));
+      const p = V(m, i), k = t / c; inner.push(p[0] - u[0] * k, p[1] - u[1] * k, p[2] - u[2] * k);
+    }
+    const out = { v: [...m.v, ...inner], f: [...m.f.map(f => f.slice()), ...m.f.map(f => f.slice().reverse().map(i => i + n))] };
+    // the rim: an edge only one face has, joined to its copy, facing away from that face
+    const seen = new Map(); m.f.forEach((f, fi) => f.forEach((a, k) => { const b = f[(k + 1) % f.length], key = ek(a, b); const e = seen.get(key); if (e) e.n++; else seen.set(key, { a, b, fi, n: 1 }); }));
+    for (const e of seen.values()) if (e.n === 1) {
+      const { a, b, fi } = e, f = m.f[fi]; let cx = [0, 0, 0]; for (const v of f) cx = add(cx, V(m, v)); cx = mul(cx, 1 / f.length);
+      let q = [a, b, b + n, a + n]; const qn = faceNormal(out, q), mid = mul(add(V(m, a), V(m, b)), .5);
+      if (dot(qn, sub(mid, cx)) < 0) q = q.reverse(); out.f.push(q);
+    }
+    if (t < 0) out.f = out.f.map(f => f.slice().reverse());
+    return out;
+  }
   function mirrorMesh(m, ax, eps = 1e-4) {
     const nv = m.v.length / 3, map = new Int32Array(nv), v = m.v.slice();
     for (let i = 0; i < nv; i++) { if (Math.abs(m.v[i * 3 + ax]) < eps) { map[i] = i; continue; } const p = V(m, i); p[ax] = -p[ax]; map[i] = v.length / 3; v.push(...p); }
@@ -174,15 +200,16 @@ const Mesh = (() => {
   function modified(P, m = P.mesh) {
     const ax = { x: 0, y: 1, z: 2 }[P.mirror]; if (ax != null) m = mirrorMesh(m, ax);
     const n = Math.max(1, Math.min(64, Math.round(+P.arrayN || 1))); if (n > 1) m = copiesOf(m, n, (P.arrayStep || [0, 0, 0]).map(Number));
+    if (+P.thick) m = solidify(m, +P.thick);
     return m;
   }
-  const hasMods = P => !!P.mirror || Math.round(+P.arrayN || 1) > 1;
+  const hasMods = P => !!P.mirror || Math.round(+P.arrayN || 1) > 1 || !!+P.thick;
   // while it is edited: the cage and what the modifiers add, the added faces not pickable (their faces read -1)
   function editGeometry(P) {
     const F = P.mesh.f.length, g = geometry(hasMods(P) ? modified(P) : P.mesh, 0, !!P.smooth);
     if (g.userData.tri) g.userData.tri = g.userData.tri.map(fi => fi < F ? fi : -1); return g;
   }
-  function applyMods(P) { if (!hasMods(P)) return; const m = modified(P); m.v = m.v.map(r4); P.mesh = m; delete P.mirror; delete P.arrayN; delete P.arrayStep; state_.sel.clear(); changed(P); say(`Applied: ${m.f.length} faces now`); }
+  function applyMods(P) { if (!hasMods(P)) return; const m = modified(P); m.v = m.v.map(r4); P.mesh = m; delete P.mirror; delete P.arrayN; delete P.arrayStep; delete P.thick; state_.sel.clear(); changed(P); say(`Applied: ${m.f.length} faces now`); }
   // in the world: built again when the mesh changes; while it is being edited, its cage as it is
   const built = new Map();
   World.custom.mesh = P => {
@@ -509,7 +536,8 @@ const Mesh = (() => {
           <label class="f"><span>Mirror</span><select data-k="mirror"><option value="">Off</option>${['x', 'y', 'z'].map(a => `<option value="${a}"${P.mirror === a ? ' selected' : ''}>Across ${a.toUpperCase()}</option>`).join('')}</select></label>
           <label class="f"><span>Copies</span><input type="number" min="1" max="64" step="1" data-k="arrayN" value="${Math.round(+P.arrayN || 1)}"></label>
           ${Math.round(+P.arrayN || 1) > 1 ? `<div class="vec"><div class="vh"><span>Copy step m</span></div><div class="v3">${[0, 1, 2].map(i => `<input type="number" step=".05" data-k="arrayStep" data-i="${i}" value="${+(P.arrayStep || [0, 0, 0])[i] || 0}" title="${'XYZ'[i]}; all three at 0 steps by its own width">`).join('')}</div></div>` : ''}
-          <div class="acts">${hasMods(P) ? b('applymods', 'Apply mirror and copies') : ''}</div>`;
+          <label class="f"><span>Thickness m</span><input type="number" step=".005" data-k="thick" value="${+P.thick || 0}" title="Gives the surface walls this thick: inward from a closed shape (it becomes hollow), or a slab from a sheet; below 0 outward"></label>
+          <div class="acts">${hasMods(P) ? b('applymods', 'Apply mirror, copies and thickness') : ''}</div>`;
         h += `<label class="f"><span>Keep %</span><input type="number" min="1" max="100" step="5" data-k="keepPct" value="${Math.round(+P.keepPct || 50)}"></label>
           <div class="acts">${b('simplify', 'Simplify', 'Fewer triangles, the same shape: keeps this share of them')}</div>`;
         h += `<div class="acts">${b('ADDITION', 'Join with…', 'Then pick the other prop')}${b('SUBTRACTION', 'Cut with…', 'Then pick the prop to cut away')}${b('INTERSECTION', 'Keep overlap with…')}</div>`;
@@ -562,5 +590,22 @@ const Mesh = (() => {
     let keep = +a.keep; if (!(keep > 0)) throw new Error('give keep: the share of triangles to keep, 0 to 1 (or a percent)'); if (keep > 1) keep /= 100;
     const r = simplify(P, keep); return { ok: true, message: `simplified ${P.name || P.type}: ${r.before} triangles to ${r.after}`, before: r.before, after: r.after };
   };
-  return { decimate, simplify, cube, sphere, cylinder, triangles, editable, subdivide, geometry, modified, applyMods, makeEditable, startEdit, stopEdit, booleanWith, get state() { return state_; }, brush, extrude, inset, loopCut, unwrap, uvOk, shaped, changed };
+  // agents: a shape's live modifiers (they change what is shown, not the points, until applied)
+  if (typeof LIVE !== 'undefined') LIVE.ops.mesh_modifiers = a => {
+    const list = SceneEd.layer?.p.objects || [], byName = (xs, n) => { for (const x of xs || []) { if (x.name === n || String(x.id) === String(n)) return x; const c = byName(x.children, n); if (c) return c; } return null; };
+    const P = a?.part != null ? byName(list, a.part) : P_();
+    if (!P) throw new Error(a?.part != null ? `No shape ${JSON.stringify(a.part)} in the 3D view` : 'Pick a shape in the 3D view first (or give part)');
+    if (!shaped(P)) throw new Error(`${P.name || P.type} is not a shape (a camera, light, person or model from a file stays what it is)`);
+    makeEditable(P);
+    if (a.mirror !== undefined) { if (a.mirror && !['x', 'y', 'z'].includes(a.mirror)) throw new Error('mirror: "x", "y", "z" or null'); if (a.mirror) P.mirror = a.mirror; else delete P.mirror; }
+    if (a.copies != null) P.arrayN = Math.max(1, Math.min(64, Math.round(+a.copies) || 1));
+    if (a.copy_step != null) { if (!(Array.isArray(a.copy_step) && a.copy_step.length === 3 && a.copy_step.every(Number.isFinite))) throw new Error('copy_step: [x, y, z] in metres'); P.arrayStep = a.copy_step; }
+    if (a.thickness != null) { const t = +a.thickness; if (!Number.isFinite(t)) throw new Error('thickness: metres (below 0 grows outward)'); if (t) P.thick = t; else delete P.thick; }
+    if (a.subdivide != null) P.subdiv = Math.max(0, Math.min(4, Math.round(+a.subdivide) || 0));
+    if (a.smooth != null) P.smooth = !!a.smooth || undefined;
+    if (a.apply) { if (hasMods(P)) applyMods(P); if (+P.subdiv) applySubdiv(P); } else changed(P);
+    const m = hasMods(P) ? modified(P) : P.mesh;
+    return { ok: true, message: `${P.name || 'Shape'}: ${m.f.length} faces${a.apply ? ' (applied)' : ''}`, faces: m.f.length, modifiers: { mirror: P.mirror || null, copies: Math.round(+P.arrayN || 1), thickness: +P.thick || 0, subdivide: +P.subdiv || 0, smooth: !!P.smooth } };
+  };
+  return { solidify, decimate, simplify, cube, sphere, cylinder, triangles, editable, subdivide, geometry, modified, applyMods, makeEditable, startEdit, stopEdit, booleanWith, get state() { return state_; }, brush, extrude, inset, loopCut, unwrap, uvOk, shaped, changed };
 })();

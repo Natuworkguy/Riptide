@@ -2636,19 +2636,26 @@ async def set_behaviour(part: str, kind: str, text: str | None = None, angle: fl
 async def set_mesh_modifiers(part: str | None = None, mirror: str | None = None, copies: int | None = None,
                              copy_step: list[float] | None = None, thickness: float | None = None,
                              bevel: float | None = None, bevel_segments: int | None = None,
+                             deform: Literal["", "bend", "twist", "taper", "stretch"] | None = None,
+                             deform_amount: float | None = None, deform_axis: Literal["x", "y", "z"] | None = None,
                              subdivide: int | None = None, smooth: bool | None = None, apply: bool = False) -> dict:
     """A 3D shape's live modifiers, as in a modelling program: the shape picked in the 3D view (or PART, by id or
     name). mirror "x" | "y" | "z" makes the other half ("" turns it off); copies N in a row, copy_step [x, y, z]
     metres apart; bevel rounds every sharp edge (30 degrees or more) back that many metres, over bevel_segments
     (1 a flat chamfer); thickness gives the surface walls that thick in metres (a closed shape becomes hollow, a sheet a
-    slab; below 0 outward); subdivide 0 to 4 rounds it off; smooth shades it smooth. They change what is shown until
-    apply=True bakes them into its points."""
+    slab; below 0 outward); deform bends it into an arc (deform_amount degrees over its length), twists it (degrees end
+    to end), tapers it (percent bigger at the + end, smaller at the -) or stretches it (percent longer, thinner so its
+    volume stays), along deform_axis (y if left out; "" turns it off); subdivide 0 to 4 rounds it off; smooth shades
+    it smooth. They change what is shown until apply=True bakes them into its points."""
     a: dict = {"apply": apply}
     if part is not None:
         a["part"] = part
     if mirror is not None:
         a["mirror"] = mirror or None
-    for k, v in (("copies", copies), ("copy_step", copy_step), ("bevel", bevel), ("bevel_segments", bevel_segments), ("thickness", thickness), ("subdivide", subdivide), ("smooth", smooth)):
+    if deform is not None:
+        a["deform"] = deform or None
+    for k, v in (("copies", copies), ("copy_step", copy_step), ("bevel", bevel), ("bevel_segments", bevel_segments), ("thickness", thickness),
+                 ("deform_amount", deform_amount), ("deform_axis", deform_axis), ("subdivide", subdivide), ("smooth", smooth)):
         if v is not None:
             a[k] = v
     return await acall("mesh_modifiers", a)

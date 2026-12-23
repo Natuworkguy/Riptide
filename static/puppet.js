@@ -33,22 +33,24 @@ const Puppet = (() => {
   // the layer drawn as usual onto a sheet of its own, bent onto a second sheet the size of the canvas a triangle at a
   // time, and that laid down once, so its fade, blur and shadow are the whole layer's and no seam shows
   const SHEET = document.createElement('canvas'), DEV = document.createElement('canvas');
-  function draw(c, L, o, t, content) {
+  // AFTER, if given, takes each bent point on to where it finally goes (the corner pin's perspective)
+  function draw(c, L, o, t, content, after = null) {
     const b = bounds(L, t), pad = Math.max(8, (o.strokeWidth || 0) + (o.shadow || 0) * 2), bw = Math.max(1, Math.abs(b.w) + pad * 2), bh = Math.max(1, Math.abs(b.h) + pad * 2);
     const M = c.getTransform(), k = Math.min(4, Math.max(.25, Math.hypot(M.a, M.b))), s = Math.min(k, 2048 / Math.max(bw, bh));
     const W = Math.ceil(bw * s), H = Math.ceil(bh * s); if (SHEET.width !== W || SHEET.height !== H) { SHEET.width = W; SHEET.height = H; }
     const g = SHEET.getContext('2d'); g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, W, H); g.setTransform(s, 0, 0, s, bw / 2 * s, bh / 2 * s);
     content(g, L, o, t);
-    const P = L.pins.map(p => [p.x, p.y]), Q = L.pins.map(p => pinAt(p, t));
+    const bent = L.pins?.length && moved(L, t), P = bent ? L.pins.map(p => [p.x, p.y]) : [], Q = bent ? L.pins.map(p => pinAt(p, t)) : [];
+    const to = (x, y) => { const q = bent ? bend(x, y, P, Q) : [x, y]; return after ? after(q[0], q[1]) : q; };
     if (DEV.width !== c.canvas.width || DEV.height !== c.canvas.height) { DEV.width = c.canvas.width; DEV.height = c.canvas.height; }
     const dc = DEV.getContext('2d'); dc.setTransform(1, 0, 0, 1, 0, 0); dc.clearRect(0, 0, DEV.width, DEV.height); dc.setTransform(M);
     // squares, as near square as the box allows, so the triangles are never long and thin
     const nx = bw >= bh ? N : Math.max(2, Math.round(N * bw / bh)), ny = bh >= bw ? N : Math.max(2, Math.round(N * bh / bw));
     const at = [], from = [];
-    for (let j = 0; j <= ny; j++) for (let i = 0; i <= nx; i++) { const x = -bw / 2 + bw * i / nx, y = -bh / 2 + bh * j / ny; from.push([(x + bw / 2) * s, (y + bh / 2) * s]); at.push(bend(x, y, P, Q)); }
+    for (let j = 0; j <= ny; j++) for (let i = 0; i <= nx; i++) { const x = -bw / 2 + bw * i / nx, y = -bh / 2 + bh * j / ny; from.push([(x + bw / 2) * s, (y + bh / 2) * s]); at.push(to(x, y)); }
     const tri = (a, b2, d) => {
       const [x0, y0] = from[a], [x1, y1] = from[b2], [x2, y2] = from[d], [u0, v0] = at[a], [u1, v1] = at[b2], [u2, v2] = at[d];
-      const den = (x1 - x0) * (y2 - y0) - (x2 - x0) * (y1 - y0); if (Math.abs(den) < 1e-9) return;
+      const den = (x1 - x0) * (y2 - y0) - (x2 - x0) * (y1 - y0); if (Math.abs(den) < 1e-9 || ![u0, v0, u1, v1, u2, v2].every(Number.isFinite)) return;
       // the affine map from the sheet's triangle onto the bent one
       const A = ((u1 - u0) * (y2 - y0) - (u2 - u0) * (y1 - y0)) / den, B = ((v1 - v0) * (y2 - y0) - (v2 - v0) * (y1 - y0)) / den;
       const C = ((u2 - u0) * (x1 - x0) - (u1 - u0) * (x2 - x0)) / den, D = ((v2 - v0) * (x1 - x0) - (v1 - v0) * (x2 - x0)) / den;
@@ -161,5 +163,5 @@ const Puppet = (() => {
       return { ok: true, message: `${L.pins?.length || 0} pins in ${L.name}`, box: { w: Math.round(hw * 2), h: Math.round(hh * 2) }, pins: (L.pins || []).map(p => ({ at: [Math.round(p.x + hw), Math.round(p.y + hh)], keys: (p.keys || []).length })) };
     },
   });
-  return { draw, bend, pinAt, moved, enter, end, can, get tool() { return tool ? { id: tool.id } : null; } };
+  return { draw, bend, pinAt, moved, enter, end, can, mat: matOf, get tool() { return tool ? { id: tool.id } : null; } };
 })();

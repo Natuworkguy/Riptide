@@ -833,6 +833,15 @@ async def measure_loudness(track: str | None = None, layer: str | None = None) -
 
 
 @mcp.tool()
+async def link_layer(layer: str, to: str | None = None) -> dict:
+    """Make a layer follow another one in the same group (parenting): it then moves, turns and grows with that
+    layer, which can be anywhere in the stack, while keeping its own animation on top. Its x, y, rotation and scale
+    are then measured from the layer it follows (x and y from that layer's centre, turned and scaled with it).
+    Nothing jumps: its values and keys are turned into the new frame at the playhead. to=None stops following."""
+    return await acall("link_layer", {"id": layer, "to": to})
+
+
+@mcp.tool()
 async def update_layer(layer: str, props: dict | None = None, at_time: float | str | None = None, keyframe: bool = False,
                  ease: str | None = None, name: str | None = None, start: float | str | None = None, end: float | str | None = None,
                  hidden: bool | None = None, locked: bool | None = None, blend: str | None = None,

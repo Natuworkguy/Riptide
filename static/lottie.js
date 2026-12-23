@@ -190,7 +190,25 @@ const Lottie = (() => {
           const [vx, vy, vw, vh] = viewBox(o0.vb), same = p => p;
           const shapes = svgShapes(o0.pathd, same);
           if (!shapes.length) { skipped.push([L.name, 'a line with no points']); continue; }
-          if (keyed(L, 'pathd')) shapes.forEach((_, j) => it.push({ ty: 'sh', ks: value(L, o => svgShapes(o.pathd, same)[j] || shapes[j], ['pathd'], ctx) }));
+          if (keyed(L, 'pathd') && typeof Morph !== 'undefined' && !ctx.driven(L, 'pathd')) {
+            // a line that changes shape: each stretch between keys as its two ends with the same points, eased as keyed;
+            // at a key the next stretch's points take over (the same outline, its points laid out for the next shape)
+            const ks = L.keys.pathd, segs = ks.slice(0, -1).map((k, i) => Morph.pair(k.v, ks[i + 1].v)), last = Morph.pieces(ks[ks.length - 1].v);
+            const n = Math.max(last.length, ...segs.map(g => g.length)), dot = Morph.point([0, 0]);
+            for (let j = 0; j < n; j++) {
+              const out = [];
+              segs.forEach((g, i) => {
+                const k = ks[i], nx = ks[i + 1], [p, q] = g[j] || [dot, dot], h = k.ease === 'step' ? null : handles(k);
+                if (k.ease === 'step') out.push({ t: fr(k.t), s: [Morph.lottie(p)], h: 1 });
+                else if (h) out.push({ t: fr(k.t), s: [Morph.lottie(p)], o: { x: [h[0]], y: [h[1]] }, i: { x: [h[2]], y: [h[3]] } });
+                else for (let f = Math.round(k.t * FPS); f < Math.round(nx.t * FPS); f++)
+                  out.push({ t: f, s: [Morph.lottie(Morph.mix(p, q, easeFn(k)((f / FPS - k.t) / ((nx.t - k.t) || 1))))], o: { x: [0], y: [0] }, i: { x: [1], y: [1] } });
+                out.push({ t: r3(fr(nx.t) - .01), s: [Morph.lottie(q)], h: 1 });
+              });
+              out.push({ t: fr(ks[ks.length - 1].t), s: [Morph.lottie(last[j] || dot)] });
+              it.push({ ty: 'sh', ks: { a: 1, k: out } });
+            }
+          } else if (keyed(L, 'pathd')) shapes.forEach((_, j) => it.push({ ty: 'sh', ks: value(L, o => svgShapes(o.pathd, same)[j] || shapes[j], ['pathd'], ctx) }));
           else shapes.forEach(sh => it.push({ ty: 'sh', ks: plain(sh) }));
           if (o0.ink > 0 || o0.marker > 0) notes.add('ink and marker strokes (drawn as plain lines)');
           L._lot = { vx, vy, vw, vh };

@@ -72,7 +72,7 @@ function curveSVG(name, w = 34, h = 22, fn = null) {
 }
 
 // ---------- model ----------
-const ANIM = ['x', 'y', 'w', 'h', 'rotation', 'scale', 'sx', 'sy', 'opacity', 'radius', 'fill', 'fill2', 'mid1', 'mid2', 'mid3', 'gradAngle', 'gradMorph', 'stroke', 'strokeWidth',
+const ANIM = ['pathd', 'x', 'y', 'w', 'h', 'rotation', 'scale', 'sx', 'sy', 'opacity', 'radius', 'fill', 'fill2', 'mid1', 'mid2', 'mid3', 'gradAngle', 'gradMorph', 'stroke', 'strokeWidth',
   'blur', 'shadow', 'rgb', 'size', 'reveal', 'erase', 'sweep', 'spacing', 'bright', 'contrast', 'sat', 'hue', 'gray', 'sepia', 'invert',
   'boil', 'vapor', 'echo', 'echoGap', 'echoFade', 'echoScale', 'zblur', 'mosaic', 'film', 'filmGrain', 'filmHalo', 'filmWeave', 'filmFade', 'smear', 'smearAt', 'flute', 'fluteBend', 'fluteStreak', 'fluteLines', 'fluteShine', 'fluteChroma', 'fluteShift', 'cutEdge', 'cutGrow', 'count', 'lineLen', 'thick', 'hole', 'rush', 'cover', 'holeX', 'holeY', 'soft', 'drift', 'glints', 'morph', 'wobble', 'rotX', 'rotY', 'z', 'd', 'lightAngle', 'orbit', 'tilt', 'dolly', 'zoom', ...Figure.JOINTS, 'side', 'limb', 'caps', 'lineh', 'speed', 'vol',
   'mx', 'my', 'mw', 'mh', 'mround', 'feather', 'keyTol', 'keySoft', 'spill', ...Grade.GRADE, ...Grade.WHEELS, ...Grade.KEEP, ...Grade.TONE, ...Grade.QUAL.filter(k => !['qual', 'qInvert', 'qShow'].includes(k)), 'vig', 'vigSize', 'lutMix', ...Photo.DEV];
@@ -301,7 +301,9 @@ function val(L, prop, t) {
   if (t <= ks[0].t) return ks[0].v;
   for (let i = 0; i < ks.length - 1; i++) {
     const a = ks[i], b = ks[i + 1];
-    if (t <= b.t) return lerp(a.v, b.v, easeFn(a)((t - a.t) / (b.t - a.t || 1)));
+    if (t <= b.t) { const e = easeFn(a)((t - a.t) / (b.t - a.t || 1));
+      // a drawn line's path changes shape from one key's to the next
+      return prop === 'pathd' ? (typeof Morph !== 'undefined' ? Morph.between(a.v, b.v, e) : e < 1 ? a.v : b.v) : lerp(a.v, b.v, e); }
   }
   return ks[ks.length - 1].v;
 }

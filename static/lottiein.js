@@ -6,7 +6,8 @@
 // middle while it moves, gets a small see-through leader that its shapes follow, so it moves as one; nested
 // compositions come in the same way, shifted to when they start. Into an empty project the file sets the canvas size
 // and length; into one with layers already, it all follows one leader in the middle of the canvas, to move or size it as
-// a whole. What Riptide's layers cannot be (masks, effects, expressions, repeaters, outlines that change shape) is listed.
+// a whole. What Riptide's layers cannot be (masks, effects, expressions, repeaters) is listed;
+// outlines that change shape come in as a drawn line whose path is keyed.
 const LottieIn = (() => {
   const r3 = v => Math.round(v * 1000) / 1000, EPS = 1e-3, K = 0.5522847498;
   const isLottie = d => !!d && typeof d === 'object' && Array.isArray(d.layers) && +d.fr > 0 && +d.w > 0 && +d.h > 0;
@@ -75,8 +76,7 @@ const LottieIn = (() => {
   // a shape item at frame F as runs of points with handles (relative), as the format keeps a path: [{v, i, o, c}]
   function runsOf(it, f, notes) {
     if (it.ty === 'sh') {
-      if (isAnim(it.ks)) notes.add('outlines that change shape (kept as their first shape)');
-      const P = isAnim(it.ks) ? arr(it.ks.k[0].s ?? it.ks.k[0].e)[0] : it.ks?.k;
+      const P = isAnim(it.ks) ? shapeAt(it.ks, f) : it.ks?.k;
       if (!P?.v?.length) return [];
       const z = P.v.map(() => [0, 0]);
       return [{ v: P.v, i: P.i || z, o: P.o || z, c: !!P.c }];
@@ -102,6 +102,18 @@ const LottieIn = (() => {
       return [{ v, i: v.map(() => [0, 0]), o: v.map(() => [0, 0]), c: true }];
     }
     return [];
+  }
+  // an outline that changes shape: its keys, and its points at frame F (point by point, eased)
+  const shapeKeys = P => P.k.map((k, i) => ({ f: +k.t, s: arr(k.s ?? P.k[i - 1]?.e)[0], h: !!k.h, bz: k.o && k.i ? [hx(k.o.x), hx(k.o.y), hx(k.i.x), hx(k.i.y)] : null })).filter(k => k.s?.v);
+  function shapeAt(P, f) {
+    const ks = shapeKeys(P); if (!ks.length) return null;
+    if (f <= ks[0].f) return ks[0].s;
+    for (let i = 0; i < ks.length - 1; i++) {
+      const a = ks[i], b = ks[i + 1]; if (f >= b.f) continue; if (a.h || a.s.v.length !== b.s.v.length) return a.s;
+      const u = (a.bz ? bezier(a.bz) : (x => x))((f - a.f) / ((b.f - a.f) || 1)), mix = (p, q) => p.map((v, j) => [v[0] + ((q[j]?.[0] ?? v[0]) - v[0]) * u, v[1] + ((q[j]?.[1] ?? v[1]) - v[1]) * u]);
+      return { v: mix(a.s.v, b.s.v), i: mix(a.s.i || a.s.v.map(() => [0, 0]), b.s.i || b.s.v.map(() => [0, 0])), o: mix(a.s.o || a.s.v.map(() => [0, 0]), b.s.o || b.s.v.map(() => [0, 0])), c: a.s.c };
+    }
+    return ks[ks.length - 1].s;
   }
   const reverse = r => ({ v: [r.v[0], ...r.v.slice(1).reverse()], i: [r.o[0], ...r.o.slice(1).reverse()], o: [r.i[0], ...r.i.slice(1).reverse()], c: r.c });
   // runs through a map, then as SVG path data relative to their box's corner
@@ -225,9 +237,18 @@ const LottieIn = (() => {
             let mi = -1; u.chain.forEach((T, i) => { if (trMoves(T)) mi = i; });
             const inner = u.chain.slice(mi + 1).reduce((m, T) => mul(m, trAt(T, f0)), ID);
             const runs = moved(u.geos.flatMap(g => runsOf(g, f0, notes)), inner);
-            const box = boxOf(runs); if (!box) continue;
+            let box = boxOf(runs); if (!box) continue;
+            // outlines that change shape: the shape at each of their keys, all in one box
+            const shk = u.geos.filter(g => g.ty === 'sh' && isAnim(g.ks)), times = [...new Set(shk.flatMap(g => shapeKeys(g.ks).map(k => k.f)))].sort((a, b) => a - b);
+            let morph = null;
+            if (times.length > 1) {
+              morph = times.map(f => { const k = shapeKeys(shk[0].ks).find(q => q.f === f); return { f, runs: moved(u.geos.flatMap(g => runsOf(g, f, notes)), inner), h: !!k?.h, bz: k?.bz || null }; });
+              const bs = morph.map(m => boxOf(m.runs)).filter(Boolean), x0 = Math.min(...bs.map(q => q.x0)), y0 = Math.min(...bs.map(q => q.y0)), x1 = Math.max(...bs.map(q => q.x1)), y1 = Math.max(...bs.map(q => q.y1));
+              // the box of the first shape stays the layer's middle; the others may reach outside it
+              box = { x0, y0, x1, y1, w: x1 - x0, h: y1 - y0, cx: (x0 + x1) / 2, cy: (y0 + y1) / 2 };
+            }
             const single = u.geos.length === 1 && (u.geos[0].ty === 'rc' || u.geos[0].ty === 'el') && Math.abs(inner[1]) < EPS && Math.abs(inner[2]) < EPS && !u.trim && u.stroke?.ty !== 'gs';
-            plan.us.push({ ...u, mi, inner, runs, box, single });
+            plan.us.push({ ...u, mi, inner, runs, box, single: single && !morph, morph });
           }
           if (!plan.us.length && !kids.has(X.ind)) { skipped.push([X.nm || 'shape layer', 'nothing it draws']); plans.set(X, null); continue; }
         } else if (ty === 1) plan.us.push({ solid: true, box: { x0: 0, y0: 0, w: +X.sw, h: +X.sh, cx: X.sw / 2, cy: X.sh / 2 }, op: 1, mi: -1, chain: [] });
@@ -357,6 +378,7 @@ const LottieIn = (() => {
     const g = u.geos[0], L = u.single
       ? makeLayer(g.ty === 'rc' ? 'rect' : 'ellipse', { w: r3(b.w), h: r3(b.h), strokeWidth: 0, radius: 0 }, nm)
       : makeLayer('path', { w: r3(b.w), h: r3(b.h), vb: `0 0 ${r3(b.w)} ${r3(b.h)}`, pathd: pathData(u.runs, b), pfill: !!u.fill, strokeWidth: 0 }, nm);
+    if (u.morph) put(L, 'pathd', u.morph.map(m => ({ f: m.f, v: pathData(m.runs, b), h: m.h, bz: m.bz })), T);
     if (u.single) {
       const kx = Math.hypot(u.inner[0], u.inner[1]), ky = Math.hypot(u.inner[2], u.inner[3]);
       put(L, 'w', chan(g.s, 0, v => v * kx), T); put(L, 'h', chan(g.s, 1, v => v * ky), T);

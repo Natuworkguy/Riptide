@@ -141,9 +141,12 @@ file on Riptide (or Import media), and bring its media in with it; the palette h
   project with no layers takes its size. Text and layer effects come in as the pictures they make.
 - **3D:** scenes and models go out as `.glb`, `.obj`, `.stl` and `.3mf` and come in as `.glb`, `.gltf`, `.obj` and `.fbx`
   (Model mode and the 3D world tools). Drawings go out as SVG.
+- **Pictures:** Export frames or picked layers as pictures (the palette, at 1×, 2× or 3×) saves every frame as a PNG
+  cut to its own box with only what is in it, or the picked frames; with no frames, each picked layer cut to what it
+  draws, its shadow and glow included. Several come in one .zip, named after each frame or layer.
 
 Agents use `export_timeline`, `import_timeline` (it finds the files the timeline names, beside it or in a folder you
-give), `export_psd` and `import_psd`.
+give), `export_psd` and `import_psd`, and `export_pictures` (frames or layers as PNGs into a folder).
 
 ## Music on real instruments
 
@@ -418,7 +421,7 @@ Design tools: `group_layers` (group, or make a frame with auto layout, padding, 
 `make_short` (a tall narrated short from a script of beats, in the 3D explainer or robot breakdown look) and `short_options`, `make_launch` (a wide product launch film from a script of beats, in the terminal, clean or reveal look) and `launch_options`,
 `make_showcase` (a reel of 3D scenes, clips and pictures cut to music, ending on a grid of four) and `showcase_options`,
 `play_music` (a bed or a score of notes played on real instruments, onto a track) and `music_options`,
-`export_timeline` and `import_timeline` (a cut to or from another editor, as OpenTimelineIO or a CMX 3600 edit list), `export_psd` and `import_psd` (layered pictures),
+`export_timeline` and `import_timeline` (a cut to or from another editor, as OpenTimelineIO or a CMX 3600 edit list), `export_psd` and `import_psd` (layered pictures), `export_pictures` (frames or layers as PNGs),
 `paint_pixels` (brush, eraser, bucket and selections on a picture's own pixels) and `rasterize_layer` (any layer as a picture of what it shows),
 `set_expression` (drive a layer's number with a formula: wiggle, loops, links to other layers, ranges),
 `paint_mask` (brush, fill and select on a layer's mask to hide and show parts of it),

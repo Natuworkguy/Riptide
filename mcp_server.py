@@ -2387,6 +2387,37 @@ async def bend_motion_path(layer: str | int, start: float, by: list[float] | Non
 
 
 @mcp.tool()
+async def add_drawing_frame(layer: str | int | None = None, time: float | None = None, copy: bool = False) -> dict:
+    """Frame by frame drawing, as in hand-drawn animation: start a new drawing on a picture LAYER at TIME (seconds;
+    the playhead if left out), shown from then until the next drawing starts. COPY starts it from the drawing showing
+    there, to change a little; otherwise it is clear. With no LAYER, a new canvas-sized drawing layer is made. The
+    playhead moves there, so paint_pixels on the layer next paints this drawing. Returns the times its drawings
+    start at."""
+    a = {"copy": copy}
+    if layer is not None:
+        a["id"] = layer
+    if time is not None:
+        a["time"] = time
+    return await acall("add_drawing_frame", a)
+
+
+@mcp.tool()
+async def delete_drawing_frame(layer: str | int, time: float | None = None) -> dict:
+    """Take out the drawing showing at TIME (the playhead if left out) from a frame by frame layer; the one before it
+    is then held in its place."""
+    a = {"id": layer}
+    if time is not None:
+        a["time"] = time
+    return await acall("delete_drawing_frame", a)
+
+
+@mcp.tool()
+async def list_drawing_frames(layer: str | int) -> dict:
+    """The drawings of a frame by frame layer: when each one starts showing and until when."""
+    return await acall("list_drawing_frames", {"id": layer})
+
+
+@mcp.tool()
 async def set_expression(layer: str, property: str, expression: str | None = None) -> dict:
     """Drive one of a layer's numbers with a formula, worked out at every frame in the preview and every export. The
     formula sees: value (what the keyframes give at that moment), time (seconds), frame, fps, duration, width and

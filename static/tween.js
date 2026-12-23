@@ -1,0 +1,134 @@
+// ---------- Smooth slow motion: frames made between a clip's own frames ----------
+// A clip slowed down shows each of its frames for longer, so it steps. Slow motion (under Clip in its panel) makes the
+// frames in between instead: Blend frames fades from one frame to the next; Optical flow works out where every part
+// of the picture moves between the two frames and puts it part of the way there, so a ball that jumps 30 px from one
+// frame to the next passes through the 15 px between. Exports and the paused preview show the made frames; while
+// playing, the editor shows the clip's own (making them takes a moment each). The clip's frame rate is read from the
+// footage itself, the first time.
+const Tween = (() => {
+  const cache = new Map(), busy = new Set(), RATES = [12, 15, 23.976, 24, 25, 29.97, 30, 48, 50, 59.94, 60, 100, 120];
+  const els = {};       // a hidden player per footage, for reading frames without moving the clip's own
+  const urlOf = id => (!exporting && !fullFrames && typeof Proxies !== 'undefined' && Proxies.url(id)) || VURL[id];
+  function el(id) {
+    const url = urlOf(id); if (!url) return null; let v = els[id];
+    if (!v || v._url !== url) { v = document.createElement('video'); v.muted = true; v.preload = 'auto'; v.playsInline = true; v._url = url; v.src = url; els[id] = v; }
+    return v;
+  }
+  const ready = v => v.readyState >= 1 ? Promise.resolve() : new Promise(r => { const go = () => { v.removeEventListener('loadeddata', go); r(); }; v.addEventListener('loadeddata', go); setTimeout(go, 6000); });
+  async function seek(v, t) {
+    await ready(v);
+    t = Math.max(0, Math.min(t, (v.duration || t) - .001));
+    if (Math.abs(v.currentTime - t) < 1e-4 && v.readyState >= 2) return;
+    await new Promise(r => { const done = () => { v.removeEventListener('seeked', done); clearTimeout(to); r(); }, to = setTimeout(done, 3000); v.addEventListener('seeked', done); v.currentTime = t; });
+  }
+  // a small grey thumbnail, to tell one frame from the next
+  const thumb = document.createElement('canvas'); thumb.width = 48; thumb.height = 27; const tg = thumb.getContext('2d', { willReadFrequently: true });
+  async function look(v, t) { await seek(v, t); tg.drawImage(v, 0, 0, 48, 27); return tg.getImageData(0, 0, 48, 27).data; }
+  const differ = (a, b) => { let d = 0; for (let i = 0; i < a.length; i += 4) d += Math.abs(a[i] - b[i]) + Math.abs(a[i + 1] - b[i + 1]) + Math.abs(a[i + 2] - b[i + 2]); return d / (a.length / 4) > .6; };
+  // the first moment after T where the picture changes (to about a quarter of a millisecond), or null
+  async function boundary(v, t, step, limit) {
+    const a = await look(v, t); let lo = t, hi = null;
+    for (let s = t + step; s < Math.min(limit, v.duration - .001); s += step) { if (differ(a, await look(v, s))) { hi = s; break; } lo = s; }
+    if (hi == null) return null;
+    for (let i = 0; i < 7; i++) { const m = (lo + hi) / 2; if (differ(a, await look(v, m))) hi = m; else lo = m; }
+    return hi;
+  }
+  // the footage's frame rate and where its frames start: { dur, b } (frames start at b + k dur)
+  async function grid(id) {
+    const a = S.assets[id]; if (a.tgrid) return a.tgrid;
+    const v = el(id); let g = { dur: 1 / (a.fps || 30), b: 0 };
+    try {
+      const t0 = Math.min(Math.max(0, (v.duration || a.dur) / 3), 2), b1 = await boundary(v, t0, 1 / 60, t0 + .6), b2 = b1 != null ? await boundary(v, b1 + 1e-3, 1 / 60, b1 + .6) : null;
+      if (b1 != null && b2 != null && b2 > b1) {
+        let d = b2 - b1; const near = RATES.find(r => Math.abs(1 / r - d) / d < .01); if (near) d = 1 / near;
+        g = { dur: d, b: b1 - Math.floor(b1 / d) * d };
+      }
+    } catch { /* the guess stands */ }
+    a.tgrid = g; a.fps = Math.round(1000 / g.dur) / 1000; return g;
+  }
+  const keyOf = (L, t) => `${L.p.asset}|${L.p.tween}|${clipT(L, t).toFixed(4)}`;
+  // the made frame for the clip at T, if it is ready (and, while paused, it is set going)
+  function frame(L, t) {
+    const mode = L.p.tween; if (!mode || mode === 'none' || L.type !== 'video') return null;
+    const k = keyOf(L, t), hit = cache.get(k); if (hit !== undefined) return hit || null;
+    if (!playing && !exporting && !busy.has(k)) { busy.add(k); make(L, t).catch(() => {}).finally(() => { busy.delete(k); render(); }); }
+    return null;
+  }
+  // make the frames for every slowed clip on screen at T (before an exported frame is drawn)
+  async function prepare(t) {
+    for (const L of S.layers) if (L.type === 'video' && L.p.tween && L.p.tween !== 'none' && visibleAt(L, t) && !cache.has(keyOf(L, t))) await make(L, t).catch(() => {});
+  }
+  async function make(L, t) {
+    const id = L.p.asset, a = S.assets[id], v = el(id); if (!a || !v) return null;
+    const k = keyOf(L, t), ct = clipT(L, t), g = await grid(id);
+    const fa = g.b + Math.floor((ct - g.b) / g.dur + 1e-6) * g.dur, u = (ct - fa) / g.dur;
+    if (u < .02 || u > .98 || fa + g.dur > (v.duration || a.dur) - g.dur / 2) { put(k, false); return null; }
+    const W = Math.min(a.w || v.videoWidth, 1920), H = Math.round(W * (a.h || v.videoHeight) / (a.w || v.videoWidth));
+    const grab = async at => { await seek(v, at); const c = document.createElement('canvas'); c.width = W; c.height = H; c.getContext('2d').drawImage(v, 0, 0, W, H); return c; };
+    const A = await grab(fa + g.dur * .25), B = await grab(fa + g.dur * 1.25);
+    const out = L.p.tween === 'flow' ? flow(A, B, u) : blend(A, B, u);
+    put(k, out); return out;
+  }
+  function put(k, v) { cache.set(k, v); while (cache.size > 24) cache.delete(cache.keys().next().value); }
+  function blend(A, B, u) {
+    const c = document.createElement('canvas'); c.width = A.width; c.height = A.height; const g = c.getContext('2d');
+    g.drawImage(A, 0, 0); g.globalAlpha = u; g.drawImage(B, 0, 0); return c;
+  }
+  // ----- optical flow: where each part of the picture is at the moment between A and B, and where it is going -----
+  // points are followed on a grid over smaller copies of the frames, A to B and B to A (a point that does not come
+  // back is dropped); each is put where it is at the in-between moment, the moving thing over what it passes
+  // (the bigger move wins), the gaps are filled from their neighbours and odd vectors are smoothed away
+  function field(A, B, u) {
+    const sw = Math.min(480, A.width), sh = Math.round(sw * A.height / A.width), small = c => { const k = document.createElement('canvas'); k.width = sw; k.height = sh; const g = k.getContext('2d', { willReadFrequently: true }); g.drawImage(c, 0, 0, sw, sh); return Track.grey(g.getImageData(0, 0, sw, sh).data, sw, sh); };
+    const PA = Track.pyramid(small(A)), PB = Track.pyramid(small(B)), S4 = 6, gw = Math.ceil(sw / S4) + 1, gh = Math.ceil(sh / S4) + 1;
+    const fx = new Float32Array(gw * gh), fy = new Float32Array(gw * gh), mag = new Float32Array(gw * gh).fill(-1), ok = new Uint8Array(gw * gh);
+    const drop = (x, y, vx, vy) => { const i = Math.round(x / S4), j = Math.round(y / S4); if (i < 0 || j < 0 || i >= gw || j >= gh) return; const n = j * gw + i, m = vx * vx + vy * vy;
+      if (m > mag[n]) { mag[n] = m; fx[n] = vx; fy[n] = vy; ok[n] = 1; } };
+    for (const [P, Q, k, sign] of [[PA, PB, u, 1], [PB, PA, 1 - u, -1]])
+      for (let j = 0; j < gh; j++) for (let i = 0; i < gw; i++) {
+        const x = Math.min(sw - 1, i * S4), y = Math.min(sh - 1, j * S4), q = Track.lk(P, Q, x, y, 4); if (!q) continue;
+        const b = Track.lk(Q, P, q[0], q[1], 4); if (!b || Math.hypot(b[0] - x, b[1] - y) > 1) continue;
+        const vx = q[0] - x, vy = q[1] - y; drop(x + k * vx, y + k * vy, sign * vx, sign * vy);
+      }
+    // fill the gaps (plain patches, where nothing can be followed) from what is around them
+    for (let pass = 0; pass < 80; pass++) {
+      let left = 0;
+      for (let j = 0; j < gh; j++) for (let i = 0; i < gw; i++) { const n = j * gw + i; if (ok[n]) continue;
+        let sx = 0, sy = 0, c = 0; for (const [di, dj] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { const a = i + di, b = j + dj; if (a < 0 || b < 0 || a >= gw || b >= gh) continue; const m = b * gw + a; if (ok[m] === 1) { sx += fx[m]; sy += fy[m]; c++; } }
+        if (c) { fx[n] = sx / c; fy[n] = sy / c; ok[n] = 2; } else left++; }
+      for (let n = 0; n < ok.length; n++) if (ok[n] === 2) ok[n] = 1;
+      if (!left) break;
+    }
+    // a 3 x 3 median keeps edges and drops odd vectors
+    const med = f => { const o = new Float32Array(f.length), v = new Float32Array(9); for (let j = 0; j < gh; j++) for (let i = 0; i < gw; i++) { let c = 0;
+      for (let dj = -1; dj <= 1; dj++) for (let di = -1; di <= 1; di++) { const a = Math.min(gw - 1, Math.max(0, i + di)), b = Math.min(gh - 1, Math.max(0, j + dj)); v[c++] = f[b * gw + a]; }
+      v.sort(); o[j * gw + i] = v[4]; } return o; };
+    return { fx: med(fx), fy: med(fy), gw, gh, k: A.width / sw, S4 };
+  }
+  // each pixel of the in-between frame: from A, back along its move, and from B, ahead along it, mixed by how far between
+  function flow(A, B, u) {
+    const F = field(A, B, u), W = A.width, H = A.height, a = A.getContext('2d').getImageData(0, 0, W, H).data, b = B.getContext('2d').getImageData(0, 0, W, H).data;
+    const c = document.createElement('canvas'); c.width = W; c.height = H; const g = c.getContext('2d'), im = g.createImageData(W, H), o = im.data;
+    const step = F.S4 * F.k, gw = F.gw, X = F.fx, Y = F.fy, K = F.k, W4 = W * 4;
+    for (let y = 0; y < H; y++) {
+      const gy = Math.min(F.gh - 1.001, y / step), j = gy | 0, ty = gy - j;
+      for (let x = 0; x < W; x++) {
+        const gx = Math.min(gw - 1.001, x / step), i = gx | 0, tx = gx - i, n = j * gw + i;
+        const dx = ((X[n] * (1 - tx) + X[n + 1] * tx) * (1 - ty) + (X[n + gw] * (1 - tx) + X[n + gw + 1] * tx) * ty) * K;
+        const dy = ((Y[n] * (1 - tx) + Y[n + 1] * tx) * (1 - ty) + (Y[n + gw] * (1 - tx) + Y[n + gw + 1] * tx) * ty) * K;
+        let ax = x - u * dx, ay = y - u * dy, bx = x + (1 - u) * dx, by = y + (1 - u) * dy;
+        ax = ax < 0 ? 0 : ax > W - 1.001 ? W - 1.001 : ax; ay = ay < 0 ? 0 : ay > H - 1.001 ? H - 1.001 : ay;
+        bx = bx < 0 ? 0 : bx > W - 1.001 ? W - 1.001 : bx; by = by < 0 ? 0 : by > H - 1.001 ? H - 1.001 : by;
+        const ax0 = ax | 0, ay0 = ay | 0, atx = ax - ax0, aty = ay - ay0, ia = (ay0 * W + ax0) * 4;
+        const bx0 = bx | 0, by0 = by | 0, btx = bx - bx0, bty = by - by0, ib = (by0 * W + bx0) * 4, io = (y * W + x) * 4;
+        for (let ch = 0; ch < 4; ch++) {
+          const va = (a[ia + ch] * (1 - atx) + a[ia + 4 + ch] * atx) * (1 - aty) + (a[ia + W4 + ch] * (1 - atx) + a[ia + W4 + 4 + ch] * atx) * aty;
+          const vb = (b[ib + ch] * (1 - btx) + b[ib + 4 + ch] * btx) * (1 - bty) + (b[ib + W4 + ch] * (1 - btx) + b[ib + W4 + 4 + ch] * btx) * bty;
+          o[io + ch] = va * (1 - u) + vb * u;
+        }
+      }
+    }
+    g.putImageData(im, 0, 0); return c;
+  }
+  return { frame, prepare, grid, make, clear: () => cache.clear() };
+})();

@@ -2292,6 +2292,7 @@ const ICON = {
   particles: ic('<circle cx="4" cy="5" r="1.2"/><circle cx="8.5" cy="3" r="1.2"/><circle cx="12" cy="6.5" r="1.2"/><circle cx="6" cy="9.5" r="1.2"/><circle cx="10.5" cy="11" r="1.2"/><path d="M3 14h10"/>'),
   wave: ic('<path d="M1.5 9c1.6-3.4 2.8-3.4 4.2 0s2.6 3.4 4.2 0 2.6-3.4 4.4 0"/>'),
   words: ic('<path d="M2.5 4h11M2.5 8h7.5M2.5 12h9.5"/>'),
+  screen: ic('<rect x="1.8" y="2.5" width="12.4" height="8.5" rx="1.5"/><path d="M5.5 14h5M8 11v3"/>'),
   mic: ic('<rect x="5.5" y="1.8" width="5" height="8" rx="2.5"/><path d="M3.5 7.5a4.5 4.5 0 0 0 9 0M8 12v2.2M5.8 14.2h4.4"/>'),
   text: ic('<path d="M3 4V3h10v1M8 3v10M6 13h4"/>'),
   figure: ic('<circle cx="8" cy="3" r="1.6"/><path d="M8 5v5M5 7.5l3-1.5 3 1.5M6 14l2-4 2 4"/>'),

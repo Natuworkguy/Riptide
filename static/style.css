@@ -1300,6 +1300,7 @@ html:not(.calm) :is(.tb,.btn,.ib,.tool,.seg button,.mitem):active:not(:disabled)
 /* Comments: pins on the canvas, their threads, the list and ticks on the timeline */
 #c.placing{cursor:crosshair}
 #c.overpin{cursor:pointer}
+#c.overpath{cursor:move}
 .cmpop{padding:14px;width:300px;display:flex;flex-direction:column;gap:10px}
 .cmpop .cmhead{display:flex;align-items:center;justify-content:space-between;gap:12px}
 .cmpop .cmhead b{font-size:13px;font-weight:600}

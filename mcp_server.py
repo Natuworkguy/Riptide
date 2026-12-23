@@ -996,6 +996,16 @@ async def use_proxies(on: bool = True) -> dict:
 
 
 @mcp.tool()
+async def set_pins(layer: str, pins: list[dict] | None = None, remove: bool = False) -> dict:
+    """Puppet pins: bend a flat layer (a picture, footage, text, a shape) by pins stuck in it, as if it were rubber
+    held at those points and as stiff as it can be between them. PINS replace any it has: [{"at": [x, y] where the
+    pin goes, in the layer's box (0,0 its top left, its own units), "moves": [{"at": seconds or "bar:beat", "to": [x,
+    y]}]}]. A pin with no moves holds its place; moves animate it, eased, between them. remove=True takes every pin
+    out. The answer gives the box's size, to place pins by."""
+    return await acall("set_pins", {"layer": layer, "pins": pins or [], "remove": remove})
+
+
+@mcp.tool()
 async def sync_clips(clips: list[str]) -> dict:
     """Line up video clips of the same moment by their own sound (claps, words, hits), to a few milliseconds: the
     first clip stays where it is and each other slides in time to match it (a head that would go before 0 is trimmed).

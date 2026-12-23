@@ -760,7 +760,8 @@ function drawLayer(c, L, t) {
     { const w = (o.w ?? S.w) * o.scale * o.sx, h = (o.h ?? S.h) * o.scale * o.sy, M = c.getTransform();
       c.translate(o.x, o.y); c.rotate(o.rotation * PI / 180); c.beginPath(); c.rect(-w / 2, -h / 2, w, h); c.setTransform(M); c.clip(); }
     if (!World.draw(c, L, o, t)) { c.fillStyle = '#20232b'; c.fillRect(0, 0, S.w, S.h); } }
-  else if (deep) R3D.draw(c, L, o, t, drawContent); else if (o.vapor > 0.05) drawVapor(c, L, o, t); else drawContent(c, L, o, t);
+  else if (deep) R3D.draw(c, L, o, t, drawContent); else if (o.vapor > 0.05) drawVapor(c, L, o, t);
+  else if (L.pins?.length && typeof Puppet !== 'undefined' && Puppet.moved(L, t)) Puppet.draw(c, L, o, t, drawContent); else drawContent(c, L, o, t);
   // a dip covers the layer with black or white, all of it at the dip's middle
   if (fx?.dip && fx.dip.a > 0 && !deep) { c.filter = 'none'; c.shadowColor = 'transparent'; c.globalAlpha = Math.min(1, fx.dip.a * 1.4) * Math.min(1, o.opacity);
     c.fillStyle = fx.dip.color; c.fillRect(-fx.dip.w / 2, -fx.dip.h / 2, fx.dip.w, fx.dip.h); }
@@ -2216,6 +2217,7 @@ function renderProps() {
         const driven = L.ex && typeof Expr !== 'undefined' && Expr.drives(L, k);
         h += `<div class="row${wide}${isFixed ? ' fixed' : ''}${driven ? ' driven' : ''}" data-row="${k}"${driven ? ' title="Worked out by a formula under Expressions"' : ''}>${kb}<label ${field.startsWith('<input') && !isFixed ? `data-scrub="${STEP[k] || 1}"` : ''}${String(lab).length > 9 ? ` title="${esc(lab)}"` : ''}>${lab}</label>${field}${drop}${pin}${lock}</div>`;
       }
+      if (g === 'Transform' && typeof Puppet !== 'undefined' && Puppet.can(L)) h += `<div class="btnrow wide"><button class="tb small${Puppet.tool?.id === L.id ? ' on' : ''}" data-puppet title="Stick pins in the layer and drag them to bend it">${Puppet.tool?.id === L.id ? 'Done with pins' : L.pins?.length ? 'Puppet pins (' + L.pins.length + ')' : 'Puppet pins'}</button>${L.pins?.length ? '<button class="tb small" data-puppet-off title="Take every pin out">Take pins out</button>' : ''}</div>`;
       if (g === 'Mask' && L.type !== 'camera') h += `<div class="btnrow wide"><button class="tb small" data-pmask title="Brush where the layer shows and where it is hidden">${L.pmask?.paint?.length ? 'Paint the mask' : 'Paint a mask'}</button>${L.pmask?.paint?.length ? '<button class="tb small" data-pmask-off title="Take the painted mask off">Remove painted mask</button>' : ''}</div>`;
       if (g === 'Mask' && (o.mask || 'none') !== 'none') h += `<div class="btnrow wide"><button class="tb small${maskEditing === L.id ? ' on' : ''}" data-cmd="maskedit">${maskEditing === L.id ? 'Done editing' : 'Edit on canvas'}</button>${o.mask === 'pen' ? '<button class="tb small" data-cmd="maskclear">Clear points</button>' : ''}</div>`;
       if (g === 'Green screen' && o.chroma) h += `<div class="btnrow wide"><button class="tb small" data-cmd="keypick" title="Pick the screen's colour from anywhere on screen">Pick the colour from the canvas</button></div>`;

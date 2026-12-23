@@ -2057,7 +2057,7 @@ cv.addEventListener('pointermove', e => {
     snapGuides = null;
     if (snapOn && !(e.altKey || e.metaKey || e.ctrlKey)) {
       const tol = 7 * S.w / cv.getBoundingClientRect().width, me = drag.ub, hx = me.ex, hy = me.ey, mine = new Set(drag.members.map(m => m.L));
-      const tx = [0, S.w / 2, S.w], ty = [0, S.h / 2, S.h];
+      const tx = [0, S.w / 2, S.w, ...(S.guides?.x || [])], ty = [0, S.h / 2, S.h, ...(S.guides?.y || [])];
       for (const O of S.layers) if (!mine.has(O) && visibleAt(O, time)) { const b = box(O, time); tx.push(b.x - b.ex, b.x, b.x + b.ex); ty.push(b.y - b.ey, b.y, b.y + b.ey); }
       const best = (v, half, ts) => { let r = null;
         for (const off of [-half, 0, half]) for (const t of ts) { const d = t - (v + off); if (Math.abs(d) <= tol && (!r || Math.abs(d) < Math.abs(r.d))) r = { d, at: t }; }
@@ -2085,7 +2085,7 @@ function resizeTo(d, px, py, e) {
   // Snapping, while the layer is upright: where the dragged edge would land, on the canvas, to a target near it.
   snapGuides = null;
   if (snapOn && !(e.metaKey || e.ctrlKey) && Math.abs(Math.sin(r)) < 1e-6) {
-    const tol = 7 * S.w / cv.getBoundingClientRect().width, tx = [0, S.w / 2, S.w], ty = [0, S.h / 2, S.h];
+    const tol = 7 * S.w / cv.getBoundingClientRect().width, tx = [0, S.w / 2, S.w, ...(S.guides?.x || [])], ty = [0, S.h / 2, S.h, ...(S.guides?.y || [])];
     for (const O of S.layers) if (O !== L && visibleAt(O, time)) { const b = box(O, time); tx.push(b.x - b.ex, b.x, b.x + b.ex); ty.push(b.y - b.ey, b.y, b.y + b.ey); }
     const snap = (hand, size, size0, k, c, ts) => {
       const edge = fromCentre ? c + hand * Math.sign(k * cos) * size / 2 * Math.abs(k) : c + Math.sign(k * cos) * (-hand * size0 / 2 + hand * size) * Math.abs(k);

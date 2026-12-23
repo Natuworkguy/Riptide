@@ -196,7 +196,7 @@ const Lottie = (() => {
           L._lot = { vx, vy, vw, vh };
         }
         const filled = L.type !== 'path' || o0.pfill;
-        if (filled) it.push({ ty: 'fl', c: value(L, o => colorOf(o.fill), ['fill'], ctx, v => colorOf(v)), o: plain(100), r: 1 });
+        if (filled) it.push({ ty: 'fl', c: value(L, o => colorOf(o.fill), ['fill'], ctx, v => colorOf(v)), o: plain(100), r: o0.prule === 'evenodd' ? 2 : 1 });
         const vb = L._lot; delete L._lot;
         if (o0.strokeWidth > 0 || keyed(L, 'strokeWidth')) it.push({ ty: 'st', c: value(L, o => colorOf(o.stroke), ['stroke'], ctx, v => colorOf(v)), o: plain(100),
           w: vb ? value(L, o => r3(o.strokeWidth / Math.sqrt(Math.abs(o.w / vb.vw * o.h / vb.vh)) || 0), ['strokeWidth', 'w', 'h'], ctx) : value(L, o => r3(o.strokeWidth), ['strokeWidth'], ctx, v => r3(v)), lc: 2, lj: 2, ml: 4 });

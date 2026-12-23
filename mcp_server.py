@@ -2350,6 +2350,17 @@ async def import_svg(path: str, x: float | None = None, y: float | None = None, 
 
 
 @mcp.tool()
+async def simplify_model(keep: float, part: str | None = None) -> dict:
+    """Simplify a 3D shape to fewer triangles with the same look, as for a game, the web or a lighter file: the
+    shape picked in the 3D view (or PART, by id or name) keeps KEEP of its triangles (0 to 1, or a percent). Flat
+    sides collapse to almost nothing, curves keep their shape longest, open edges keep their line."""
+    a: dict = {"keep": keep}
+    if part is not None:
+        a["part"] = part
+    return await acall("simplify_model", a, timeout=300)
+
+
+@mcp.tool()
 async def fit_music(seconds: float, clip: str | None = None, track: str | None = None) -> dict:
     """Make a song on an audio track last SECONDS without fading it out early: the beats are found, and the song
     jumps between two moments a whole stretch apart that sound alike (ahead to shorten it, back to play a part again

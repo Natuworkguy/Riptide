@@ -201,7 +201,7 @@ const Mesh = (() => {
   function changed(P, record = true) { P.meshRev = (P.meshRev || 0) + 1; if (record) SceneEd.record(); else SceneEd.redraw(); World.version++; }
   function makeEditable(P) {
     if (P.type === 'mesh') return P;
-    const m = editable(P), keep = ['id', 'name', 'at', 'turn', 'scale', 'keys', 'finish', 'color', ...Object.keys(World.MATERIAL_FIELDS), 'spin', 'bob', 'children', 'hidden'];
+    const m = editable(P), keep = ['id', 'name', 'at', 'turn', 'scale', 'keys', 'finish', 'color', ...Object.keys(World.MATERIAL_FIELDS), 'spin', 'bob', 'children', 'hidden', 'keepPct'];
     if (P.type === 'sketch' && P.name?.endsWith(' sketch')) P.name = P.name.replace(/ sketch$/, '');
     for (const k of Object.keys(P)) if (!keep.includes(k)) delete P[k];
     P.type = 'mesh'; P.mesh = m; P.meshRev = 1; if (!P.finish) P.finish = 'plastic';
@@ -285,6 +285,83 @@ const Mesh = (() => {
   }
   function applySubdiv(P) { const lvl = Math.max(1, Math.round(+P.subdiv || 1)); let m = P.mesh; for (let i = 0; i < lvl; i++) m = subdivide(m);
     m.v = m.v.map(r4); P.mesh = m; P.subdiv = 0; state_.sel.clear(); changed(P); say(`Applied: ${m.f.length} faces now`); }
+
+  // ----- simplifying: fewer triangles, the same shape -----
+  // edge by edge, the pair of points whose joining changes the surface least is joined (each point keeps the planes of
+  // the faces round it, and the error of a new place is its distance from all of them); an open edge keeps its line,
+  // a join that would fold a face over is skipped, and it stops at KEEP of the triangles
+  function decimate(m0, keep = .5) {
+    const tri = m0.f.flatMap(f => triangles(m0, f)), m = merge({ v: m0.v.slice(), f: tri }, 1e-6), nv = m.v.length / 3;
+    const P = []; for (let i = 0; i < nv; i++) P.push([m.v[i * 3], m.v[i * 3 + 1], m.v[i * 3 + 2]]);
+    const T = m.f, alive = new Uint8Array(T.length).fill(1), vt = Array.from({ length: nv }, () => new Set());
+    T.forEach((t, i) => t.forEach(v => vt[v].add(i)));
+    const Q = Array.from({ length: nv }, () => new Float64Array(10));
+    const addQ = (q, a, b, c, d, w) => { q[0] += w * a * a; q[1] += w * a * b; q[2] += w * a * c; q[3] += w * a * d; q[4] += w * b * b; q[5] += w * b * c; q[6] += w * b * d; q[7] += w * c * c; q[8] += w * c * d; q[9] += w * d * d; };
+    const nrm = t => cross(sub(P[t[1]], P[t[0]]), sub(P[t[2]], P[t[0]]));
+    T.forEach(t => { const n = nrm(t), l = Math.hypot(...n); if (l < 1e-12) return; const u = [n[0] / l, n[1] / l, n[2] / l], d = -dot(u, P[t[0]]); for (const v of t) addQ(Q[v], u[0], u[1], u[2], d, l / 2); });
+    // open edges: a steep plane along each, through the face's own normal
+    const count = new Map(), key = (a, b) => a < b ? a * nv + b : b * nv + a;
+    T.forEach((t, i) => t.forEach((a, k) => { const b = t[(k + 1) % 3], K = key(a, b); const e = count.get(K); if (e) e.n++; else count.set(K, { a, b, t: i, n: 1 }); }));
+    for (const e of count.values()) if (e.n === 1) {
+      const n = norm(nrm(T[e.t])), along = sub(P[e.b], P[e.a]), len = Math.hypot(...along), u = norm(cross(along, n)), d = -dot(u, P[e.a]), w = 1e3 * len * len;
+      addQ(Q[e.a], u[0], u[1], u[2], d, w); addQ(Q[e.b], u[0], u[1], u[2], d, w);
+    }
+    const ver = new Int32Array(nv);
+    const cost = (a, b) => {
+      const q = new Float64Array(10); for (let i = 0; i < 10; i++) q[i] = Q[a][i] + Q[b][i];
+      const err = p => q[0] * p[0] * p[0] + 2 * q[1] * p[0] * p[1] + 2 * q[2] * p[0] * p[2] + 2 * q[3] * p[0] + q[4] * p[1] * p[1] + 2 * q[5] * p[1] * p[2] + 2 * q[6] * p[1] + q[7] * p[2] * p[2] + 2 * q[8] * p[2] + q[9];
+      // the best place: where the error is least, if that can be solved; else the better of the two ends and the middle
+      const A = [[q[0], q[1], q[2]], [q[1], q[4], q[5]], [q[2], q[5], q[7]]], B = [-q[3], -q[6], -q[8]];
+      const det = A[0][0] * (A[1][1] * A[2][2] - A[1][2] * A[2][1]) - A[0][1] * (A[1][0] * A[2][2] - A[1][2] * A[2][0]) + A[0][2] * (A[1][0] * A[2][1] - A[1][1] * A[2][0]);
+      const cands = [P[a], P[b], mul(add(P[a], P[b]), .5)];
+      const scale = Math.max(1e-12, Math.abs(A[0][0]) + Math.abs(A[1][1]) + Math.abs(A[2][2])) ** 3;
+      if (Math.abs(det) > 1e-9 * scale) {
+        const sol = [0, 1, 2].map(c => { const M2 = A.map((r, i) => r.map((v, j) => j === c ? B[i] : v));
+          return (M2[0][0] * (M2[1][1] * M2[2][2] - M2[1][2] * M2[2][1]) - M2[0][1] * (M2[1][0] * M2[2][2] - M2[1][2] * M2[2][0]) + M2[0][2] * (M2[1][0] * M2[2][1] - M2[1][1] * M2[2][0])) / det; });
+        // not far off the edge: a solved place far away is a sign of a nearly flat patch
+        const span = Math.hypot(...sub(P[a], P[b])); if (Math.hypot(...sub(sol, cands[2])) < span * 2) cands.unshift(sol);
+      }
+      let best = null, bc = Infinity; for (const p of cands) { const c = err(p); if (c < bc) { bc = c; best = p; } }
+      return { c: Math.max(0, bc), p: best };
+    };
+    // a heap of joins, cheapest first; an entry whose points have changed since is passed over
+    const H = []; const up = i => { while (i) { const j = (i - 1) >> 1; if (H[j].c <= H[i].c) break; [H[i], H[j]] = [H[j], H[i]]; i = j; } };
+    const down = i => { for (;;) { let s = i; const l = 2 * i + 1, r = l + 1; if (l < H.length && H[l].c < H[s].c) s = l; if (r < H.length && H[r].c < H[s].c) s = r; if (s === i) break; [H[i], H[s]] = [H[s], H[i]]; i = s; } };
+    const pushE = (a, b) => { const r = cost(a, b); H.push({ c: r.c, p: r.p, a, b, va: ver[a], vb: ver[b] }); up(H.length - 1); };
+    const popE = () => { const top = H[0], last = H.pop(); if (H.length) { H[0] = last; down(0); } return top; };
+    for (const e of count.values()) pushE(e.a, e.b);
+    const around = v => { const out = new Set(); for (const ti of vt[v]) for (const w of T[ti]) if (w !== v) out.add(w); return out; };
+    let live = T.length; const want = Math.max(4, Math.round(T.length * keep)), dead = new Uint8Array(nv);
+    while (live > want && H.length) {
+      const e = popE(); const { a, b } = e;
+      if (dead[a] || dead[b] || e.va !== ver[a] || e.vb !== ver[b]) continue;
+      // the two must share just the points of the faces on their edge, or the surface would pinch
+      const na = around(a), nb = around(b); let shared = 0; for (const w of na) if (nb.has(w)) shared++;
+      const onEdge = [...vt[a]].filter(ti => T[ti].includes(b)).length; if (!onEdge || shared > onEdge) continue;
+      // no face may turn over
+      let flips = false;
+      for (const v of [a, b]) for (const ti of vt[v]) { const t = T[ti]; if (t.includes(a) && t.includes(b)) continue;
+        const n0 = nrm(t), q = t.map(w => w === v ? e.p : P[w]), n1 = cross(sub(q[1], q[0]), sub(q[2], q[0]));
+        if (dot(n0, n1) <= .2 * Math.hypot(...n0) * Math.hypot(...n1)) { flips = true; break; } }
+      if (flips) continue;
+      // join B into A, at the new place
+      P[a] = e.p; for (let i = 0; i < 10; i++) Q[a][i] += Q[b][i];
+      for (const ti of [...vt[b]]) { const t = T[ti];
+        if (t.includes(a)) { alive[ti] = 0; live--; for (const w of t) vt[w].delete(ti); }
+        else { t[t.indexOf(b)] = a; vt[a].add(ti); } }
+      // only A's edges change (its place and its planes); the rest keep their costs
+      vt[b].clear(); dead[b] = 1; ver[a]++;
+      for (const w of around(a)) pushE(a, w);
+    }
+    const out = { v: [], f: [] }, map = new Map();
+    T.forEach((t, i) => { if (!alive[i]) return; out.f.push(t.map(v => { if (!map.has(v)) { map.set(v, out.v.length / 3); out.v.push(r4(P[v][0]), r4(P[v][1]), r4(P[v][2])); } return map.get(v); })); });
+    return { mesh: out, before: T.length, after: out.f.length };
+  }
+  function simplify(P, keep) {
+    makeEditable(P); keep = Math.max(.01, Math.min(1, keep));
+    const r = decimate(P.mesh, keep); P.mesh = r.mesh; delete P.mesh.uv; P.subdiv = 0;
+    if (state_.editing === P.id) state_.sel.clear(); changed(P); say(`Simplified: ${r.before} triangles to ${r.after}`); return r;
+  }
 
   // ----- booleans: one prop with another, the result a mesh in the first's place -----
   function booleanWith(A, B2, op) {
@@ -433,6 +510,8 @@ const Mesh = (() => {
           <label class="f"><span>Copies</span><input type="number" min="1" max="64" step="1" data-k="arrayN" value="${Math.round(+P.arrayN || 1)}"></label>
           ${Math.round(+P.arrayN || 1) > 1 ? `<div class="vec"><div class="vh"><span>Copy step m</span></div><div class="v3">${[0, 1, 2].map(i => `<input type="number" step=".05" data-k="arrayStep" data-i="${i}" value="${+(P.arrayStep || [0, 0, 0])[i] || 0}" title="${'XYZ'[i]}; all three at 0 steps by its own width">`).join('')}</div></div>` : ''}
           <div class="acts">${hasMods(P) ? b('applymods', 'Apply mirror and copies') : ''}</div>`;
+        h += `<label class="f"><span>Keep %</span><input type="number" min="1" max="100" step="5" data-k="keepPct" value="${Math.round(+P.keepPct || 50)}"></label>
+          <div class="acts">${b('simplify', 'Simplify', 'Fewer triangles, the same shape: keeps this share of them')}</div>`;
         h += `<div class="acts">${b('ADDITION', 'Join with…', 'Then pick the other prop')}${b('SUBTRACTION', 'Cut with…', 'Then pick the prop to cut away')}${b('INTERSECTION', 'Keep overlap with…')}</div>`;
         if (state_.pending) h += `<p class="note">Now pick the other prop in the view.</p>`;
         return h;
@@ -455,6 +534,7 @@ const Mesh = (() => {
       else if (a === 'sculpt') { startEdit(P); state_.sculpt = true; ed().gizmo.detach(); SceneEd.refreshUI(); }
       else if (a === 'apply') applySubdiv(P);
       else if (a === 'applymods') applyMods(P);
+      else if (a === 'simplify') simplify(P, (+P.keepPct || 50) / 100);
       else if (a === 'subdivide' && E) { E.subdiv = 1; applySubdiv(E); }
       else if (['ADDITION', 'SUBTRACTION', 'INTERSECTION'].includes(a)) { state_.pending = { a: P.id, op: a }; say('Now pick the other prop'); SceneEd.refreshUI(); }
       else if (!E) return false;
@@ -473,5 +553,14 @@ const Mesh = (() => {
     for (const h of ray.intersectObject(a.B.props, true)) { let n = h.object; while (n && !n.userData.partId) n = n.parent; if (n) return n.userData.partId; }
     return null;
   }
-  return { editable, subdivide, geometry, modified, applyMods, makeEditable, startEdit, stopEdit, booleanWith, get state() { return state_; }, brush, extrude, inset, loopCut, unwrap, uvOk, shaped, changed };
+  // agents: the shape picked in the 3D view (or PART, by id or name) simplified to KEEP of its triangles
+  if (typeof LIVE !== 'undefined') LIVE.ops.simplify_model = a => {
+    const list = SceneEd.layer?.p.objects || [], byName = (xs, n) => { for (const x of xs || []) { if (x.name === n || String(x.id) === String(n)) return x; const c = byName(x.children, n); if (c) return c; } return null; };
+    const P = a?.part != null ? byName(list, a.part) : P_();
+    if (!P) throw new Error(a?.part != null ? `No shape ${JSON.stringify(a.part)} in the 3D view` : 'Pick a shape in the 3D view first (or give part)');
+    if (!shaped(P)) throw new Error(`${P.name || P.type} is not a shape that can be simplified (a camera, light, person or model from a file stays what it is)`);
+    let keep = +a.keep; if (!(keep > 0)) throw new Error('give keep: the share of triangles to keep, 0 to 1 (or a percent)'); if (keep > 1) keep /= 100;
+    const r = simplify(P, keep); return { ok: true, message: `simplified ${P.name || P.type}: ${r.before} triangles to ${r.after}`, before: r.before, after: r.after };
+  };
+  return { decimate, simplify, cube, sphere, cylinder, triangles, editable, subdivide, geometry, modified, applyMods, makeEditable, startEdit, stopEdit, booleanWith, get state() { return state_; }, brush, extrude, inset, loopCut, unwrap, uvOk, shaped, changed };
 })();

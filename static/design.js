@@ -402,7 +402,8 @@ const Design = (() => {
       if (L.type === 'path') {
         const [vx, vy, vw, vh] = viewBox(o.vb), kx = o.w / vw, ky = o.h / vh;
         const m = layerM(L, o).translate(-o.w / 2, -o.h / 2).scale(kx, ky).translate(-vx, -vy);
-        return `<path transform="${fm(m)}"${op}${bl} d="${escA(o.pathd)}" fill="${o.pfill ? escA(paintOf(o, vw, vh)) : 'none'}"${strokeA(o.strokeWidth / Math.sqrt(Math.abs(kx * ky) || 1))}/>`;
+        const pd = typeof Bend !== 'undefined' && Bend.on(o) ? Bend.pathd(o.pathd, o, L.id || 1, kx, ky) : o.pathd;
+        return `<path transform="${fm(m)}"${op}${bl} d="${escA(pd)}" fill="${o.pfill ? escA(paintOf(o, vw, vh)) : 'none'}"${strokeA(o.strokeWidth / Math.sqrt(Math.abs(kx * ky) || 1))}/>`;
       }
       const R = recorder(); shapePath(R, L, o); if (!R.d) return '';
       const fill = L.type === 'arc' || L.type === 'wave' ? 'none' : escA(paintOf(o, Math.abs(o.w), Math.abs(o.h)));

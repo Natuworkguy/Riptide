@@ -2278,6 +2278,20 @@ async def paint_mask(layer: str, steps: list[dict] | None = None, remove: bool =
 
 
 @mcp.tool()
+async def copy_look(source: str | int, to: list[str | int], parts: list[str] | None = None) -> dict:
+    """Give other layers the look of one layer (SOURCE, an id or name), like pasting attributes: each part named in
+    PARTS is set on every layer in TO exactly as it is on the source, keyframes included (moved to start where each
+    layer starts). Parts are the inspector's sections, such as Grade, Colour wheels, Curves, Develop, Colour mixer,
+    Effects, Layer styles, Outline, Vignette and LUT, Green screen, Blend mode, Transform or Clip. Left out, it gives
+    the parts that make a look (colour, effects, styles), not where a layer sits or its timing. A layer's words,
+    drawing and picture never change. Returns the parts the source has, to pick from."""
+    a = {"from": source, "to": list(to)}
+    if parts:
+        a["parts"] = list(parts)
+    return await acall("copy_look", a)
+
+
+@mcp.tool()
 async def set_expression(layer: str, property: str, expression: str | None = None) -> dict:
     """Drive one of a layer's numbers with a formula, worked out at every frame in the preview and every export. The
     formula sees: value (what the keyframes give at that moment), time (seconds), frame, fps, duration, width and

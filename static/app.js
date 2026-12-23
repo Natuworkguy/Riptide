@@ -5672,6 +5672,7 @@ function layerItems(L) {
     { label: 'Copy', icon: ICON.dup, kbd: '⌘C', act: copyLayer },
     { label: 'Paste', kbd: '⌘V', disabled: !clip, act: pasteLayer },
     { label: 'Duplicate', kbd: '⌘D', act: duplicate },
+    ...(typeof Look !== 'undefined' ? [{ label: 'Copy look', kbd: '⌥⇧⌘C', act: () => Look.copy(L) }, { label: 'Paste look…', kbd: '⌥⌘V', disabled: !Look.held, act: () => Look.pasteDialog() }] : []),
     { label: 'Group', kbd: '⌘G', disabled: L.type === 'group' || L.parent != null, act: groupSelection },
     ...(L.type === 'group' || L.parent != null ? [{ label: 'Ungroup', kbd: '⇧⌘G', act: ungroup }] : []),
     { label: L.type === 'group' && L.p.frame ? 'Auto layout' : 'Frame selection', kbd: L.type === 'group' && L.p.frame ? '⇧A' : '⌥⌘G', act: () => L.type === 'group' && L.p.frame ? autoLayout() : frameSelection() },

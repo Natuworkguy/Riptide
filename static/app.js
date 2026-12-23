@@ -142,7 +142,7 @@ const PROPS = {
   path:    [...FLAT, 'w', 'h', 'pathd', 'vb', 'reveal', 'erase', 'stroke', 'strokeWidth', 'ink', 'marker', 'pfill', 'fill', ...PHYS],
   // an organic shape: a soft polygon of points sides, pushed out of true by wobble, its outline changing as morph moves
   blob:    [...FLAT, 'w', 'h', 'points', 'wobble', 'morph', 'seed', 'form', 'fill', 'grad', 'mid1', 'mid2', 'mid3', 'fill2', 'gradAngle', 'gradMorph', 'stroke', 'strokeWidth', ...GLASSP, ...PHYS],
-  text:    [...FLAT, ...Letters.KEYS, 'text', 'font', 'size', 'weight', 'italic', 'align', 'tcase', 'lineh', 'spacing', 'wordGap', 'reveal', 'retype', 'words', 'wordTimes', 'wordStart', 'wordEvery', 'wordMove', 'wordFill', 'fill', 'grad', 'mid1', 'mid2', 'mid3', 'fill2', 'gradAngle', 'gradMorph', 'stroke', 'strokeWidth', ...PHYS],
+  text:    [...FLAT, ...Letters.KEYS, 'text', 'font', 'size', 'weight', 'italic', 'align', 'tcase', 'lineh', 'wrapW', 'spacing', 'wordGap', 'reveal', 'retype', 'words', 'wordTimes', 'wordStart', 'wordEvery', 'wordMove', 'wordFill', 'fill', 'grad', 'mid1', 'mid2', 'mid3', 'fill2', 'gradAngle', 'gradMorph', 'stroke', 'strokeWidth', ...PHYS],
   image:   [...FLAT, 'w', 'h', ...CROPP, 'radius', 'stroke', 'strokeWidth', ...FILLP, ...CUTP, ...KEYP, ...DEVP, 'heal', 'local', ...PHYS],
   video:   [...FLAT, 'w', 'h', ...CROPP, 'radius', 'stroke', 'strokeWidth', ...CLIP, ...FILLP, ...CUTP, ...KEYP, ...DEVP, 'local', ...PHYS],
   // speed lines: streaks rushing out from the middle of the box to its edge, as a dash forward or a hit
@@ -165,14 +165,14 @@ ANIM.push(...REPEAT, ...STYLE, ...Letters.KEYS.filter(k => k !== 'ltOrder'), 'mb
 const GROUPS = [['Transform', ['x', 'y', 'w', 'h', 'd', 'rotation', 'scale', 'sx', 'sy']], ['Crop', CROPP], ['Frame', FRAMEP], ['Own time', GTIME],
   ['3D', ['three', 'shape', 'rotX', 'rotY', 'z', 'material', 'lightAngle']], ['Camera', ['follow', 'followMix', 'orbit', 'tilt', 'dolly', 'zoom']], ['Fit around', ['fit', 'fitPad']],
   ['Drawing', ['pathd', 'vb', 'ink', 'marker', 'pfill']], ['Frosted glass', GLASSP], ['Style', ['fill', 'grad', 'mid1', 'mid2', 'mid3', 'fill2', 'gradAngle', 'gradMorph', 'stroke', 'strokeWidth', 'radius', 'points', 'wobble', 'morph', 'seed', 'form', 'sweep', 'opacity']],
-  ['Text', ['text', 'font', 'weight', 'size', 'lineh', 'italic', 'align', 'tcase', 'spacing', 'wordGap', 'reveal', 'retype']], ['Changing words', ['words', 'wordTimes', 'wordStart', 'wordEvery', 'wordMove', 'wordFill']], ['Pose', ['side', 'limb', 'caps', ...Figure.JOINTS]], ['Physics', PHYS],
+  ['Text', ['text', 'font', 'weight', 'size', 'lineh', 'wrapW', 'italic', 'align', 'tcase', 'spacing', 'wordGap', 'reveal', 'retype']], ['Changing words', ['words', 'wordTimes', 'wordStart', 'wordEvery', 'wordMove', 'wordFill']], ['Pose', ['side', 'limb', 'caps', ...Figure.JOINTS]], ['Physics', PHYS],
   ['Clip', CLIP], ['Vertical short', FILLP], ['Speed lines', ['count', 'lineLen', 'thick', 'hole', 'rush']], ['Shoot through', ['thing', 'cover', 'holeX', 'holeY', 'soft', 'drift', 'glints']], ['Effects', ['blur', 'zblur', 'shadow', 'rgb', 'boil', 'vapor', ...MBLUR]], ['Combine shapes', ['combine']], ['Letter by letter', Letters.KEYS], ['Layer styles', STYLE], ['Echo', ECHO], ['Repeat', REPEAT], ['Along a path', ALONG], ['16 mm film', FILM], ['Pixel smear', SMEAR], ['Fluted glass', FLUTE], ['Cut out', CUTP], ['Adjust', ADJUST], ['Green screen', KEYP], ['Mask', MASK],
   ['Grade', Grade.GRADE], ['Colour wheels', ['wheels']], ['Develop', Photo.DEV], ['Curves', ['curves']], ['Colour mixer', ['hsl']], ['Healing', ['heal']], ['Local adjustments', ['local']], ['Keep one colour', Grade.KEEP], ['Vignette and LUT', LOOKP]];
 GROUPS.splice(1, 0, ...World.GROUPS);
 const LABEL = { gstart: 'Start at s', gspeed: 'Speed %', gloop: 'Loop every s', gtime: 'Time s', w: 'Width', h: 'Height', x: 'X', y: 'Y', rotation: 'Rotate', scale: 'Scale', sx: 'Stretch X', sy: 'Stretch Y',
   opacity: 'Opacity', radius: 'Corners', fill: 'Fill', grad: 'Gradient', fill2: 'Fill 2', mid1: 'Via', mid2: 'Via 2', mid3: 'Via 3', gradAngle: 'Angle°', gradMorph: 'To radial %', stroke: 'Stroke', strokeWidth: 'Stroke W', blur: 'Blur', shadow: 'Shadow', rgb: 'RGB split',
   size: 'Font size', text: 'Text', points: 'Points', pathd: 'Path', vb: 'View box', pfill: 'Fill it', ink: 'Ink taper %', boil: 'Boil', vapor: 'Vaporize %', morph: 'Morph', wobble: 'Wobble', seed: 'Seed', form: 'Shape', weight: 'Weight', reveal: 'Reveal', erase: 'Erased', retype: 'Retype to', sweep: 'Sweep°', spacing: 'Tracking',
-  font: 'Font', italic: 'Italic', align: 'Align', tcase: 'Case', lineh: 'Leading', marker: 'Marker %', frost: 'Frost blur', frostTint: 'Tint %', frostEdge: 'Edge light %',
+  font: 'Font', italic: 'Italic', align: 'Align', tcase: 'Case', lineh: 'Leading', wrapW: 'Wrap at px', marker: 'Marker %', frost: 'Frost blur', frostTint: 'Tint %', frostEdge: 'Edge light %',
   words: 'Words', wordGap: 'Word gap %', wordTimes: 'Change at', wordStart: 'First change s', wordEvery: 'Then every s', wordMove: 'Change takes s', wordFill: 'Word colour',
   fit: 'Fit around', fitPad: 'Padding', follow: 'Follow layer', followMix: 'Follow %',
   mask: 'Mask', matte: 'Track matte', mx: 'Mask X', my: 'Mask Y', mw: 'Mask W', mh: 'Mask H', mround: 'Corners', feather: 'Feather',
@@ -202,7 +202,7 @@ const PALETTE = ['#7c5cff', '#ff5c8a', '#20c997', '#ffb020', '#3fa9ff', '#ff7a45
 const DEFAULTS = { ...Styles.DEFAULTS, ...Letters.DEFAULTS, combine: 'none', mblur: false, mbAngle: 180, along: '', alongAt: 0, alongTurn: false, alongLift: 0, rep: 1, repX: 60, repY: 0, repRot: 0, repScale: 100, repFade: 100, repDelay: 0, gstart: 0, gspeed: 100, gloop: 0, gtime: 0, film: 0, filmGrain: 60, filmHalo: 50, filmWeave: 1.5, filmFade: 40, fillBehind: false, fillBlur: 40, fillDim: 55, smear: 0, smearDir: 0, smearAt: 55, flute: 0, fluteDir: 'down', fluteBend: 40, fluteStreak: 30, fluteLines: 55, fluteShine: 40, fluteChroma: 3, fluteShift: 0, echo: 0, echoGap: .05, echoFade: 80, echoScale: 0, zblur: 0, cutout: false, cutEdge: 2, cutGrow: 0,
   count: 90, lineLen: 30, thick: 3, hole: 35, rush: 100, thing: 'ribbon', cover: 60, holeX: 56, holeY: 55, soft: 60, drift: 25, glints: 5, pathd: '', vb: '0 0 100 100', pfill: false, ink: 0, marker: 0, frost: 0, frostTint: 30, frostEdge: 60, boil: 0, vapor: 0, morph: 0, wobble: 40, seed: 1, rotation: 0, scale: 1, sx: 1, sy: 1, opacity: 1, radius: 24, stroke: '#111111', strokeWidth: 0, blur: 0, shadow: 0, rgb: 0,
   words: '', wordGap: 0, wordTimes: '', wordStart: 1, wordEvery: .5, wordMove: .25, wordFill: '', fit: '', fitPad: 30, follow: '', followMix: 100,
-  size: 120, text: 'Hello', weight: 800, spacing: 0, reveal: 1, erase: 0, retype: '', font: 'Inter', italic: false, align: 'center', tcase: 'none', lineh: 110,
+  size: 120, text: 'Hello', weight: 800, spacing: 0, reveal: 1, erase: 0, retype: '', font: 'Inter', italic: false, align: 'center', tcase: 'none', lineh: 110, wrapW: 0,
   speed: 100, reverse: false, vol: 100, mute: false, afadeIn: 0, afadeOut: 0,
   mask: 'none', matte: 'none', mx: 0, my: 0, mw: 0, mh: 0, mround: 0, feather: 0, minv: false,
   chroma: false, keyColor: '#00b140', keyTol: 30, keySoft: 15, spill: 50, ...Grade.NEUTRAL, ...Grade.WHEELS_NEUTRAL, ...Grade.KEEP_NEUTRAL, vig: 0, vigSize: 60, lut: '', lutMix: 100, sweep: 270, points: 5, w: 300, h: 300,
@@ -624,7 +624,23 @@ function shapePath(c, L, o) {
   }
 }
 // a text layer's words as shown: in capitals, small letters or title case when asked for
-function caseText(o) {
+// Wrap at: a text layer with a width set flows its words onto new lines so none is wider than that, breaking only
+// at spaces (each break takes a space's place, so a typewriter reveal counts the same letters), and the box is that
+// wide; a word longer than the width stays whole. Its own line breaks stay. 0 is one line per line typed.
+const WRAPS = new Map(); let wrapCtx = null;
+if (document.fonts) document.fonts.addEventListener?.('loadingdone', () => WRAPS.clear());
+function wrapText(s, o) {
+  const W = +o.wrapW; if (!(W > 0) || !s.includes(' ')) return s;
+  wrapCtx ||= document.createElement('canvas').getContext('2d'); setFont(wrapCtx, o);
+  const key = wrapCtx.font + '|' + (o.spacing || 0) + '|' + W + '|' + s; let r = WRAPS.get(key); if (r != null) return r;
+  r = s.split('\n').map(par => { const ws = par.split(' '); let out = ws[0], cur = ws[0];
+    for (let i = 1; i < ws.length; i++) { const t = cur + ' ' + ws[i];
+      if (cur && wrapCtx.measureText(t).width > W) { out += '\n' + ws[i]; cur = ws[i]; } else { out += ' ' + ws[i]; cur = t; } }
+    return out; }).join('\n');
+  WRAPS.set(key, r); if (WRAPS.size > 500) WRAPS.delete(WRAPS.keys().next().value); return r;
+}
+function caseText(o) { return wrapText(caseOnly(o), o); }
+function caseOnly(o) {
   const s = String(o.text);
   if (o.tcase === 'upper') return s.toUpperCase();
   if (o.tcase === 'lower') return s.toLowerCase();
@@ -856,7 +872,7 @@ function drawContent(c, L, o, t) {
   } else if (L.type === 'text' && o.wordGap > 0) {
     setFont(c, o); c.textAlign = 'left'; c.textBaseline = 'middle';
     const full = caseText(o).split('\n'), n = textOf(o).length, lh = lineH(o), y0 = -(full.length - 1) * lh / 2, gap = gapOf(o);
-    const runs = full.map(l => inkRun(c, l, gap)), widest = Math.max(10, ...runs.map(r => r.w));
+    const runs = full.map(l => inkRun(c, l, gap)), widest = Math.max(10, +o.wrapW || 0, ...runs.map(r => r.w));
     c.fillStyle = fillOf(c, o, widest, lh * full.length);
     // as below, but by the ink: a typewriter reveal shows the first n letters, line after line
     let at = 0;
@@ -867,7 +883,7 @@ function drawContent(c, L, o, t) {
   } else if (L.type === 'text') {
     setFont(c, o); c.textAlign = 'left'; c.textBaseline = 'middle';
     const full = caseText(o).split('\n'), shown = textOf(o).split('\n'), lh = lineH(o), y0 = -(full.length - 1) * lh / 2;
-    const widest = Math.max(10, ...full.map(s => c.measureText(s).width));
+    const widest = Math.max(10, +o.wrapW || 0, ...full.map(s => c.measureText(s).width));
     c.fillStyle = fillOf(c, o, widest, lh * full.length);
     // lines line up on the left, the middle or the right of the block; left and right ones are anchored where their
     // full text sits, so a typewriter reveal does not shift them, while centred ones centre on what is shown so far
@@ -1084,9 +1100,9 @@ function bounds(L, t) {
   if (L.type === 'camera') return { o, w: 0, h: 0 };
   if (L.type === 'text' && o.words) { setFont(ctx, o); return { o, w: Math.max(10, wordLine(ctx, o, t).W), h: lineH(o) }; }
   if (L.type === 'text' && o.wordGap > 0) { setFont(ctx, o); const ls = caseText(o).split('\n');
-    return { o, w: Math.max(10, ...ls.map(l => inkRun(ctx, l, gapOf(o)).w)), h: lineH(o) * ls.length }; }
+    return { o, w: Math.max(10, +o.wrapW || 0, ...ls.map(l => inkRun(ctx, l, gapOf(o)).w)), h: lineH(o) * ls.length }; }
   if (L.type === 'text') { setFont(ctx, o); const ls = caseText(o).split('\n');
-    return { o, w: Math.max(10, ...ls.map(s => ctx.measureText(s).width)), h: lineH(o) * ls.length }; }
+    return { o, w: Math.max(10, +o.wrapW || 0, ...ls.map(s => ctx.measureText(s).width)), h: lineH(o) * ls.length }; }
   const lined = L.type === 'arc' || L.type === 'wave' || L.type === 'path';
   return { o, w: Math.abs(o.w) + (lined ? o.strokeWidth : 0), h: Math.abs(o.h) + (lined ? o.strokeWidth : 0) };
 }

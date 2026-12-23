@@ -1359,3 +1359,16 @@ html:not(.calm) :is(.tb,.btn,.ib,.tool,.seg button,.mitem):active:not(:disabled)
 .vopanel .vometer i{display:block;height:100%;width:0;background:#34c759;transition:width .06s linear}
 .vopanel .vometer i.hot{background:#ff3b30}
 #voBtn.on{color:#ff3b30}
+
+/* Edit by words (words.js) */
+.wordsmodal{width:min(780px,94vw);max-width:none}
+.wordsbody{max-height:52vh;overflow:auto;margin:12px 0 10px;padding:14px 16px;border-radius:8px;background:rgba(255,255,255,.04);font-size:15px;line-height:1.85;outline:none}
+.wordsbody p{margin:0 0 12px}
+.wordsbody .wd{cursor:pointer;border-radius:4px;padding:1px 2px;user-select:none}
+.wordsbody .wd:hover{background:rgba(255,255,255,.08)}
+.wordsbody .wd.now{background:rgba(90,160,255,.28)}
+.wordsbody .wd.sel{background:rgba(255,80,80,.32);text-decoration:line-through}
+.wordsnone p{margin:0 0 10px}
+.wordsnone .wordsnote{color:var(--dim);font-size:12px;margin-top:10px}
+.wordsbar{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.wordsbar .wordsinfo{flex:1;min-width:140px;color:var(--dim);font-size:12px}

@@ -1401,6 +1401,25 @@ function innerTime(G, t) {
 // while a timed group's layers are drawn they are already on their own time (INNER is that group), and OUTER is the
 // project's time, for the group itself
 let INNER = null, OUTER = null;
+// how fast a timed group's own time runs at T (negative: backwards)
+function groupRate(G, t) {
+  if (!timedGroup(G)) return 1;
+  if (!G.keys.gtime?.length) return Math.max(0, +(G.p.gspeed ?? 100)) / 100;
+  return (innerTime(G, t + .02) - innerTime(G, t - .02)) / .04;
+}
+// the stretches of project time [A, B] over which a timed group's time runs one way, without a jump or a hold, each
+// with where its own time starts and ends (a loop jumps back, a keyed time can stop or turn round): [{ pa, pb, ua, ub }]
+function groupPieces(G, A, B) {
+  const out = [], dt = 1 / 120; let pa = A, ua = innerTime(G, A), pu = ua, dir = 0;
+  const close = (pb, ub) => { if (dir && pb - pa > 1e-3) out.push({ pa, pb, ua, ub }); };
+  for (let t = A + dt; ; t += dt) {
+    const tt = Math.min(t, B), u = innerTime(G, tt), d = u - pu, nd = Math.abs(d) < 1e-7 ? 0 : Math.sign(d);
+    if (Math.abs(d) > dt * 20) { close(tt - dt, pu); pa = tt; ua = u; dir = 0; }            // a loop going round
+    else if (nd !== dir) { if (dir) close(tt - dt, pu); pa = tt - dt; ua = pu; dir = nd; }  // starts, stops or turns
+    pu = u; if (tt >= B) { close(tt, u); break; }
+  }
+  return out;
+}
 const kidT = (L, t) => { if (L.parent == null) return t; const G = groupOf(L); return !timedGroup(G) || INNER === G.id ? t : innerTime(G, t); };
 const groupKids = G => S.layers.filter(l => l.parent === G.id);
 function groupScale(G, t) { const o = state(G, t), fr = !!G.p.frame;
@@ -3444,6 +3463,8 @@ async function mixBuffer(t0, t1, only = null) {
   for (const L of S.layers) {
     if (only && only !== 'v:' + L.id) continue;
     if (L.type !== 'video' || (!only && (L.hidden || L.p.mute))) continue;
+    const TG = L.parent != null && groupOf(L);
+    if (timedGroup(TG)) { if (await mixTimedClip(ctx, L, TG, t0, t1, FX, only)) any = true; continue; }
     const a = Math.max(lin(L), t0), b = Math.min(lout(L), t1); if (b - a < 1e-3) continue;
     const raw = await clipSound(L.p.asset, L.p.reverse); if (!raw) continue;
     const buf = FX ? await FX.sourceBuffer(L, raw) : raw;
@@ -3461,6 +3482,34 @@ async function mixBuffer(t0, t1, only = null) {
     src.start(a - t0, Math.max(0, from)); src.stop(b - t0); any = true;
   }
   return any ? ctx.startRendering() : null;
+}
+// a clip's own sound inside a group that keeps its own time: each stretch where the group's time runs straight on
+// is played at that pace from where the clip is then, forwards or backwards (plain clips, at their own speed)
+async function mixTimedClip(ctx, L, G, t0, t1, FX, only) {
+  const A = Math.max(t0, lin(G)), B = Math.min(t1, lout(G)); if (B - A < 1e-3) return false;
+  const fwd = await clipSound(L.p.asset, false); if (!fwd) return false;
+  const own = Math.max(0, L.p.speed ?? 100) / 100, U = t => innerTime(G, t); let any = false;
+  // inside a piece the group's time only goes one way: the project time at which it reaches U0
+  const when = (q, u0) => { let lo = q.pa, hi = q.pb; const up = q.ub > q.ua;
+    for (let k = 0; k < 40; k++) { const m = (lo + hi) / 2; if ((U(m) < u0) === up) lo = m; else hi = m; } return (lo + hi) / 2; };
+  for (const q of groupPieces(G, A, B)) {
+    const umin = Math.min(q.ua, q.ub), umax = Math.max(q.ua, q.ub), u0 = Math.max(umin, lin(L)), u1 = Math.min(umax, lout(L)); if (u1 - u0 < 1e-3) continue;
+    const up = q.ub > q.ua, a = u0 <= umin + 1e-9 ? (up ? q.pa : q.pb) : when(q, up ? u0 : u1), b = u1 >= umax - 1e-9 ? (up ? q.pb : q.pa) : when(q, up ? u1 : u0);
+    const pa = Math.min(a, b), pb = Math.max(a, b); if (pb - pa < 1e-3) continue;
+    const back = !up !== !!L.p.reverse, raw = back ? await clipSound(L.p.asset, true) : fwd; if (!raw) continue;
+    const buf = FX ? await FX.sourceBuffer(L, raw) : raw, s0 = srcTime(L, Math.max(lin(L), Math.min(lout(L), U(pa))));
+    const from = back ? buf.duration - s0 : s0; if (from < 0 || from >= buf.duration) continue;
+    const src = ctx.createBufferSource(), g = ctx.createGain(); src.buffer = buf;
+    src.connect(g).connect(FX ? await FX.input(ctx, L, !!only) : ctx.destination);
+    // the pace follows the group's time, eases included, and the fades follow the clip's own time
+    const n = Math.max(2, Math.ceil((pb - pa) * 200) + 1), gain = new Float32Array(n), rate = new Float32Array(n), h = Math.min(.004, (pb - pa) / 4);
+    const was = INNER; INNER = G.id;
+    try { for (let k = 0; k < n; k++) { const t = pa + (pb - pa) * k / (n - 1), tc = Math.max(pa + h, Math.min(pb - h, t));
+      rate[k] = Math.max(.0001, Math.abs(U(tc + h) - U(tc - h)) / (2 * h) * own); gain[k] = clipVolume(L, U(t)); } } finally { INNER = was; }
+    src.playbackRate.setValueCurveAtTime(rate, pa - t0, pb - pa); g.gain.setValueCurveAtTime(gain, pa - t0, pb - pa);
+    src.start(pa - t0, from); src.stop(pb - t0); any = true;
+  }
+  return any;
 }
 // A video file's sound, decoded once (null for a clip with none), and the same backwards for one that plays so.
 const CLIPSOUND = new Map();
@@ -4646,7 +4695,7 @@ function srcTime(L, t) {
 const clipT = (L, t) => Math.max(0, Math.min((S.assets[L.p.asset]?.dur || 0) - .04, srcTime(L, kidT(L, t))));
 // a video layer's own sound at t: its volume (keyframed or not) and its fades in and out
 function clipVolume(L, t) {
-  const o = state(L, t), into = t - lin(L), left = lout(L) - t;
+  const o = state(L, t), u = kidT(L, t), into = u - lin(L), left = lout(L) - u;
   const fi = o.afadeIn > 0 ? Math.min(1, Math.max(0, into / o.afadeIn)) : 1, fo = o.afadeOut > 0 ? Math.min(1, Math.max(0, left / o.afadeOut)) : 1;
   return Math.max(0, (o.vol ?? 100) / 100) * fi * fo;
 }
@@ -4673,8 +4722,8 @@ function syncVideos() {
     if (L.type !== 'video') continue; const v = videoEl(L); if (!v) continue;
     const on = playing && visibleAt(L, time), ct = clipT(L, time);
     if (!on) { if (!v.paused) v.pause(); v.muted = true; continue; }
-    const o = state(L, time), sp = Math.max(0, o.speed ?? 100) / 100;
-    if (L.p.reverse || sp < .0625 || sp > 16) {
+    const o = state(L, time), gr = L.parent != null ? groupRate(groupOf(L), time) : 1, sp = Math.max(0, o.speed ?? 100) / 100 * Math.abs(gr);
+    if (L.p.reverse || gr < 0 || sp < .0625 || sp > 16) {
       if (!v.paused) v.pause(); v.muted = true;
       if (Math.abs(v.currentTime - ct) > .03 && !v.seeking) v.currentTime = ct;
       continue;

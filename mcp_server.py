@@ -1350,6 +1350,23 @@ async def track_point(id: str | None = None, video: str | None = None, start: fl
 
 
 @mcp.tool()
+async def track_mask(layer: str | None = None, video: str | None = None, start: float | None = None, end: float | None = None,
+                     back: bool = False, fps: float = 24, size: bool = True) -> dict:
+    """Make a layer's mask (a box, an oval or a pen outline, set with set_props: mask, mx, my, mw, mh) follow what it is
+    drawn round in a video clip, as an oval over a face to blur or hide it. The layer (id; the selected one if left
+    out) can be the clip itself or a layer over it, such as an adjustment layer with blur. Place the mask on the frame
+    to start from, then call this: the mask's middle, and its size as the thing comes closer or goes away (size false
+    to keep it), is keyed every frame from `start` (the playhead if left out) to `end` (the clip's end), or backwards
+    to the clip's start with back true. Draw it round something with texture; a plain patch cannot be followed.
+    Returns how long it held and where it was lost, if it was."""
+    a: dict = {"fps": fps, "back": back, "size": size}
+    for k, v in (("id", layer), ("video", video), ("from", start), ("to", end)):
+        if v is not None:
+            a[k] = v
+    return await acall("track_mask", a, timeout=900)
+
+
+@mcp.tool()
 async def slip_clip(id: str, by: float) -> dict:
     """Slip a video clip (id or name): it stays where it is on the timeline and shows a later (by > 0) or earlier
     (by < 0) part of its footage, by `by` seconds of source. Stops at the footage's start or end. Returns how far it

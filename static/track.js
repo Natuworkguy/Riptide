@@ -229,6 +229,84 @@ const Track = (() => {
     return { frames: n, from: t0, to: t1, grown: Math.round((grow - 1) * 1000) / 10, edges_may_show: capped, biggest_shift_px: Math.round(shake), points_followed: Math.round(used / Math.max(1, n - 1)) };
   }
 
+  // ----- Track a mask -----
+  // a mask (a box, an oval or a pen outline) that follows what it is drawn round in a video clip, as an oval over a
+  // face to blur it: its middle, and its size as the thing comes closer or goes away, is keyed every frame from FROM
+  // (the playhead) to TO (the clip's end), or back to the clip's start with "back". The layer with the mask can be the
+  // clip itself or a layer over it, such as an adjustment layer with a blur. Many points inside the mask are followed
+  // and their shared move (a shift and a scale, the odd point that slips left out) moves the mask; points are found
+  // again as old ones are lost, so it holds through a turn of the head.
+  const toLocal = (L, t, [x, y]) => { const o = state(L, t), r = -(o.rotation || 0) * Math.PI / 180, dx = x - o.x, dy = y - o.y, sx = (o.scale || 1) * (o.sx || 1), sy = (o.scale || 1) * (o.sy || 1);
+    return [(dx * Math.cos(r) - dy * Math.sin(r)) / sx, (dx * Math.sin(r) + dy * Math.cos(r)) / sy]; };
+  const fromLocal = (L, t, [lx, ly]) => { const o = state(L, t), r = (o.rotation || 0) * Math.PI / 180, X = lx * (o.scale || 1) * (o.sx || 1), Y = ly * (o.scale || 1) * (o.sy || 1);
+    return [o.x + X * Math.cos(r) - Y * Math.sin(r), o.y + X * Math.sin(r) + Y * Math.cos(r)]; };
+  const sizeOf = (L, t) => { const o = state(L, t); return Math.abs((o.scale || 1) * Math.sqrt(Math.abs((o.sx || 1) * (o.sy || 1)))); };
+  const inside = (poly, x, y) => { let c = false; for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) { const [xi, yi] = poly[i], [xj, yj] = poly[j];
+    if ((yi > y) !== (yj > y) && x < (xj - xi) * (y - yi) / (yj - yi) + xi) c = !c; } return c; };
+  async function trackMask({ layer, id = layer ?? sel, video, from = time, to, back = false, fps = 24, size = true } = {}, progress) {
+    const L = S.layers.find(l => l.id === +id) || S.layers.find(l => l.name === String(id)); if (!L) throw new Error(id == null ? 'pick the layer with the mask first' : `No layer ${JSON.stringify(id)}`);
+    const o0 = state(L, from), kind = o0.mask || 'none';
+    if (kind === 'none') throw new Error(`"${L.name}" has no mask: give it a box, oval or pen mask under Mask in its panel first`);
+    if (kind === 'pen' && (L.p.mpts?.length || 0) < 3) throw new Error('the pen mask needs at least three points');
+    // the mask's outline in the layer's own frame
+    const hw = Math.abs(o0.mw) / 2, hh = Math.abs(o0.mh) / 2;
+    const outline = kind === 'pen' ? L.p.mpts.map(([x, y]) => [o0.mx + x, o0.my + y])
+      : kind === 'ellipse' ? Array.from({ length: 32 }, (_, i) => [o0.mx + hw * Math.cos(i * Math.PI / 16), o0.my + hh * Math.sin(i * Math.PI / 16)])
+      : [[o0.mx - hw, o0.my - hh], [o0.mx + hw, o0.my - hh], [o0.mx + hw, o0.my + hh], [o0.mx - hw, o0.my + hh]];
+    const mid = fromLocal(L, from, [o0.mx, o0.my]);
+    const V = video != null ? S.layers.find(l => l.id === +video) || S.layers.find(l => l.name === String(video)) : L.type === 'video' ? L : videoUnder(mid[0], mid[1], from);
+    if (!V || V.type !== 'video') throw new Error('put the mask over a video clip, on the frame you want to start from');
+    let t0, t1;
+    if (back) { t1 = Math.min(from, lout(V)); t0 = Math.max(to ?? lin(V), lin(V)); } else { t0 = Math.max(from, lin(V)); t1 = Math.min(to ?? lout(V), lout(V)); }
+    if (t1 - t0 < .05) throw new Error(back ? 'there is none of the clip before the playhead to follow' : 'there is no more of the clip after the playhead to follow');
+    const F = await api.frames(V, t0, t1, fps, 480, progress), list = back ? [...F.list].reverse() : F.list, tS = list[0].t;
+    // the outline and its middle in the small frames' pixels
+    const px = q => { const [u, v] = toClip(V, tS, fromLocal(L, tS, q)); return [u * F.W, v * F.H]; };
+    const poly = outline.map(px), c0 = px([o0.mx, o0.my]);
+    const xs = poly.map(q => q[0]), ys = poly.map(q => q[1]), span = Math.max(4, Math.min(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys)));
+    const gap = Math.max(3, Math.min(14, span / 7));
+    const seed = (im, P, near = []) => corners(im, 400, gap, 6).filter(([x, y]) => inside(P, x, y) && near.every(q => Math.hypot(q[0] - x, q[1] - y) >= gap)).slice(0, 120);
+    // each point: where it is now, and where it was on the first frame (ref); the move is fitted from the refs each frame,
+    // so it does not drift as small errors add up
+    let pts = seed(list[0].im, poly).map(p => ({ p, ref: p }));
+    const want = pts.length;
+    if (want < 3) throw new Error('there is too little inside the mask to follow: draw it round something with texture (a face, a sign, a car), not a plain patch');
+    const moves = [{ a: 1, b: 0, tx: 0, ty: 0 }]; let prev = pyramid(list[0].im), lost = null, used = 0;
+    const apply = (m, [x, y]) => [m.a * x - m.b * y + m.tx, m.b * x + m.a * y + m.ty];
+    for (let f = 1; f < list.length; f++) {
+      const next = pyramid(list[f].im), keep = [];
+      for (const q of pts) { const n = lk(prev, next, q.p[0], q.p[1], 7); if (!n) continue; const b = lk(next, prev, n[0], n[1], 7);
+        if (b && Math.hypot(b[0] - q.p[0], b[1] - q.p[1]) < 1) keep.push({ p: n, ref: q.ref }); }
+      if (keep.length < 3) { lost = list[f].t; break; }
+      const m = similarity(keep.map(q => q.ref), keep.map(q => q.p));
+      // points that do not move with the rest (the background, a hand passing) are dropped
+      const err = keep.map(q => { const e = apply(m, q.ref); return Math.hypot(e[0] - q.p[0], e[1] - q.p[1]); }), med = [...err].sort((a, b) => a - b)[err.length >> 1];
+      pts = keep.filter((_, i) => err[i] <= Math.max(1.5, med * 3)); used += pts.length;
+      moves.push(m);
+      // found again inside where the mask is now, when many have gone
+      if (pts.length < Math.max(8, want * .6)) {
+        const k2 = m.a * m.a + m.b * m.b || 1, inv = ([x, y]) => { const dx = x - m.tx, dy = y - m.ty; return [(m.a * dx + m.b * dy) / k2, (-m.b * dx + m.a * dy) / k2]; };
+        pts = pts.concat(seed(list[f].im, poly.map(q => apply(m, q)), pts.map(q => q.p)).map(p => ({ p, ref: inv(p) })));
+      }
+      prev = next;
+    }
+    // keys: the middle (and the size) in the masked layer's own frame
+    const K0 = smooth(moves.map(m => Math.log(Math.hypot(m.a, m.b) || 1)), 1.5), K = K0.map(v => v - K0[0]), ends = [];
+    for (const p of ['mx', 'my', ...(size && kind !== 'pen' ? ['mw', 'mh'] : [])]) if (L.keys?.[p]) {
+      const a = Math.min(list[0].t, list[moves.length - 1].t) - 1e-6, b = Math.max(list[0].t, list[moves.length - 1].t) + 1e-6; L.keys[p] = L.keys[p].filter(kf => kf.t < a || kf.t > b); }
+    const sV0 = sizeOf(V, tS), sL0 = sizeOf(L, tS);
+    moves.forEach((m, f) => {
+      const t = list[f].t, c = apply(m, c0), [lx, ly] = toLocal(L, t, toCanvas(V, t, [c[0] / F.W, c[1] / F.H]));
+      setKey(L, 'mx', t, Math.round(lx * 10) / 10, 'linear'); setKey(L, 'my', t, Math.round(ly * 10) / 10, 'linear');
+      if (size && kind !== 'pen') { const g = Math.exp(K[f]) * (sizeOf(V, t) / sV0) / (sizeOf(L, t) / sL0);
+        setKey(L, 'mw', t, Math.round(o0.mw * g * 10) / 10, 'linear'); setKey(L, 'mh', t, Math.round(o0.mh * g * 10) / 10, 'linear'); }
+      ends.push(t);
+    });
+    return { frames: moves.length, from: Math.min(...ends), to: Math.max(...ends), back: !!back, lost, video: V.name, layer: L.name,
+      points_followed: Math.round(used / Math.max(1, moves.length - 1)), sized: !!(size && kind !== 'pen'),
+      grew: Math.round((Math.exp(K[K.length - 1]) - 1) * 1000) / 10 };
+  }
+
   // ----- in the editor -----
   async function run(label, job) {
     status(`${label}: reading the clip's frames…`);
@@ -246,11 +324,18 @@ const Track = (() => {
     COMMANDS.push({ group: 'Edit', label, keys: [], run: async () => {
       const r = await run('Steadying', p => stabilize(opts, p)).catch(() => null);
       if (r) status(`Steadied ${(r.to - r.from).toFixed(1)} s: up to ${r.biggest_shift_px} px of shake undone, the clip grown ${r.grown}% to hide its edges`); } });
+  for (const [label, back] of [['Track mask forward (it follows what it is drawn round, to the clip\'s end)', false], ['Track mask backward (to the clip\'s start)', true]])
+    COMMANDS.push({ group: 'Edit', label, keys: [], run: () => trackMaskNow(back) });
+  async function trackMaskNow(back) {
+    const r = await run('Tracking the mask', p => trackMask({ back }, p)).catch(() => null);
+    if (r) status(`The mask follows for ${(r.to - r.from).toFixed(1)} s, ${r.frames} frames${r.lost != null ? `; it was lost at ${r.lost.toFixed(2)} s` : ''}`);
+  }
   Object.assign(LIVE.ops, {
+    track_mask: async a => { const r = await trackMask(a || {}); refresh(); return { ok: true, message: `the mask on "${r.layer}" follows "${r.video}" for ${(r.to - r.from).toFixed(2)} s (${r.frames} frames)${r.lost != null ? `, lost at ${r.lost.toFixed(2)} s` : ''}`, ...r }; },
     track_point: async a => { const r = await trackPoint(a || {}); refresh(); return { ok: true, message: `pinned for ${(r.to - r.from).toFixed(2)} s (${r.frames} frames)${r.lost != null ? `, lost at ${r.lost.toFixed(2)} s` : ''}`, ...r }; },
     stabilize: async a => { const r = await stabilize(a || {}); refresh(); return { ok: true, message: `steadied ${(r.to - r.from).toFixed(2)} s, grown ${r.grown}%`, ...r }; },
   });
   // (frames is looked up here when it is used, so a test can hand in frames of its own)
-  const api = { grey, pyramid, lk, ncc, corners, similarity, smooth, follow, frames, trackPoint, stabilize, toClip, toCanvas };
+  const api = { grey, pyramid, lk, ncc, corners, similarity, smooth, follow, frames, trackPoint, trackMask, trackMaskNow, stabilize, toClip, toCanvas };
   return api;
 })();

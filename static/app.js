@@ -117,6 +117,8 @@ const FLAT = [...COMMON, 'three', ...DEPTH];
 const PHYS = [...Physics.FIELDS, ...Physics.SCENE];
 // A frame is a group with frame on: a box of its own colour and corners behind its layers that can clip them, and
 // can lay them out in a row, a column or wrapping rows with a gap and padding, growing to hug them (auto layout).
+// a group's own time (see innerTime): where its layers start, how fast and how often over they play, or keyed by hand
+const GTIME = ['gstart', 'gspeed', 'gloop', 'gtime'];
 const FRAMEP = ['frame', 'ffill', 'fopacity', 'fstroke', 'fradius', 'clip', 'layout', 'center', 'gap', 'pad', 'alignItems', 'hug'];
 const FRAME_CHOICES = { layout: [['none', 'None'], ['row', 'Row'], ['col', 'Column'], ['wrap', 'Wrap']], alignItems: [['start', 'Start'], ['center', 'Centre'], ['end', 'End']],
   // keeps what is in the frame in its middle: across, up and down, or both (along a layout, when the frame does not hug)
@@ -149,17 +151,17 @@ const PROPS = {
   // a whole place to film (world3d.js): the 3D shapes and models above it stand in it
   world:   ['opacity', ...FILLP, ...ADJUST, ...FINISH, ...DEVP, ...World.FIELDS],
   // a group (see groupOf): draws nothing itself, and moves, turns, scales and fades its layers with its box
-  group:   ['x', 'y', 'w', 'h', 'rotation', 'scale', 'sx', 'sy', 'opacity', ...FRAMEP],
+  group:   ['x', 'y', 'w', 'h', 'rotation', 'scale', 'sx', 'sy', 'opacity', ...FRAMEP, ...GTIME],
 };
-ANIM.push('frost', 'frostTint', 'frostEdge', 'marker', ...World.NUMBERS, ...World.COLORS, 'form', 'fitPad', 'followMix', 'wordGap', 'fillBlur', 'fillDim', 'ffill', 'fopacity', 'fstroke', 'fradius', 'gap', 'pad');
-const GROUPS = [['Transform', ['x', 'y', 'w', 'h', 'd', 'rotation', 'scale', 'sx', 'sy']], ['Crop', CROPP], ['Frame', FRAMEP],
+ANIM.push('gtime', 'frost', 'frostTint', 'frostEdge', 'marker', ...World.NUMBERS, ...World.COLORS, 'form', 'fitPad', 'followMix', 'wordGap', 'fillBlur', 'fillDim', 'ffill', 'fopacity', 'fstroke', 'fradius', 'gap', 'pad');
+const GROUPS = [['Transform', ['x', 'y', 'w', 'h', 'd', 'rotation', 'scale', 'sx', 'sy']], ['Crop', CROPP], ['Frame', FRAMEP], ['Own time', GTIME],
   ['3D', ['three', 'shape', 'rotX', 'rotY', 'z', 'material', 'lightAngle']], ['Camera', ['follow', 'followMix', 'orbit', 'tilt', 'dolly', 'zoom']], ['Fit around', ['fit', 'fitPad']],
   ['Drawing', ['pathd', 'vb', 'ink', 'marker', 'pfill']], ['Frosted glass', GLASSP], ['Style', ['fill', 'grad', 'mid1', 'mid2', 'mid3', 'fill2', 'gradAngle', 'gradMorph', 'stroke', 'strokeWidth', 'radius', 'points', 'wobble', 'morph', 'seed', 'form', 'sweep', 'opacity']],
   ['Text', ['text', 'font', 'weight', 'size', 'lineh', 'italic', 'align', 'tcase', 'spacing', 'wordGap', 'reveal', 'retype']], ['Changing words', ['words', 'wordTimes', 'wordStart', 'wordEvery', 'wordMove', 'wordFill']], ['Pose', ['side', 'limb', 'caps', ...Figure.JOINTS]], ['Physics', PHYS],
   ['Clip', CLIP], ['Vertical short', FILLP], ['Speed lines', ['count', 'lineLen', 'thick', 'hole', 'rush']], ['Shoot through', ['thing', 'cover', 'holeX', 'holeY', 'soft', 'drift', 'glints']], ['Effects', ['blur', 'zblur', 'shadow', 'rgb', 'boil', 'vapor']], ['Echo', ECHO], ['16 mm film', FILM], ['Pixel smear', SMEAR], ['Fluted glass', FLUTE], ['Cut out', CUTP], ['Adjust', ADJUST], ['Green screen', KEYP], ['Mask', MASK],
   ['Grade', Grade.GRADE], ['Colour wheels', ['wheels']], ['Develop', Photo.DEV], ['Curves', ['curves']], ['Colour mixer', ['hsl']], ['Healing', ['heal']], ['Local adjustments', ['local']], ['Keep one colour', Grade.KEEP], ['Vignette and LUT', LOOKP]];
 GROUPS.splice(1, 0, ...World.GROUPS);
-const LABEL = { w: 'Width', h: 'Height', x: 'X', y: 'Y', rotation: 'Rotate', scale: 'Scale', sx: 'Stretch X', sy: 'Stretch Y',
+const LABEL = { gstart: 'Start at s', gspeed: 'Speed %', gloop: 'Loop every s', gtime: 'Time s', w: 'Width', h: 'Height', x: 'X', y: 'Y', rotation: 'Rotate', scale: 'Scale', sx: 'Stretch X', sy: 'Stretch Y',
   opacity: 'Opacity', radius: 'Corners', fill: 'Fill', grad: 'Gradient', fill2: 'Fill 2', mid1: 'Via', mid2: 'Via 2', mid3: 'Via 3', gradAngle: 'Angle°', gradMorph: 'To radial %', stroke: 'Stroke', strokeWidth: 'Stroke W', blur: 'Blur', shadow: 'Shadow', rgb: 'RGB split',
   size: 'Font size', text: 'Text', points: 'Points', pathd: 'Path', vb: 'View box', pfill: 'Fill it', ink: 'Ink taper %', boil: 'Boil', vapor: 'Vaporize %', morph: 'Morph', wobble: 'Wobble', seed: 'Seed', form: 'Shape', weight: 'Weight', reveal: 'Reveal', erase: 'Erased', retype: 'Retype to', sweep: 'Sweep°', spacing: 'Tracking',
   font: 'Font', italic: 'Italic', align: 'Align', tcase: 'Case', lineh: 'Leading', marker: 'Marker %', frost: 'Frost blur', frostTint: 'Tint %', frostEdge: 'Edge light %',
@@ -187,7 +189,7 @@ const CAMERA_LABEL = { x: 'Aim X', y: 'Aim Y', rotation: 'Roll°' };
 Object.assign(LABEL, World.LABELS, Photo.LABELS);
 const STEP = { echoGap: .01, gradMorph: 1, opacity: .05, scale: .05, sx: .05, sy: .05, reveal: .05, erase: .05, zoom: .05, expo: .05, gamma: .05, straighten: .1, ...World.STEP };
 const PALETTE = ['#7c5cff', '#ff5c8a', '#20c997', '#ffb020', '#3fa9ff', '#ff7a45'];
-const DEFAULTS = { film: 0, filmGrain: 60, filmHalo: 50, filmWeave: 1.5, filmFade: 40, fillBehind: false, fillBlur: 40, fillDim: 55, smear: 0, smearDir: 0, smearAt: 55, flute: 0, fluteDir: 'down', fluteBend: 40, fluteStreak: 30, fluteLines: 55, fluteShine: 40, fluteChroma: 3, fluteShift: 0, echo: 0, echoGap: .05, echoFade: 80, echoScale: 0, zblur: 0, cutout: false, cutEdge: 2, cutGrow: 0,
+const DEFAULTS = { gstart: 0, gspeed: 100, gloop: 0, gtime: 0, film: 0, filmGrain: 60, filmHalo: 50, filmWeave: 1.5, filmFade: 40, fillBehind: false, fillBlur: 40, fillDim: 55, smear: 0, smearDir: 0, smearAt: 55, flute: 0, fluteDir: 'down', fluteBend: 40, fluteStreak: 30, fluteLines: 55, fluteShine: 40, fluteChroma: 3, fluteShift: 0, echo: 0, echoGap: .05, echoFade: 80, echoScale: 0, zblur: 0, cutout: false, cutEdge: 2, cutGrow: 0,
   count: 90, lineLen: 30, thick: 3, hole: 35, rush: 100, thing: 'ribbon', cover: 60, holeX: 56, holeY: 55, soft: 60, drift: 25, glints: 5, pathd: '', vb: '0 0 100 100', pfill: false, ink: 0, marker: 0, frost: 0, frostTint: 30, frostEdge: 60, boil: 0, vapor: 0, morph: 0, wobble: 40, seed: 1, rotation: 0, scale: 1, sx: 1, sy: 1, opacity: 1, radius: 24, stroke: '#111111', strokeWidth: 0, blur: 0, shadow: 0, rgb: 0,
   words: '', wordGap: 0, wordTimes: '', wordStart: 1, wordEvery: .5, wordMove: .25, wordFill: '', fit: '', fitPad: 30, follow: '', followMix: 100,
   size: 120, text: 'Hello', weight: 800, spacing: 0, reveal: 1, erase: 0, retype: '', font: 'Inter', italic: false, align: 'center', tcase: 'none', lineh: 110,
@@ -312,12 +314,13 @@ function toggleFix(L, which) {
 // keyed at the layer's start and the new one is keyed at the playhead; a value already keyed gets a key here.
 let recording = false;
 function setProp(L, prop, v) {
+  const now = kidT(L, time);   // a timed group's layer is keyed on its own time
   if (fixed(L, prop)) return;
-  if (L.keys[prop]?.length) return setKey(L, prop, time, v);
-  if (recording && ANIM.includes(prop) && time > lin(L) + 0.5 / FPS) {
+  if (L.keys[prop]?.length) return setKey(L, prop, now, v);
+  if (recording && ANIM.includes(prop) && now > lin(L) + 0.5 / FPS) {
     const was = L.p[prop];
     if (was === v) return;
-    setKey(L, prop, lin(L), was); setKey(L, prop, time, v); return;
+    setKey(L, prop, lin(L), was); setKey(L, prop, now, v); return;
   }
   L.p[prop] = v;
 }
@@ -326,10 +329,11 @@ function setRecording(on) {
   status(on ? 'Recording: move the playhead, then change anything to animate it' : 'Recording off');
 }
 function toggleKey(L, prop) {
+  const now = kidT(L, time);   // a timed group's layer is keyed on its own time
   const ks = L.keys[prop] ||= [];
-  const i = ks.findIndex(k => near(k.t, time));
-  if (i >= 0) { ks.splice(i, 1); if (!ks.length) { L.p[prop] = val(L, prop, time); delete L.keys[prop]; } }
-  else { const v = val(L, prop, time); setKey(L, prop, time, prop === 'form' && !Array.isArray(v) ? blobForm() : v); }
+  const i = ks.findIndex(k => near(k.t, now));
+  if (i >= 0) { ks.splice(i, 1); if (!ks.length) { L.p[prop] = val(L, prop, now); delete L.keys[prop]; } }
+  else { const v = val(L, prop, now); setKey(L, prop, now, prop === 'form' && !Array.isArray(v) ? blobForm() : v); }
   refresh();
 }
 const keyTimes = L => [...new Set(Object.values(L.keys).flat().map(k => Math.round(k.t * 1000) / 1000))].sort((a, b) => a - b);
@@ -339,7 +343,7 @@ const keysAt = (L, t) => Object.values(L.keys).flat().filter(k => near(k.t, t));
 function keyState(L, t) { const o = { ...L.p }; for (const k of ANIM) if (L.keys[k]?.length) o[k] = val(L, k, t);
   for (const k of COLORS) if (isVar(o[k])) o[k] = resolveColor(o[k]); return o; }
 // what a layer is at time t: its keyframes, then what the physics, the music and its formulas did to it
-function state(L, t) { let o = keyState(L, t); if (L.p.phys && L.p.phys !== 'none') o = Physics.apply(L, t, o);
+function state(L, t) { t = kidT(L, t); let o = keyState(L, t); if (L.p.phys && L.p.phys !== 'none') o = Physics.apply(L, t, o);
   if (L.react?.length && typeof Reactive !== 'undefined') o = Reactive.apply(L, t, o);
   if (L.ex && typeof Expr !== 'undefined') o = Expr.apply(L, t, o);
   if (o.fit) fitAround(L, t, o);
@@ -739,7 +743,8 @@ function drawLayer(c, L, t) {
   c.save();
   // a layer in a group is moved, turned, scaled and faded with it, and hidden while it is
   const G = groupOf(L); let ga = 1;
-  if (G) { if (!visibleAt(G, t)) { c.restore(); return; } ga = Math.max(0, Math.min(1, state(G, t).opacity)); groupTransform(c, G, t); }
+  if (G) { const tg = INNER === G.id && OUTER != null ? OUTER : t;
+    if (!visibleAt(G, tg)) { c.restore(); return; } ga = Math.max(0, Math.min(1, state(G, tg).opacity)); groupTransform(c, G, tg); }
   c.globalAlpha = Math.min(1, o.opacity) * ga * (echoing ? echoing.a : 1);
   // a 3D layer is placed by the 3D view, which is laid over the whole canvas; effects apply to what it drew
   const deep = R3D.wants(L) || L.type === 'world';
@@ -1085,7 +1090,11 @@ function renderScene(c, t, scale = 1, opt = {}) {
     if (L.type === 'group' && opened.has(L.id)) { opened.delete(L.id); c.restore(); }
     if (!visibleAt(L, t) || isMatte(i)) return;
     c.save(); c.globalCompositeOperation = L.blend || 'source-over';
-    if (finishes(L)) finishLayer(c, L, t, i); else drawLayer(c, L, t);
+    const TG = L.parent != null && groupOf(L);
+    if (timedGroup(TG)) {
+      const tk = innerTime(TG, t), was = [INNER, OUTER]; INNER = TG.id; OUTER = t;
+      try { if (finishes(L)) finishLayer(c, L, tk, i); else drawLayer(c, L, tk); } finally { [INNER, OUTER] = was; }
+    } else if (finishes(L)) finishLayer(c, L, t, i); else drawLayer(c, L, t);
     c.restore();
   });
   for (const _ of opened) c.restore();
@@ -1377,6 +1386,22 @@ function unionBox(ls) {
 // fading the box (or keyframing it) does the same to them, about where the box first stood (p.ax, p.ay, p.w0, p.h0).
 // Groups do not nest. 3D layers drawn by the 3D view do not follow their group yet.
 const groupOf = L => L.parent != null ? S.layers.find(g => g.id === L.parent && g.type === 'group') || null : null;
+// A group can keep its own time, as a composition inside the composition does: its layers play from Start at (their
+// own time when the group comes in), at Speed %, and over again every Loop every s; or, with Time keyed, at whatever
+// time the keys say at each moment (hold one for a freeze, key it backwards to play back). The group itself, its box,
+// its moves and its fades, stays on the project's time. Its layers' bars are in their own time.
+const timedGroup = G => !!G && G.type === 'group' && (!!G.keys.gtime?.length || +(G.p.gstart || 0) !== 0 || +(G.p.gspeed ?? 100) !== 100 || +(G.p.gloop || 0) > 0);
+function innerTime(G, t) {
+  const t0 = lin(G);
+  if (G.keys.gtime?.length) return t0 + (+val(G, 'gtime', t) || 0);
+  let u = (t - t0) * Math.max(0, +(G.p.gspeed ?? 100)) / 100; const lp = +G.p.gloop || 0;
+  if (lp > 0) u = ((u % lp) + lp) % lp;
+  return t0 + (+G.p.gstart || 0) + u;
+}
+// while a timed group's layers are drawn they are already on their own time (INNER is that group), and OUTER is the
+// project's time, for the group itself
+let INNER = null, OUTER = null;
+const kidT = (L, t) => { if (L.parent == null) return t; const G = groupOf(L); return !timedGroup(G) || INNER === G.id ? t : innerTime(G, t); };
 const groupKids = G => S.layers.filter(l => l.parent === G.id);
 function groupScale(G, t) { const o = state(G, t), fr = !!G.p.frame;
   return { o, kx: o.scale * o.sx * (fr ? 1 : o.w / (G.p.w0 || o.w || 1)), ky: o.scale * o.sy * (fr ? 1 : o.h / (G.p.h0 || o.h || 1)), a: o.rotation * PI / 180 }; }
@@ -2129,7 +2154,7 @@ function renderProps() {
         if (k === 'fopacity' && !o.ffill && !L.keys.fopacity?.length) continue;
         if ((k === 'frostTint' || k === 'frostEdge') && !(+o.frost > 0) && !L.keys.frost?.length) continue;
         if (L.type === 'world' && World.FIELDS.includes(k) && !World.shows(k, o, !!L.keys[k]?.length)) continue;
-        const anim = ANIM.includes(k), here = L.keys[k]?.some(x => near(x.t, time)), keyed = L.keys[k]?.length,
+        const anim = ANIM.includes(k), here = L.keys[k]?.some(x => near(x.t, kidT(L, time))), keyed = L.keys[k]?.length,
           v = Physics.SCENE.includes(k) ? S[k] ?? SCENE_DEFAULTS[k] : o[k];
         const fx = FIX_OF[k], isFixed = fixed(L, k);
         const kb = anim ? `<button class="kf ${keyed ? 'has' : ''} ${here ? 'here' : ''}" data-key="${k}" title="${here ? 'Remove keyframe' : 'Add keyframe at playhead'}"${isFixed ? ' disabled' : ''}>${here ? ICON.key : ICON.keyOff}</button>` : '<span class="kf"></span>';
@@ -2176,6 +2201,7 @@ function renderProps() {
       if (g === 'Mask' && (o.mask || 'none') !== 'none') h += `<div class="btnrow wide"><button class="tb small${maskEditing === L.id ? ' on' : ''}" data-cmd="maskedit">${maskEditing === L.id ? 'Done editing' : 'Edit on canvas'}</button>${o.mask === 'pen' ? '<button class="tb small" data-cmd="maskclear">Clear points</button>' : ''}</div>`;
       if (g === 'Green screen' && o.chroma) h += `<div class="btnrow wide"><button class="tb small" data-cmd="keypick" title="Pick the screen's colour from anywhere on screen">Pick the colour from the canvas</button></div>`;
       h += Photo.groupHTML?.(g, L, o) || '';
+      if (g === 'Own time') h += `<p class="note">Its layers play on a clock of their own: from Start at, at Speed, over again every Loop. Key Time to freeze them or play them back. The group's own moves and fades stay on the project's time.</p>`;
       if (g === 'Keep one colour') h += `<div class="btnrow wide"><button class="tb small" data-cmd="keephue" title="Pick the colour to keep from anywhere on screen; the rest goes grey">Pick the colour to keep</button></div>`;
       h += '</div></div>';
     }
@@ -2379,7 +2405,7 @@ function renderPropsValues() {
       const n = digits(i.value); if (i.style.getPropertyValue('--n') != n) i.style.setProperty('--n', n); } });
   document.querySelectorAll('#props [data-color]').forEach(b => { const k = b.dataset.color, v = o[k] || (NOCOLOR.includes(k) ? '' : o.fill), linked = !L.keys[k]?.length && varName(L.p[k]);
     b.classList.toggle('linked', !!linked); b.querySelector('i').style.background = v || 'transparent'; b.querySelector('span').textContent = linked ? '--' + linked : v ? v.toUpperCase() : 'None'; });
-  document.querySelectorAll('#props [data-key]').forEach(b => { const k = b.dataset.key, here = L.keys[k]?.some(x => near(x.t, time));
+  document.querySelectorAll('#props [data-key]').forEach(b => { const k = b.dataset.key, here = L.keys[k]?.some(x => near(x.t, kidT(L, time)));
     b.classList.toggle('here', !!here); b.innerHTML = here ? ICON.key : ICON.keyOff; });
 }
 const Pn = $('#props');
@@ -2852,7 +2878,7 @@ const t2x = t => PAD + t / S.dur * span();
 const x2t = x => Math.max(0, Math.min(S.dur, (x - PAD) / span() * S.dur));
 const FPS = 30, frame = t => Math.round(t * FPS) / FPS;
 const lin = L => L.in ?? 0, lout = L => Math.min(S.dur, L.out ?? S.dur);
-const visibleAt = (L, t) => !L.hidden && t >= lin(L) - 1e-6 && t <= lout(L) + 1e-6;
+const visibleAt = (L, t) => { if (L.hidden) return false; t = kidT(L, t); return t >= lin(L) - 1e-6 && t <= lout(L) + 1e-6; };
 
 // snapping: playhead, markers, layer in/out points and keyframes, within 6px
 function snapT(t, ev, skip) {
@@ -4617,7 +4643,7 @@ function srcTime(L, t) {
   const v = L.p.vin || 0, e = played(L, t);
   return L.p.reverse ? v + played(L, lout(L)) - e : v + e;
 }
-const clipT = (L, t) => Math.max(0, Math.min((S.assets[L.p.asset]?.dur || 0) - .04, srcTime(L, t)));
+const clipT = (L, t) => Math.max(0, Math.min((S.assets[L.p.asset]?.dur || 0) - .04, srcTime(L, kidT(L, t))));
 // a video layer's own sound at t: its volume (keyframed or not) and its fades in and out
 function clipVolume(L, t) {
   const o = state(L, t), into = t - lin(L), left = lout(L) - t;
@@ -5469,6 +5495,20 @@ const LIVE = (() => {
       if (!G || G.type !== 'group') throw new Error('could not group those layers');
       if (a.name) G.name = String(a.name); layoutFrames(time);
       return done(`${G.p.frame ? 'framed' : 'grouped'} ${groupKids(G).length} layers as ${G.name}`, { id: G.id, name: G.name, box: { x: round(G.p.x), y: round(G.p.y), w: round(G.p.w), h: round(G.p.h) } });
+    },
+    // a group's own time: where its layers start, how fast and how often over they play, or keyed time
+    set_group_time: a => {
+      let G = findL({ id: a.group }); if (G.type !== 'group') G = groupOf(G) || G;
+      if (G.type !== 'group') throw new Error(`${G.name} is not a group: group its layers first (group_layers)`);
+      if (a.reset) { G.p.gstart = 0; G.p.gspeed = 100; G.p.gloop = 0; delete G.keys.gtime; }
+      if (a.start != null) G.p.gstart = +a.start;
+      if (a.speed != null) { if (!(+a.speed >= 0)) throw new Error('speed is a percent, 0 or more'); G.p.gspeed = +a.speed; }
+      if (a.loop != null) G.p.gloop = Math.max(0, +a.loop);
+      if (Array.isArray(a.time_keys)) { delete G.keys.gtime; for (const k of a.time_keys) setKey(G, 'gtime', beatTime(k.at ?? k.t), +k.time, k.ease); }
+      refresh();
+      const at = t => Math.round(innerTime(G, t) * 1000) / 1000;
+      return done(timedGroup(G) ? `${G.name} keeps its own time` : `${G.name} plays on the project's time`, { id: G.id, start: G.p.gstart || 0, speed: G.p.gspeed ?? 100, loop: G.p.gloop || 0,
+        keyed: !!G.keys.gtime?.length, inner_time_now: at(time), inner_time_at_out: at(lout(G)) });
     },
     ungroup_layers: a => { setSelection([findL(a).id]); const n = selLayers()[0]; if (n.type !== 'group' && n.parent == null) throw new Error(`${n.name} is not in a group`); ungroup(); return done(`ungrouped: ${selLayers().map(l => l.name).join(', ')}`); },
     // beats (beat.js): markers on the kicks of the music, and a hit on every beat marker

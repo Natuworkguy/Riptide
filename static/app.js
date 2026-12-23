@@ -2291,6 +2291,7 @@ const ICON = {
   speedlines: ic('<path d="M8 6.5V2M8 14v-4.5M6.5 8H2M14 8H9.5M6.9 6.9 4 4M12 12 9.1 9.1M9.1 6.9 12 4M4 12l2.9-2.9"/>'),
   particles: ic('<circle cx="4" cy="5" r="1.2"/><circle cx="8.5" cy="3" r="1.2"/><circle cx="12" cy="6.5" r="1.2"/><circle cx="6" cy="9.5" r="1.2"/><circle cx="10.5" cy="11" r="1.2"/><path d="M3 14h10"/>'),
   wave: ic('<path d="M1.5 9c1.6-3.4 2.8-3.4 4.2 0s2.6 3.4 4.2 0 2.6-3.4 4.4 0"/>'),
+  mic: ic('<rect x="5.5" y="1.8" width="5" height="8" rx="2.5"/><path d="M3.5 7.5a4.5 4.5 0 0 0 9 0M8 12v2.2M5.8 14.2h4.4"/>'),
   text: ic('<path d="M3 4V3h10v1M8 3v10M6 13h4"/>'),
   figure: ic('<circle cx="8" cy="3" r="1.6"/><path d="M8 5v5M5 7.5l3-1.5 3 1.5M6 14l2-4 2 4"/>'),
   adjust: '<svg class="ico" viewBox="0 0 16 16"><circle cx="8" cy="8" r="5.3" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M8 2.7a5.3 5.3 0 0 1 0 10.6z" fill="currentColor"/></svg>',
@@ -3851,6 +3852,7 @@ let last = 0;
 //                start: where the clip sits on the timeline; in: where in the source file it begins; len: how long it plays.
 const SND = {};                          // sound id -> data: URL
 const CLIPEL = new Map();                // clip id -> the <audio> element that plays it in the preview
+let hushAll = false;                     // everything muted in the preview while a voice-over records (voiceover.js)
 let selClip = null;                      // selected clip id
 const tracks = () => S.audioTracks || [];
 const allClips = () => tracks().flatMap(T => T.clips.map(c => [T, c]));
@@ -3899,7 +3901,7 @@ function syncAudio(force) {
     if (el._src !== src) { el.src = src; el._src = src; }
     const at = time - c.start;
     const vol = Math.max(0, Math.min(1, (T.volume ?? 1) * clipGain(c, at) * duckGain(T, time)));
-    el.muted = !!T.muted; if (!(typeof AudioFX !== 'undefined' && AudioFX.bind(el, 't:' + T.id, T.fx, vol, panOf(T, c, c.in + Math.max(0, Math.min(c.len, at)))))) el.volume = vol;
+    el.muted = !!T.muted || hushAll; if (!(typeof AudioFX !== 'undefined' && AudioFX.bind(el, 't:' + T.id, T.fx, vol, panOf(T, c, c.in + Math.max(0, Math.min(c.len, at)))))) el.volume = vol;
     if (!on || at < 0 || at >= c.len) { if (!el.paused) el.pause(); continue; }
     const want = c.in + at;
     if (force || Math.abs(el.currentTime - want) > .08) { try { el.currentTime = want; } catch {} }
@@ -5483,7 +5485,7 @@ function syncVideos() {
     // as the export plays it: faster is higher, slower is lower, unless it keeps its pitch
     v.preservesPitch = !!L.p.keepPitch; v.playbackRate = sp;
     const vv = Math.min(1, clipVolume(L, time));
-    v.muted = !!o.mute; if (!(typeof AudioFX !== 'undefined' && AudioFX.bind(v, 'v:' + L.id, L.afx, vv, Math.max(-100, Math.min(100, +o.apan || 0)) / 100))) v.volume = vv;
+    v.muted = !!o.mute || hushAll; if (!(typeof AudioFX !== 'undefined' && AudioFX.bind(v, 'v:' + L.id, L.afx, vv, Math.max(-100, Math.min(100, +o.apan || 0)) / 100))) v.volume = vv;
     if (v.paused) { v.currentTime = ct; v.play().catch(() => {}); }
     else if (Math.abs(v.currentTime - ct) > .25) v.currentTime = ct;
   }

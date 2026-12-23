@@ -2418,6 +2418,23 @@ async def list_drawing_frames(layer: str | int) -> dict:
 
 
 @mcp.tool()
+async def warp_layer(layer: str | int,
+                     style: Literal["none", "custom", "arc", "arch", "bulge", "flag", "wave", "rise", "squeeze",
+                                    "inflate", "twist"] | None = None,
+                     bend: float | None = None, grid: list[list[float]] | None = None) -> dict:
+    """Bend a layer like cloth or a printed label: STYLE a ready bend (arc, arch, bulge, flag, wave, rise, squeeze,
+    inflate, twist) at BEND percent (negative bends the other way), or custom with GRID, sixteen [dx, dy] offsets in
+    the layer's own pixels for a 4 by 4 grid of points from its top left, row by row, that pull it smoothly (the
+    corners pull the corners). none takes it off. Bend and the grid can be keyed with set_keyframe like any setting.
+    Returns where the grid's points are now."""
+    a = {"id": layer}
+    for k, v in (("style", style), ("bend", bend), ("grid", grid)):
+        if v is not None:
+            a[k] = v
+    return await acall("warp_layer", a)
+
+
+@mcp.tool()
 async def set_expression(layer: str, property: str, expression: str | None = None) -> dict:
     """Drive one of a layer's numbers with a formula, worked out at every frame in the preview and every export. The
     formula sees: value (what the keyframes give at that moment), time (seconds), frame, fps, duration, width and

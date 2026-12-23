@@ -158,7 +158,7 @@ const Mesh = (() => {
   // halves are one surface and round off as one. Copies: the mesh again and again, each moved on by Copy step (m;
   // left at 0 it steps by the mesh's own width, so the copies just touch). Mirror comes first, then copies, then
   // subdivision.
-  const modsKey = P => `${P.mirror || ''}|${Math.round(+P.arrayN || 1)}|${(P.arrayStep || []).join(',')}|${+P.bevel || 0}|${+P.bevelSeg || 1}|${+P.thick || 0}|${uvOk(P.mesh) ? 'uv' : ''}`;
+  const modsKey = P => `${P.mirror || ''}|${Math.round(+P.arrayN || 1)}|${(P.arrayStep || []).join(',')}|${+P.bevel || 0}|${+P.bevelSeg || 1}|${+P.thick || 0}|${P.deform || ''}:${+P.deformAmt || 0}:${P.deformAxis || 'y'}|${uvOk(P.mesh) ? 'uv' : ''}`;
   // Bevel: every sharp edge (where the faces meet at 30° or more) cut back W metres into both faces and rounded over
   // SEG segments (1 is a flat chamfer); where sharp edges meet at a point, a patch closes the corner. Edges flatter than
   // that, and open edges, stay as they are, so a curved surface keeps its shape and only its hard edges soften.
@@ -290,20 +290,62 @@ const Mesh = (() => {
     for (let k = 0; k < n; k++) { for (let i = 0; i < nv; i++) v.push(m.v[i * 3] + step[0] * k, m.v[i * 3 + 1] + step[1] * k, m.v[i * 3 + 2] + step[2] * k); for (const face of m.f) f.push(face.map(i => i + k * nv)); }
     return { v, f };
   }
+  // Deform, as a modelling program's simple deform: the whole shape bent into an arc, twisted, tapered or stretched
+  // along one axis, measured from its middle. Bend: AMOUNT degrees of arc over its length along AXIS, towards the next
+  // axis round (x bends up toward y, y toward x, z toward y). Twist: AMOUNT degrees from one end to the other. Taper:
+  // AMOUNT % bigger at the + end and smaller at the - end. Stretch: AMOUNT % longer along AXIS, thinner across it, the
+  // same volume.
+  const DEFORMS = ['bend', 'twist', 'taper', 'stretch'];
+  // each face cut into quads from its middle to its edges' middles, the points staying where they are (no rounding),
+  // so a blocky shape has enough points along it to bend smoothly
+  function splitFlat(m) {
+    const v = m.v.slice(), f = [], mids = new Map(), at = i => [m.v[i * 3], m.v[i * 3 + 1], m.v[i * 3 + 2]];
+    const add = p => { v.push(...p); return v.length / 3 - 1; };
+    const mid = (a, b) => { const k = a < b ? a + ',' + b : b + ',' + a; if (!mids.has(k)) { const p = at(a), q = at(b); mids.set(k, add(p.map((x, i) => (x + q[i]) / 2))); } return mids.get(k); };
+    for (const face of m.f) {
+      const c = add(face.map(at).reduce((s, p) => s.map((x, i) => x + p[i] / face.length), [0, 0, 0]));
+      for (let k = 0; k < face.length; k++) { const prev = face[(k + face.length - 1) % face.length], cur = face[k], next = face[(k + 1) % face.length]; f.push([cur, mid(cur, next), c, mid(prev, cur)]); }
+    }
+    return { v, f };
+  }
+  function deformMesh(m, kind, amount, axis = 'y') {
+    const A = { x: 0, y: 1, z: 2 }[axis] ?? 1, B = A === 1 ? 0 : 1, C = 3 - A - B; if (!m.v.length || !amount) return m;
+    // bending and twisting need points along the length: blocky faces are cut until none spans more than a twelfth of it
+    if (kind === 'bend' || kind === 'twist' || kind === 'taper') {
+      let lo = Infinity, hi = -Infinity; for (let i = A; i < m.v.length; i += 3) { lo = Math.min(lo, m.v[i]); hi = Math.max(hi, m.v[i]); }
+      const span = m2 => { let worst = 0; for (const face of m2.f) { let a = Infinity, b = -Infinity; for (const i of face) { a = Math.min(a, m2.v[i * 3 + A]); b = Math.max(b, m2.v[i * 3 + A]); } worst = Math.max(worst, b - a); } return worst; };
+      for (let k = 0; k < 5 && m.f.length < 6000 && span(m) > (hi - lo) / 12; k++) m = splitFlat(m);
+    }
+    const v = m.v.slice(), n = v.length / 3;
+    let lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
+    for (let i = 0; i < n; i++) for (let c = 0; c < 3; c++) { lo[c] = Math.min(lo[c], v[i * 3 + c]); hi[c] = Math.max(hi[c], v[i * 3 + c]); }
+    const mid = lo.map((l, c) => (l + hi[c]) / 2), half = Math.max(1e-9, (hi[A] - lo[A]) / 2);
+    for (let i = 0; i < n; i++) {
+      const a = v[i * 3 + A] - mid[A], b = v[i * 3 + B] - mid[B], c = v[i * 3 + C] - mid[C], t = a / half;
+      let na = a, nb = b, nc = c;
+      if (kind === 'bend') { const th = amount * Math.PI / 180, R = (2 * half) / th, ph = a / R; na = (R - b) * Math.sin(ph); nb = R - (R - b) * Math.cos(ph); }
+      else if (kind === 'twist') { const ang = amount * Math.PI / 180 * t / 2; nb = b * Math.cos(ang) - c * Math.sin(ang); nc = b * Math.sin(ang) + c * Math.cos(ang); }
+      else if (kind === 'taper') { const k = Math.max(0, 1 + amount / 100 * t); nb = b * k; nc = c * k; }
+      else if (kind === 'stretch') { const k = Math.max(.01, 1 + amount / 100), w = 1 / Math.sqrt(k); na = a * k; nb = b * w; nc = c * w; }
+      v[i * 3 + A] = mid[A] + na; v[i * 3 + B] = mid[B] + nb; v[i * 3 + C] = mid[C] + nc;
+    }
+    return { ...m, v };
+  }
   function modified(P, m = P.mesh) {
     const ax = { x: 0, y: 1, z: 2 }[P.mirror]; if (ax != null) m = mirrorMesh(m, ax);
     const n = Math.max(1, Math.min(64, Math.round(+P.arrayN || 1))); if (n > 1) m = copiesOf(m, n, (P.arrayStep || [0, 0, 0]).map(Number));
     if (+P.bevel > 0) m = bevel(m, +P.bevel, +P.bevelSeg || 1);
     if (+P.thick) m = solidify(m, +P.thick);
+    if (DEFORMS.includes(P.deform) && +P.deformAmt) m = deformMesh(m, P.deform, +P.deformAmt, P.deformAxis || 'y');
     return m;
   }
-  const hasMods = P => !!P.mirror || Math.round(+P.arrayN || 1) > 1 || !!+P.thick || +P.bevel > 0;
+  const hasMods = P => !!P.mirror || Math.round(+P.arrayN || 1) > 1 || !!+P.thick || +P.bevel > 0 || (DEFORMS.includes(P.deform) && !!+P.deformAmt);
   // while it is edited: the cage and what the modifiers add, the added faces not pickable (their faces read -1)
   function editGeometry(P) {
     const F = P.mesh.f.length, g = geometry(hasMods(P) ? modified(P) : P.mesh, 0, !!P.smooth);
     if (g.userData.tri) g.userData.tri = g.userData.tri.map(fi => fi < F ? fi : -1); return g;
   }
-  function applyMods(P) { if (!hasMods(P)) return; const m = modified(P); m.v = m.v.map(r4); P.mesh = m; delete P.mirror; delete P.arrayN; delete P.arrayStep; delete P.thick; delete P.bevel; delete P.bevelSeg; state_.sel.clear(); changed(P); say(`Applied: ${m.f.length} faces now`); }
+  function applyMods(P) { if (!hasMods(P)) return; const m = modified(P); m.v = m.v.map(r4); P.mesh = m; delete P.mirror; delete P.arrayN; delete P.arrayStep; delete P.thick; delete P.bevel; delete P.bevelSeg; delete P.deform; delete P.deformAmt; delete P.deformAxis; state_.sel.clear(); changed(P); say(`Applied: ${m.f.length} faces now`); }
   // in the world: built again when the mesh changes; while it is being edited, its cage as it is
   const built = new Map();
   World.custom.mesh = P => {
@@ -632,6 +674,9 @@ const Mesh = (() => {
           ${Math.round(+P.arrayN || 1) > 1 ? `<div class="vec"><div class="vh"><span>Copy step m</span></div><div class="v3">${[0, 1, 2].map(i => `<input type="number" step=".05" data-k="arrayStep" data-i="${i}" value="${+(P.arrayStep || [0, 0, 0])[i] || 0}" title="${'XYZ'[i]}; all three at 0 steps by its own width">`).join('')}</div></div>` : ''}
           <label class="f"><span>Bevel m</span><input type="number" min="0" step=".005" data-k="bevel" value="${+P.bevel || 0}" title="Rounds every sharp edge (30° or more) back this far into the faces either side"></label>
           ${+P.bevel > 0 ? `<label class="f"><span>Segments</span><input type="number" min="1" max="8" step="1" data-k="bevelSeg" value="${Math.round(+P.bevelSeg || 1)}" title="1 is a flat chamfer; more rounds it over"></label>` : ''}
+          <label class="f"><span>Deform</span><select data-k="deform"><option value="">Off</option>${[['bend', 'Bend'], ['twist', 'Twist'], ['taper', 'Taper'], ['stretch', 'Stretch']].map(([v, l]) => `<option value="${v}"${P.deform === v ? ' selected' : ''}>${l}</option>`).join('')}</select></label>
+          ${DEFORMS.includes(P.deform) ? `<label class="f"><span>${P.deform === 'bend' || P.deform === 'twist' ? 'Degrees' : 'Amount %'}</span><input type="number" step="${P.deform === 'bend' || P.deform === 'twist' ? 5 : 5}" data-k="deformAmt" value="${+P.deformAmt || 0}"></label>
+          <label class="f"><span>Along</span><select data-k="deformAxis">${['x', 'y', 'z'].map(a => `<option value="${a}"${(P.deformAxis || 'y') === a ? ' selected' : ''}>${a.toUpperCase()}</option>`).join('')}</select></label>` : ''}
           <label class="f"><span>Thickness m</span><input type="number" step=".005" data-k="thick" value="${+P.thick || 0}" title="Gives the surface walls this thick: inward from a closed shape (it becomes hollow), or a slab from a sheet; below 0 outward"></label>
           <div class="acts">${hasMods(P) ? b('applymods', 'Apply the modifiers') : ''}</div>`;
         h += `<label class="f"><span>Keep %</span><input type="number" min="1" max="100" step="5" data-k="keepPct" value="${Math.round(+P.keepPct || 50)}"></label>
@@ -699,11 +744,14 @@ const Mesh = (() => {
     if (a.bevel != null) { const b = +a.bevel; if (!(b >= 0)) throw new Error('bevel: metres, 0 for none'); if (b) P.bevel = b; else delete P.bevel; }
     if (a.bevel_segments != null) P.bevelSeg = Math.max(1, Math.min(8, Math.round(+a.bevel_segments) || 1));
     if (a.thickness != null) { const t = +a.thickness; if (!Number.isFinite(t)) throw new Error('thickness: metres (below 0 grows outward)'); if (t) P.thick = t; else delete P.thick; }
+    if (a.deform !== undefined) { if (a.deform && !DEFORMS.includes(a.deform)) throw new Error(`deform: ${DEFORMS.join(', ')} or null`); if (a.deform) P.deform = a.deform; else { delete P.deform; delete P.deformAmt; } }
+    if (a.deform_amount != null) { const d = +a.deform_amount; if (!Number.isFinite(d)) throw new Error('deform_amount: degrees for bend and twist, a percent for taper and stretch'); P.deformAmt = d; }
+    if (a.deform_axis != null) { if (!['x', 'y', 'z'].includes(a.deform_axis)) throw new Error('deform_axis: "x", "y" or "z"'); P.deformAxis = a.deform_axis; }
     if (a.subdivide != null) P.subdiv = Math.max(0, Math.min(4, Math.round(+a.subdivide) || 0));
     if (a.smooth != null) P.smooth = !!a.smooth || undefined;
     if (a.apply) { if (hasMods(P)) applyMods(P); if (+P.subdiv) applySubdiv(P); } else changed(P);
     const m = hasMods(P) ? modified(P) : P.mesh;
-    return { ok: true, message: `${P.name || 'Shape'}: ${m.f.length} faces${a.apply ? ' (applied)' : ''}`, faces: m.f.length, modifiers: { mirror: P.mirror || null, copies: Math.round(+P.arrayN || 1), bevel: +P.bevel || 0, bevel_segments: Math.round(+P.bevelSeg || 1), thickness: +P.thick || 0, subdivide: +P.subdiv || 0, smooth: !!P.smooth } };
+    return { ok: true, message: `${P.name || 'Shape'}: ${m.f.length} faces${a.apply ? ' (applied)' : ''}`, faces: m.f.length, modifiers: { mirror: P.mirror || null, copies: Math.round(+P.arrayN || 1), bevel: +P.bevel || 0, bevel_segments: Math.round(+P.bevelSeg || 1), thickness: +P.thick || 0, deform: P.deform || null, deform_amount: +P.deformAmt || 0, deform_axis: P.deformAxis || 'y', subdivide: +P.subdiv || 0, smooth: !!P.smooth } };
   };
-  return { bevel, solidify, decimate, simplify, cube, sphere, cylinder, triangles, editable, subdivide, geometry, modified, applyMods, makeEditable, startEdit, stopEdit, booleanWith, get state() { return state_; }, brush, extrude, inset, loopCut, unwrap, uvOk, shaped, changed };
+  return { bevel, solidify, deformMesh, decimate, simplify, cube, sphere, cylinder, triangles, editable, subdivide, geometry, modified, applyMods, makeEditable, startEdit, stopEdit, booleanWith, get state() { return state_; }, brush, extrude, inset, loopCut, unwrap, uvOk, shaped, changed };
 })();

@@ -109,14 +109,48 @@ const Mesh = (() => {
     }
     return out;
   }
+  // ----- where each corner of each face sits on a picture (UVs) -----
+  // Unwrap lays the faces out flat: faces that touch and face the same way (one of six) are one piece, seen square on
+  // from that side, and the pieces are packed side by side in the square with a little room round each. They are
+  // kept per face corner (m.uv) and hold while points are moved; a face added or taken away asks for Unwrap again.
+  // Without them, or under subdivision or mirror and copies, every face is seen from the side it faces, a metre to a
+  // repeat of the picture, which suits the finishes' own grain (wood, concrete, brushed metal) on any shape.
+  const AXES = [[[0, 0, -1], [0, 1, 0]], [[0, 0, 1], [0, 1, 0]], [[1, 0, 0], [0, 0, -1]], [[1, 0, 0], [0, 0, 1]], [[1, 0, 0], [0, 1, 0]], [[-1, 0, 0], [0, 1, 0]]];
+  const sideOf = n => { const a = n.map(Math.abs), ax = a[0] > a[1] ? (a[0] > a[2] ? 0 : 2) : (a[1] > a[2] ? 1 : 2); return ax * 2 + (n[ax] < 0 ? 1 : 0); };
+  const uvOk = m => Array.isArray(m.uv) && m.uv.length === m.f.length && m.f.every((f, i) => m.uv[i]?.length === f.length * 2);
+  function unwrap(m) {
+    const F = m.f.length, side = m.f.map(f => sideOf(faceNormal(m, f))), E = edges(m), piece = new Int32Array(F).fill(-1); let np = 0;
+    for (let s0 = 0; s0 < F; s0++) { if (piece[s0] >= 0) continue; const st = [s0]; piece[s0] = np;
+      while (st.length) { const fi = st.pop(), f = m.f[fi];
+        for (let i = 0; i < f.length; i++) for (const g of E.get(ek(f[i], f[(i + 1) % f.length])).faces) if (piece[g] < 0 && side[g] === side[fi]) { piece[g] = np; st.push(g); } }
+      np++; }
+    const box = Array.from({ length: np }, () => [Infinity, Infinity, -Infinity, -Infinity]), flat = m.f.map((f, fi) => { const [U, W] = AXES[side[fi]], b = box[piece[fi]];
+      return f.flatMap(i => { const p = V(m, i), u = dot(p, U), v = dot(p, W); b[0] = Math.min(b[0], u); b[1] = Math.min(b[1], v); b[2] = Math.max(b[2], u); b[3] = Math.max(b[3], v); return [u, v]; }); });
+    // packed in rows, tallest first, across about the square root of their whole area
+    const dims = box.map(b => [Math.max(1e-6, b[2] - b[0]), Math.max(1e-6, b[3] - b[1])]), area = dims.reduce((a, [w, h]) => a + w * h, 0);
+    const pad = Math.sqrt(area) * .02, lim = Math.max(Math.sqrt(area) * 1.1, ...dims.map(d => d[0])), order = dims.map((_, i) => i).sort((a, b) => dims[b][1] - dims[a][1]);
+    const at = []; let x = pad, y = pad, row = 0, wide = 0;
+    for (const i of order) { const [w, h] = dims[i]; if (x + w > lim + pad && x > pad) { x = pad; y += row + pad; row = 0; } at[i] = [x, y]; x += w + pad; row = Math.max(row, h); wide = Math.max(wide, x); }
+    const k = 1 / Math.max(wide, y + row + pad);
+    return flat.map((uv, fi) => { const p = piece[fi], b = box[p], [ox, oy] = at[p]; return uv.map((v, j) => Math.round(((j % 2 ? v - b[1] + oy : v - b[0] + ox) * k) * 1e5) / 1e5); });
+  }
   function geometry(m, level = 0, smooth = false) {
+    const keep = level === 0 && uvOk(m) ? m.uv : null;
     for (let i = 0; i < Math.min(4, level); i++) m = subdivide(m);
     const pos = [], tri = [], idx = [];
     for (let i = 0; i < m.v.length; i++) pos.push(m.v[i]);
     m.f.forEach((f, fi) => { for (const t of triangles(m, f)) { idx.push(...t); tri.push(fi); } });
     let g = new T.BufferGeometry(); g.setAttribute('position', new T.Float32BufferAttribute(pos, 3)); g.setIndex(idx);
-    if (!smooth) g = g.toNonIndexed();
-    g.computeVertexNormals(); g.userData.tri = tri;
+    // smooth: normals shared at each point first, then every corner its own, so it can sit on the picture
+    if (smooth) g.computeVertexNormals();
+    g = g.toNonIndexed(); if (!smooth) g.computeVertexNormals();
+    const uv = new Float32Array(idx.length * 2), sides = keep ? null : m.f.map(f => AXES[sideOf(faceNormal(m, f))]);
+    for (let t = 0; t < tri.length; t++) { const fi = tri[t], f = m.f[fi];
+      for (let c = 0; c < 3; c++) { const vi = idx[t * 3 + c], o = (t * 3 + c) * 2;
+        if (keep) { const j = f.indexOf(vi); uv[o] = keep[fi][j * 2]; uv[o + 1] = keep[fi][j * 2 + 1]; }
+        else { const p = V(m, vi), [U, W] = sides[fi]; uv[o] = dot(p, U); uv[o + 1] = dot(p, W); } } }
+    g.setAttribute('uv', new T.Float32BufferAttribute(uv, 2));
+    g.userData.tri = tri; g.userData.unwrapped = !!keep;
     return g;
   }
   // ----- modifiers: worked out each time it is drawn, so the mesh itself stays as it was until Apply -----
@@ -124,7 +158,7 @@ const Mesh = (() => {
   // halves are one surface and round off as one. Copies: the mesh again and again, each moved on by Copy step (m;
   // left at 0 it steps by the mesh's own width, so the copies just touch). Mirror comes first, then copies, then
   // subdivision.
-  const modsKey = P => `${P.mirror || ''}|${Math.round(+P.arrayN || 1)}|${(P.arrayStep || []).join(',')}`;
+  const modsKey = P => `${P.mirror || ''}|${Math.round(+P.arrayN || 1)}|${(P.arrayStep || []).join(',')}|${uvOk(P.mesh) ? 'uv' : ''}`;
   function mirrorMesh(m, ax, eps = 1e-4) {
     const nv = m.v.length / 3, map = new Int32Array(nv), v = m.v.slice();
     for (let i = 0; i < nv; i++) { if (Math.abs(m.v[i * 3 + ax]) < eps) { map[i] = i; continue; } const p = V(m, i); p[ax] = -p[ax]; map[i] = v.length / 3; v.push(...p); }
@@ -439,5 +473,5 @@ const Mesh = (() => {
     for (const h of ray.intersectObject(a.B.props, true)) { let n = h.object; while (n && !n.userData.partId) n = n.parent; if (n) return n.userData.partId; }
     return null;
   }
-  return { editable, subdivide, geometry, modified, applyMods, makeEditable, startEdit, stopEdit, booleanWith, get state() { return state_; }, brush, extrude, inset, loopCut };
+  return { editable, subdivide, geometry, modified, applyMods, makeEditable, startEdit, stopEdit, booleanWith, get state() { return state_; }, brush, extrude, inset, loopCut, unwrap, uvOk, shaped, changed };
 })();

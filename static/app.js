@@ -131,7 +131,7 @@ const PHYS = [...Physics.FIELDS, ...Physics.SCENE];
 // can lay them out in a row, a column or wrapping rows with a gap and padding, growing to hug them (auto layout).
 // a group's own time (see innerTime): where its layers start, how fast and how often over they play, or keyed by hand
 const GTIME = ['gstart', 'gspeed', 'gloop', 'gtime'];
-const FRAMEP = ['frame', 'ffill', 'fopacity', 'fstroke', 'fradius', 'clip', 'layout', 'center', 'gap', 'pad', 'alignItems', 'hug'];
+const FRAMEP = ['frame', 'vmode', 'ffill', 'fopacity', 'fstroke', 'fradius', 'clip', 'layout', 'center', 'gap', 'pad', 'alignItems', 'hug'];
 // a frame's layout grid (layoutgrid.js): columns, rows or a square grid drawn over it while designing, to line things up on
 const LGRID = ['lgKind', 'lgCount', 'lgGutter', 'lgMargin', 'lgSize'];
 const FRAME_CHOICES = { tween: [['none', 'Repeat frames'], ['blend', 'Blend frames'], ['flow', 'Optical flow']], layout: [['none', 'None'], ['row', 'Row'], ['col', 'Column'], ['wrap', 'Wrap']], alignItems: [['start', 'Start'], ['center', 'Centre'], ['end', 'End']],
@@ -203,7 +203,7 @@ const LABEL = { lgKind: 'Grid', lgCount: 'Count', lgGutter: 'Gutter', lgMargin: 
   orbit: 'Orbit°', tilt: 'Tilt°', dolly: 'Dolly', zoom: 'Zoom', ...Figure.LABELS,
   phys: 'Physics', bounce: 'Bounce %', friction: 'Friction %', mass: 'Weight', vx: 'Push X', vy: 'Push Y', spin: 'Spin°/s', physAt: 'Starts at',
   gravity: 'Gravity', walls: 'Walls', drag: 'Air drag',
-  frame: 'Frame', ffill: 'Fill', fopacity: 'Fill %', fstroke: 'Border', fradius: 'Corners', clip: 'Clip content', layout: 'Auto layout', center: 'Centre', gap: 'Gap', pad: 'Padding', alignItems: 'Align', hug: 'Hug contents' };
+  frame: 'Frame', vmode: 'Colour mode', ffill: 'Fill', fopacity: 'Fill %', fstroke: 'Border', fradius: 'Corners', clip: 'Clip content', layout: 'Auto layout', center: 'Centre', gap: 'Gap', pad: 'Padding', alignItems: 'Align', hug: 'Hug contents' };
 // a camera's position is the point it looks at, and its rotation turns the whole view
 const CAMERA_LABEL = { x: 'Aim X', y: 'Aim Y', rotation: 'Roll°' };
 Object.assign(LABEL, World.LABELS, Photo.LABELS);
@@ -219,7 +219,7 @@ const DEFAULTS = { apan: 0, lensBend: 0, lensFill: true, warpStyle: 'none', warp
   bright: 100, contrast: 100, sat: 100, hue: 0, gray: 0, sepia: 0, invert: 0, grad: 'none', gradAngle: 90, gradMorph: 0, mid1: '', mid2: '', mid3: '',
   three: false, rotX: 0, rotY: 0, z: 0, d: 300, shape: 'cube', material: 'glossy', lightAngle: -45, orbit: 0, tilt: 0, dolly: 0, zoom: 1,
   phys: 'none', bounce: 40, friction: 30, mass: 1, vx: 0, vy: 0, spin: 0, physAt: 0, side: 0, limb: 100, caps: 100,
-  frame: false, ffill: '#ffffff', fopacity: 100, fstroke: '', fradius: 0, clip: true, layout: 'none', center: 'none', gap: 24, pad: 32, alignItems: 'center', hug: true, ...Photo.DEV_NEUTRAL, straighten: 0,
+  frame: false, vmode: '', ffill: '#ffffff', fopacity: 100, fstroke: '', fradius: 0, clip: true, layout: 'none', center: 'none', gap: 24, pad: 32, alignItems: 'center', hug: true, ...Photo.DEV_NEUTRAL, straighten: 0,
   ...Object.fromEntries(Figure.JOINTS.map(j => [j, 0])) };
 // the scene's own physics settings, kept on S
 const SCENE_DEFAULTS = { gravity: 1800, walls: 'floor', drag: 1 };
@@ -288,7 +288,19 @@ const isColor = v => typeof v === 'string' && v[0] === '#';
 const VAR_RE = /^var\(--([\w-]+)\)$/;
 const isVar = v => typeof v === 'string' && VAR_RE.test(v);
 const varName = v => isVar(v) ? v.match(VAR_RE)[1] : null;
-const resolveColor = v => isVar(v) ? (S.vars?.[varName(v)] || '#808080') : v;
+// Modes: the constants can hold a value for each of several modes (Light and Dark, say). S.vmodes names them; S.vars
+// holds the first mode's values and S.vmodeVals[mode] the others' (a constant with nothing there keeps the first's).
+// The document shows S.vmode; a frame can show another (its own vmode) for itself and everything in it.
+let VMODE_NOW = null;
+const baseMode = () => S.vmodes?.[0] || null;
+const activeMode = () => S.vmode && S.vmodes?.includes(S.vmode) ? S.vmode : baseMode();
+const constIn = (name, mode) => (mode && mode !== baseMode() && S.vmodeVals?.[mode]?.[name]) || S.vars?.[name];
+const resolveColor = v => isVar(v) ? (constIn(varName(v), VMODE_NOW || activeMode()) || '#808080') : v;
+function modeOf(L) {
+  if (!(S.vmodes?.length > 1)) return null;
+  for (let g = L, n = 0; g && n < 64; g = groupOf(g), n++) if (g.p?.vmode && S.vmodes.includes(g.p.vmode)) return g.p.vmode;
+  return activeMode();
+}
 function lerp(a, b, k) {
   // a list of numbers (a blob's hand-made shape) changes number by number; a missing one counts as 0
   if (Array.isArray(a) || Array.isArray(b)) { const A = Array.isArray(a) ? a : [], B = Array.isArray(b) ? b : [];
@@ -366,7 +378,14 @@ const keysAt = (L, t) => Object.values(L.keys).flat().filter(k => near(k.t, t));
 function keyState(L, t) { const o = { ...L.p }; for (const k of ANIM) if (L.keys[k]?.length) o[k] = val(L, k, t);
   for (const k of COLORS) if (isVar(o[k])) o[k] = resolveColor(o[k]); return o; }
 // what a layer is at time t: its keyframes, then what the physics, the music and its formulas did to it
-function state(L, t) { const t0 = t; t = kidT(L, t); let o = keyState(L, t); if (L.mbend && typeof MotionPath !== 'undefined') o = MotionPath.apply(L, t, o); if (+o.bendRough > 0 && +o.bendRoughMove) o._bt = t; if (L.p.phys && L.p.phys !== 'none') o = Physics.apply(L, t, o);
+// a layer in a frame shown in another colour mode: its linked colours (and keys) take that mode's values
+function state(L, t) {
+  const vm = S.vmodes?.length > 1 ? modeOf(L) : null; if (!vm) return state0(L, t);
+  const was = VMODE_NOW; VMODE_NOW = vm;
+  try { const o = state0(L, t); for (const k of COLORS) if (typeof o[k] === 'string' && o[k].startsWith('var(')) o[k] = resolveColor(o[k]); return o; }
+  finally { VMODE_NOW = was; }
+}
+function state0(L, t) { const t0 = t; t = kidT(L, t); let o = keyState(L, t); if (L.mbend && typeof MotionPath !== 'undefined') o = MotionPath.apply(L, t, o); if (+o.bendRough > 0 && +o.bendRoughMove) o._bt = t; if (L.p.phys && L.p.phys !== 'none') o = Physics.apply(L, t, o);
   if (L.react?.length && typeof Reactive !== 'undefined') o = Reactive.apply(L, t, o);
   if (o.along && typeof Along !== 'undefined') o = Along.apply(L, t, o);
   if (L.ex && typeof Expr !== 'undefined') o = Expr.apply(L, t, o);
@@ -2540,6 +2559,7 @@ function renderProps() {
         if ((k === 'fitPad' && !o.fit) || (k === 'followMix' && !o.follow)) continue;
         if (Bend.KEYS.includes(k) && Bend.hidden(k, o, L)) continue;
         if (FRAMEP.includes(k) && k !== 'frame' && !o.frame) continue;
+        if (k === 'vmode' && !(S.vmodes?.length > 1)) continue;
         // Slow motion only matters on a clip that is slowed down (or ramps)
         if (k === 'tween' && !((o.speed ?? 100) < 100 || L.keys.speed?.length || L.p.tween !== 'none')) continue;
         if (k === 'keepPitch' && !((o.speed ?? 100) !== 100 || L.keys.speed?.length || L.p.keepPitch)) continue;
@@ -2563,6 +2583,7 @@ function renderProps() {
         else if (k === 'weight') field = `<button class="selectbtn" data-menu="weight"><span>${WEIGHTS.find(w => w[0] == v)?.[1] || v}</span>${ICON.chev}</button>`;
         else if (k === 'warpStyle') field = `<button class="selectbtn" data-menu="warpStyle"><span>${esc((typeof Warp !== 'undefined' && Warp.STYLES.find(x => x[0] === (v || 'none'))?.[1]) || 'Off')}</span>${ICON.chev}</button>`;
         else if (k === 'tstyle') field = typeof TextStyles !== 'undefined' ? TextStyles.field(L) : '';
+        else if (k === 'vmode') field = `<button class="selectbtn" data-menu="vmode"><span>${esc(v && S.vmodes?.includes(v) ? v : `The document's (${activeMode()})`)}</span>${ICON.chev}</button>`;
         else if (k === 'font') field = `<button class="selectbtn" data-menu="font"><span style="font-family:${esc(Fonts.stack(v))}">${esc(v || 'Inter')}</span>${ICON.chev}</button>`;
         else if (k === 'mask' || k === 'matte' || k === 'lut') field = `<button class="selectbtn" data-menu="${k}"><span>${esc(k === 'lut' ? v || 'None' : ((k === 'mask' ? MASK_KINDS : TRACK_MATTES).find(x => x[0] === (v || 'none')) || ['', 'None'])[1])}</span>${ICON.chev}</button>`;
         else if (k === 'minv' || k === 'chroma' || k === 'cutout' || k === 'fillBehind' || k === 'alongTurn' || k === 'mblur' || k === 'cpin' || k === 'qual' || k === 'qInvert' || k === 'qShow' || k === 'bendSmooth') field = `<button class="switch ${v ? 'on' : ''}" data-cmd="${k}"><span>${v ? 'On' : 'Off'}</span><i></i></button>`;
@@ -2588,7 +2609,7 @@ function renderProps() {
         else if (k === 'phys') field = `<button class="selectbtn" data-menu="phys"><span>${(Physics.KINDS.find(x => x[0] === (v || 'none')) || Physics.KINDS[0])[1]}</span>${ICON.chev}</button>`;
         else if (k === 'walls') field = `<button class="selectbtn" data-menu="walls"><span>${(Physics.WALLS.find(x => x[0] === v) || Physics.WALLS[0])[1]}</span>${ICON.chev}</button>`;
         else field = `<input data-p="${k}" value="${fmt(v)}" inputmode="decimal" spellcheck="false" style="--n:${digits(fmt(v))}"${isFixed ? ' disabled' : ''}>`;
-        const wide = ['frame', 'ffill', 'fstroke', 'clip', 'layout', 'lgKind', 'tween', 'center', 'alignItems', 'hug', 'fill', 'fill2', 'thing', ...MIDS, 'grad', 'stroke', 'warpStyle', 'tstyle', 'text', 'weight', 'font', 'italic', 'three', 'shape', 'form', 'material', 'phys', 'walls', 'sky', 'ground', 'render', 'letterbox', 'hdri', 'floorFinish', ...World.COLORS, 'mask', 'matte', 'lut', 'keyColor', 'chroma', 'minv', 'follow', 'fit', 'style', 'hands', 'pov', ...Styles.ON, ...Styles.COLORS, 'along', 'alongTurn', 'cpin', 'qual', 'qInvert', 'qShow', 'ptKind', 'pinX', 'pinY'].includes(k) ? ' wide' : '';
+        const wide = ['frame', 'ffill', 'fstroke', 'clip', 'layout', 'lgKind', 'tween', 'center', 'alignItems', 'hug', 'fill', 'fill2', 'thing', ...MIDS, 'grad', 'stroke', 'warpStyle', 'tstyle', 'vmode', 'text', 'weight', 'font', 'italic', 'three', 'shape', 'form', 'material', 'phys', 'walls', 'sky', 'ground', 'render', 'letterbox', 'hdri', 'floorFinish', ...World.COLORS, 'mask', 'matte', 'lut', 'keyColor', 'chroma', 'minv', 'follow', 'fit', 'style', 'hands', 'pov', ...Styles.ON, ...Styles.COLORS, 'along', 'alongTurn', 'cpin', 'qual', 'qInvert', 'qShow', 'ptKind', 'pinX', 'pinY'].includes(k) ? ' wide' : '';
         // Keeping the proportions means nothing once either side is locked.
         const lock = k === 'w' && list.includes('h') && !L.fix?.w && !L.fix?.h ? `<button class="ib aspect ${aspectLocked(L) ? 'on' : ''}" data-cmd="aspect" title="${aspectLocked(L) ? 'Aspect ratio locked: click to unlock' : 'Lock aspect ratio'}">${aspectLocked(L) ? ICON.link : ICON.unlink}</button>` : '';
         const drop = MIDS.includes(k) ? `<button class="ib" data-cmd="delstop" data-k="${k}" title="Take this colour out of the gradient">${ICON.trash}</button>`
@@ -2929,6 +2950,8 @@ Pn.addEventListener('click', e => {
     if (v !== 'none') status(above ? `${above.name} is now ${L.name}'s matte, and is hidden` : 'Put a layer above this one to use as its matte'); });
   else if (t.dataset.menu === 'tstyle' && typeof TextStyles !== 'undefined') TextStyles.menu(t, L);
   else if (t.dataset.menu === 'warpStyle' && typeof Warp !== 'undefined') Warp.menu(t, L);
+  else if (t.dataset.menu === 'vmode') UI.menu(t, [{ value: '', label: `The document's (${activeMode()})` }, ...(S.vmodes || []).map(m => ({ value: m, label: m }))], L.p.vmode || '',
+    v => { L.p.vmode = v; refresh(); status(v ? `${L.name} shows its colours in ${v}` : `${L.name} follows the document's colour mode`); });
   else if (t.dataset.menu === 'lut')
     UI.menu(t, [{ value: '', label: 'None' }, ...Object.keys(S.luts || {}).map(n => ({ value: n, label: n })), { value: '__load', label: 'Load a .cube file…', group: 'More' }, { value: '__save', label: "Save this layer's look as a .cube file…", group: 'More' }], L.p.lut || '', v => {
       if (v === '__load') return lutPicker.click();
@@ -4472,18 +4495,67 @@ function unlinkVar(name, hex) {
   for (const L of S.layers) { for (const k of COLORS) L.p[k] = swap(L.p[k]); for (const k of COLORS) (L.keys[k] || []).forEach(kf => kf.v = swap(kf.v)); }
   S.bg = swap(S.bg);
 }
+// a constant's value in MODE (the first mode's go in S.vars)
+function setConst(name, hex, mode = activeMode()) {
+  if (mode && mode !== baseMode()) ((S.vmodeVals ||= {})[mode] ||= {})[name] = hex; else (S.vars ||= {})[name] = hex;
+}
+const vmodeOk = m => /^[\w][\w ,.-]{0,23}$/.test(m);
+async function addVMode(suggested) {
+  const taken = new Set(S.vmodes || []);
+  const guess = suggested || (!taken.has('Dark') ? 'Dark' : (() => { for (let i = 2; ; i++) if (!taken.has('Mode ' + i)) return 'Mode ' + i; })());
+  const raw = suggested || await UI.prompt('Name the mode', guess, 'Add mode'); if (!raw) return null;
+  const m = raw.trim();
+  if (!vmodeOk(m)) { status('A mode name is up to 24 letters, digits and spaces'); return null; }
+  if (taken.has(m)) { status(`There is already a mode called ${m}`); return null; }
+  S.vmodes = [...(S.vmodes?.length ? S.vmodes : [m === 'Light' ? 'Default' : 'Light']), m]; S.vmode = m; refresh();
+  status(`${m}: every colour starts as it is in ${baseMode()}; change them here`); return m;
+}
+function renameVMode(from, to) {
+  to = String(to || '').trim(); if (!vmodeOk(to)) throw new Error('A mode name is up to 24 letters, digits and spaces');
+  if (from === to) return; if ((S.vmodes || []).includes(to)) throw new Error(`There is already a mode called ${to}`);
+  S.vmodes = S.vmodes.map(m => m === from ? to : m); if (S.vmodeVals?.[from]) { S.vmodeVals[to] = S.vmodeVals[from]; delete S.vmodeVals[from]; }
+  if (S.vmode === from) S.vmode = to; for (const L of S.layers) if (L.p.vmode === from) L.p.vmode = to;
+}
+function deleteVMode(m) {
+  if (m === baseMode()) throw new Error(`${m} is the first mode, which the others start from: it can be renamed, not deleted`);
+  S.vmodes = S.vmodes.filter(x => x !== m); delete S.vmodeVals?.[m]; if (S.vmode === m) S.vmode = baseMode();
+  for (const L of S.layers) if (L.p.vmode === m) L.p.vmode = '';
+  if (S.vmodes.length < 2) { delete S.vmodes; delete S.vmodeVals; delete S.vmode; }
+}
+// the constants as CSS custom properties: the first mode on :root, each other on [data-mode="name"]
+function varsCSS() {
+  const block = (sel, mode) => `${sel} {\n${Object.keys(S.vars || {}).map(n => `  --${n}: ${constIn(n, mode)};`).join('\n')}\n}`;
+  const modes = S.vmodes?.length > 1 ? S.vmodes : [null];
+  return modes.map((m, i) => i ? block(`[data-mode="${m.toLowerCase().replace(/\s+/g, '-')}"]`, m) : block(':root', m)).join('\n\n') + '\n';
+}
+function vmodeMenu(t) {
+  const am = activeMode();
+  UI.menu(t, [{ value: 'add', label: 'Add a mode…' }, { value: 'rename', label: `Rename ${am}…` }, ...(am !== baseMode() ? [{ value: 'delete', label: `Delete ${am}` }] : []), { value: 'css', label: 'Copy the colours as CSS', group: 'Hand off' }], null, async v => {
+    try {
+      if (v === 'add') await addVMode();
+      else if (v === 'rename') { const to = await UI.prompt('Rename the mode', am, 'Rename'); if (to) { renameVMode(am, to); refresh(); status(`Renamed ${am} to ${to.trim()}`); } }
+      else if (v === 'delete') { deleteVMode(am); refresh(); status(`Deleted the ${am} mode`); }
+      else if (v === 'css') { const css = varsCSS(); try { await navigator.clipboard.writeText(css); status('Copied the colours as CSS, a block for each mode'); } catch { save1(new Blob([css], { type: 'text/css' }), 'colours.css'); status('Saved the colours as colours.css'); } }
+    } catch (e) { status(e.message); }
+  });
+}
 function renderVars() {
   const box = $('#avars'); if (!box) return;
   const vars = Object.entries(S.vars || {});
-  box.innerHTML = vars.map(([n, c]) => `<div class="varrow"><button class="swatch" data-var="${n}" title="Change --${n}: every colour linked to it follows"><i style="background:${c}"></i><span>--${n}</span></button><button class="ib" data-delvar="${n}" title="Delete --${n} (colours linked to it keep its colour)">${ICON.trash}</button></div>`).join('')
-    + `<button class="tb small" data-addvar>+ Add colour</button>`;
+  const am = activeMode(), modes = S.vmodes?.length > 1 ? S.vmodes : null;
+  box.innerHTML = (modes ? `<div class="vmodebar"><div class="seg">${modes.map(m => `<button data-vmode="${esc(m)}" class="${m === am ? 'on' : ''}" title="Show the document in ${esc(m)}, and set its colours here">${esc(m)}</button>`).join('')}</div><button class="ib" data-vmodemenu title="Add, rename or delete a mode, or copy the colours as CSS">${ICON.chev}</button></div>` : '')
+    + vars.map(([n, c0]) => { const c = constIn(n, am) || c0; return `<div class="varrow"><button class="swatch" data-var="${n}" title="Change --${n}${modes ? ` in ${esc(am)}` : ''}: every colour linked to it follows"><i style="background:${c}"></i><span>--${n}</span></button><button class="ib" data-delvar="${n}" title="Delete --${n} (colours linked to it keep its colour)">${ICON.trash}</button></div>`; }).join('')
+    + `<div class="btnrow"><button class="tb small" data-addvar>+ Add colour</button>${vars.length ? `<button class="tb small" data-addvmode title="Another set of values for the same colours, such as Dark">+ Add mode</button>` : ''}</div>`;
 }
 $('#avars')?.addEventListener('click', async e => {
   const t = e.target.closest('button'); if (!t) return;
   if (t.dataset.addvar !== undefined) { if (await newColorVar(PALETTE[Object.keys(S.vars || {}).length % PALETTE.length])) refresh(); }
-  else if (t.dataset.delvar) { const n = t.dataset.delvar; unlinkVar(n, S.vars[n]); delete S.vars[n]; refresh(); status(`Deleted --${n}`); }
-  else if (t.dataset.var) { const n = t.dataset.var;
-    UI.color(t, S.vars[n], c => { if (isColor(c)) { S.vars[n] = c; render(); renderVars(); renderPropsValues(); renderLayers(); } }); }
+  else if (t.dataset.delvar) { const n = t.dataset.delvar; unlinkVar(n, S.vars[n]); delete S.vars[n]; for (const m in S.vmodeVals || {}) delete S.vmodeVals[m][n]; refresh(); status(`Deleted --${n}`); }
+  else if (t.dataset.var) { const n = t.dataset.var, am = activeMode();
+    UI.color(t, constIn(n, am), c => { if (isColor(c)) { setConst(n, c, am); render(); renderVars(); renderPropsValues(); renderLayers(); } }); }
+  else if (t.dataset.vmode) { S.vmode = t.dataset.vmode; refresh(); status(`Showing the colours in ${S.vmode}`); }
+  else if (t.dataset.addvmode !== undefined) await addVMode();
+  else if (t.dataset.vmodemenu !== undefined) vmodeMenu(t);
 });
 $('#asize').onclick = e => UI.menu(e.currentTarget,
   [...SIZES.map(([g, l, w, h]) => ({ group: g, value: l, label: l, hint: `${w}×${h}` })),
@@ -5980,6 +6052,7 @@ const LIVE = (() => {
     playhead: round(time), selected: sel, markers: (S.markers || []).map(m => ({ t: round(m.t), label: m.label || '' })),
     ...(S.mix?.loud != null ? { mix_loudness: S.mix.loud } : {}),
     ...(Object.keys(S.tstyles || {}).length ? { text_styles: Object.keys(S.tstyles) } : {}),
+    ...(Object.keys(S.vars || {}).length ? { colour_constants: Object.keys(S.vars), ...(S.vmodes?.length > 1 ? { colour_modes: S.vmodes, colour_mode: activeMode() } : {}) } : {}),
     audio_tracks: tracks().map(T => ({ id: T.id, name: T.name, volume: T.volume ?? 1, ...(T.pan ? { pan: T.pan } : {}), muted: !!T.muted, ...(T.fx && typeof AudioFX !== 'undefined' ? { clean_up: AudioFX.fxOut(T.fx) } : {}),
       clips: T.clips.map(c => ({ id: c.id, file: S.sounds?.[c.sound]?.name, start: round(c.start), end: round(c.start + c.len), source_start: round(c.in), fade_in: round(c.fadeIn || 0), fade_out: round(c.fadeOut || 0),
         ...(c.vk?.length ? { volume_points: c.vk.map(q => [round(c.start + q.s - c.in), Math.round(q.v * 100)]) } : {}),
@@ -5994,8 +6067,34 @@ const LIVE = (() => {
   };
   const done = (msg, extra = {}) => { refresh(); status('Agent: ' + msg); return { ok: true, message: msg, ...extra }; };
 
+  const constList = () => ({ modes: S.vmodes?.length > 1 ? S.vmodes : null, showing: activeMode(),
+    constants: Object.fromEntries(Object.keys(S.vars || {}).map(n => [n, S.vmodes?.length > 1 ? Object.fromEntries(S.vmodes.map(m => [m, constIn(n, m)])) : S.vars[n]])),
+    frames: S.layers.filter(L => L.p.vmode).map(L => ({ id: L.id, name: L.name, mode: L.p.vmode })) });
   const ops = {
     get_project: () => summary(),
+    // colour constants (link a colour to one with "var(--name)") and their modes
+    list_colour_constants: () => constList(),
+    set_colour_constant: a => {
+      const name = String(a.name || '').trim().replace(/^--/, '');
+      if (!varOk(name)) throw new Error('name: letters, digits and dashes, starting with a letter (used as --name)');
+      if (a.delete) { if (!S.vars?.[name]) throw new Error(`No constant --${name}`); unlinkVar(name, S.vars[name]); delete S.vars[name]; for (const m in S.vmodeVals || {}) delete S.vmodeVals[m][name]; refresh(); return { ok: true, message: `deleted --${name}; colours linked to it keep its colour`, ...constList() }; }
+      const c = String(a.colour ?? a.color ?? '').trim().toLowerCase(); if (!/^#[0-9a-f]{6}$/.test(c)) throw new Error('colour: a hex colour such as #ff5c8a');
+      const mode = a.mode ?? null; if (mode != null && !(S.vmodes || []).includes(mode)) throw new Error(`No mode ${JSON.stringify(mode)}. Modes: ${(S.vmodes || []).join(', ') || 'none yet (add one with colour_modes)'}`);
+      const fresh = !S.vars?.[name]; if (fresh) (S.vars ||= {})[name] = c;
+      setConst(name, c, mode ?? baseMode()); refresh();
+      return { ok: true, message: `--${name} is ${c}${mode ? ` in ${mode}` : ''}${fresh && mode && mode !== baseMode() ? ` (and in ${baseMode()} too, until it is set there)` : ''}`, ...constList() };
+    },
+    colour_modes: async a => {
+      if (a.add) { const m = String(a.add).trim(); if (!vmodeOk(m)) throw new Error('add: a mode name, up to 24 letters, digits and spaces'); if ((S.vmodes || []).includes(m)) throw new Error(`There is already a mode called ${m}`); if (!Object.keys(S.vars || {}).length) throw new Error('Make a colour constant first: modes are other values for the constants'); await addVMode(m); }
+      if (a.rename) { if (!(S.vmodes || []).includes(a.rename)) throw new Error(`No mode ${JSON.stringify(a.rename)}`); renameVMode(a.rename, a.to); }
+      if (a.delete) { if (!(S.vmodes || []).includes(a.delete)) throw new Error(`No mode ${JSON.stringify(a.delete)}`); deleteVMode(a.delete); }
+      if (a.show !== undefined) {
+        if (a.show && !(S.vmodes || []).includes(a.show)) throw new Error(`No mode ${JSON.stringify(a.show)}. Modes: ${(S.vmodes || []).join(', ') || 'none'}`);
+        if (a.layer != null) { const L = findL({ id: a.layer }); if (L.type !== 'group') throw new Error(`${L.name} is not a frame or group: a frame shows a mode for everything in it`); L.p.vmode = a.show || ''; }
+        else { if (!a.show) throw new Error('show: a mode for the document'); S.vmode = a.show; }
+      }
+      refresh(); return { ok: true, message: `modes: ${(S.vmodes || []).join(', ') || 'none'}; showing ${activeMode() || 'the constants as they are'}`, ...constList() };
+    },
     get_layer: a => layerInfo(findL(a), true),
     // widths in the real font, once it has loaded: for laying out text before it is drawn
     measure_text: async a => {

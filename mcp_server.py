@@ -2293,6 +2293,35 @@ async def paint_mask(layer: str, steps: list[dict] | None = None, remove: bool =
 
 
 @mcp.tool()
+async def list_colour_constants() -> dict:
+    """The project's colour constants (named colours, like CSS's --accent), their value in each mode (Light and
+    Dark, say) when there are modes, the mode the document shows, and the frames that show another."""
+    return await acall("list_colour_constants", {})
+
+
+@mcp.tool()
+async def set_colour_constant(name: str, colour: str | None = None, mode: str | None = None, delete: bool = False) -> dict:
+    """Make or change a colour constant (NAME, used as --name; COLOUR a hex such as #ff5c8a), in one MODE when the
+    project has modes (left out, the first mode). Link any layer colour to it with update_layer, setting the colour to
+    "var(--name)": it then follows the constant, and its mode. delete takes the constant away; colours linked to it
+    keep the colour they had."""
+    return await acall("set_colour_constant", {"name": name, "colour": colour, "mode": mode, "delete": delete})
+
+
+@mcp.tool()
+async def colour_modes(add: str | None = None, rename: str | None = None, to: str | None = None,
+                       delete: str | None = None, show: str | None = None, layer: str | int | None = None) -> dict:
+    """Modes for the colour constants, such as Light and Dark: each mode has its own value for every constant (a new
+    mode starts with the first mode's). add a mode by name; rename one (to the new name); delete one (not the first);
+    show a mode for the whole document, or, with LAYER (a frame or group), for that frame and everything in it
+    (show "" makes the frame follow the document again)."""
+    a = {k: v for k, v in {"add": add, "rename": rename, "to": to, "delete": delete, "layer": layer}.items() if v is not None}
+    if show is not None:
+        a["show"] = show
+    return await acall("colour_modes", a)
+
+
+@mcp.tool()
 async def match_colour(layer: str | int, to: str | int, strength: float = 100) -> dict:
     """Make a clip or picture (LAYER, an id or name) look like another (TO), as shots from two cameras should cut
     together: red, green and blue are each mapped from the layer's darkest to brightest values onto the other's, and

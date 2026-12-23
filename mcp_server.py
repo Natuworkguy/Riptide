@@ -2253,6 +2253,28 @@ async def export_pictures(path: str, scale: float = 1, layers: list[str] | None 
 
 
 @mcp.tool()
+async def export_pdf(path: str, scale: float = 2, frames: list[str] | None = None, at_time: float | None = None) -> dict:
+    """Write the frames (screens, cards, slides) as one PDF at PATH, a page each in reading order (left to right, then
+    top to bottom), each page the frame's size with a lossless picture of it SCALE times its size inside (2 is sharp on
+    screens and in print), with a bookmark per page named after its frame. FRAMES picks which (ids or names); with no
+    frames in the project, one page of the whole composition. The pages are pictures, so their text cannot be
+    searched."""
+    a = {"scale": scale}
+    if frames:
+        a["frames"] = frames
+    if at_time is not None:
+        a["time"] = at_time
+    out = await acall("export_pdf", a, timeout=300)
+    target = os.path.abspath(os.path.expanduser(path))
+    if not target.lower().endswith(".pdf"):
+        target += ".pdf"
+    os.makedirs(os.path.dirname(target), exist_ok=True)
+    with open(target, "wb") as f:
+        f.write(base64.b64decode(out["pdf"]))
+    return {"file": target, "bytes": out["bytes"], "pages": out["pages"], "note": out["note"]}
+
+
+@mcp.tool()
 async def export_lottie(path: str, transparent: bool = False) -> dict:
     """Write the composition as a Lottie file (.json) at PATH: the animation format apps and web pages play with the
     standard players. Shapes stay shapes with their fills and strokes, a line drawing itself on stays a trim,

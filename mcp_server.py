@@ -2253,6 +2253,20 @@ async def export_pictures(path: str, scale: float = 1, layers: list[str] | None 
 
 
 @mcp.tool()
+async def set_layout_grid(frame: str, kind: str = "columns", count: int | None = None, gutter: float | None = None,
+                          margin: float | None = None, size: float | None = None) -> dict:
+    """Give a frame a layout grid to design on: KIND columns (COUNT across, GUTTER between them, MARGIN at each side),
+    rows (the same, down), grid (squares SIZE pixels) or none. It is drawn faintly over the frame on the canvas,
+    layers moved or resized by hand snap to its edges, and it never shows in an export. Returns each column's (or
+    row's) edges in canvas pixels, to place layers on."""
+    a = {"frame": frame, "kind": kind}
+    for k, v in (("count", count), ("gutter", gutter), ("margin", margin), ("size", size)):
+        if v is not None:
+            a[k] = v
+    return await acall("set_layout_grid", a)
+
+
+@mcp.tool()
 async def measure_layers(a: str, b: str | None = None, at_time: float | None = None) -> dict:
     """How far apart two layers are on the canvas, in pixels: the gap across and down between their boxes (below 0
     where they overlap) and between their centres. With no B, how far A is from each side of the frame holding it,

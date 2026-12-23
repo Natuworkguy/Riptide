@@ -1758,12 +1758,14 @@ async def delete_audio_clip(clip: str) -> dict:
 
 @mcp.tool()
 async def set_audio_track(track: str, name: str | None = None, volume: float | None = None,
-                          muted: bool | None = None, duck: bool | None = None, delete: bool = False) -> dict:
+                          muted: bool | None = None, duck: bool | None = None, delete: bool = False,
+                          pan: float | None = None) -> dict:
     """Rename an audio track, set its volume (0-1) or mute it, or delete it with all its clips. duck true makes it
     dip under voices: while a video clip's own sound is loud (someone talking) the track eases down, and back up
-    after, as music under a talking head should."""
+    after, as music under a talking head should. pan puts it left or right: -100 all left, 100 all right, 0 the
+    middle (a video clip's own sound takes "apan", the same, keyable, through update_layer)."""
     return await acall("set_audio_track", {"track": track, "name": name, "volume": volume, "muted": muted, "duck": duck,
-                                           "delete": delete or None})
+                                           "delete": delete or None, "pan": pan})
 
 
 @mcp.tool()

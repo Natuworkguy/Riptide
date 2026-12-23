@@ -275,19 +275,35 @@ registerProcessor('riptide-clean', RiptideClean);`;
     if (!o) return; const ch = liveChain(key, o, fxGet(o));
     for (const r of LV.routes.values()) if (r.key === key) { try { r.g.disconnect(); } catch (_) {} r.g.connect(ch.in); }
   }
-  // returns true when the element plays through a chain (and its volume is set there, not on the element)
-  function bind(el, key, fx, vol) {
+  // Left and right, as a balance: a sound panned left keeps its left side as it is and turns its right side down, so
+  // the middle is as loud as no panning at all (a one-channel recording plays on both sides, as it always has) and all
+  // the way left is the left side alone. PAN goes from -1 (all left) to 1 (all right). The preview and the export
+  // use the same one.
+  function balance(ctx) {
+    const inp = ctx.createGain(); inp.channelCount = 2; inp.channelCountMode = 'explicit'; inp.channelInterpretation = 'speakers';
+    const sp = ctx.createChannelSplitter(2), gl = ctx.createGain(), gr = ctx.createGain(), mg = ctx.createChannelMerger(2);
+    inp.connect(sp); sp.connect(gl, 0); sp.connect(gr, 1); gl.connect(mg, 0, 0); gr.connect(mg, 0, 1);
+    const cl = p => Math.max(-1, Math.min(1, +p || 0)), lr = p => [p > 0 ? 1 - p : 1, p < 0 ? 1 + p : 1];
+    return { in: inp, out: mg,
+      set(p, t = null) { const [l, r] = lr(cl(p)); if (t == null) { gl.gain.value = l; gr.gain.value = r; } else { gl.gain.setTargetAtTime(l, t, .015); gr.gain.setTargetAtTime(r, t, .015); } },
+      // a pan that changes: P, pan values evenly over DUR seconds from START
+      curve(P, start, dur) { const L = new Float32Array(P.length), R = new Float32Array(P.length); P.forEach((p, i) => { [L[i], R[i]] = lr(cl(p)); }); gl.gain.setValueCurveAtTime(L, start, dur); gr.gain.setValueCurveAtTime(R, start, dur); },
+      disconnect() { try { inp.disconnect(); mg.disconnect(); } catch (_) {} } };
+  }
+  // returns true when the element plays through a chain (and its volume is set there, not on the element). PAN (-1
+  // all left to 1 all right) puts it through the balance too
+  function bind(el, key, fx, vol, pan = 0) {
     let r = LV.routes.get(el);
-    if (!r && !on(fx)) return false;
+    if (!r && !on(fx) && !pan) return false;
     const o = ownerBy(key); if (!o) return false;
-    const ac = liveCtx(), ch = liveChain(key, o, fx);
-    if (!r) { const src = ac.createMediaElementSource(el), g = ac.createGain(); src.connect(g).connect(ch.in); r = { src, g, key }; LV.routes.set(el, r); }
-    else if (r.key !== key) { try { r.g.disconnect(); } catch (_) {} r.g.connect(ch.in); r.key = key; }
-    r.g.gain.setTargetAtTime(Math.max(0, vol), ac.currentTime, .015);
+    const ac = liveCtx(), dest = on(fx) ? liveChain(key, o, fx).in : LV.master;
+    if (!r) { const src = ac.createMediaElementSource(el), g = ac.createGain(), p = balance(ac); src.connect(g).connect(p.in); p.out.connect(dest); r = { src, g, p, key, dest }; LV.routes.set(el, r); }
+    else if (r.key !== key || r.dest !== dest) { try { r.p.out.disconnect(); } catch (_) {} r.p.out.connect(dest); r.key = key; r.dest = dest; }
+    r.g.gain.setTargetAtTime(Math.max(0, vol), ac.currentTime, .015); r.p.set(pan, ac.currentTime);
     if (el.volume !== 1) el.volume = 1;
     return true;
   }
-  function unbind(el) { const r = LV.routes.get(el); if (!r) return; try { r.src.disconnect(); r.g.disconnect(); } catch (_) {} LV.routes.delete(el); }
+  function unbind(el) { const r = LV.routes.get(el); if (!r) return; try { r.src.disconnect(); r.g.disconnect(); r.p?.disconnect(); } catch (_) {} LV.routes.delete(el); }
   function liveSet(o) { const key = keyOf(o), ch = LV.chains.get(key); if (ch) liveChain(key, o, fxGet(o)); }
 
   // ---------- the export: each owner's chain in the offline mix; noise reduction done on the recordings first ----------
@@ -457,6 +473,7 @@ registerProcessor('riptide-clean', RiptideClean);`;
       <div class="sec"><div class="sech">Track</div><div class="grid">
       <p class="pnote">On ${esc(T.name)}, ${fmtTime(c.start)} to ${fmtTime(c.start + c.len)}${c.fadeIn || c.fadeOut ? ', with fades' : ''}. Clean-up works on the whole track.</p>
       <div class="row afx"><label data-scrub="1">Volume</label><input data-afxv="vol" data-owner="t:${T.id}" value="${Math.round((T.volume ?? 1) * 100)}" inputmode="decimal" spellcheck="false"><em class="unit">%</em></div>
+      <div class="row afx"><label data-scrub="1" title="Left or right: -100 is all left, 100 all right, 0 the middle">Pan</label><input data-afxv="pan" data-owner="t:${T.id}" value="${Math.round(T.pan || 0)}" inputmode="decimal" spellcheck="false"><em class="unit">${(T.pan || 0) < 0 ? 'L' : (T.pan || 0) > 0 ? 'R' : ''}</em></div>
       <div class="btnrow wide"><button class="tb small${T.muted ? ' on' : ''}" data-afx="mute" data-owner="t:${T.id}">${T.muted ? 'Muted' : 'Mute'}</button><button class="tb small${T.duck ? ' on' : ''}" data-afx="duck" data-owner="t:${T.id}" title="Dip this track while a video clip's own sound is loud, like someone talking">${T.duck ? 'Ducks under voices' : 'Duck under voices'}</button></div>
       </div></div>${sectionsHTML(T)}${mixHTML()}`;
   }
@@ -525,9 +542,12 @@ registerProcessor('riptide-clean', RiptideClean);`;
       const r = await busy(b, 'Measuring…', () => match(o, +v)); if (!r) return status(`${nameOf(o)} has nothing to measure yet`);
       refresh(); status(`${nameOf(o)} now measures ${lu(+v)} LUFS (gain ${sgn(r.gain)} dB)`); });
   });
+  // a typed or dragged volume or pan is a step of its own, once it is set
+  Pn.addEventListener('change', e => { if (e.target.dataset?.afxv) commit(); });
   Pn.addEventListener('input', e => {
     const t = e.target, k = t.dataset?.afxp, v = parseFloat(t.value);
     if (t.dataset?.afxv === 'vol') { const T = ownerAt(t.dataset.owner); if (T && !isNaN(v)) { T.volume = Math.max(0, Math.min(1, v / 100)); syncAudio(); } return; }
+    if (t.dataset?.afxv === 'pan') { const T = ownerAt(t.dataset.owner); if (T && !isNaN(v)) { T.pan = Math.max(-100, Math.min(100, Math.round(v))); if (!T.pan) delete T.pan; syncAudio(); const u = t.parentElement.querySelector('.unit'); if (u) u.textContent = v < 0 ? 'L' : v > 0 ? 'R' : ''; } return; }
     if (!k || isNaN(v)) return; const o = ownerAt(t.dataset.owner); if (!o) return;
     const f = norm(fxGet(o)); f[k] = clampF(k, v); fxPut(o, f); liveSet(o);
     Pn.querySelectorAll(`canvas.afxeq[data-owner="${t.dataset.owner}"]`).forEach(drawEQ);
@@ -602,6 +622,6 @@ registerProcessor('riptide-clean', RiptideClean);`;
     },
   });
 
-  return { DEF, FIELDS, EQS, TARGETS, MIX, norm, on, cleans, fxGet, fxPut, keyOf, ownerBy, bind, unbind, input, sourceBuffer, loudness, limit, master, kw,
+  return { DEF, FIELDS, EQS, TARGETS, MIX, norm, on, cleans, fxGet, fxPut, keyOf, ownerBy, bind, unbind, balance, input, sourceBuffer, loudness, limit, master, kw,
     measure, match, cleanVoice, musicBed, analyseOwner, sampleVoice, clipHTML, sectionsHTML, fxOut, CL, live: LV, get workletReady() { return LV.wk; } };
 })();

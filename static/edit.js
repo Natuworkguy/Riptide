@@ -134,6 +134,40 @@ const Cutter = (() => {
     shiftAfter(b, -(b - a)); refresh(); status(`Deleted and closed the ${fmtTime(b - a)} gap`);
   }
 
+  // ----- Ripple trim to the playhead, and every clip cut at the playhead -----
+  // Shift+[ takes the clip under the playhead out from its start up to the playhead, Shift+] from the playhead to its
+  // end, and everything after closes up. The stretch goes from the whole timeline (pictures, sound, keys and markers),
+  // so what plays together stays together. The picked clip counts first, then the top video under the playhead.
+  const spans = (L, t) => !(L.in == null && L.out == null) && lin(L) < t - 1e-3 && lout(L) > t + 1e-3;
+  const clipAt = t => { const L = cur(); if (L && L.parent == null && spans(L, t)) return L;
+    const top = S.layers.filter(X => X.parent == null && !X.hidden && spans(X, t));
+    return top.filter(X => X.type === 'video').at(-1) || top.at(-1) || null; };
+  function rippleTrim(side, t = frame(time)) {
+    const L = clipAt(t); if (!L) { status('Put the playhead inside a clip first'); return null; }
+    const name = L.name, [a, b] = side === 'start' ? [lin(L), t] : [t, lout(L)];
+    const r = AgentEdit.cutRange(a, b); time = Math.min(S.dur, a); refresh();
+    status(`Took ${fmtTime(b - a)} off the ${side === 'start' ? 'start' : 'end'} of ${name}; everything after moved up`);
+    return { clip: name, from: Math.round(a * 1000) / 1000, to: Math.round(b * 1000) / 1000, seconds: r.seconds };
+  }
+  // everything under the playhead cut in two: clips, pictures, words and shapes, and the sound on the audio tracks
+  function splitAll(t = frame(time)) {
+    let n = 0;
+    for (const L of [...S.layers]) {
+      if (!spans(L, t) || ['group', 'world', 'camera', 'adjust'].includes(L.type)) continue;
+      const G = L.parent != null && S.layers.find(g => g.id === L.parent); if (G && timedGroup(G)) continue;
+      AgentEdit.splitAt(L, t); n++;
+    }
+    let a = 0;
+    for (const T of tracks()) for (let i = 0; i < T.clips.length; i++) {
+      const c = T.clips[i]; if (t <= c.start + 1e-3 || t >= c.start + c.len - 1e-3) continue;
+      const cut = t - c.start, r = { ...c, id: newId('c'), start: t, in: c.in + cut, len: c.len - cut, fadeIn: 0, fadeOut: Math.min(c.fadeOut, c.len - cut) };
+      c.len = cut; c.fadeOut = 0; c.fadeIn = Math.min(c.fadeIn, cut); T.clips.splice(++i, 0, r); a++;
+    }
+    if (!n && !a) { status('Nothing plays across the playhead'); return { layers: 0, audio: 0 }; }
+    SPEEDTAB.clear(); syncAudio(true); refresh(); status(`Cut ${n + a} clip${n + a > 1 ? 's' : ''} at ${fmtTime(t)}`);
+    return { layers: n, audio: a };
+  }
+
   // ----- Slip and roll -----
   // Slip: the clip stays where it is on the timeline and shows an earlier or later part of its footage.
   // Roll: the cut between two clips moves; the first ends later (or sooner) and the second starts to match, and both
@@ -247,5 +281,14 @@ const Cutter = (() => {
       { label: 'Split at scene cuts', act: async () => { status('Looking for cuts…');
         try { const r = await splitAtCuts(L); status(r.cuts.length ? `Split into ${r.layers.length} shots` : 'No cuts found'); } catch (err) { status(err.message); } } }];
   }
-  return { loudness, quietSpans, removePauses, findCuts, splitAtCuts, rippleDelete, shiftAfter, slip, slipRoom, roll, trimIn, menu };
+  addCmd('Timeline', 'Ripple trim the start to the playhead (the clip under it, everything after moves up)', 'shift+[', () => rippleTrim('start'));
+  addCmd('Timeline', 'Ripple trim the end to the playhead (the clip under it, everything after moves up)', 'shift+]', () => rippleTrim('end'));
+  addCmd('Timeline', 'Cut everything at the playhead (every clip and sound under it)', 'mod+shift+k', () => splitAll());
+  Object.assign(LIVE.ops, {
+    ripple_trim: a => { if (a.at != null) time = frame(+a.at); const r = rippleTrim(a.side === 'end' ? 'end' : 'start'); if (!r) throw new Error('No clip plays across that time');
+      return { ok: true, message: `took ${r.seconds}s off the ${a.side === 'end' ? 'end' : 'start'} of ${r.clip}; everything after moved up`, ...r }; },
+    split_all: a => { if (a.at != null) time = frame(+a.at); const r = splitAll(); return { ok: true, message: `cut ${r.layers} layer(s) and ${r.audio} audio clip(s) at ${time}s`, ...r }; },
+  });
+
+  return { loudness, quietSpans, removePauses, findCuts, splitAtCuts, rippleDelete, rippleTrim, splitAll, shiftAfter, slip, slipRoom, roll, trimIn, menu };
 })();

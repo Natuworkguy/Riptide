@@ -4740,13 +4740,13 @@ function addImageLayer(id, x = S.w / 2, y = S.h / 2) {
 let assetSig = '';
 function renderAssets() {
   // 3D worlds' skies and materials live in their scene's library, not here
-  const ids = Object.keys(S.assets || {}).filter(id => !['hdri', 'material'].includes(S.assets[id].kind)), sids = Object.keys(S.sounds || {}).filter(k => SND[k]), usedS = new Set(allClips().map(([, c]) => c.sound));
+  const ids = Object.keys(S.assets || {}).filter(id => !['hdri', 'material', 'painted'].includes(S.assets[id].kind)), sids = Object.keys(S.sounds || {}).filter(k => SND[k]), usedS = new Set(allClips().map(([, c]) => c.sound));
   const sig = ids.join() + '|' + S.layers.filter(l => l.p.asset).map(l => l.p.asset).join() + '|' + sids.join() + '|' + [...usedS].join();
   if (sig === assetSig) return; assetSig = sig;
   $('#assetCount').textContent = ids.length + sids.length || '';
   const au = sids.map(k => { const s = S.sounds[k]; return `<div class="asset audio" data-sound="${k}" title="${esc(s.name)} · ${s.dur.toFixed(1)}s audio\nClick to add it at the playhead on a new track">${ICON.audio}<span>${esc(s.name)}</span>${usedS.has(k) ? '<i class="used"></i>' : ''}
       <button class="ib" data-rm-sound="${k}" title="Remove this audio and its clips">${ICON.trash}</button></div>`; }).join('');
-  $('#assetGrid').innerHTML = (ids.length || sids.length) ? au + ids.map(id => { const a = S.assets[id], used = S.layers.some(l => l.p.asset === id);
+  $('#assetGrid').innerHTML = (ids.length || sids.length) ? au + ids.map(id => { const a = S.assets[id], used = S.layers.some(l => l.p.asset === id || S.assets[l.p.asset]?.base === id);
     return `<div class="asset ${a.kind === 'video' ? 'video' : ''}" data-asset="${id}" title="${esc(a.name)} · ${a.kind === 'model' ? '3D model' : `${a.w}×${a.h}`}${a.dur ? ' · ' + fmtTime(a.dur) : ''}\nClick to add, or drag into the viewer">
       ${a.kind === 'video' ? `<video src="${VURL[id] || ''}#t=0.1" muted preload="metadata" playsinline></video><em class="dur">${fmtTime(a.dur)}</em>` : a.kind === 'model' ? `<span class="modelthumb">${ICON.model}</span>` : `<img src="${a.src}" alt="" draggable="false">`}<span>${esc(a.name)}</span>${used ? '<i class="used"></i>' : ''}
       <button class="ib" data-rm="${id}" title="Remove asset">${ICON.trash}</button></div>`; }).join('')
@@ -4766,7 +4766,8 @@ $('#assetGrid').addEventListener('click', async e => {
   const snd = e.target.closest('[data-sound]')?.dataset.sound;
   if (snd && S.sounds[snd]) return addClip(snd, time);
   if (rm) {
-    const users = S.layers.filter(l => l.p.asset === rm);
+    // a painted copy of the file goes with it
+    const users = S.layers.filter(l => l.p.asset === rm || S.assets[l.p.asset]?.base === rm);
     if (users.length && !await UI.dialog({ title: 'Remove this asset?', body: `${users.length} layer${users.length > 1 ? 's use' : ' uses'} it and will be deleted too.`, ok: 'Remove' })) return;
     // what is dressed or lit by it lets go of it, back to its own look: a block figure's skin goes back to the one
     // painted from its colours, a world's sky photo or ground finish back to its own
@@ -4775,6 +4776,7 @@ $('#assetGrid').addEventListener('click', async e => {
       for (const k of Object.keys(P)) if (typeof P[k] === 'string' && hit(P[k])) delete P[k]; unhook(P.children); } };
     for (const l of S.layers) { unhook(l.p?.objects); for (const k of ['hdri', 'floorFinish']) if (hit(l.p?.[k])) l.p[k] = ''; }
     if (typeof World !== 'undefined') World.version++;
+    for (const [pid, P] of Object.entries(S.assets)) if (P.base === rm) { S.layers = S.layers.filter(l => l.p.asset !== pid); delete S.assets[pid]; delete IMG[pid]; }
     S.layers = S.layers.filter(l => l.p.asset !== rm); delete S.assets[rm]; delete IMG[rm]; if (VURL[rm]) { URL.revokeObjectURL(VURL[rm]); delete VURL[rm]; delete VBLOB[rm]; } if (!cur()) sel = null; refresh(); return;
   }
 });

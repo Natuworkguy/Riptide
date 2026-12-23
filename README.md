@@ -164,6 +164,7 @@ The **Photo** section of a picture's inspector develops it the way a photo edito
 - **Light and colour:** Auto reads the picture's own histogram; then exposure, contrast, highlights, shadows, whites, blacks, clarity, texture, dehaze, vibrance and denoise, every one keyframeable. The **colour mixer** moves the hue, saturation and brightness of eight colour ranges on their own.
 - **Heal spots** (**Shift+J**): click a spot and Riptide picks a nearby patch that matches what is round it; drag the source to choose another. Clone copies the source exactly.
 - **Local adjustments:** **+ Brush** (**Shift+B**) paints an adjustment on (Alt erases), **+ Radial** lights or darkens an oval (invert it for a vignette) and **+ Linear** fades one across, such as a darker sky. Each has its own exposure, contrast, highlights, shadows, temperature, tint, saturation and clarity, and **O** shows its mask.
+- **Paint and select** (**Shift+I**, or the button under Heal spots): a brush, an eraser and a paint bucket on the picture's own pixels, and selections that keep paint inside them: a rectangle or an ellipse (**M**), a lasso (**L**) and a magic wand (**W**) that takes colours like the one clicked, within a tolerance. **Shift** adds to a selection and **Alt** takes away; **Alt**-click with the brush picks a colour. A selection can be filled, deleted (**⌫**), turned inside out (**⇧⌘I**) or copied to a layer of its own (**⌘J**). Every stroke is a step of undo, the file itself is never changed, and crops, healing and development stay on top. **Turn into a picture** (the palette) makes any layer, such as text or a shape, a picture of what it shows, to paint on.
 
 ## Design
 Frames, auto layout, components, a pen and SVG export make Riptide a place to lay out cards, screens and icons as well as animate them.
@@ -399,6 +400,7 @@ Design tools: `group_layers` (group, or make a frame with auto layout, padding, 
 `make_showcase` (a reel of 3D scenes, clips and pictures cut to music, ending on a grid of four) and `showcase_options`,
 `play_music` (a bed or a score of notes played on real instruments, onto a track) and `music_options`,
 `export_timeline` and `import_timeline` (a cut to or from another editor, as OpenTimelineIO or a CMX 3600 edit list), `export_psd` and `import_psd` (layered pictures),
+`paint_pixels` (brush, eraser, bucket and selections on a picture's own pixels) and `rasterize_layer` (any layer as a picture of what it shows),
 `product_studio` (a lit set round one product, its label printed on, with a camera move) and `studio_lights` (relight a world for a look),
 `develop` (auto tone, light, colour and the colour mixer on a picture), `crop_image` (aspect, straighten, zoom, a quarter turn),
 `heal_spots` (heal or clone spots, list or clear them) and `local_adjust` (brush, radial and linear adjustments),

@@ -1456,6 +1456,34 @@ async def list_components() -> dict:
 
 
 @mcp.tool()
+async def add_variant(component: str, values: dict | None = None) -> dict:
+    """Add a variant: a copy of a component that is another version of it, such as {"State": "Hover"} or
+    {"Size": "Large"}. Components that are variants of one another form a set; change the new one's layers like
+    any component's. Without values it gets the next "Variant N" value. The first variant of a component starts
+    the set with {"Variant": "Default"}; rename properties with set_variant_values."""
+    a = {"component": component}
+    if values:
+        a["values"] = values
+    return await acall("add_variant", a)
+
+
+@mcp.tool()
+async def set_variant_values(component: str, values: dict | None = None, rename: dict | None = None) -> dict:
+    """Set a variant's own values, e.g. {"State": "Pressed"} (an empty value removes that property from it), and
+    rename properties across its whole set, e.g. rename={"Variant": "State"}. A property new to the set is given
+    "Default" on the other variants."""
+    return await acall("set_variant_values", {"component": component, "values": values or {}, "rename": rename or {}})
+
+
+@mcp.tool()
+async def switch_variant(instance: str, values: dict) -> dict:
+    """Switch an instance (or a layer in it) to another variant of its component, e.g. {"State": "Hover"}.
+    What the instance changed for itself (a label's text, a colour) stays; the rest becomes the new variant's.
+    Layers are matched by name; ones the new variant lacks go, and ones it adds come in."""
+    return await acall("switch_variant", {"id": instance, "values": values})
+
+
+@mcp.tool()
 async def reset_instance(layer: str) -> dict:
     """Match an instance (or one layer in it) to its component again, dropping its own changes."""
     return await acall("reset_instance", {"id": layer})

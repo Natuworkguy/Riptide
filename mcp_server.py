@@ -2357,6 +2357,15 @@ async def colour_modes(add: str | None = None, rename: str | None = None, to: st
 
 
 @mcp.tool()
+async def merge_exposures(layers: list[str | int]) -> dict:
+    """Merge bracketed photos (picture layers of the same scene taken darker and brighter) into one that keeps the
+    detail in the bright and the dark parts alike (exposure fusion, an HDR merge). Photos that moved a little are lined
+    up first. The merged photo comes in as a new picture layer, HDR merge, above them (up to 3000 px on its long
+    edge), and they are hidden. Returns the new layer's id and how far each photo was moved to line up."""
+    return await acall("merge_exposures", {"layers": list(layers)}, timeout=300)
+
+
+@mcp.tool()
 async def match_colour(layer: str | int, to: str | int, strength: float = 100) -> dict:
     """Make a clip or picture (LAYER, an id or name) look like another (TO), as shots from two cameras should cut
     together: red, green and blue are each mapped from the layer's darkest to brightest values onto the other's, and

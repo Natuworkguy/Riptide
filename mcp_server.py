@@ -286,7 +286,10 @@ to the part both share, then type the rest of the new one (reveal 0-1 types, 1-2
     each rib's middle, shade at its edges, %), "fluteChroma" (colour split at edges, px) and "fluteShift" (px; key it
     to slide the glass across what is behind it). Pictures and videos added by the user take "cutout"
     true (the person in them cut out of their background, no green screen needed), "cutEdge" (edge softness) and
-    "cutGrow" (-10 to 10, pushes the edge out or in); set them with update_layer.
+    "cutGrow" (-10 to 10, pushes the edge out or in); set them with update_layer. Pictures and videos also take
+    "lensBend" (-100 to 100, keyable): negative takes out the bend of a wide, action or fisheye camera so straight lines
+    are straight again, positive bulges the middle out like a fisheye; "lensFill" (true by default) zooms just enough
+    that no corner is left empty.
 
     3D: "shape3d" is a lit solid, {"shape": "cube" | "sphere" | "cylinder" | "cone" | "torus" | "text", "w": 300, "h": 300,
     "d": 300 (thickness), "rotX": -20, "rotY": 30, "material": "matte" | "glossy" | "metal", "fill": "#4c8dff",

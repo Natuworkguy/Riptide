@@ -840,7 +840,10 @@ async def update_layer(layer: str, props: dict | None = None, at_time: float | s
     120 upper left, dsDist, dsSize softness), ogOpacity (outer glow; ogColor, ogSize), olWidth px (outline; olColor),
     isOpacity (inner shadow; isColor, isAngle, isDist, isSize), igOpacity (inner glow; igColor, igSize), coOpacity
     (colour overlay; coColor), bvDepth (bevel; bvSize, bvAngle). All of them animate.
-    Motion blur on any flat layer: mblur true, with mbAngle the shutter in degrees (180 is half a frame)."""
+    Motion blur on any flat layer: mblur true, with mbAngle the shutter in degrees (180 is half a frame).
+    Text letter by letter: ltX, ltY px, ltScale %, ltTurn degrees and ltFade % are where each letter comes in from;
+    key ltSweep 0 to 100 to bring them in, in ltOrder first, last, middle, edges or random, ltSoft % of them at once;
+    ltWave px with ltWaveLen letters and ltWaveSpeed waves a second keeps them bobbing."""
     return await acall("update_layer", {"id": layer, "props": props or {}, "time": at_time, "keyframe": keyframe, "ease": ease,
                                  "name": name, "in": start, "out": end, "hidden": hidden, "locked": locked, "blend": blend,
                                  "lock_position": lock_position, "lock_width": lock_width,

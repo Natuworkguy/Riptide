@@ -22,17 +22,17 @@ const AudioFX = (() => {
 #props .btnrow.afxbtns{flex-wrap:wrap;row-gap:4px}
 #props .btnrow.afxbtns .tb{flex:1 1 auto}
 ` }));
-  const DEF = { nr: 0, hum: 0, lowcut: 0, low: 0, mid: 0, midF: 1000, pres: 0, high: 0, level: 0, deess: 0, gain: 0, verb: 0, verbSize: 40, echo: 0, echoMs: 350, echoFb: 35 };
+  const DEF = { nr: 0, hum: 0, lowcut: 0, low: 0, mid: 0, midF: 1000, pres: 0, high: 0, level: 0, deess: 0, gain: 0, verb: 0, verbSize: 40, echo: 0, echoMs: 350, echoFb: 35, pitch: 0 };
   const FIELDS = Object.keys(DEF);
-  const LIMITS = { verb: [0, 100], verbSize: [0, 100], echo: [0, 100], echoMs: [20, 2000], echoFb: [0, 90], nr: [0, 100], hum: [0, 60], lowcut: [0, 500], low: [-18, 18], mid: [-18, 18], midF: [150, 6000], pres: [-18, 18], high: [-18, 18], level: [0, 100], deess: [0, 100], gain: [-30, 30] };
-  const LABELS = { verb: 'Reverb', verbSize: 'Room', echo: 'Echo', echoMs: 'Echo every', echoFb: 'Repeats', nr: 'Noise', hum: 'Hum', lowcut: 'Low cut', low: 'Low', mid: 'Mid', midF: 'Mid at', pres: 'Presence', high: 'High', level: 'Level', deess: 'De-ess', gain: 'Gain' };
-  const TIPS = { verb: 'How much of the room it sounds in: the sound with its reflections, mixed in', verbSize: 'How big the room is: a small booth at 0, a hall at 70, a cathedral at 100',
+  const LIMITS = { pitch: [-12, 12], verb: [0, 100], verbSize: [0, 100], echo: [0, 100], echoMs: [20, 2000], echoFb: [0, 90], nr: [0, 100], hum: [0, 60], lowcut: [0, 500], low: [-18, 18], mid: [-18, 18], midF: [150, 6000], pres: [-18, 18], high: [-18, 18], level: [0, 100], deess: [0, 100], gain: [-30, 30] };
+  const LABELS = { pitch: 'Pitch', verb: 'Reverb', verbSize: 'Room', echo: 'Echo', echoMs: 'Echo every', echoFb: 'Repeats', nr: 'Noise', hum: 'Hum', lowcut: 'Low cut', low: 'Low', mid: 'Mid', midF: 'Mid at', pres: 'Presence', high: 'High', level: 'Level', deess: 'De-ess', gain: 'Gain' };
+  const TIPS = { pitch: 'Higher or lower without changing the speed, in semitones: 12 is an octave. Big moves sound like a cartoon or a monster', verb: 'How much of the room it sounds in: the sound with its reflections, mixed in', verbSize: 'How big the room is: a small booth at 0, a hall at 70, a cathedral at 100',
     echo: 'How loud the echoes are, mixed in', echoMs: 'The time between echoes: 100 to 200 ms is a slap off a wall, 300 to 600 ms a canyon', echoFb: 'How much of each echo comes back again: more makes a longer trail', nr: 'Noise reduction: how much of the steady background (hiss, fans, air, room tone) to take away',
     lowcut: 'Cuts the rumble below this: handling noise, traffic, wind. 80 to 100 Hz suits most voices', low: 'Body, at 120 Hz and below',
     mid: 'Boxiness or honk, around Mid at', midF: 'Where Mid works: 250 to 500 Hz for a boxy room, 1 to 2 kHz for honk', pres: 'Clarity and closeness, at 4 kHz',
     high: 'Air and sparkle, at 9 kHz and up', level: 'Evens out loud and quiet words, like a compressor', deess: 'Softens harsh s and sh sounds', gain: 'Louder or quieter, after the rest' };
-  const UNITS = { verb: '%', verbSize: '%', echo: '%', echoMs: 'ms', echoFb: '%', nr: '%', lowcut: 'Hz', low: 'dB', mid: 'dB', midF: 'Hz', pres: 'dB', high: 'dB', level: '%', deess: '%', gain: 'dB' };
-  const STEPS = { verb: 1, verbSize: 1, echo: 1, echoMs: 10, echoFb: 1, nr: 1, lowcut: 5, low: .5, mid: .5, midF: 10, pres: .5, high: .5, level: 1, deess: 1, gain: .5 };
+  const UNITS = { pitch: 'st', verb: '%', verbSize: '%', echo: '%', echoMs: 'ms', echoFb: '%', nr: '%', lowcut: 'Hz', low: 'dB', mid: 'dB', midF: 'Hz', pres: 'dB', high: 'dB', level: '%', deess: '%', gain: 'dB' };
+  const STEPS = { pitch: .5, verb: 1, verbSize: 1, echo: 1, echoMs: 10, echoFb: 1, nr: 1, lowcut: 5, low: .5, mid: .5, midF: 10, pres: .5, high: .5, level: 1, deess: 1, gain: .5 };
   const EQS = [
     ['flat', 'Flat', { lowcut: 0, low: 0, mid: 0, midF: 1000, pres: 0, high: 0 }],
     ['voice', 'Voice: clear and close', { lowcut: 90, low: 1, mid: -2.5, midF: 350, pres: 3, high: 2 }],
@@ -167,6 +167,31 @@ const AudioFX = (() => {
     return { Cleaner, profile, N, HOP };
   }
   const CL = cleanerCode();
+  // Pitch without speed: the sound written into a ring and read back by two heads that move at the new pitch's pace,
+  // each sliding over a 60 ms window and faded in and out so one is always full as the other jumps back, the way
+  // studio pitch shifters have long worked. Latency is half a window; at no change it passes straight through.
+  function shifterCode() {
+    class Shifter {
+      constructor(sr, o) { this.W = Math.round(.06 * sr); let n = 1; while (n < this.W * 3) n <<= 1; this.b = new Float32Array(n); this.m = n - 1; this.w = 0; this.ph = 0; this.r = 1; this.set(o || {}); }
+      set(o) { if (o.pitch != null) this.r = Math.pow(2, Math.max(-24, Math.min(24, +o.pitch || 0)) / 12); }
+      read(d) { const p = this.w - d, i = Math.floor(p), f = p - i, b = this.b, m = this.m; return b[i & m] + (b[(i + 1) & m] - b[i & m]) * f; }
+      process(x, y) {
+        const W = this.W, r = this.r;
+        for (let i = 0; i < y.length; i++) {
+          this.b[this.w & this.m] = x[i] || 0;
+          if (Math.abs(r - 1) < 1e-6) y[i] = x[i] || 0;
+          else {
+            const p1 = this.ph, p2 = (this.ph + .5) % 1, g = Math.sin(Math.PI * p1);
+            y[i] = this.read(p1 * W + 1) * g * g + this.read(p2 * W + 1) * (1 - g * g);
+            this.ph += (1 - r) / W; this.ph -= Math.floor(this.ph);
+          }
+          this.w++;
+        }
+      }
+    }
+    return { Shifter, LATENCY: .03 };
+  }
+  const SH = shifterCode();
   const WORKLET = `const { Cleaner } = (${cleanerCode.toString()})();
 class RiptideClean extends AudioWorkletProcessor {
   constructor(o) { super(); this.o = { ...(o.processorOptions || {}) }; this.c = []; this.z = new Float32Array(128);
@@ -177,7 +202,18 @@ class RiptideClean extends AudioWorkletProcessor {
     return true;
   }
 }
-registerProcessor('riptide-clean', RiptideClean);`;
+registerProcessor('riptide-clean', RiptideClean);
+const { Shifter } = (${shifterCode.toString()})();
+class RiptidePitch extends AudioWorkletProcessor {
+  constructor(o) { super(); this.o = { ...(o.processorOptions || {}) }; this.s = []; this.z = new Float32Array(128);
+    this.port.onmessage = e => { Object.assign(this.o, e.data); for (const s of this.s) s.set(e.data); }; }
+  process(ins, outs) {
+    const x = ins[0] || [], y = outs[0];
+    for (let ch = 0; ch < y.length; ch++) { const s = this.s[ch] ||= new Shifter(sampleRate, this.o); s.process(x[ch] || x[0] || this.z.subarray(0, y[ch].length), y[ch]); }
+    return true;
+  }
+}
+registerProcessor('riptide-pitch', RiptidePitch);`;
   let wkURL = null;
   const workletURL = () => wkURL ||= URL.createObjectURL(new Blob([WORKLET], { type: 'application/javascript' }));
   async function addWorklet(ctx) { if (!ctx.audioWorklet) return false; try { await ctx.audioWorklet.addModule(workletURL()); return true; } catch (e) { console.warn('noise reduction preview unavailable', e); return false; } }
@@ -230,7 +266,8 @@ registerProcessor('riptide-clean', RiptideClean);`;
   // ---------- the chain: cleaner (noise and esses), low cut, hum, EQ, level, gain ----------
   function chain(ctx, fx, wk) {
     const n = { ctx }; n.in = ctx.createGain(); let x = n.in;
-    if (wk) { n.wk = new AudioWorkletNode(ctx, 'riptide-clean', { numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [2], channelCount: 2, channelCountMode: 'explicit', channelInterpretation: 'speakers', processorOptions: { nr: fx?.nr || 0, deess: fx?.deess || 0 } }); x.connect(n.wk); x = n.wk; }
+    if (wk) { n.wk = new AudioWorkletNode(ctx, 'riptide-clean', { numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [2], channelCount: 2, channelCountMode: 'explicit', channelInterpretation: 'speakers', processorOptions: { nr: fx?.nr || 0, deess: fx?.deess || 0 } }); x.connect(n.wk); x = n.wk;
+      n.pk = new AudioWorkletNode(ctx, 'riptide-pitch', { numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [2], channelCount: 2, channelCountMode: 'explicit', channelInterpretation: 'speakers', processorOptions: { pitch: fx?.pitch || 0 } }); x.connect(n.pk); x = n.pk; }
     const bq = (type, f, q) => { const b = ctx.createBiquadFilter(); b.type = type; b.frequency.value = f; if (q) b.Q.value = q; x.connect(b); x = b; return b; };
     n.hp = bq('highpass', 10, .7071); n.hum = [1, 2, 3, 4].map(() => bq('peaking', 1000, 1));
     n.low = bq('lowshelf', 120); n.mid = bq('peaking', 1000, .9); n.pres = bq('peaking', 4200, 1.1); n.high = bq('highshelf', 9000);
@@ -263,7 +300,7 @@ registerProcessor('riptide-clean', RiptideClean);`;
     put(n.dl.delayTime, f.echoMs / 1000); put(n.fb.gain, f.echoFb / 100); put(n.echo.gain, f.echo / 100 * .8);
     if (f.verb > 0 && n.room !== f.verbSize) { n.room = f.verbSize; n.conv.buffer = room(ctx, f.verbSize); }
     put(n.verb.gain, f.verb > 0 ? f.verb / 100 * 1.2 : 0);
-    n.wk?.port.postMessage({ nr: f.nr, deess: f.deess });
+    n.wk?.port.postMessage({ nr: f.nr, deess: f.deess }); n.pk?.port.postMessage({ pitch: f.pitch });
   }
 
   // ---------- the preview: each playing element whose owner has clean-up on goes through its owner's chain ----------
@@ -336,7 +373,22 @@ registerProcessor('riptide-clean', RiptideClean);`;
   const CLEANED = new WeakMap();
   // a recording with the owner's noise reduction and de-essing done, lined up with the original
   async function sourceBuffer(o, buf) {
-    const fx = norm(fxGet(o)); if (!buf || !cleans(fx)) return buf;
+    const fx = norm(fxGet(o)); if (!buf) return buf;
+    const cleaned = cleans(fx) ? await cleanBuffer(o, buf, fx) : buf;
+    return fx.pitch ? shiftBuffer(cleaned, fx.pitch) : cleaned;
+  }
+  const SHIFTED = new WeakMap();
+  // a recording at another pitch, the same length, lined up with the original
+  function shiftBuffer(buf, pitch) {
+    let m = SHIFTED.get(buf); if (!m) SHIFTED.set(buf, m = new Map()); if (m.has(pitch)) return m.get(pitch);
+    const out = new AudioBuffer({ length: buf.length, numberOfChannels: buf.numberOfChannels, sampleRate: buf.sampleRate }), lag = Math.round(SH.LATENCY * buf.sampleRate);
+    for (let ch = 0; ch < buf.numberOfChannels; ch++) {
+      const s = new SH.Shifter(buf.sampleRate, { pitch }), x = new Float32Array(buf.length + lag), y = new Float32Array(buf.length + lag);
+      x.set(buf.getChannelData(ch)); s.process(x, y); out.getChannelData(ch).set(y.subarray(lag, lag + buf.length));
+    }
+    m.set(pitch, out); return out;
+  }
+  async function cleanBuffer(o, buf, fx) {
     const a = await analyseOwner(o), sig = `${fx.nr}|${fx.deess}|${a?.sig || ''}`;
     let m = CLEANED.get(buf); if (!m) CLEANED.set(buf, m = new Map());
     if (!m.has(sig)) m.set(sig, (async () => {
@@ -474,7 +526,7 @@ registerProcessor('riptide-clean', RiptideClean);`;
       <div class="btnrow wide"><button class="tb small" data-afx="measure" data-owner="${key}">Measure</button></div>
       </div></div>
       <div class="sec afxsec" data-owner="${key}"><div class="sech">Space</div><div class="grid">
-      ${row('verb')}${row('verbSize')}${row('echo')}${row('echoMs')}${row('echoFb')}
+      ${row('pitch')}${row('verb')}${row('verbSize')}${row('echo')}${row('echoMs')}${row('echoFb')}
       </div></div>`;
   }
   function mixNote(m) {
@@ -611,7 +663,7 @@ registerProcessor('riptide-clean', RiptideClean);`;
 
   // ---------- for agents ----------
   const AKEY = { noise_reduction: 'nr', hum: 'hum', low_cut: 'lowcut', low: 'low', mid: 'mid', mid_hz: 'midF', presence: 'pres', high: 'high', level: 'level', de_ess: 'deess', gain: 'gain',
-    reverb: 'verb', room: 'verbSize', echo: 'echo', echo_ms: 'echoMs', echo_repeats: 'echoFb' };
+    reverb: 'verb', room: 'verbSize', echo: 'echo', echo_ms: 'echoMs', echo_repeats: 'echoFb', pitch: 'pitch' };
   const fxOut = f => { const o = norm(f), r = {}; for (const [a, k] of Object.entries(AKEY)) r[a] = o[k]; return r; };
   function ownerArg(a) {
     if (a.layer != null) { const L = S.layers.find(l => l.id === +a.layer) || S.layers.find(l => l.name === String(a.layer));

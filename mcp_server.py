@@ -790,7 +790,7 @@ async def clean_audio(track: str | None = None, layer: str | None = None,
                       level: float | None = None, de_ess: float | None = None, gain: float | None = None,
                       match_loudness: float | None = None, mix_loudness: float | str | None = None,
                       reverb: float | None = None, room: float | None = None, echo: float | None = None,
-                      echo_ms: float | None = None, echo_repeats: float | None = None,
+                      echo_ms: float | None = None, echo_repeats: float | None = None, pitch: float | None = None,
                       reset: bool = False) -> dict:
     """Clean up and even out sound, the way audio editors do. Works on a whole audio track (track: its id, name or
     number from get_project) or on a video layer's own sound (layer: its id or name). preset "voice" listens to the
@@ -803,12 +803,13 @@ async def clean_audio(track: str | None = None, layer: str | None = None,
     LUFS (voice -18, music alone -16, music under a voice -28, effects -22). mix_loudness sets the whole export's
     loudness (-14 online video, -16 podcast, -23 broadcast, or "off"); every export is limited to -1.5 dB peaks.
     reverb 0-100 puts it in a room (room 0-100: a booth to a cathedral); echo 0-100 adds echoes every echo_ms
-    milliseconds (20 to 2000), each echo_repeats percent of the one before (0 to 90).
+    milliseconds (20 to 2000), each echo_repeats percent of the one before (0 to 90). pitch moves it up or down in
+    semitones (-12 to 12, 12 an octave) without changing its speed.
     reset takes all clean-up off first. Changes play live and go into exports."""
     args = {k: v for k, v in dict(track=track, layer=layer, preset=preset, eq=eq, noise_reduction=noise_reduction, hum=hum,
             low_cut=low_cut, low=low, mid=mid, mid_hz=mid_hz, presence=presence, high=high, level=level, de_ess=de_ess,
             gain=gain, match_loudness=match_loudness, mix_loudness=mix_loudness, reverb=reverb, room=room, echo=echo,
-            echo_ms=echo_ms, echo_repeats=echo_repeats).items() if v is not None}
+            echo_ms=echo_ms, echo_repeats=echo_repeats, pitch=pitch).items() if v is not None}
     if reset:
         args["reset"] = True
     return await acall("clean_audio", args, timeout=120)

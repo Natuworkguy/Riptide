@@ -364,7 +364,7 @@ const keysAt = (L, t) => Object.values(L.keys).flat().filter(k => near(k.t, t));
 function keyState(L, t) { const o = { ...L.p }; for (const k of ANIM) if (L.keys[k]?.length) o[k] = val(L, k, t);
   for (const k of COLORS) if (isVar(o[k])) o[k] = resolveColor(o[k]); return o; }
 // what a layer is at time t: its keyframes, then what the physics, the music and its formulas did to it
-function state(L, t) { const t0 = t; t = kidT(L, t); let o = keyState(L, t); if (+o.bendRough > 0 && +o.bendRoughMove) o._bt = t; if (L.p.phys && L.p.phys !== 'none') o = Physics.apply(L, t, o);
+function state(L, t) { const t0 = t; t = kidT(L, t); let o = keyState(L, t); if (L.mbend && typeof MotionPath !== 'undefined') o = MotionPath.apply(L, t, o); if (+o.bendRough > 0 && +o.bendRoughMove) o._bt = t; if (L.p.phys && L.p.phys !== 'none') o = Physics.apply(L, t, o);
   if (L.react?.length && typeof Reactive !== 'undefined') o = Reactive.apply(L, t, o);
   if (o.along && typeof Along !== 'undefined') o = Along.apply(L, t, o);
   if (L.ex && typeof Expr !== 'undefined') o = Expr.apply(L, t, o);

@@ -2370,6 +2370,23 @@ async def list_text_styles() -> dict:
 
 
 @mcp.tool()
+async def get_motion_path(layer: str | int, step: float = 0.1) -> dict:
+    """The way a layer travels on the canvas while its position is keyframed: its keyframes' times and positions, the
+    bends in its path, and points along it every STEP seconds, in canvas pixels, to check a move or place other
+    things along it."""
+    return await acall("get_motion_path", {"id": layer, "step": step})
+
+
+@mcp.tool()
+async def bend_motion_path(layer: str | int, start: float, by: list[float] | None = None) -> dict:
+    """Curve one stretch of a layer's motion path, between the keyframe at START (seconds) and the next: BY [x, y]
+    pixels is how far the middle of the stretch moves off the straight way (an arc through a point), and the two
+    keyframes stay where they are. [0, 0] or no BY straightens it again. The editor's canvas does the same with the
+    diamond in the middle of each stretch."""
+    return await acall("bend_motion_path", {"id": layer, "from": start, "by": by if by is not None else [0, 0]})
+
+
+@mcp.tool()
 async def set_expression(layer: str, property: str, expression: str | None = None) -> dict:
     """Drive one of a layer's numbers with a formula, worked out at every frame in the preview and every export. The
     formula sees: value (what the keyframes give at that moment), time (seconds), frame, fps, duration, width and

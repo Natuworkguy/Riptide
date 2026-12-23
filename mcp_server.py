@@ -2012,7 +2012,8 @@ async def add_interaction(layer: str, on: str = "tap", then: str | None = None, 
                           ms: int | None = None, wait: int | None = None) -> dict:
     """Make LAYER (id or name) do something in the prototype. ON is tap, hover (while the pointer is over it) or
     after (after WAIT ms on its screen). THEN is go (to the screen TO, id or name), back, or link (opens URL, https,
-    http or mailto). TRANSITION is instant, dissolve, slide (slide in), push or out (slide out); DIRECTION is left,
+    http or mailto). TRANSITION is instant, dissolve, smart (layers with the same name on both screens move,
+    size, fade and change colour between them; the rest fade), slide (slide in), push or out (slide out); DIRECTION is left,
     right, up or down, the way the new screen moves; MS is its length (default 300). See it with present in the editor
     (Shift+Enter)."""
     a = {"layer": layer, "on": on, "then": then, "to": to, "url": url, "transition": transition,

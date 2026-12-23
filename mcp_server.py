@@ -1067,7 +1067,7 @@ async def ungroup_layers(layer: str) -> dict:
 @mcp.tool()
 async def make_captions(text: str = "", start: float | None = None, end: float | None = None, rate: float | None = None,
                         lines: list[dict] | None = None, source: Literal["text", "world", "speech"] = "text",
-                        style: Literal["pop", "punch", "clean"] = "pop", words: int | None = None,
+                        style: Literal["pop", "punch", "clean", "subtitle"] = "pop", words: int | None = None,
                         place: Literal["top", "middle", "low", "bottom"] | float = "low", size: float | None = None,
                         font: str | None = None, color: str | None = None, outline: str | None = None,
                         accent: str | None = None, upper: bool | None = None) -> dict:
@@ -1078,7 +1078,7 @@ async def make_captions(text: str = "", start: float | None = None, end: float |
     from what every character in the 3D worlds says, each word landing as its mouth says it (with `lines` too, those are
     said over the picture as a voice-over, between what they say on screen). A word in *stars* is
     drawn in the accent colour (yellow by default). style "pop" is one word at a time, white with a thick black
-    outline, upper case; "punch" two or three words; "clean" a short line with a soft shadow. `words` sets how many
+    outline, upper case; "punch" two or three words; "clean" a short line with a soft shadow; "subtitle" plain white lines low in the frame. `words` sets how many
     at most to a caption, `place` where they sit (or a y in pixels), `size` their size in pixels. source "speech"
     captions what is said in the video and audio clips, word for word as it is heard, from their transcripts
     (transcribe or set_transcript first); start and end then caption only that stretch."""
@@ -1104,6 +1104,43 @@ async def make_captions(text: str = "", start: float | None = None, end: float |
 async def remove_captions() -> dict:
     """Take away the captions made with make_captions (the whole Captions group)."""
     return await acall("remove_captions", {})
+
+
+@mcp.tool()
+async def import_subtitles(path: str, offset: float = 0, style: str | None = None, place: str | None = None) -> dict:
+    """Bring a subtitle file (.srt or .vtt) in as captions: each subtitle becomes a caption with its own words, lines
+    and times, in the Captions group (replacing captions made before). Formatting tags and positioning codes are left
+    out. OFFSET seconds moves them all (when the video they belong to starts later on the timeline). style is
+    subtitle (the default: plain white, low in the frame), clean, pop or punch; place is top, middle, low or bottom."""
+    p = os.path.abspath(os.path.expanduser(path))
+    if not os.path.isfile(p):
+        raise RiptideError(f"No such file: {p}")
+    with open(p, encoding="utf-8-sig", errors="replace") as f:
+        text = f.read()
+    a = {"text": text, "name": os.path.basename(p), "offset": offset}
+    for k, v in (("style", style), ("place", place)):
+        if v:
+            a[k] = v
+    return await acall("import_subtitles", a)
+
+
+@mcp.tool()
+async def export_subtitles(path: str, format: str = "srt", source: str | None = None) -> dict:
+    """Write subtitles to PATH as .srt or .vtt (FORMAT), for video sites and players. From the captions on the
+    timeline as they show (source="captions"), or from what is said in the clips with transcripts, in lines of up to
+    two rows that break at pauses and sentences (source="speech"). Left out, it uses the captions if there are any."""
+    fmt = "vtt" if str(format).lower().lstrip(".") == "vtt" else "srt"
+    a = {"format": fmt}
+    if source:
+        a["from"] = source
+    out = await acall("export_subtitles", a)
+    target = os.path.abspath(os.path.expanduser(path))
+    if not target.lower().endswith("." + fmt):
+        target += "." + fmt
+    os.makedirs(os.path.dirname(target), exist_ok=True)
+    with open(target, "w", encoding="utf-8") as f:
+        f.write(out["text"])
+    return {"file": target, "subtitles": out["cues"], "from": out["from"], "format": fmt}
 
 
 @mcp.tool()

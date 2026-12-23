@@ -2444,6 +2444,26 @@ async def set_behaviour(part: str, kind: str, text: str | None = None, angle: fl
 
 
 @mcp.tool()
+async def set_mesh_modifiers(part: str | None = None, mirror: str | None = None, copies: int | None = None,
+                             copy_step: list[float] | None = None, thickness: float | None = None,
+                             subdivide: int | None = None, smooth: bool | None = None, apply: bool = False) -> dict:
+    """A 3D shape's live modifiers, as in a modelling program: the shape picked in the 3D view (or PART, by id or
+    name). mirror "x" | "y" | "z" makes the other half ("" turns it off); copies N in a row, copy_step [x, y, z]
+    metres apart; thickness gives the surface walls that thick in metres (a closed shape becomes hollow, a sheet a
+    slab; below 0 outward); subdivide 0 to 4 rounds it off; smooth shades it smooth. They change what is shown until
+    apply=True bakes them into its points."""
+    a: dict = {"apply": apply}
+    if part is not None:
+        a["part"] = part
+    if mirror is not None:
+        a["mirror"] = mirror or None
+    for k, v in (("copies", copies), ("copy_step", copy_step), ("thickness", thickness), ("subdivide", subdivide), ("smooth", smooth)):
+        if v is not None:
+            a[k] = v
+    return await acall("mesh_modifiers", a)
+
+
+@mcp.tool()
 async def simplify_model(keep: float, part: str | None = None) -> dict:
     """Simplify a 3D shape to fewer triangles with the same look, as for a game, the web or a lighter file: the
     shape picked in the 3D view (or PART, by id or name) keeps KEEP of its triangles (0 to 1, or a percent). Flat

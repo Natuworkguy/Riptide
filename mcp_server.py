@@ -227,7 +227,7 @@ async def see_frames(count: int = 8, times: list[float | str] | None = None, wid
 
 # ---------- changing ----------
 @mcp.tool()
-async def add_layer(type: Literal["rect", "ellipse", "polygon", "star", "arc", "text", "wave", "path", "blob", "speedlines", "through", "shape3d", "camera", "figure", "adjust"], name: str | None = None,
+async def add_layer(type: Literal["rect", "ellipse", "polygon", "star", "arc", "text", "wave", "path", "blob", "speedlines", "particles", "through", "shape3d", "camera", "figure", "adjust"], name: str | None = None,
               props: dict | None = None, start: float | str | None = None, end: float | str | None = None) -> dict:
     """Add a layer on top. `props` are initial values, e.g. {"x": 540, "y": 300, "w": 400, "h": 120, "fill": "#ff5a36", "radius": 20}
     or for text {"text": "Hello", "size": 96, "weight": 800, "fill": "#111111"}. `start`/`end` limit when it is visible (seconds).
@@ -258,6 +258,12 @@ to the part both share, then type the rest of the new one (reveal 0-1 types, 1-2
     sides (8 by default), pushed out of true by "wobble" (0 to 100), its outline changing smoothly as "morph" moves
     (key it 0 to 100 over a scene for a shape that breathes) and different for each "seed". Any layer takes "boil"
     (pixels, 1 to 4 is hand-drawn): its edges tremble ten times a second, the way a frame redrawn by hand does.
+    "particles" sends out confetti, sparks, snow, bubbles, dust or stars (ptKind) from its box (w and h: a point, a
+    line or an area): ptRate a second and ptBurst all at once at its start (ptStop seconds then no new ones), each
+    living ptLife seconds, flying at ptSpeed px a second towards ptDir degrees (-90 up) spread over ptSpread degrees,
+    pulled by ptGravity (px/s², negative rises), slowed by ptDrag %, pushed by ptWind, spinning ptSpin degrees a
+    second, ptSize px with ptSizeVar % variety; ptSeed picks another set; colours fill, fill2 and mid1. Every
+    frame is worked out from the time alone, so it scrubs and exports the same.
     "speedlines" are streaks rushing out from the middle of the box to its edge: "count" of them, "lineLen" (% of
     the way out), "thick" (px), "hole" (% clear in the middle), "rush" (% speed), "seed", in "fill"; make the box
     bigger than the canvas so they run off it. A "through" is the shot-through look: something right in front of the

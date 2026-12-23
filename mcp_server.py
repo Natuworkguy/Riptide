@@ -2350,6 +2350,37 @@ async def import_svg(path: str, x: float | None = None, y: float | None = None, 
 
 
 @mcp.tool()
+async def get_history() -> dict:
+    """Every undo step of the open project, oldest first, each named for what it changed (Added Box, Moved Title,
+    Animated Logo: Opacity), with when it was made and whether it is undone; plus the saved versions."""
+    return await acall("get_history", {})
+
+
+@mcp.tool()
+async def go_to_step(step: int) -> dict:
+    """Go back (or forward) to undo step STEP, as get_history numbers them. Changing anything after going back lets
+    the undone steps go, as undo does."""
+    return await acall("go_to_step", {"step": step})
+
+
+@mcp.tool()
+async def save_version(name: str | None = None) -> dict:
+    """Name the project as it is now as a version. Versions are saved inside the project file and stay after the
+    undo steps move on, so the project can go back to one later."""
+    a: dict = {}
+    if name:
+        a["name"] = name
+    return await acall("save_version", a)
+
+
+@mcp.tool()
+async def restore_version(version: str) -> dict:
+    """Bring the project back to a saved version (by its id or name, from get_history). It is a step of its own,
+    so undo brings the project forward again."""
+    return await acall("restore_version", {"version": version})
+
+
+@mcp.tool()
 async def simplify_model(keep: float, part: str | None = None) -> dict:
     """Simplify a 3D shape to fewer triangles with the same look, as for a game, the web or a lighter file: the
     shape picked in the 3D view (or PART, by id or name) keeps KEEP of its triangles (0 to 1, or a percent). Flat

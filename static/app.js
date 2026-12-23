@@ -2220,6 +2220,7 @@ const ICON = {
   loop: ic('<path d="M3 7V6a2 2 0 0 1 2-2h7.5M10.5 2l2 2-2 2M13 9v1a2 2 0 0 1-2 2H3.5M5.5 14l-2-2 2-2"/>'),
   undo: ic('<path d="M5.5 3 2.5 6l3 3"/><path d="M2.5 6h7a4 4 0 0 1 0 8H7"/>'),
   redo: ic('<path d="M10.5 3l3 3-3 3"/><path d="M13.5 6h-7a4 4 0 0 0 0 8H9"/>'),
+  history: ic('<path d="M2.8 8a5.2 5.2 0 1 0 1.5-3.7"/><path d="M2.5 2.5v2.2h2.2"/><path d="M8 5.2V8l2 1.4"/>'),
   open: ic('<path d="M2 12.5V4a1 1 0 0 1 1-1h3l1.5 1.5H12a1 1 0 0 1 1 1V7"/><path d="M2 12.5 4 7.5h11l-2 5z"/>'),
   save: ic('<path d="M3 2.5h8l2.5 2.5v8.5h-11z"/><path d="M5 2.5v3.5h5V2.5M5 13.5v-4h6v4"/>'),
   file: ic('<path d="M4 1.5h5l3.5 3.5v9.5H4z"/><path d="M9 1.5V5h3.5"/>'),
@@ -2287,8 +2288,11 @@ function fromSnapshot(str) {
 }
 // the data no step names any more is let go of now and then
 function tidyBig() {
-  if (BIG.size < 2 || (typeof Guides !== 'undefined' && Guides.inDemo)) return;   // a demo's sandbox: your own steps are set aside const used = new Set(), re = /\uE000([^"]+)"/g;
-  for (const h of [...hist, snapshot()]) for (const m of h.matchAll(re)) used.add(m[1]);
+  if (BIG.size < 2 || (typeof Guides !== 'undefined' && Guides.inDemo)) return;   // a demo's sandbox: your own steps are set aside
+  const used = new Set(), re = /\uE000([^"]+)"/g;
+  // the named versions (history.js) keep theirs too
+  const kept = typeof HistoryPanel !== 'undefined' ? HistoryPanel.versions().map(v => v.snap) : [];
+  for (const h of [...hist, snapshot(), ...kept]) for (const m of h.matchAll(re)) used.add(m[1]);
   for (const k of [...BIG.keys()]) if (!used.has(k)) BIG.delete(k);
 }
 let commits = 0;
@@ -4424,7 +4428,9 @@ async function serialize() {
   // embed the sounds that clips still use, drop the rest
   const used = new Set((P.audioTracks || []).flatMap(T => T.clips.map(c => c.sound)));
   for (const sid of Object.keys(P.sounds || {})) if (used.has(sid) && SND[sid]) P.sounds[sid].src = SND[sid]; else delete P.sounds[sid];
-  return JSON.stringify({ format: 'riptide', version: 3, project: P });
+  // the named versions (history.js), with what they need that the project no longer holds
+  const versions = typeof HistoryPanel !== 'undefined' ? await HistoryPanel.pack(true) : null;
+  return JSON.stringify({ format: 'riptide', version: 3, project: P, ...(versions ? { versions } : {}) });
 }
 function setDirty(d) { dirty = d; $('#docname').textContent = projectName + '.rip'; $('#docstate').textContent = d ? 'Edited' : fileHandle ? 'Saved' : ''; document.title = (d ? '• ' : '') + projectName + ' · Riptide'; }
 async function save(as = false) {
@@ -4454,7 +4460,7 @@ function loadText(text, name, handle = null) {
   adoptAudio(p); selClip = null; Fonts.adopt(p.fonts);
   S = { dur: 5, bg: '#0b1026', ...p }; projectName = name.replace(/\.(rip|wob)$/i, ''); fileHandle = handle;
   uid = Math.max(0, ...S.layers.map(l => l.id)) + 1; sel = null; selKey = null; selKeys = []; time = 0;
-  refresh(true, false); resetHistory(); setDirty(false); setMode(S.mode || 'video'); status('Opened ' + name);
+  refresh(true, false); resetHistory(); if (typeof HistoryPanel !== 'undefined') HistoryPanel.unpack(d.versions); setDirty(false); setMode(S.mode || 'video'); status('Opened ' + name);
 }
 async function confirmDiscard() { return !dirty || await UI.dialog({ title: 'Discard unsaved changes?', body: `${projectName}.rip has changes that are not saved.`, ok: 'Discard' }); }
 const picker = Object.assign(document.createElement('input'), { type: 'file', accept: '.rip,.wob,.swf,application/json' });
@@ -4469,7 +4475,7 @@ async function openFile() {
 async function newFile() {
   if (!await confirmDiscard()) return;
   S = { ...defaultSize(), bg: '#ffffff', dur: 5, layers: [], assets: {}, sounds: {}, audioTracks: [] }; selClip = null; projectName = 'Untitled'; fileHandle = null;
-  sel = null; selKey = null; selKeys = []; time = 0; refresh(true, false); resetHistory(); setDirty(false); setMode('video');
+  sel = null; selKey = null; selKeys = []; time = 0; refresh(true, false); resetHistory(); if (typeof HistoryPanel !== 'undefined') HistoryPanel.unpack(null); setDirty(false); setMode('video');
 }
 $('#new').onclick = newFile; $('#open').onclick = openFile; $('#save').onclick = () => save(false);
 // a reload or a swap that Riptide makes itself keeps the work first (Keep, below), so it asks nothing
@@ -5092,7 +5098,7 @@ async function openSwf(f, quiet = false) {
   selClip = null; projectName = f.name.replace(/\.swf$/i, ''); fileHandle = null; sel = null; selKey = null; selKeys = []; time = 0;
   const L = makeLayer('video', { asset: got.id, x: got.w / 2, y: got.h / 2, w: got.w, h: got.h, radius: 0, strokeWidth: 0 }, projectName);
   L.in = 0; L.out = S.dur;
-  refresh(true, false); resetHistory(); setDirty(true); status(`Opened ${f.name}: ${got.w}×${got.h}, ${fmtTime(a.dur)}`);
+  refresh(true, false); resetHistory(); if (typeof HistoryPanel !== 'undefined') HistoryPanel.unpack(null); setDirty(true); status(`Opened ${f.name}: ${got.w}×${got.h}, ${fmtTime(a.dur)}`);
 }
 async function addVideoAsset(f) {
   if (f.size > 500e6) { status(`${f.name} is over 500 MB`); return null; }
@@ -6195,7 +6201,8 @@ const Keep = (() => {
     if (!on || !ready) return;
     const sounds = {}; for (const sid of Object.keys(S.sounds || {})) if (SND[sid]) sounds[sid] = SND[sid];
     const videos = {}; for (const [vid, b] of Object.entries(VBLOB)) if (S.assets?.[vid]) videos[vid] = b;
-    try { await run('readwrite', st => st.put({ at: Date.now(), project: JSON.stringify(S), name: projectName, dirty, time, sounds, videos, layers: S.layers.length, step: stepSig(hist[hi]) }, id)); }
+    const versions = typeof HistoryPanel !== 'undefined' ? await HistoryPanel.pack(false) : null;
+    try { await run('readwrite', st => st.put({ at: Date.now(), project: JSON.stringify(S), name: projectName, dirty, time, sounds, videos, versions, layers: S.layers.length, step: stepSig(hist[hi]) }, id)); }
     catch (e) { console.warn('Could not keep this window\'s project', e); }
     keepSteps();
   }
@@ -6257,6 +6264,7 @@ const Keep = (() => {
       const p = JSON.parse(rec.project);
       for (const [sid, src] of Object.entries(rec.sounds || {})) if (p.sounds?.[sid]) p.sounds[sid].src = src;
       loadText(JSON.stringify({ format: 'riptide', version: 3, project: p }), (rec.name || 'Untitled') + '.rip');
+      if (rec.versions && typeof HistoryPanel !== 'undefined') HistoryPanel.unpack(rec.versions);
       if (quiet) { const st = $('#status'); st.textContent = ''; st.classList.remove('show'); }   // a reload says nothing
       for (const [vid, b] of Object.entries(rec.videos || {})) { VBLOB[vid] = b; VURL[vid] = URL.createObjectURL(b); }
       if (Object.keys(rec.videos || {}).length) { assetSig = ''; refresh(true, false); }

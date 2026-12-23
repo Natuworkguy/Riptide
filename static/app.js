@@ -338,9 +338,10 @@ const keysAt = (L, t) => Object.values(L.keys).flat().filter(k => near(k.t, t));
 // ---------- rendering ----------
 function keyState(L, t) { const o = { ...L.p }; for (const k of ANIM) if (L.keys[k]?.length) o[k] = val(L, k, t);
   for (const k of COLORS) if (isVar(o[k])) o[k] = resolveColor(o[k]); return o; }
-// what a layer is at time t: its keyframes, then what the physics did to it
+// what a layer is at time t: its keyframes, then what the physics, the music and its formulas did to it
 function state(L, t) { let o = keyState(L, t); if (L.p.phys && L.p.phys !== 'none') o = Physics.apply(L, t, o);
   if (L.react?.length && typeof Reactive !== 'undefined') o = Reactive.apply(L, t, o);
+  if (L.ex && typeof Expr !== 'undefined') o = Expr.apply(L, t, o);
   if (o.fit) fitAround(L, t, o);
   if (L.type === 'camera' && o.follow) followLayer(L, t, o);
   return o; }
@@ -2161,7 +2162,8 @@ function renderProps() {
           : NOCOLOR.includes(k) && v ? `<button class="ib" data-cmd="nocolor" data-k="${k}" title="${k === 'fstroke' ? 'No border' : 'No fill'}">${ICON.trash}</button>` : '';
         const pin = fx ? `<button class="ib fix ${isFixed ? 'on' : ''}" data-fix="${fx}" title="${isFixed ? `${FIX_NAME[fx]} locked: click to unlock` : `Lock ${FIX_NAME[fx].toLowerCase()}`}">${isFixed ? ICON.lock : ICON.unlock}</button>` : '';
         const lab = (L.type === 'camera' && CAMERA_LABEL[k]) || (k === 'gradMorph' && o.grad === 'radial' ? 'To linear %' : LABEL[k]);
-        h += `<div class="row${wide}${isFixed ? ' fixed' : ''}" data-row="${k}">${kb}<label ${field.startsWith('<input') && !isFixed ? `data-scrub="${STEP[k] || 1}"` : ''}${String(lab).length > 9 ? ` title="${esc(lab)}"` : ''}>${lab}</label>${field}${drop}${pin}${lock}</div>`;
+        const driven = L.ex && typeof Expr !== 'undefined' && Expr.drives(L, k);
+        h += `<div class="row${wide}${isFixed ? ' fixed' : ''}${driven ? ' driven' : ''}" data-row="${k}"${driven ? ' title="Worked out by a formula under Expressions"' : ''}>${kb}<label ${field.startsWith('<input') && !isFixed ? `data-scrub="${STEP[k] || 1}"` : ''}${String(lab).length > 9 ? ` title="${esc(lab)}"` : ''}>${lab}</label>${field}${drop}${pin}${lock}</div>`;
       }
       if (g === 'Mask' && (o.mask || 'none') !== 'none') h += `<div class="btnrow wide"><button class="tb small${maskEditing === L.id ? ' on' : ''}" data-cmd="maskedit">${maskEditing === L.id ? 'Done editing' : 'Edit on canvas'}</button>${o.mask === 'pen' ? '<button class="tb small" data-cmd="maskclear">Clear points</button>' : ''}</div>`;
       if (g === 'Green screen' && o.chroma) h += `<div class="btnrow wide"><button class="tb small" data-cmd="keypick" title="Pick the screen's colour from anywhere on screen">Pick the colour from the canvas</button></div>`;
@@ -2170,6 +2172,7 @@ function renderProps() {
       h += '</div></div>';
     }
     if (typeof Reactive !== 'undefined' && !still) h += Reactive.panelHTML(L);
+    if (typeof Expr !== 'undefined' && !still) h += Expr.panelHTML(L);
     if (typeof Proto !== 'undefined') h += Proto.panelHTML(L);
   } else h += presetsHTML(L);
   const other = propsFor !== L.id;

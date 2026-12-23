@@ -10,7 +10,11 @@
 // layer that draws, footage, text and 3D included, and never changes the layer itself.
 const Pixels = (() => {
   const clamp = (v, a, b) => v < a ? a : v > b ? b : v, r1 = v => Math.round(v * 10) / 10;
-  const TOOLS = [['brush', 'Brush', 'B'], ['erase', 'Eraser', 'E'], ['bucket', 'Bucket', 'G'], ['rect', 'Rectangle', 'M'], ['ellipse', 'Ellipse', 'M'], ['lasso', 'Lasso', 'L'], ['wand', 'Wand', 'W'], ['liquify', 'Liquify', 'Q']];
+  const TOOLS = [['brush', 'Brush', 'B'], ['erase', 'Eraser', 'E'], ['bucket', 'Bucket', 'G'], ['rect', 'Rectangle', 'M'], ['ellipse', 'Ellipse', 'M'], ['lasso', 'Lasso', 'L'], ['wand', 'Wand', 'W'], ['liquify', 'Liquify', 'Q'],
+    ['clone', 'Clone', 'S'], ['heal', 'Heal', 'J'], ['tone', 'Light and dark', 'O'], ['focus', 'Soften and sharpen', 'R']];
+  // brushes that work on what is already there: copy from another spot, mend it to match, lighten or darken, soften or sharpen
+  const RETOUCH = new Set(['clone', 'heal', 'tone', 'focus']), STROKING = new Set(['brush', 'erase', 'liquify', ...RETOUCH]);
+  const TONE = [['dodge', 'Lighten'], ['burn', 'Darken']], FOCUS = [['blur', 'Soften'], ['sharpen', 'Sharpen']];
   const LIQ = [['push', 'Push'], ['pucker', 'Pucker'], ['bloat', 'Bloat'], ['twirl', 'Twirl']];
   const SELECTING = new Set(['rect', 'ellipse', 'lasso', 'wand']);
   const canvasOf = (w, h) => { const c = document.createElement('canvas'); c.width = Math.max(1, w); c.height = Math.max(1, h); return c; };
@@ -107,6 +111,49 @@ const Pixels = (() => {
     }
     c.putImageData(img, bx, by);
   }
+  // Clone, Heal, Light and dark, Soften and sharpen: what the stroke does, worked out in the box round it and laid on
+  // through the stroke itself. Clone copies from FROM away (the source minus where it lands); Heal copies the same and
+  // then takes on the colour and light of what is round the stroke, so a spot or a crease goes and the skin stays.
+  function retouch(c, op, sel, w, h) {
+    const P = op.points || []; if (!P.length) return;
+    const size = Math.max(1, op.size || 40), r = size / 2 + 2, k = Math.max(0, Math.min(100, op.strength ?? 50)) / 100;
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity; for (const [x, y] of P) { x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y); }
+    const reach = op.do === 'heal' ? r * 2.5 : r + 2, bx = Math.max(0, Math.floor(x0 - reach)), by = Math.max(0, Math.floor(y0 - reach));
+    const bw = Math.min(w, Math.ceil(x1 + reach)) - bx, bh = Math.min(h, Math.ceil(y1 + reach)) - by; if (bw <= 0 || bh <= 0) return;
+    const soft = op.do === 'tone' || op.do === 'focus', M = strokeSheet({ ...op, do: 'brush', color: '#ffffff', hardness: soft ? 0 : op.hardness ?? 60 }, w, h);
+    const E = canvasOf(w, h), g = E.getContext('2d', { willReadFrequently: true }), box = (cv, f) => { const b = canvasOf(bw, bh), bg = b.getContext('2d', { willReadFrequently: true }); if (f) bg.filter = f; bg.drawImage(cv, -bx, -by); bg.filter = 'none'; return b; };
+    if (op.do === 'clone' || op.do === 'heal') {
+      const [fx, fy] = op.from || [0, 0];
+      g.drawImage(c.canvas, -fx, -fy);
+      if (op.do === 'heal') {
+        // the light and colour round the stroke, for where it lands and where it came from: each blurred with the
+        // stroke itself cut out, so what is being mended never shows through
+        const ring = cv => { const b = canvasOf(bw, bh), bg = b.getContext('2d'); bg.drawImage(cv, -bx, -by); bg.globalCompositeOperation = 'destination-out'; bg.drawImage(M, -bx, -by); return b; };
+        const blur = `blur(${Math.max(1, r / 1.5)}px)`, soft = b => { const o = canvasOf(bw, bh), og = o.getContext('2d', { willReadFrequently: true }); og.filter = blur; og.drawImage(b, 0, 0); return o; };
+        const LD = soft(ring(c.canvas)), LS = soft(ring(E));
+        const d = LD.getContext('2d', { willReadFrequently: true }).getImageData(0, 0, bw, bh).data, sd = LS.getContext('2d', { willReadFrequently: true }).getImageData(0, 0, bw, bh).data;
+        const img = g.getImageData(bx, by, bw, bh), e = img.data;
+        for (let i = 0; i < e.length; i += 4) for (let q = 0; q < 3; q++) e[i + q] = e[i + q] + d[i + q] - sd[i + q];
+        g.putImageData(img, bx, by);
+      }
+    } else if (op.do === 'tone') {
+      g.drawImage(c.canvas, 0, 0); const img = g.getImageData(bx, by, bw, bh), e = img.data, a = k * .5, up = op.mode !== 'burn';
+      for (let i = 0; i < e.length; i += 4) {
+        const x = (.2126 * e[i] + .7152 * e[i + 1] + .0722 * e[i + 2]) / 255, wt = a * (.25 + 3 * x * (1 - x));
+        for (let q = 0; q < 3; q++) e[i + q] = up ? e[i + q] + (255 - e[i + q]) * wt : e[i + q] * (1 - wt);
+      }
+      g.putImageData(img, bx, by);
+    } else if (op.do === 'focus') {
+      if (op.mode === 'sharpen') {
+        const B = box(c.canvas, `blur(${Math.max(.8, size * .03)}px)`), bd = B.getContext('2d', { willReadFrequently: true }).getImageData(0, 0, bw, bh).data;
+        g.drawImage(c.canvas, 0, 0); const img = g.getImageData(bx, by, bw, bh), e = img.data, a = k * 2;
+        for (let i = 0; i < e.length; i += 4) for (let q = 0; q < 3; q++) e[i + q] = e[i + q] + (e[i + q] - bd[i + q]) * a;
+        g.putImageData(img, bx, by);
+      } else g.drawImage(box(c.canvas, `blur(${Math.max(.5, size * .12 * k)}px)`), bx, by);
+    }
+    g.globalCompositeOperation = 'destination-in'; g.drawImage(M, 0, 0); g.globalCompositeOperation = 'source-over';
+    lay(c, E, sel, (op.opacity ?? 100) / 100, 'source-over');
+  }
   // a filled hole's pixels (Fill from around), kept as a picture in the step itself; drawn once it has loaded
   const PATCH = new Map(); let WAIT = false;
   function patchOf(url) {
@@ -132,6 +179,7 @@ const Pixels = (() => {
       case 'fill': { const s = canvasOf(w, h), g = s.getContext('2d'); g.fillStyle = op.color || '#000000'; g.fillRect(0, 0, w, h); lay(c, s, sel, a, 'source-over'); return sel; }
       case 'clear': { if (!sel) return sel; const s = canvasOf(w, h); s.getContext('2d').drawImage(sel, 0, 0); lay(c, s, null, 1, 'destination-out'); return sel; }
       case 'liquify': liquify(c, op, w, h); return sel;
+      case 'clone': case 'heal': case 'tone': case 'focus': retouch(c, op, sel, w, h); return sel;
       case 'fillaround': {
         const im = patchOf(op.px); if (!ready(im)) { WAIT = true; return sel; }
         const s = canvasOf(w, h); s.getContext('2d').drawImage(im, op.at[0], op.at[1]); lay(c, s, sel, 1, 'source-over'); return sel;
@@ -258,7 +306,7 @@ const Pixels = (() => {
   const bar = Object.assign(document.createElement('div'), { id: 'pixbar', hidden: true }); stage.append(bar);
   let tool = null;   // { id, mode, color, size, hard, opacity, tol, drag, hover }
   const layerOf = () => tool && S.layers.find(l => l.id === tool.id) || null;
-  const keep = { mode: 'brush', color: '#e8553d', size: 24, hard: 80, opacity: 100, tol: 32, liq: 'push', strength: 50 };
+  const keep = { mode: 'brush', color: '#e8553d', size: 24, hard: 80, opacity: 100, tol: 32, liq: 'push', strength: 50, tone: 'dodge', focus: 'blur' };
   function place() {
     const r = cv.getBoundingClientRect(), s = stage.getBoundingClientRect(), dpr = devicePixelRatio || 1;
     Object.assign(over.style, { left: r.left - s.left + 'px', top: r.top - s.top + 'px', width: r.width + 'px', height: r.height + 'px' });
@@ -292,7 +340,7 @@ const Pixels = (() => {
         if (dr.mode === 'rect') g.rect(x, y, w, h); else g.ellipse(x + w / 2, y + h / 2, w / 2, h / 2, 0, 0, Math.PI * 2); }
       g.stroke(); g.strokeStyle = '#000'; g.lineDashOffset = -ants + 4 * d / Math.hypot(M[0], M[1]); g.stroke(); g.restore();
     }
-    if (tool.hover && (tool.mode === 'brush' || tool.mode === 'erase' || tool.mode === 'liquify')) {
+    if (tool.hover && STROKING.has(tool.mode)) {
       const [x, y] = tool.hover, r = tool.size / 2 * scaleOf(L) * k;
       g.lineWidth = 1.5 * d; g.strokeStyle = 'rgba(0,0,0,.7)'; g.beginPath(); g.arc(x * k, y * k, Math.max(2, r) + d, 0, Math.PI * 2); g.stroke();
       g.strokeStyle = '#fff'; g.beginPath(); g.arc(x * k, y * k, Math.max(2, r), 0, Math.PI * 2); g.stroke();
@@ -309,7 +357,10 @@ const Pixels = (() => {
       <div class="grp" data-show="brush bucket" data-pic><input type="color" data-color title="Colour (⌥-click the picture with the brush to pick one)"></div>
       <div class="grp" data-show="brush bucket sel" data-mask><div class="seg"><button class="tb small" data-paint="#000000" title="Paint black: hides the layer there (X swaps)">Hide</button><button class="tb small" data-paint="#ffffff" title="Paint white: shows the layer there (X swaps)">Show</button></div></div>
       <div class="grp" data-show="liquify" data-pic><div class="seg">${LIQ.map(([k, l]) => `<button class="tb small" data-liq="${k}">${l}</button>`).join('')}</div></div>
-      ${range('Size', 'size', 1, 400, 'brush erase liquify')}${range('Strength', 'strength', 1, 100, 'liquify')}${range('Hardness', 'hard', 0, 100, 'brush erase')}${range('Opacity', 'opacity', 1, 100, 'brush erase bucket')}${range('Tolerance', 'tol', 0, 100, 'bucket wand')}
+      <div class="grp" data-show="tone" data-pic><div class="seg">${TONE.map(([k, l]) => `<button class="tb small" data-tone="${k}">${l}</button>`).join('')}</div></div>
+      <div class="grp" data-show="focus" data-pic><div class="seg">${FOCUS.map(([k, l]) => `<button class="tb small" data-focus="${k}">${l}</button>`).join('')}</div></div>
+      <div class="grp" data-show="clone heal" data-pic><span class="lab" data-src></span></div>
+      ${range('Size', 'size', 1, 400, 'brush erase liquify clone heal tone focus')}${range('Strength', 'strength', 1, 100, 'liquify tone focus')}${range('Hardness', 'hard', 0, 100, 'brush erase clone heal')}${range('Opacity', 'opacity', 1, 100, 'brush erase bucket clone heal')}${range('Tolerance', 'tol', 0, 100, 'bucket wand')}
       <div class="grp" data-show="sel"><button class="tb small" data-act="invert" title="Select what is not selected (⇧⌘I)">Invert</button><button class="tb small" data-act="deselect" title="Select nothing (⌘D)">Deselect</button>
         <button class="tb small" data-act="fill" title="Fill the selection with the colour">Fill</button><button class="tb small" data-act="clear" title="Clear what is selected (⌫)">Delete</button>
         <button class="tb small" data-act="around" data-pic title="Take out what is selected and rebuild it from what is round it (⇧⌫)">Fill from around</button>
@@ -324,6 +375,9 @@ const Pixels = (() => {
     bar.querySelectorAll('[data-paint]').forEach(b => b.classList.toggle('on', b.dataset.paint === tool.color));
     const c = bar.querySelector('[data-color]'); if (c && document.activeElement !== c) c.value = tool.color;
     bar.querySelectorAll('[data-liq]').forEach(b => b.classList.toggle('on', b.dataset.liq === tool.liq));
+    bar.querySelectorAll('[data-tone]').forEach(b => b.classList.toggle('on', b.dataset.tone === tool.tone));
+    bar.querySelectorAll('[data-focus]').forEach(b => b.classList.toggle('on', b.dataset.focus === tool.focus));
+    const sl = bar.querySelector('[data-src]'); if (sl) sl.textContent = tool.src ? 'Copying from the spot you ⌥-clicked' : '⌥-click where to copy from';
     for (const k of ['size', 'hard', 'opacity', 'tol', 'strength']) {
       const el = bar.querySelector(`[data-set="${k}"]`); if (el && document.activeElement !== el) el.value = tool[k];
       const v = bar.querySelector(`[data-val="${k}"]`); if (v) v.textContent = k === 'size' ? `${Math.round(tool[k])} px` : `${Math.round(tool[k])}%`;
@@ -340,6 +394,8 @@ const Pixels = (() => {
     if (b.dataset.mode) { tool.mode = keep.mode = b.dataset.mode; sync(); return paintOver(); }
     if (b.dataset.paint) { tool.color = b.dataset.paint; sync(); return paintOver(); }
     if (b.dataset.liq) { tool.liq = keep.liq = b.dataset.liq; sync(); return paintOver(); }
+    if (b.dataset.tone) { tool.tone = keep.tone = b.dataset.tone; sync(); return paintOver(); }
+    if (b.dataset.focus) { tool.focus = keep.focus = b.dataset.focus; sync(); return paintOver(); }
     act(b.dataset.act);
   });
   bar.addEventListener('input', e => {
@@ -420,7 +476,7 @@ const Pixels = (() => {
     if (tool) end(true);
     tool = { id: L.id, target: 'picture', ...keep, drag: null, hover: null };
     barHTML(); bar.hidden = false; over.hidden = false; place(); paintOver();
-    status('Paint: B brush, E eraser, G bucket, M rectangle or ellipse, L lasso, W wand; ⇧ adds to a selection, ⌥ takes away; [ and ] size. Esc when done');
+    status('Paint: B brush, E eraser, G bucket, M rectangle or ellipse, L lasso, W wand, Q liquify, S clone, J heal, O light and dark, R soften and sharpen; ⇧ adds to a selection, ⌥ takes away; [ and ] size. Esc when done');
   }
   function end(quiet) { if (!tool) return; tool = null; over.hidden = true; bar.hidden = true; paintOver(); if (!quiet) status('Done painting'); }
 
@@ -438,6 +494,11 @@ const Pixels = (() => {
       const im = imageFor(L.p.asset), c = canvasOf(1, 1), g = c.getContext('2d'); g.drawImage(im, -Math.round(p[0]), -Math.round(p[1])); const d = g.getImageData(0, 0, 1, 1).data;
       tool.color = keep.color = '#' + [d[0], d[1], d[2]].map(v => v.toString(16).padStart(2, '0')).join(''); sync(); return;
     }
+    if ((m === 'clone' || m === 'heal') && e.altKey && !onMask()) {
+      // where to copy from; the first stroke after it sets how far away that is, and later strokes keep the same distance
+      tool.src = keep.src = [r1(p[0]), r1(p[1])]; tool.from = keep.from = null; sync(); return status('Now paint where it should go');
+    }
+    if ((m === 'clone' || m === 'heal') && !tool.src) return status('⌥-click the spot to copy from first');
     if (m === 'bucket') { addTo(L, { do: 'bucket', at: [r1(p[0]), r1(p[1])], color: tool.color, tolerance: tool.tol, opacity: tool.opacity }); refresh(); sync(); return paintOver(); }
     if (m === 'wand' && !onMask()) { add(L, { do: 'select', kind: 'wand', at: [r1(p[0]), r1(p[1])], tolerance: tool.tol, ...(sm ? { mode: sm } : {}) }); refresh(); sync(); return paintOver(); }
     if (onMask() && m === 'brush') {
@@ -447,7 +508,8 @@ const Pixels = (() => {
       drawLive(L); return;
     }
     if (onMask() && !MASK_TOOLS.has(m)) return;
-    if (m === 'brush' || m === 'erase' || m === 'liquify') {
+    if (STROKING.has(m)) {
+      if ((m === 'clone' || m === 'heal') && !tool.from) tool.from = keep.from = [r1(tool.src[0] - p[0]), r1(tool.src[1] - p[1])];
       const id = paintable(L), im = imageFor(id); if (!ready(im) || !im._sig) { refresh(false, false); }
       const pic = imageFor(id), [w, h] = sizeOf(pic), before = canvasOf(w, h); before.getContext('2d').drawImage(pic, 0, 0);
       tool.drag = { mode: m, points: [[r1(p[0]), r1(p[1])]], before, id };
@@ -459,21 +521,28 @@ const Pixels = (() => {
     tool.drag = { mode: m, from: p, to: p, points: [[r1(p[0]), r1(p[1])]], sm };
     try { cv.setPointerCapture(e.pointerId); } catch {}
   }, true);
+  // the step a stroke makes, as drawn and as kept
+  function strokeOp(d, kept) {
+    const n = v => kept ? Math.round(v) : v;
+    if (d.mode === 'liquify') return { do: 'liquify', mode: tool.liq, points: d.points, size: n(tool.size), strength: n(tool.strength) };
+    if (d.mode === 'clone' || d.mode === 'heal') return { do: d.mode, points: d.points, from: tool.from, size: n(tool.size), hardness: n(tool.hard), opacity: n(tool.opacity) };
+    if (d.mode === 'tone') return { do: 'tone', mode: tool.tone, points: d.points, size: n(tool.size), strength: n(tool.strength) };
+    if (d.mode === 'focus') return { do: 'focus', mode: tool.focus, points: d.points, size: n(tool.size), strength: n(tool.strength) };
+    return { do: d.mode, points: d.points, size: n(tool.size), hardness: n(tool.hard), opacity: n(tool.opacity), ...(d.mode === 'brush' || !kept ? { color: tool.color } : {}) };
+  }
   // the stroke as it is drawn: the picture before it, with the stroke so far laid on
   function drawLive(L) {
     const d = tool.drag, M0 = d.mask ? MASKS.get(L.id) : null, pic = d.mask ? M0?.cv : IMG[d.id]; if (!pic?.getContext) return;
     if (M0) M0.alpha = null;
     const [w, h] = sizeOf(pic), c = pic.getContext('2d', { willReadFrequently: true });
     c.globalCompositeOperation = 'copy'; c.drawImage(d.before, 0, 0); c.globalCompositeOperation = 'source-over';
-    const op = d.mode === 'liquify' ? { do: 'liquify', mode: tool.liq, points: d.points, size: tool.size, strength: tool.strength }
-      : { do: d.mode, points: d.points, size: tool.size, hardness: tool.hard, opacity: tool.opacity, color: tool.color };
-    apply(c, op, SEL.get(d.id) || null, w, h); render();
+    apply(c, strokeOp(d, false), SEL.get(d.id) || null, w, h); render();
   }
   cv.addEventListener('pointermove', e => {
     if (!tool) return; const L = layerOf(); if (!L) return; e.stopImmediatePropagation();
     tool.hover = toCanvas(e); const d = tool.drag;
     if (d) { const p = srcAt(L, e); if (p) {
-      if (d.mode === 'brush' || d.mode === 'erase' || d.mode === 'liquify') { const q = d.points[d.points.length - 1]; if (Math.hypot(p[0] - q[0], p[1] - q[1]) >= Math.max(1, tool.size * .1)) { d.points.push([r1(p[0]), r1(p[1])]); drawLive(L); } }
+      if (STROKING.has(d.mode)) { const q = d.points[d.points.length - 1]; if (Math.hypot(p[0] - q[0], p[1] - q[1]) >= Math.max(1, tool.size * .1)) { d.points.push([r1(p[0]), r1(p[1])]); drawLive(L); } }
       else if (d.mode === 'lasso') d.points.push([r1(p[0]), r1(p[1])]);
       else d.to = p; } }
     ants = (ants + 1) % 64; paintOver();
@@ -487,9 +556,8 @@ const Pixels = (() => {
       refresh(); sync(); return paintOver();
     }
     if (d.hold) clearInterval(d.hold);
-    if (d.mode === 'brush' || d.mode === 'erase' || d.mode === 'liquify') {
-      const A = S.assets[d.id], op = d.mode === 'liquify' ? { do: 'liquify', mode: tool.liq, points: d.points, size: Math.round(tool.size), strength: Math.round(tool.strength) }
-        : { do: d.mode, points: d.points, size: Math.round(tool.size), hardness: Math.round(tool.hard), opacity: Math.round(tool.opacity), ...(d.mode === 'brush' ? { color: tool.color } : {}) };
+    if (STROKING.has(d.mode)) {
+      const A = S.assets[d.id], op = strokeOp(d, true);
       A.paint.push(op); SIG.delete(A.paint); const im = IMG[d.id]; if (im) im._sig = sigOf(A.paint);
       refresh(); sync(); return paintOver();
     }
@@ -515,7 +583,7 @@ const Pixels = (() => {
     if ((k === 'Backspace' || k === 'Delete') && e.shiftKey && !onMask()) { stop(); return act('around'); }
     if (k === 'Backspace' || k === 'Delete') { stop(); return act('clear'); }
     if (k === '[' || k === ']') { stop(); tool.size = keep.size = clamp(tool.size * (k === ']' ? 1.2 : 1 / 1.2), 1, 400); sync(); return paintOver(); }
-    const pick = { b: 'brush', e: 'erase', g: 'bucket', l: 'lasso', w: 'wand', q: 'liquify' }[k.toLowerCase()];
+    const pick = { b: 'brush', e: 'erase', g: 'bucket', l: 'lasso', w: 'wand', q: 'liquify', s: 'clone', j: 'heal', o: 'tone', r: 'focus' }[k.toLowerCase()];
     if (pick && (!onMask() || MASK_TOOLS.has(pick))) { stop(); tool.mode = keep.mode = pick; sync(); return paintOver(); }
     if (k.toLowerCase() === 'm') { stop(); tool.mode = keep.mode = tool.mode === 'rect' ? 'ellipse' : 'rect'; sync(); return paintOver(); }
   }, true);
@@ -550,7 +618,7 @@ const Pixels = (() => {
   COMMANDS.push({ group: 'Image', label: 'Turn into a picture (to paint on it)', keys: [], run: async () => {
     const L = cur(); try { const P = await rasterize(L); refresh(); status(`${P.name} is a picture now: paint on it with Paint and select`); } catch (e) { status(e.message); } } });
   const findL = ref => { const L = S.layers.find(l => l.id === +ref) || S.layers.find(l => l.name === String(ref)); if (!L) throw new Error(`No layer ${JSON.stringify(ref)}`); return L; };
-  const OPS = new Set(['brush', 'erase', 'bucket', 'select', 'deselect', 'invert', 'fill', 'clear', 'liquify']);
+  const OPS = new Set(['brush', 'erase', 'bucket', 'select', 'deselect', 'invert', 'fill', 'clear', 'liquify', 'clone', 'heal', 'tone', 'focus']);
   let filled = null;
   Object.assign(LIVE.ops, {
     // steps of paint on a picture layer, in the picture's own pixels (0,0 its top left)
@@ -563,7 +631,9 @@ const Pixels = (() => {
         const op = { ...s, do: s.do };
         if (op.do === 'copy_to_layer') { imageFor(L.p.asset); piece = await toLayer(L, s.name); continue; }
         if (op.do === 'fill_around') { imageFor(L.p.asset); filled = fillAround(L); n++; continue; }
-        if (!OPS.has(op.do)) throw new Error(`Unknown step "${op.do}": brush, erase, bucket, liquify, select, deselect, invert, fill, clear, fill_around or copy_to_layer`);
+        if (!OPS.has(op.do)) throw new Error(`Unknown step "${op.do}": brush, erase, bucket, liquify, clone, heal, tone, focus, select, deselect, invert, fill, clear, fill_around or copy_to_layer`);
+        if ((op.do === 'clone' || op.do === 'heal') && !(Array.isArray(op.from) && op.from.length === 2 && op.from.every(Number.isFinite)))
+          throw new Error(`A ${op.do} step needs from: [dx, dy], how far the spot to copy from is from where the stroke goes`);
         if (op.do === 'select' && !['rect', 'ellipse', 'lasso', 'wand'].includes(op.kind)) throw new Error('A select step needs kind: rect, ellipse, lasso or wand');
         add(L, op); imageFor(L.p.asset); n++;
       }

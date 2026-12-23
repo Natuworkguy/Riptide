@@ -180,17 +180,21 @@ const Lottie = (() => {
       const o0 = state(L, lin(L));
       if (finishes(L) || Styles.on?.(L) || o0.blur > 0 || o0.shadow > 0) notes.add('effects, grades, masks and styles');
       if (SHAPES.has(L.type)) {
-        const it = [];
-        if (L.type === 'rect') it.push({ ty: 'rc', d: 1, p: plain([0, 0]), s: value(L, o => [r3(o.w), r3(o.h)], ['w', 'h'], ctx), r: value(L, o => r3(Math.max(0, Math.min(o.radius || 0, Math.abs(o.w) / 2, Math.abs(o.h) / 2))), ['radius', 'w', 'h'], ctx) });
+        const it = [], bent = typeof Bend !== 'undefined' && (Bend.on(o0) || Bend.moving(L));
+        // outline effects (bend.js): the changed outline itself, as it is at the layer's start
+        if (bent && (Bend.moving(L) || ['w', 'h', 'points', 'radius', 'pathd'].some(k => keyed(L, k)))) notes.add('outline effects that change over time (written as they are at the start)');
+        if (bent && L.type !== 'path') { for (const sh of svgShapes(Bend.shapeD(L, o0), p => p)) it.push({ ty: 'sh', ks: plain(sh) }); }
+        else if (L.type === 'rect') it.push({ ty: 'rc', d: 1, p: plain([0, 0]), s: value(L, o => [r3(o.w), r3(o.h)], ['w', 'h'], ctx), r: value(L, o => r3(Math.max(0, Math.min(o.radius || 0, Math.abs(o.w) / 2, Math.abs(o.h) / 2))), ['radius', 'w', 'h'], ctx) });
         else if (L.type === 'ellipse') it.push({ ty: 'el', d: 1, p: plain([0, 0]), s: value(L, o => [r3(o.w), r3(o.h)], ['w', 'h'], ctx) });
         else if (L.type === 'star' || L.type === 'polygon') it.push({ ty: 'sh', ks: value(L, o => polyShape(L, o), ['w', 'h', 'points'], ctx) });
         else if (L.type === 'path') {
           // the line in its own drawing's units, inside a group that sizes it to the layer, as Riptide draws it (so a
           // line stretched wider than tall has its stroke stretched the same way)
           const [vx, vy, vw, vh] = viewBox(o0.vb), same = p => p;
-          const shapes = svgShapes(o0.pathd, same);
+          const shapes = svgShapes(bent ? Bend.pathd(o0.pathd, o0, L.id || 1, o0.w / vw, o0.h / vh) : o0.pathd, same);
           if (!shapes.length) { skipped.push([L.name, 'a line with no points']); continue; }
-          if (keyed(L, 'pathd') && typeof Morph !== 'undefined' && !ctx.driven(L, 'pathd')) {
+          if (bent) shapes.forEach(sh => it.push({ ty: 'sh', ks: plain(sh) }));
+          else if (keyed(L, 'pathd') && typeof Morph !== 'undefined' && !ctx.driven(L, 'pathd')) {
             // a line that changes shape: each stretch between keys as its two ends with the same points, eased as keyed;
             // at a key the next stretch's points take over (the same outline, its points laid out for the next shape)
             const ks = L.keys.pathd, segs = ks.slice(0, -1).map((k, i) => Morph.pair(k.v, ks[i + 1].v)), last = Morph.pieces(ks[ks.length - 1].v);

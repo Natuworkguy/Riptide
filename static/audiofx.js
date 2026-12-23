@@ -173,7 +173,7 @@ const AudioFX = (() => {
   function shifterCode() {
     class Shifter {
       constructor(sr, o) { this.W = Math.round(.06 * sr); let n = 1; while (n < this.W * 3) n <<= 1; this.b = new Float32Array(n); this.m = n - 1; this.w = 0; this.ph = 0; this.r = 1; this.set(o || {}); }
-      set(o) { if (o.pitch != null) this.r = Math.pow(2, Math.max(-24, Math.min(24, +o.pitch || 0)) / 12); }
+      set(o) { if (o.pitch != null) this.r = Math.pow(2, Math.max(-24, Math.min(24, +o.pitch || 0)) / 12); if (o.ratio > 0) this.r = Math.max(1 / 16, Math.min(16, o.ratio)); }
       read(d) { const p = this.w - d, i = Math.floor(p), f = p - i, b = this.b, m = this.m; return b[i & m] + (b[(i + 1) & m] - b[i & m]) * f; }
       process(x, y) {
         const W = this.W, r = this.r;
@@ -387,6 +387,20 @@ registerProcessor('riptide-pitch', RiptidePitch);`;
       x.set(buf.getChannelData(ch)); s.process(x, y); out.getChannelData(ch).set(y.subarray(lag, lag + buf.length));
     }
     m.set(pitch, out); return out;
+  }
+  // A clip sped up or slowed down plays its sound faster or slower, higher or lower. Keep pitch moves the recording the
+  // other way first, by how fast it will play at each moment (SPEED(s): the speed when the clip plays S seconds into
+  // this buffer), so it comes out at its own pitch at the new pace.
+  const KEPT = new WeakMap();
+  function keepPitch(buf, speed, sig) {
+    let m = KEPT.get(buf); if (!m) KEPT.set(buf, m = new Map()); if (m.has(sig)) return m.get(sig);
+    const sr = buf.sampleRate, out = new AudioBuffer({ length: buf.length, numberOfChannels: buf.numberOfChannels, sampleRate: sr }), lag = Math.round(SH.LATENCY * sr), B = 256;
+    for (let ch = 0; ch < buf.numberOfChannels; ch++) {
+      const sh = new SH.Shifter(sr, {}), x = new Float32Array(buf.length + lag), y = new Float32Array(buf.length + lag); x.set(buf.getChannelData(ch));
+      for (let i = 0; i < x.length; i += B) { const sp = speed(Math.min(buf.length - 1, i) / sr); sh.set({ ratio: sp > .01 ? 1 / sp : 1 }); sh.process(x.subarray(i, i + B), y.subarray(i, i + B)); }
+      out.getChannelData(ch).set(y.subarray(lag, lag + buf.length));
+    }
+    if (m.size > 6) m.clear(); m.set(sig, out); return out;
   }
   async function cleanBuffer(o, buf, fx) {
     const a = await analyseOwner(o), sig = `${fx.nr}|${fx.deess}|${a?.sig || ''}`;
@@ -697,6 +711,6 @@ registerProcessor('riptide-pitch', RiptidePitch);`;
     },
   });
 
-  return { DEF, FIELDS, EQS, TARGETS, MIX, norm, on, cleans, fxGet, fxPut, keyOf, ownerBy, bind, unbind, balance, input, sourceBuffer, loudness, limit, master, kw,
+  return { DEF, FIELDS, EQS, TARGETS, MIX, norm, on, cleans, fxGet, fxPut, keyOf, ownerBy, bind, unbind, balance, input, sourceBuffer, keepPitch, loudness, limit, master, kw,
     measure, match, cleanVoice, musicBed, analyseOwner, sampleVoice, clipHTML, sectionsHTML, fxOut, CL, live: LV, get workletReady() { return LV.wk; } };
 })();

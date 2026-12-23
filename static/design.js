@@ -83,7 +83,12 @@ const Design = (() => {
   }
   const tp = (M, x, y) => { const q = M.transformPoint({ x, y }); return [q.x, q.y]; };
   // after its points have moved, a path layer's box is fitted round them again without the line moving
+  // a line whose path is keyed changes shape over time: its points are the shape at the playhead, and an edit is a key
+  const dNow = L => L.keys?.pathd?.length ? state(L, time).pathd : L.p.pathd;
+  const putD = (L, d) => { if (L.keys?.pathd?.length) setProp(L, 'pathd', d); else L.p.pathd = d; };
   function rebox(L) {
+    // a line that changes shape keeps its box, so every key's points stay in the same units
+    if (L.keys?.pathd?.length) return;
     const subs = parse(L.p.pathd), b = boxOf(subs); if (!b) return;
     const o = state(L, time), [vx, vy, vw, vh] = viewBox(o.vb), kx = o.w / vw, ky = o.h / vh, nw = Math.max(1, b.w), nh = Math.max(1, b.h);
     const lx = (b.x + nw / 2 - vx) * kx - o.w / 2, ly = (b.y + nh / 2 - vy) * ky - o.h / 2, a = o.rotation * Math.PI / 180, sx = o.scale * o.sx, sy = o.scale * o.sy;
@@ -91,6 +96,20 @@ const Design = (() => {
     L.p.x += dx; L.p.y += dy; (L.keys.x || []).forEach(k => k.v += dx); (L.keys.y || []).forEach(k => k.v += dy);
     const fw = nw / vw, fh = nh / vh; L.p.w *= fw; L.p.h *= fh; (L.keys.w || []).forEach(k => k.v *= fw); (L.keys.h || []).forEach(k => k.v *= fh);
     L.p.vb = `${r2(b.x)} ${r2(b.y)} ${r2(nw)} ${r2(nh)}`; for (const k of ['x', 'y', 'w', 'h']) L.p[k] = r2(L.p[k]);
+  }
+  // A keyed from its own shape at AT to B's (seen from A's box) DUR later, its fill and stroke too; B is hidden
+  function morphInto(A, B, { at = time, dur = 1, ease = 'easeInOut', hide = true } = {}) {
+    if (A === B) throw new Error('pick two different lines');
+    const M = matOf(A, at).inverse().multiply(matOf(B, at)), q = (x, y) => tp(M, x, y);
+    const subs = parse(state(B, at).pathd).map(s => ({ closed: s.closed, nodes: s.nodes.map(n => [...q(n[0], n[1]), ...q(n[2], n[3]), ...q(n[4], n[5])]) }));
+    if (!subs.length) throw new Error(`${B.name} has no points`);
+    const t1 = Math.min(S.dur, at + dur), oa = state(A, at), ob = state(B, at);
+    setKey(A, 'pathd', at, oa.pathd, ease); setKey(A, 'pathd', t1, dOf(subs), ease);
+    for (const k of ['fill', 'stroke']) if (oa[k] !== ob[k]) { setKey(A, k, at, oa[k], ease); setKey(A, k, t1, ob[k], ease); }
+    if (Math.abs(oa.strokeWidth - ob.strokeWidth) > .01) { setKey(A, 'strokeWidth', at, oa.strokeWidth, ease); setKey(A, 'strokeWidth', t1, ob.strokeWidth, ease); }
+    if (!oa.pfill && ob.pfill) A.p.pfill = true;
+    if (hide) B.hidden = true;
+    return { from: at, to: t1 };
   }
   // a new path layer from points on the canvas
   function makePath(subs, o = {}) {
@@ -203,8 +222,8 @@ const Design = (() => {
     if (!L || L.type !== 'path') return status('Select a drawn line or a pen shape to edit its points');
     if (L.locked) return status(`${L.name} is locked`);
     if (pen) togglePen(false); if (typeof Draw !== 'undefined' && Draw.on) Draw.toggle(false);
-    const subs = parse(L.p.pathd); if (!subs.length) return status(`${L.name} has no points to edit`);
-    edit = { id: L.id, subs, d: L.p.pathd, at: null, drag: null, changed: false };
+    const subs = parse(dNow(L)); if (!subs.length) return status(`${L.name} has no points to edit`);
+    edit = { id: L.id, subs, d: dNow(L), at: null, drag: null, changed: false };
     setSelection([L.id]); over.hidden = false; place(); refresh(true, false);
     status(`Editing ${L.name}: drag points and handles, click the line to add a point, ⌥-click a point for a curve or a corner, ⌫ deletes, Esc when done`);
   }
@@ -213,7 +232,7 @@ const Design = (() => {
     if (L && changed) { rebox(L); refresh(); } else render();
     if (L) status(`Done editing ${L.name}`);
   }
-  function write() { const L = layer(); if (!L) return; L.p.pathd = dOf(edit.subs); edit.d = L.p.pathd; edit.changed = true; }
+  function write() { const L = layer(); if (!L) return; putD(L, dOf(edit.subs)); edit.d = dNow(L); edit.changed = true; }
   function toggleCorner(si, ni) {
     const s = edit.subs[si], n = s.nodes, p = n[ni], N = n.length;
     const corner = p[2] === p[0] && p[3] === p[1] && p[4] === p[0] && p[5] === p[1];
@@ -319,7 +338,7 @@ const Design = (() => {
   // something else changed the line (undo, the inspector, an agent): pick up its points again
   const rendered2 = render;
   // eslint-disable-next-line no-global-assign
-  render = function (...a) { if (edit) { const L = layer(); if (!L) { edit = null; over.hidden = true; } else if (L.p.pathd !== edit.d) { edit.subs = parse(L.p.pathd); edit.d = L.p.pathd; edit.at = null; } }
+  render = function (...a) { if (edit) { const L = layer(); if (!L) { edit = null; over.hidden = true; } else if (dNow(L) !== edit.d) { edit.subs = parse(dNow(L)); edit.d = dNow(L); edit.at = null; } }
     return rendered2.apply(this, a); };
 
   // ---------- SVG export ----------
@@ -452,6 +471,10 @@ const Design = (() => {
   const addCmd = (group, label, keys, run) => { const c = { group, label, keys: keys ? keys.split('|') : [], run }; COMMANDS.push(c); for (const k of c.keys) BINDINGS.set(k, c); };
   addCmd('Add', 'Pen: shapes and curves point by point', 'shift+p', () => togglePen());
   addCmd('Edit', 'Edit points of a line or pen shape', '', withL(L => editPoints(L)));
+  addCmd('Animate', 'Morph into: the first selected line becomes the second', '', () => {
+    const two = selLayers(); if (two.length !== 2 || two.some(L => L.type !== 'path')) return status('Select two drawn lines or pen shapes: the one to change, then the shape it becomes (Shift-click)');
+    try { commit(); const r = morphInto(two[0], two[1], { at: time, dur: 1 }); refresh(); status(`${two[0].name} becomes ${two[1].name}'s shape from ${r2(r.from)} s to ${r2(r.to)} s; ${two[1].name} is hidden`); } catch (e) { status(e.message); }
+  });
   addCmd('File', 'Export as SVG', 'mod+alt+e', () => exportSVG(false));
   addCmd('File', 'Export selection as SVG', '', () => exportSVG(true));
   addCmd('Edit', 'Copy as SVG', 'mod+shift+c', () => copySVG());
@@ -476,15 +499,22 @@ const Design = (() => {
       setSelection([L.id]);
       return said(`pen: ${L.name}, ${subs.reduce((n, s) => n + s.nodes.length, 0)} points`, { id: L.id, name: L.name, box: { x: r2(L.p.x), y: r2(L.p.y), w: r2(L.p.w), h: r2(L.p.h) } });
     },
+    morph_path: a => {
+      const A = findPath({ id: a.layer ?? a.id }), B = findPath({ id: a.into });
+      commit(); const r = morphInto(A, B, { at: a.at != null ? +a.at : time, dur: a.duration != null ? +a.duration : 1, ease: a.ease || 'easeInOut', hide: a.hide_target !== false }); refresh();
+      return said(`${A.name} becomes ${B.name}'s shape from ${r2(r.from)} s to ${r2(r.to)} s`, { id: A.id, from: r.from, to: r.to, hidden: a.hide_target !== false ? B.name : null });
+    },
     get_path_points: a => {
       const L = findPath(a), T = matOf(L), P = (x, y) => tp(T, x, y).map(r2);
       return { ok: true, id: L.id, name: L.name, note: 'canvas pixels at the playhead; in and out are the curve handles (equal to the point at a corner)',
-        subpaths: parse(L.p.pathd).map(s => ({ closed: s.closed, points: s.nodes.map(n => ({ x: P(n[0], n[1])[0], y: P(n[0], n[1])[1], in: P(n[2], n[3]), out: P(n[4], n[5]) })) })) };
+        subpaths: parse(dNow(L)).map(s => ({ closed: s.closed, points: s.nodes.map(n => ({ x: P(n[0], n[1])[0], y: P(n[0], n[1])[1], in: P(n[2], n[3]), out: P(n[4], n[5]) })) })) };
     },
     set_path_points: a => {
       const L = findPath(a), inv = matOf(L).inverse(), V = (x, y) => tp(inv, x, y);
       if (!Array.isArray(a.subpaths) || !a.subpaths.length) throw new Error('give subpaths: [{closed, points: [{x, y, in, out}]}]');
       const subs = a.subpaths.map(s => ({ closed: !!s.closed, nodes: nodesIn(s.points, !!s.closed, !!s.smooth).map(n => [...V(n[0], n[1]), ...V(n[2], n[3]), ...V(n[4], n[5])]) }));
+      // at a time, or on a line that changes shape: a key there
+      if (a.at != null || L.keys?.pathd?.length) { setKey(L, 'pathd', a.at != null ? +a.at : time, dOf(subs), a.ease || 'easeInOut'); refresh(); return said(`${L.name}: its shape at ${r2(a.at ?? time)} s`, { id: L.id, keys: L.keys.pathd.length }); }
       L.p.pathd = dOf(subs); rebox(L);
       return said(`${L.name}: new points`, { id: L.id });
     },

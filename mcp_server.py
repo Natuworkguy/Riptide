@@ -1913,10 +1913,28 @@ async def get_path_points(layer: str) -> dict:
 
 
 @mcp.tool()
-async def set_path_points(layer: str, subpaths: list[dict]) -> dict:
+async def set_path_points(layer: str, subpaths: list[dict], at_time: float | None = None) -> dict:
     """Replace the points of a path layer: SUBPATHS is [{closed, smooth, points: [[x, y] or {x, y, in, out}]}] in
-    canvas pixels, as get_path_points gives them. The layer's box is fitted round the new line."""
-    return await acall("set_path_points", {"id": layer, "subpaths": subpaths})
+    canvas pixels, as get_path_points gives them. The layer's box is fitted round the new line. With `at_time`, or on
+    a line whose shape is already keyed, the points become a key at that time instead, so the line changes shape
+    into them (morphing), even to a different number of points."""
+    a: dict = {"id": layer, "subpaths": subpaths}
+    if at_time is not None:
+        a["at"] = at_time
+    return await acall("set_path_points", a)
+
+
+@mcp.tool()
+async def morph_path(layer: str, into: str, at_time: float | None = None, duration: float = 1, ease: str = "easeInOut",
+                     hide_target: bool = True) -> dict:
+    """Shape morphing: the drawn line or pen shape LAYER changes into INTO's shape, keyed from its own shape at
+    `at_time` (the playhead if left out) to INTO's, as seen from where LAYER is, `duration` seconds later; its fill,
+    stroke and stroke width blend too. The two may have different numbers of points or pieces. INTO is hidden unless
+    hide_target is false. To shape the keys by hand instead, use set_path_points with at_time."""
+    a: dict = {"layer": layer, "into": into, "duration": duration, "ease": ease, "hide_target": hide_target}
+    if at_time is not None:
+        a["at"] = at_time
+    return await acall("morph_path", a)
 
 
 @mcp.tool()
@@ -2339,7 +2357,7 @@ async def import_lottie(path: str, at: float = 0) -> dict:
     their parents; layers with several shapes, and nested compositions, get a see-through leader their pieces follow.
     Into an empty project it sets the canvas size and length; into one with layers it all follows one leader in the
     canvas's middle, sized to fit, starting AT seconds. Returns what was made and what the file had that could not be
-    kept (masks, effects, expressions, repeaters, outlines that change shape)."""
+    kept (masks, effects, expressions, repeaters). Outlines that change shape come in as keyed paths."""
     p = os.path.abspath(os.path.expanduser(path))
     if not os.path.isfile(p):
         raise RiptideError(f"No such file: {p}")

@@ -1233,3 +1233,18 @@ html:not(.calm) :is(.tb,.btn,.ib,.tool,.seg button,.mitem):active:not(:disabled)
 .clip .levelline path{fill:none;stroke:#ffd84c;stroke-width:1.5;opacity:.9}
 .clip .vk{position:absolute;width:8px;height:8px;margin:-4px 0 0 -4px;box-sizing:border-box;border-radius:50%;background:#ffd84c;border:1.5px solid #3a2f0a;cursor:move;z-index:3;touch-action:none}
 .clip .vk:hover{transform:scale(1.25)}
+
+/* the mix meter in the bottom bar */
+.field.ro.meter{background:none;border-top:0;border-right:0;border-bottom:0;color:inherit;cursor:pointer;height:22px}
+.field.ro.meter[hidden]{display:none}
+.field.ro.meter:hover em{color:var(--dim)}
+.meter canvas{width:120px;height:14px;display:block;border-radius:2px}
+.meter .mlu{min-width:74px;text-align:right}
+.meter.hot .mlu{color:var(--danger)}
+.meterpop{padding:14px;width:300px;display:flex;flex-direction:column;gap:10px}
+.meterpop .mrow{display:flex;justify-content:space-between;align-items:baseline;gap:16px;font-size:12px}
+.meterpop .mrow span{color:var(--dim);flex:none}
+.meterpop .mrow b{font-weight:500;color:var(--text);text-align:right}
+.meterpop .note{margin:0;color:var(--dim);font-size:11px;line-height:1.45}
+.meterpop .mbtns{display:flex;flex-wrap:wrap;justify-content:flex-start;gap:8px;margin-top:2px}
+.meterpop .mbtns .btn{height:26px;padding:0 12px}

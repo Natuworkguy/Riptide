@@ -602,6 +602,6 @@ registerProcessor('riptide-clean', RiptideClean);`;
     },
   });
 
-  return { DEF, FIELDS, EQS, TARGETS, MIX, norm, on, cleans, fxGet, fxPut, keyOf, ownerBy, bind, unbind, input, sourceBuffer, loudness, limit, master,
+  return { DEF, FIELDS, EQS, TARGETS, MIX, norm, on, cleans, fxGet, fxPut, keyOf, ownerBy, bind, unbind, input, sourceBuffer, loudness, limit, master, kw,
     measure, match, cleanVoice, musicBed, analyseOwner, sampleVoice, clipHTML, sectionsHTML, fxOut, CL, live: LV, get workletReady() { return LV.wk; } };
 })();

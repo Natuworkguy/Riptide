@@ -4673,7 +4673,8 @@ function exportDialog() {
         ${still() ? '' : `<div class="ff"><label>Audio</label><button class="check ${canAudio && o.audio ? 'on' : ''}" data-audio ${canAudio ? '' : 'disabled'}><i></i>${hasAudio() ? `Include audio (${nt} track${nt > 1 ? 's' : ''})` : hasSound() ? 'Include the clips\' sound' : 'No audio'}</button></div>`}
         ${canAudio && o.audio && typeof AudioFX !== 'undefined' ? `<div class="ff"><label>Loudness</label><button class="selectbtn" data-loud title="Bring the whole mix to the loudness a platform plays at. Every export is limited so it never clips."><span>${loudName}</span>${ICON.chev}</button></div>` : ''}</div>
         <p class="formnote">${still() ? `${s} px · frame at ${fmtTime(time)}` : `${s} px · ${fmtTime(a)} to ${fmtTime(b)} · ${frames} frames${number ? ` · Shot ${number} · ${esc(label)}` : ''}${o.format === 'png' ? ' · zipped' : ''}`}${big ? '<br>Large frames: rendering and uploading will take a while.' : ''}</p>
-        <div class="mbtns"><button class="btn" data-c>Cancel</button><button class="btn primary" data-ok ${!still() && !frames ? 'disabled title="This shot contains no frame at this frame rate"' : ''}>Export</button></div></div>`;
+        ${!still() && EXPORT_QUEUE.length ? `<div class="xq"><h4>Queue</h4>${EXPORT_QUEUE.map((q, i) => `<div class="xqi"><span class="xqn">${i + 1}</span><span class="xql">${esc(queueLabel(q.o))}</span><button class="ib" data-rmq="${q.id}" title="Take it out of the queue">${ICON.trash}</button></div>`).join('')}</div>` : ''}
+        <div class="mbtns">${still() ? '' : `<button class="btn" data-addq ${!frames ? 'disabled' : ''} title="Keep these settings as one version, then set up the next">Add to queue</button>`}<button class="btn" data-c>Cancel</button><button class="btn ${!still() && EXPORT_QUEUE.length ? '' : 'primary'}" data-ok ${!still() && !frames ? 'disabled title="This shot contains no frame at this frame rate"' : ''}>Export</button>${!still() && EXPORT_QUEUE.length ? `<button class="btn primary" data-runq>Export all ${EXPORT_QUEUE.length}</button>` : ''}</div></div>`;
     };
     draw(); document.body.appendChild(wrap);
     const close = v => { wrap.remove(); res(v); };
@@ -4696,6 +4697,9 @@ function exportDialog() {
         });
       }
       else if (b.dataset.c !== undefined) close(null);
+      else if (b.dataset.addq !== undefined) { const span = resolveRange(); if (!span?.frames) return; exportOpts = o; const n = queueAdd({ ...o, ...span, still: false }); draw(); status(`Added to the export queue (${n} in it)`); }
+      else if (b.dataset.rmq !== undefined) { const k = EXPORT_QUEUE.findIndex(q => q.id === +b.dataset.rmq); if (k >= 0) EXPORT_QUEUE.splice(k, 1); draw(); }
+      else if (b.dataset.runq !== undefined) close({ queue: true });
       else if (b.dataset.ok !== undefined) {
         const span = resolveRange(); if (!still() && !span?.frames) return;
         exportOpts = o; close({ ...o, ...span, still: still() });
@@ -4710,38 +4714,88 @@ $('#export').onclick = async () => {
   if (S.mode === 'model' && typeof Modeler !== 'undefined') return Modeler.exportMenu($('#export'));
   if (playing) togglePlay();
   const o = await exportDialog(); if (!o) return;
+  if (o.queue) return runQueue();
   if (o.still) return exportStill(o);
-  const btn = $('#export'), lab = btn.querySelector('span'), keep = time, sel0 = sel;
-  const F = exportFrame(o), { W, H } = F, alpha = !!o.alpha && alphaOK(o, false);
+  const btn = $('#export'), lab = btn.querySelector('span');
+  btn.disabled = true; btn.classList.add('busy');
+  try {
+    const r = await runExport(o, s => lab.textContent = s, p => btn.style.setProperty('--p', p * 100 + '%'));
+    save1(r.blob, r.name); status(`Exported ${r.name} · ${r.W}×${r.H} · ${o.fps} fps${r.alpha ? ' · transparent' : ''} · ${(r.blob.size / 1e6).toFixed(1)} MB`);
+  } catch (e) { UI.alert('Export failed', e.message); }
+  btn.disabled = false; btn.classList.remove('busy'); btn.style.removeProperty('--p'); lab.textContent = 'Export…';
+};
+const save1 = (blob, name) => { const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(blob), download: name }); a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 60000); };
+// One export, as the dialog set it up (O holds its span: start, end, frames, duration), into a file's bytes.
+// SAY gets each stage's words and PROGRESS the share of frames done.
+async function runExport(o, say = () => {}, progress = () => {}) {
+  const keep = time, sel0 = sel, F = exportFrame(o), { W, H } = F, alpha = !!o.alpha && alphaOK(o, false);
   const oc = document.createElement('canvas'); oc.width = W; oc.height = H; const octx = oc.getContext('2d');
   const frames = o.frames, ext = { mp4: 'mp4', webm: 'webm', mov: 'mov', gif: 'gif', png: 'zip' }[o.format];
-  btn.disabled = true; btn.classList.add('busy'); sel = null;
+  sel = null;
   try {
-    if (typeof Voices !== 'undefined') { lab.textContent = 'Saying the lines…'; await Voices.sync(); await Voices.idle(); }
-    if (typeof Reactive !== 'undefined') { lab.textContent = 'Listening to the music…'; await Reactive.ready(); }
-    lab.textContent = 'Loading fonts…'; await Fonts.ready(S.layers);
+    if (typeof Voices !== 'undefined') { say('Saying the lines…'); await Voices.sync(); await Voices.idle(); }
+    if (typeof Reactive !== 'undefined') { say('Listening to the music…'); await Reactive.ready(); }
+    say('Loading fonts…'); await Fonts.ready(S.layers);
     const { id } = await (await api('/api/export', { method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ fps: o.fps, format: o.format, quality: o.quality, alpha }) })).json();
     for (let f = 0; f < frames; f++) {
       time = o.first == null ? o.start + f / o.fps : (o.first + f) / o.fps; await seekVideos(time); renderScene(octx, time, F.k, { ...F.opt, transparent: alpha, fps: o.fps });
       const blob = await new Promise(r => oc.toBlob(r, 'image/png'));
       await api(`/api/export/${id}/frame/${f}`, { method: 'POST', body: blob });
-      const p = (f + 1) / frames; btn.style.setProperty('--p', p * 100 + '%'); lab.textContent = `Rendering ${Math.round(p * 100)}%`;
+      const p = (f + 1) / frames; progress(p); say(`Rendering ${Math.round(p * 100)}%`);
       if (f % 10 === 0) { render(); placeHead(); }
     }
     if (o.audio && hasSound() && ['mp4', 'webm', 'mov'].includes(o.format)) {
-      lab.textContent = 'Mixing audio…';
+      say('Mixing audio…');
       const wav = await mixAudio(o.start, o.end);               // every track, fades and volumes, mixed in the browser
       if (wav) await api(`/api/export/${id}/audio?offset=0&volume=1`, { method: 'POST', body: wav });
     }
-    lab.textContent = o.format === 'png' ? 'Packing…' : 'Encoding…';
-    const out = await (await api(`/api/export/${id}/finish?duration=${o.duration}`, { method: 'POST' })).blob();
-    const name = `${projectName}${o.number ? `-shot-${String(o.number).padStart(2, '0')}` : ''}.${ext}`;
-    const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(out), download: name }); a.click();
-    status(`Exported ${name} · ${W}×${H} · ${o.fps} fps${alpha ? ' · transparent' : ''} · ${(out.size / 1e6).toFixed(1)} MB`);
-  } catch (e) { UI.alert('Export failed', e.message); }
-  btn.disabled = false; btn.classList.remove('busy'); btn.style.removeProperty('--p'); lab.textContent = 'Export…'; time = keep; sel = sel0; refresh(true, false);
-};
+    say(o.format === 'png' ? 'Packing…' : 'Encoding…');
+    const blob = await (await api(`/api/export/${id}/finish?duration=${o.duration}`, { method: 'POST' })).blob();
+    const name = `${projectName}${o.tag ? '-' + o.tag : ''}${o.number ? `-shot-${String(o.number).padStart(2, '0')}` : ''}.${ext}`;
+    return { blob, name, W, H, alpha };
+  } finally { time = keep; sel = sel0; refresh(true, false); }
+}
+
+// ---------- the export queue ----------
+// Several versions of the film (a 4K master, a vertical cut, a small web copy) set up one by one in the Export
+// dialog with Add to queue, then rendered one after another in one go, each to its own file. The queue lasts while
+// the window is open; each version keeps its settings and the stretch of film it was given when it was added.
+const EXPORT_QUEUE = [];
+const FORMAT_NAMES = { mp4: 'MP4', webm: 'WebM', mov: 'MOV', gif: 'GIF', png: 'PNG frames' };
+function queueLabel(o) {
+  const F = exportFrame(o), p = EXPORT_PRESETS.find(x => x[0] === o.preset)?.[1] || (o.preset && o.preset !== 'custom' ? o.preset : null);
+  const span = o.range === 'markers' ? 'between markers' : o.range === 'shot' ? `shot ${o.number}` : 'whole timeline';
+  return `${p ? p + ' · ' : ''}${FORMAT_NAMES[o.format] || o.format} ${F.W}×${F.H} · ${o.fps} fps · ${span}`;
+}
+// a short, file-safe word for each version, different from the others in the queue
+function queueTags() {
+  const seen = new Map();
+  return EXPORT_QUEUE.map(q => {
+    const F = exportFrame(q.o), base = (q.o.preset && q.o.preset !== 'custom' ? (EXPORT_PRESETS.find(x => x[0] === q.o.preset)?.[0] || q.o.preset) : `${F.W}x${F.H}`)
+      .toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'version';
+    const n = (seen.get(base) || 0) + 1; seen.set(base, n); return n > 1 ? `${base}-${n}` : base;
+  });
+}
+function queueAdd(o) { const span = { ...o }; EXPORT_QUEUE.push({ id: uid++, o: span }); return EXPORT_QUEUE.length; }
+async function runQueue() {
+  if (!EXPORT_QUEUE.length) return status('The export queue is empty: add versions to it in Export');
+  if (playing) togglePlay();
+  const btn = $('#export'), lab = btn.querySelector('span'), jobs = EXPORT_QUEUE.slice(), tags = queueTags(), done = [], failed = [];
+  btn.disabled = true; btn.classList.add('busy');
+  for (let i = 0; i < jobs.length; i++) {
+    const q = jobs[i], head = `${i + 1} of ${jobs.length}: `;
+    try {
+      const r = await runExport({ ...q.o, tag: tags[i] }, s => lab.textContent = head + s, p => btn.style.setProperty('--p', (i + p) / jobs.length * 100 + '%'));
+      save1(r.blob, r.name); done.push(r.name);
+      const k = EXPORT_QUEUE.indexOf(q); if (k >= 0) EXPORT_QUEUE.splice(k, 1);
+    } catch (e) { failed.push(`${queueLabel(q.o)}: ${e.message}`); }
+  }
+  btn.disabled = false; btn.classList.remove('busy'); btn.style.removeProperty('--p'); lab.textContent = 'Export…';
+  if (failed.length) UI.alert(`${failed.length} of ${jobs.length} could not be exported`, failed.join('\n') + (done.length ? `\n\nExported: ${done.join(', ')}` : '') + '\n\nThe ones that failed are still in the queue.');
+  else status(`Exported ${done.length} version${done.length > 1 ? 's' : ''}: ${done.join(', ')}`);
+  return { done, failed };
+}
 
 // still image export happens entirely in the browser (no server, no ffmpeg)
 async function exportStill(o) {
@@ -4840,6 +4894,7 @@ const COMMANDS = [
   ['File', 'Export…', 'mod+e', () => $('#export').click()],
   ['File', 'Save current frame as PNG', 'mod+shift+e', () => exportStill({ img: 'png', q: 1, scale: 1 })],
   ['File', "Save the layer's look as a LUT (.cube)…", '', () => saveLookLUT()],
+  ['File', 'Export the queue', '', () => runQueue()],
   // Edit
   ['Edit', 'Undo', 'mod+z', () => undoRedo(-1)],
   ['Edit', 'Redo', 'mod+shift+z|mod+y', () => undoRedo(1)],

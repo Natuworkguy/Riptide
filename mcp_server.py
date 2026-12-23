@@ -2887,21 +2887,26 @@ async def check_edit() -> dict:
 
 
 @mcp.tool()
-async def render_video(format: Literal["mp4", "webm", "mov", "gif", "png"] = "mp4", resolution: int = 1080,
-                       fps: Literal[24, 25, 30, 60] = 30, quality: Literal["draft", "standard", "high", "max"] = "high",
-                       aspect: Literal["canvas", "16:9", "9:16", "1:1", "4:5"] = "canvas",
-                       fit: Literal["fill", "fit"] = "fill", start: float | str | None = None,
-                       end: float | str | None = None, audio: bool = True, transparent: bool = False,
-                       name: str | None = None, folder: str | None = None) -> dict:
+async def render_video(format: Literal["mp4", "webm", "mov", "gif", "png"] | None = None, resolution: int | None = None,
+                       fps: Literal[24, 25, 30, 60] | None = None,
+                       quality: Literal["draft", "standard", "high", "max"] | None = None,
+                       aspect: Literal["canvas", "16:9", "9:16", "1:1", "4:5"] | None = None,
+                       fit: Literal["fill", "fit"] | None = None, start: float | str | None = None,
+                       end: float | str | None = None, audio: bool = True, transparent: bool | None = None,
+                       name: str | None = None, folder: str | None = None, preset: str | None = None) -> dict:
     """Render the film to a video file, as the editor's Export does, and save it on the computer the Riptide server
     runs on: in folder (default the Riptide Renders folder in Movies, or in the home folder), named name (default the
     project's). resolution is the short side in pixels (1080 makes 1920×1080 wide or 1080×1920 tall; 0 is the canvas
     size); aspect another frame shape, filled (cropped) or fitted (bars); start and end render a stretch; png is a zip
     of frames; mov and webm can be transparent. The editor's window shows the progress; it takes a while for long
-    films. Returns the file's path."""
-    return await acall("render_video", {"format": format, "resolution": resolution, "fps": fps, "quality": quality,
-                                        "aspect": aspect, "fit": fit, "start": start, "end": end, "audio": audio,
-                                        "transparent": transparent or None, "name": name, "folder": folder}, timeout=7200)
+    films. Left out: mp4, 1080, 30 fps, high, the canvas's shape, fill. preset takes the settings of one of Export's
+    presets, by id or name (yt1080, yt4k, vertical, square, portrait, prores, webmalpha, web, gif, or one the person
+    saved), and anything else given overrides it. For several versions (a master, a vertical cut, a web copy), call it
+    once for each with its own name. Returns the file's path."""
+    a = {"format": format, "resolution": resolution, "fps": fps, "quality": quality, "aspect": aspect, "fit": fit,
+         "start": start, "end": end, "audio": audio, "transparent": transparent, "name": name, "folder": folder,
+         "preset": preset}
+    return await acall("render_video", {k: v for k, v in a.items() if v is not None}, timeout=7200)
 
 
 @mcp.tool()

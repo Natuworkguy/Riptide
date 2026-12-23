@@ -80,7 +80,7 @@ const ADJUST = ['bright', 'contrast', 'sat', 'hue', 'gray', 'sepia', 'invert'];
 // Frosted glass: a shape that blurs whatever is under it, tinted with its own fill and lit along its edge (see glassPane)
 const GLASSP = ['frost', 'frostTint', 'frostEdge'];
 // a video clip's own time and sound: its speed (keyframed, a ramp), playing backwards, and its volume and fades
-const CLIP = ['speed', 'reverse', 'tween', 'vol', 'mute', 'afadeIn', 'afadeOut'];
+const CLIP = ['speed', 'reverse', 'tween', 'vol', 'apan', 'mute', 'afadeIn', 'afadeOut'];
 // Finishing, on any layer that draws: a mask cut from it (a box, an oval or a shape drawn point by point, with soft
 // edges), or the layer above it used as its matte; a colour grade; a vignette; a 3D LUT
 const MASK = ['mask', 'matte', 'mx', 'my', 'mw', 'mh', 'mround', 'feather', 'minv'];
@@ -169,7 +169,7 @@ const PROPS = {
 };
 // outline effects (bend.js) on every shape with an outline, and on a picture's or clip's edge
 for (const t of ['rect', 'ellipse', 'star', 'polygon', 'arc', 'wave', 'path', 'blob', 'image', 'video']) PROPS[t].push(...Bend.KEYS);
-ANIM.push(...Bend.KEYS.filter(k => k !== 'bendSmooth'), ...REPEAT, ...STYLE, ...CPIN.slice(1), ...Particles.KEYS.filter(k => !['ptKind', 'ptRate', 'ptBurst', 'ptStop', 'ptLife', 'ptSeed'].includes(k)), ...Letters.KEYS.filter(k => k !== 'ltOrder'), 'mbAngle', 'alongAt', 'alongLift', 'gtime', 'frost', 'frostTint', 'frostEdge', 'marker', ...World.NUMBERS, ...World.COLORS, 'form', 'fitPad', 'followMix', 'wordGap', 'fillBlur', 'fillDim', 'ffill', 'fopacity', 'fstroke', 'fradius', 'gap', 'pad');
+ANIM.push('apan', ...Bend.KEYS.filter(k => k !== 'bendSmooth'), ...REPEAT, ...STYLE, ...CPIN.slice(1), ...Particles.KEYS.filter(k => !['ptKind', 'ptRate', 'ptBurst', 'ptStop', 'ptLife', 'ptSeed'].includes(k)), ...Letters.KEYS.filter(k => k !== 'ltOrder'), 'mbAngle', 'alongAt', 'alongLift', 'gtime', 'frost', 'frostTint', 'frostEdge', 'marker', ...World.NUMBERS, ...World.COLORS, 'form', 'fitPad', 'followMix', 'wordGap', 'fillBlur', 'fillDim', 'ffill', 'fopacity', 'fstroke', 'fradius', 'gap', 'pad');
 const GROUPS = [['Transform', ['x', 'y', 'w', 'h', 'd', 'rotation', 'scale', 'sx', 'sy']], ['Constraints', ['pinX', 'pinY']], ['Corner pin', CPIN], ['Crop', CROPP], ['Frame', FRAMEP], ['Layout grid', LGRID], ['Own time', GTIME],
   ['3D', ['three', 'shape', 'rotX', 'rotY', 'z', 'material', 'lightAngle']], ['Camera', ['follow', 'followMix', 'orbit', 'tilt', 'dolly', 'zoom']], ['Fit around', ['fit', 'fitPad']],
   ['Drawing', ['pathd', 'vb', 'ink', 'marker', 'pfill']], ['Outline', Bend.KEYS], ['Frosted glass', GLASSP], ['Style', ['fill', 'grad', 'mid1', 'mid2', 'mid3', 'fill2', 'gradAngle', 'gradMorph', 'stroke', 'strokeWidth', 'radius', 'points', 'wobble', 'morph', 'seed', 'form', 'sweep', 'opacity']],
@@ -195,7 +195,7 @@ const LABEL = { lgKind: 'Grid', lgCount: 'Count', lgGutter: 'Gutter', lgMargin: 
   temp: 'Warmth', tint: 'Tint', expo: 'Exposure', lvBlack: 'In black', gamma: 'Gamma', lvWhite: 'In white', outBlack: 'Out black',
   outWhite: 'Out white', liftHue: 'Lift hue°', liftAmt: 'Lift colour %', liftLum: 'Lift', gammaHue: 'Gamma hue°', gammaAmt: 'Gamma colour %', gammaLum: 'Gamma (mids)',
   gainHue: 'Gain hue°', gainAmt: 'Gain colour %', gainLum: 'Gain', offHue: 'Offset hue°', offAmt: 'Offset colour %', offLum: 'Offset', keep: 'Grey the rest %', keepHue: 'Keep hue°', keepRange: 'Hue range°', keepSoft: 'Edge soft°', vig: 'Vignette', vigSize: 'Size %', lut: 'LUT', lutMix: 'LUT mix %',
-  speed: 'Speed %', reverse: 'Reverse', tween: 'Slow motion', vol: 'Volume %', mute: 'Mute', afadeIn: 'Fade in s', afadeOut: 'Fade out s',
+  speed: 'Speed %', reverse: 'Reverse', tween: 'Slow motion', vol: 'Volume %', apan: 'Pan', mute: 'Mute', afadeIn: 'Fade in s', afadeOut: 'Fade out s',
   bright: 'Brightness', contrast: 'Contrast', sat: 'Saturation', hue: 'Hue°', gray: 'Grayscale', sepia: 'Sepia', invert: 'Invert',
   three: '3D layer', shape: 'Shape', rotX: 'Rotate X', rotY: 'Rotate Y', z: 'Depth', d: 'Thickness', material: 'Material', lightAngle: 'Light°',
   orbit: 'Orbit°', tilt: 'Tilt°', dolly: 'Dolly', zoom: 'Zoom', ...Figure.LABELS,
@@ -207,7 +207,7 @@ const CAMERA_LABEL = { x: 'Aim X', y: 'Aim Y', rotation: 'Roll°' };
 Object.assign(LABEL, World.LABELS, Photo.LABELS);
 const STEP = { repDelay: .01, echoGap: .01, gradMorph: 1, opacity: .05, scale: .05, sx: .05, sy: .05, reveal: .05, erase: .05, zoom: .05, expo: .05, gamma: .05, straighten: .1, ...World.STEP };
 const PALETTE = ['#7c5cff', '#ff5c8a', '#20c997', '#ffb020', '#3fa9ff', '#ff7a45'];
-const DEFAULTS = { ...Bend.DEFAULTS, lgKind: 'none', lgCount: 12, lgGutter: 20, lgMargin: 32, lgSize: 8, ...Styles.DEFAULTS, ...Letters.DEFAULTS, ...Particles.DEFAULTS, combine: 'none', mblur: false, mbAngle: 180, pinX: '', pinY: '', cpin: false, cp1x: 0, cp1y: 0, cp2x: 0, cp2y: 0, cp3x: 0, cp3y: 0, cp4x: 0, cp4y: 0, along: '', alongAt: 0, alongTurn: false, alongLift: 0, rep: 1, repX: 60, repY: 0, repRot: 0, repScale: 100, repFade: 100, repDelay: 0, gstart: 0, gspeed: 100, gloop: 0, gtime: 0, film: 0, filmGrain: 60, filmHalo: 50, filmWeave: 1.5, filmFade: 40, fillBehind: false, fillBlur: 40, fillDim: 55, smear: 0, smearDir: 0, smearAt: 55, flute: 0, fluteDir: 'down', fluteBend: 40, fluteStreak: 30, fluteLines: 55, fluteShine: 40, fluteChroma: 3, fluteShift: 0, echo: 0, echoGap: .05, echoFade: 80, echoScale: 0, zblur: 0, mosaic: 0, cutout: false, cutEdge: 2, cutGrow: 0,
+const DEFAULTS = { apan: 0, ...Bend.DEFAULTS, lgKind: 'none', lgCount: 12, lgGutter: 20, lgMargin: 32, lgSize: 8, ...Styles.DEFAULTS, ...Letters.DEFAULTS, ...Particles.DEFAULTS, combine: 'none', mblur: false, mbAngle: 180, pinX: '', pinY: '', cpin: false, cp1x: 0, cp1y: 0, cp2x: 0, cp2y: 0, cp3x: 0, cp3y: 0, cp4x: 0, cp4y: 0, along: '', alongAt: 0, alongTurn: false, alongLift: 0, rep: 1, repX: 60, repY: 0, repRot: 0, repScale: 100, repFade: 100, repDelay: 0, gstart: 0, gspeed: 100, gloop: 0, gtime: 0, film: 0, filmGrain: 60, filmHalo: 50, filmWeave: 1.5, filmFade: 40, fillBehind: false, fillBlur: 40, fillDim: 55, smear: 0, smearDir: 0, smearAt: 55, flute: 0, fluteDir: 'down', fluteBend: 40, fluteStreak: 30, fluteLines: 55, fluteShine: 40, fluteChroma: 3, fluteShift: 0, echo: 0, echoGap: .05, echoFade: 80, echoScale: 0, zblur: 0, mosaic: 0, cutout: false, cutEdge: 2, cutGrow: 0,
   count: 90, lineLen: 30, thick: 3, hole: 35, rush: 100, thing: 'ribbon', cover: 60, holeX: 56, holeY: 55, soft: 60, drift: 25, glints: 5, pathd: '', vb: '0 0 100 100', pfill: false, ink: 0, marker: 0, frost: 0, frostTint: 30, frostEdge: 60, boil: 0, vapor: 0, morph: 0, wobble: 40, seed: 1, rotation: 0, scale: 1, sx: 1, sy: 1, opacity: 1, radius: 24, stroke: '#111111', strokeWidth: 0, blur: 0, shadow: 0, rgb: 0,
   words: '', wordGap: 0, wordTimes: '', wordStart: 1, wordEvery: .5, wordMove: .25, wordFill: '', fit: '', fitPad: 30, follow: '', followMix: 100,
   size: 120, text: 'Hello', weight: 800, spacing: 0, reveal: 1, erase: 0, retype: '', font: 'Inter', italic: false, align: 'center', tcase: 'none', lineh: 110, wrapW: 0,
@@ -3760,7 +3760,7 @@ function syncAudio(force) {
     if (el._src !== src) { el.src = src; el._src = src; }
     const at = time - c.start;
     const vol = Math.max(0, Math.min(1, (T.volume ?? 1) * clipGain(c, at) * duckGain(T, time)));
-    el.muted = !!T.muted; if (!(typeof AudioFX !== 'undefined' && AudioFX.bind(el, 't:' + T.id, T.fx, vol))) el.volume = vol;
+    el.muted = !!T.muted; if (!(typeof AudioFX !== 'undefined' && AudioFX.bind(el, 't:' + T.id, T.fx, vol, (T.pan || 0) / 100))) el.volume = vol;
     if (!on || at < 0 || at >= c.len) { if (!el.paused) el.pause(); continue; }
     const want = c.in + at;
     if (force || Math.abs(el.currentTime - want) > .08) { try { el.currentTime = want; } catch {} }
@@ -3840,6 +3840,15 @@ async function mixAudio(t0, t1) {
   return wavBlob(buf);
 }
 // the mix as an AudioBuffer; `only` ('t:' + a track's id or 'v:' + a video layer's) mixes just that, at no gain of its own
+// a video clip's own sound left or right (its Pan, -100 to 100, keyable): from G on, through the balance the preview
+// uses, over the stretch A to B, into DEST (straight in when it is never panned)
+function panInto(ctx, L, g, dest, a, b, t0) {
+  const at = t => Math.max(-1, Math.min(1, (+state(L, t).apan || 0) / 100));
+  if (typeof AudioFX === 'undefined' || (!L.keys.apan?.length && !at(a))) { g.connect(dest); return; }
+  const pn = AudioFX.balance(ctx); g.connect(pn.in); pn.out.connect(dest);
+  if (L.keys.apan?.length && b - a > 1e-3) { const n = Math.max(2, Math.ceil((b - a) * 100) + 1), c = []; for (let k = 0; k < n; k++) c.push(at(a + (b - a) * k / (n - 1))); pn.curve(c, a - t0, b - a); }
+  else pn.set(at(a));
+}
 async function mixBuffer(t0, t1, only = null) {
   const SR = 44100, ctx = new OfflineAudioContext(2, Math.max(1, Math.ceil((t1 - t0) * SR)), SR); let any = false;
   const FX = typeof AudioFX !== 'undefined' ? AudioFX : null;
@@ -3850,7 +3859,9 @@ async function mixBuffer(t0, t1, only = null) {
     const a = Math.max(c.start, t0), b = Math.min(c.start + c.len, t1); if (b - a < 1e-3) continue;
     const src = ctx.createBufferSource(), g = ctx.createGain(), raw = await decodeSound(c.sound);
     src.buffer = FX ? await FX.sourceBuffer(T, raw) : raw;
-    src.connect(g).connect(FX ? await FX.input(ctx, T, !!only) : ctx.destination);
+    // left or right: the same balance the preview plays through (none in the middle)
+    const dest = FX ? await FX.input(ctx, T, !!only) : ctx.destination;
+    if (T.pan && FX) { const pn = FX.balance(ctx); pn.set(T.pan / 100); src.connect(g).connect(pn.in); pn.out.connect(dest); } else src.connect(g).connect(dest);
     const vol = Math.max(0, Math.min(1, T.volume ?? 1)), n = Math.max(2, Math.ceil((b - a) * 200) + 1), curve = new Float32Array(n);
     for (let k = 0; k < n; k++) { const at = a + (b - a) * k / (n - 1); curve[k] = vol * clipGain(c, at - c.start) * duckGain(T, at); }
     g.gain.setValueCurveAtTime(curve, a - t0, b - a);
@@ -3866,7 +3877,7 @@ async function mixBuffer(t0, t1, only = null) {
     const raw = await clipSound(L.p.asset, L.p.reverse); if (!raw) continue;
     const buf = FX ? await FX.sourceBuffer(L, raw) : raw;
     const src = ctx.createBufferSource(), g = ctx.createGain(); src.buffer = buf;
-    src.connect(g).connect(FX ? await FX.input(ctx, L, !!only) : ctx.destination);
+    src.connect(g); panInto(ctx, L, g, FX ? await FX.input(ctx, L, !!only) : ctx.destination, a, b, t0);
     const n = Math.max(2, Math.ceil((b - a) * 200) + 1), gain = new Float32Array(n), rate = new Float32Array(n);
     for (let k = 0; k < n; k++) {
       const at = a + (b - a) * k / (n - 1), sp = Math.max(0, state(L, at).speed ?? 100) / 100;
@@ -3897,7 +3908,7 @@ async function mixTimedClip(ctx, L, G, t0, t1, FX, only) {
     const buf = FX ? await FX.sourceBuffer(L, raw) : raw, s0 = srcTime(L, Math.max(lin(L), Math.min(lout(L), U(pa))));
     const from = back ? buf.duration - s0 : s0; if (from < 0 || from >= buf.duration) continue;
     const src = ctx.createBufferSource(), g = ctx.createGain(); src.buffer = buf;
-    src.connect(g).connect(FX ? await FX.input(ctx, L, !!only) : ctx.destination);
+    src.connect(g); panInto(ctx, L, g, FX ? await FX.input(ctx, L, !!only) : ctx.destination, pa, pb, t0);
     // the pace follows the group's time, eases included, and the fades follow the clip's own time
     const n = Math.max(2, Math.ceil((pb - pa) * 200) + 1), gain = new Float32Array(n), rate = new Float32Array(n), h = Math.min(.004, (pb - pa) / 4);
     const was = INNER; INNER = G.id;
@@ -5194,7 +5205,7 @@ function syncVideos() {
     // as the export plays it: faster is higher, slower is lower
     v.preservesPitch = false; v.playbackRate = sp;
     const vv = Math.min(1, clipVolume(L, time));
-    v.muted = !!o.mute; if (!(typeof AudioFX !== 'undefined' && AudioFX.bind(v, 'v:' + L.id, L.afx, vv))) v.volume = vv;
+    v.muted = !!o.mute; if (!(typeof AudioFX !== 'undefined' && AudioFX.bind(v, 'v:' + L.id, L.afx, vv, Math.max(-100, Math.min(100, +o.apan || 0)) / 100))) v.volume = vv;
     if (v.paused) { v.currentTime = ct; v.play().catch(() => {}); }
     else if (Math.abs(v.currentTime - ct) > .25) v.currentTime = ct;
   }
@@ -5775,7 +5786,7 @@ const LIVE = (() => {
     tempo: S.bpm > 0 ? { bpm: S.bpm, downbeat: S.downbeat || 0, beats_per_bar: S.beatsPerBar || 4 } : null,
     playhead: round(time), selected: sel, markers: (S.markers || []).map(m => ({ t: round(m.t), label: m.label || '' })),
     ...(S.mix?.loud != null ? { mix_loudness: S.mix.loud } : {}),
-    audio_tracks: tracks().map(T => ({ id: T.id, name: T.name, volume: T.volume ?? 1, muted: !!T.muted, ...(T.fx && typeof AudioFX !== 'undefined' ? { clean_up: AudioFX.fxOut(T.fx) } : {}),
+    audio_tracks: tracks().map(T => ({ id: T.id, name: T.name, volume: T.volume ?? 1, ...(T.pan ? { pan: T.pan } : {}), muted: !!T.muted, ...(T.fx && typeof AudioFX !== 'undefined' ? { clean_up: AudioFX.fxOut(T.fx) } : {}),
       clips: T.clips.map(c => ({ id: c.id, file: S.sounds?.[c.sound]?.name, start: round(c.start), end: round(c.start + c.len), source_start: round(c.in), fade_in: round(c.fadeIn || 0), fade_out: round(c.fadeOut || 0),
         ...(c.vk?.length ? { volume_points: c.vk.map(q => [round(c.start + q.s - c.in), Math.round(q.v * 100)]) } : {}) })) })),
     layers: [...S.layers].reverse().map(L => layerInfo(L, false)),
@@ -6095,7 +6106,8 @@ const LIVE = (() => {
       if (a.name != null) T.name = String(a.name);
       if (a.volume != null) T.volume = Math.max(0, Math.min(1, +a.volume));
       if (a.muted != null) T.muted = !!a.muted;
-      syncAudio(); return done(`track ${T.name}: volume ${T.volume ?? 1}${T.muted ? ', muted' : ''}`);
+      if (a.pan != null) { const v = Math.round(+a.pan); if (!Number.isFinite(v)) throw new Error('pan: -100 (all left) to 100 (all right)'); T.pan = Math.max(-100, Math.min(100, v)); if (!T.pan) delete T.pan; }
+      syncAudio(); return done(`track ${T.name}: volume ${T.volume ?? 1}${T.pan ? `, pan ${T.pan}` : ''}${T.muted ? ', muted' : ''}`);
     },
     insert_time: a => {
       // open a gap: everything at or after `at` moves later by `seconds` (keyframes, layer starts/ends, markers);

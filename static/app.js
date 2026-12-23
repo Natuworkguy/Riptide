@@ -357,13 +357,87 @@ const keysAt = (L, t) => Object.values(L.keys).flat().filter(k => near(k.t, t));
 function keyState(L, t) { const o = { ...L.p }; for (const k of ANIM) if (L.keys[k]?.length) o[k] = val(L, k, t);
   for (const k of COLORS) if (isVar(o[k])) o[k] = resolveColor(o[k]); return o; }
 // what a layer is at time t: its keyframes, then what the physics, the music and its formulas did to it
-function state(L, t) { t = kidT(L, t); let o = keyState(L, t); if (L.p.phys && L.p.phys !== 'none') o = Physics.apply(L, t, o);
+function state(L, t) { const t0 = t; t = kidT(L, t); let o = keyState(L, t); if (L.p.phys && L.p.phys !== 'none') o = Physics.apply(L, t, o);
   if (L.react?.length && typeof Reactive !== 'undefined') o = Reactive.apply(L, t, o);
   if (o.along && typeof Along !== 'undefined') o = Along.apply(L, t, o);
   if (L.ex && typeof Expr !== 'undefined') o = Expr.apply(L, t, o);
   if (o.fit) fitAround(L, t, o);
+  if (L.p.link) linkTo(L, t0, o);
   if (L.type === 'camera' && o.follow) followLayer(L, t, o);
   return o; }
+// ---------- following another layer (parenting) ----------
+// A layer can follow another one in the same group: it moves, turns and grows with it, while its own position,
+// turn and size are measured from that layer (its position is where it sits from the other one's centre, turned
+// and scaled with it). Opacity, timing and stacking stay its own, and the layer it follows can be anywhere in the
+// stack. Picking or dropping a layer to follow keeps it where it is at the playhead: its own values and keys are
+// turned into the new frame, so nothing jumps. A layer whose leader is deleted keeps showing where it was.
+const LINKING = new Set();
+// its values as they are before following, which is what its panel shows and what typing a number sets
+const unlinked = (L, t) => { if (!L.p.link) return state(L, t); LINKING.add(L); try { return state(L, t); } finally { LINKING.delete(L); } };
+const linkOf = L => L?.p.link ? S.layers.find(l => l.id === +L.p.link && l !== L) || null : null;
+const linkable = L => !!L && L.type !== 'camera' && PROPS[L.type]?.includes('x') && PROPS[L.type]?.includes('rotation') && !hull3d(L, time);
+// the leader's frame at t: where its centre is, its turn and its scale on each side
+function linkFrame(P, t) { const q = state(P, t); return { x: q.x, y: q.y, a: (q.rotation || 0) * PI / 180, kx: (q.scale ?? 1) * (q.sx ?? 1), ky: (q.scale ?? 1) * (q.sy ?? 1), rot: q.rotation || 0, sc: q.scale ?? 1, sx: q.sx ?? 1, sy: q.sy ?? 1 }; }
+function linkTo(L, t, o) {
+  const P = linkOf(L); if (!P || LINKING.has(L) || P.parent !== L.parent) return;
+  LINKING.add(L);
+  try {
+    const f = linkFrame(P, t), lx = o.x * f.kx, ly = o.y * f.ky, c = Math.cos(f.a), s = Math.sin(f.a);
+    o.x = f.x + lx * c - ly * s; o.y = f.y + lx * s + ly * c;
+    o.rotation = (o.rotation || 0) + f.rot; o.scale = (o.scale ?? 1) * f.sc; o.sx = (o.sx ?? 1) * f.sx; o.sy = (o.sy ?? 1) * f.sy;
+  } finally { LINKING.delete(L); }
+}
+// the layers it could follow: in its group, able to move, and not following it (directly or along a chain)
+function linkCandidates(L) {
+  const leadsBack = P => { const seen = new Set(); for (let X = P; X; X = linkOf(X)) { if (X === L) return true; if (seen.has(X)) return false; seen.add(X); } return false; };
+  return S.layers.filter(P => P !== L && P.parent === L.parent && linkable(P) && !leadsBack(P));
+}
+// own values out of one frame (from: a leader's frame, or null for none) and into another, as an affine map at time t
+function reframe(L, from, to) {
+  const id = { x: 0, y: 0, a: 0, kx: 1, ky: 1, rot: 0, sc: 1, sx: 1, sy: 1 }, A = from || id, B = to || id;
+  const fwd = (x, y) => { const lx = x * A.kx, ly = y * A.ky; return [A.x + lx * Math.cos(A.a) - ly * Math.sin(A.a), A.y + lx * Math.sin(A.a) + ly * Math.cos(A.a)]; };
+  const back = (X, Y) => { const dx = X - B.x, dy = Y - B.y, c = Math.cos(-B.a), s = Math.sin(-B.a); return [(dx * c - dy * s) / (B.kx || 1e-6), (dx * s + dy * c) / (B.ky || 1e-6)]; };
+  const r3 = v => Math.round(v * 1000) / 1000;
+  // positions in pairs: every moment x or y has a key, and the values that are not keyed
+  const times = [...new Set([...(L.keys.x || []), ...(L.keys.y || [])].map(q => q.t))];
+  const xs = new Map(times.map(t => [t, back(...fwd(val(L, 'x', t), val(L, 'y', t)))]));
+  for (const q of L.keys.x || []) q.v = r3(xs.get(q.t)[0]);
+  for (const q of L.keys.y || []) q.v = r3(xs.get(q.t)[1]);
+  const [px, py] = back(...fwd(L.p.x ?? 0, L.p.y ?? 0)); L.p.x = r3(px); L.p.y = r3(py);
+  const dr = A.rot - B.rot; L.p.rotation = r3((L.p.rotation || 0) + dr); for (const q of L.keys.rotation || []) q.v = r3(q.v + dr);
+  for (const [k, f] of [['scale', A.sc / (B.sc || 1e-6)], ['sx', A.sx / (B.sx || 1e-6)], ['sy', A.sy / (B.sy || 1e-6)]]) {
+    if (Math.abs(f - 1) < 1e-9) continue; L.p[k] = r3((L.p[k] ?? 1) * f); for (const q of L.keys[k] || []) q.v = r3(q.v * f); }
+}
+// follow P (or nothing), keeping the layer where it is at the playhead
+function setLink(L, P, t = time) {
+  if (P && !linkCandidates(L).includes(P)) throw new Error(P === L ? 'A layer cannot follow itself' : P.parent !== L.parent ? `${P.name} is in another group` : linkable(P) ? `${P.name} already follows ${L.name}` : `${P.name} cannot be followed`);
+  const old = linkOf(L), from = old && old.parent === L.parent ? linkFrame(old, t) : null, to = P ? linkFrame(P, t) : null;
+  reframe(L, from, to);
+  if (P) L.p.link = String(P.id); else delete L.p.link;
+}
+// a layer whose leader was deleted stays where it was at the playhead (the leader as it was before the step)
+function relinkOrphans() {
+  const lost = S.layers.filter(L => L.p.link && !linkOf(L)); if (!lost.length) return false;
+  let P0 = null; try { P0 = fromSnapshot(hist[hi]); } catch {}
+  for (const L of lost) {
+    const P = P0?.layers?.find(l => l.id === +L.p.link);
+    if (P) { const kept = S.layers; S.layers = P0.layers; let f; try { f = linkFrame(P, time); } finally { S.layers = kept; } reframe(L, f, null); }
+    delete L.p.link;
+  }
+  return true;
+}
+// moves a layer so it lands at (wx, wy) on the canvas (or in its group): its own position changes by the same amount,
+// turned into the frame of a layer it follows, so formulas, physics and following all keep working
+function moveWorld(L, wx, wy, t = time) {
+  const w = state(L, t), own = keyState(L, kidT(L, t));
+  let dx = wx == null ? 0 : wx - w.x, dy = wy == null ? 0 : wy - w.y;
+  const P = linkOf(L), r3 = v => Math.round(v * 1000) / 1000;
+  // following a turned or scaled layer, a move across the canvas can change both of its own numbers
+  if (P && P.parent === L.parent) { const f = linkFrame(P, t), c = Math.cos(-f.a), s = Math.sin(-f.a); [dx, dy] = [(dx * c - dy * s) / (f.kx || 1e-6), (dx * s + dy * c) / (f.ky || 1e-6)];
+    if (Math.abs(dx) > 1e-9) setProp(L, 'x', r3(own.x + dx)); if (Math.abs(dy) > 1e-9) setProp(L, 'y', r3(own.y + dy)); return; }
+  if (wx != null) setProp(L, 'x', Math.round((own.x + dx) * 1000) / 1000);
+  if (wy != null) setProp(L, 'y', Math.round((own.y + dy) * 1000) / 1000);
+}
 // a layer named by its name or its id
 const layerRef = ref => { ref = String(ref).trim(); return S.layers.find(l => l.name === ref) || S.layers.find(l => String(l.id) === ref); };
 // Fit around: a box that sizes and places itself round other layers (names or ids, comma separated) as they are at
@@ -1989,7 +2063,7 @@ cv.addEventListener('pointermove', e => {
       const hits = (v, half, ts) => [...new Set(ts.filter(t => [-half, 0, half].some(off => Math.abs(t - (v + off)) < .5)).map(Math.round))];
       snapGuides = { x: bx ? hits(nx, hx, tx) : [], y: by ? hits(ny, hy, ty) : [] };
     }
-    for (const m of drag.members) { setProp(m.L, 'x', Math.round(m.x + dx)); setProp(m.L, 'y', Math.round(m.y + dy)); }
+    for (const m of drag.members) moveWorld(m.L, Math.round(m.x + dx), Math.round(m.y + dy));
   } else resizeTo(drag, px, py, e);
   refresh(false); renderPropsValues();
 });
@@ -2033,7 +2107,7 @@ function resizeTo(d, px, py, e) {
   const cx = d.hx ? d.hx * (w - d.w0) / 2 * kx : 0, cy = d.hy ? d.hy * (h - d.h0) / 2 * ky : 0;
   // To the half pixel: an odd size centres between pixels, and the side that stays put stays exactly put.
   const half = v => Math.round(v * 2) / 2;
-  setProp(L, 'x', half(a.x + cx * cos - cy * sin)); setProp(L, 'y', half(a.y + cx * sin + cy * cos));
+  moveWorld(L, half(a.x + cx * cos - cy * sin), half(a.y + cx * sin + cy * cos));
 }
 cv.addEventListener('pointerup', () => {
   if (!drag) return; const d = drag; drag = null; snapGuides = null; marqueeEl.remove();
@@ -2184,6 +2258,7 @@ function tidyBig() {
 }
 let commits = 0;
 function commit() {
+  if (relinkOrphans()) render();
   const s = snapshot();
   if (hist[hi] === s) return;
   hist = hist.slice(0, hi + 1); hist.push(s); if (hist.length > 150) hist.shift(); hi = hist.length - 1;
@@ -2315,7 +2390,7 @@ function renderProps() {
       <p class="note">Shift-click or ⌘-click layers to add or remove them. Drag on empty canvas to box-select. ⌘A selects all.</p></div>`;
     return;
   }
-  const o = state(L, time), list = PROPS[L.type], still = S.mode === 'image';
+  const o = unlinked(L, time), list = PROPS[L.type], still = S.mode === 'image';
   // a picture has no time: no Animate tab, no in and out, nothing that only moves or plays
   if (still && tab === 'anim') tab = 'props';
   let h = `<div class="ph ${propsFor !== L.id ? 'enter' : ''}"><span class="lt" style="color:${iconColor(L)}">${ICON[L.type]}</span>
@@ -2326,6 +2401,7 @@ function renderProps() {
     const bl = BLENDS.find(b => b[0] === (L.blend || 'source-over'))[1];
     h += `<div class="sec"><div class="sech">Layer</div><div class="grid">
       <div class="row wide"><label>Blend</label><button class="selectbtn" data-menu="blend"><span>${bl}</span>${ICON.chev}</button></div>
+      ${linkable(L) && (L.p.link || linkCandidates(L).length) ? `<div class="row wide"><label>Follows</label><button class="selectbtn" data-menu="link" title="Move, turn and grow with another layer, which can be anywhere in the stack"><span>${esc(linkOf(L)?.name || 'Nothing')}</span>${ICON.chev}</button></div>` : ''}
       ${still ? '' : `<div class="row"><label data-scrub="${1 / FPS}">In</label><input data-lt="in" value="${lin(L).toFixed(2)}" inputmode="decimal"><em class="unit">s</em></div>
       <div class="row"><label data-scrub="${1 / FPS}">Out</label><input data-lt="out" value="${lout(L).toFixed(2)}" inputmode="decimal"><em class="unit">s</em></div>`}
       ${L.type === 'video' ? `<div class="row wide"><label data-scrub="${1 / FPS}">Source in</label><input data-lt="vin" value="${(L.p.vin || 0).toFixed(2)}" inputmode="decimal"><em class="unit">s</em></div>` : ''}
@@ -2656,7 +2732,7 @@ function maskDrag(d, px, py) {
 // how many characters a number's field keeps for itself; its label has the rest of the row
 function digits(v) { return Math.max(3, String(v ?? '').length); }
 function renderPropsValues() {
-  const L = cur(); if (!L || tab !== 'props') return; const o = state(L, time);
+  const L = cur(); if (!L || tab !== 'props') return; const o = unlinked(L, time);
   document.querySelectorAll('#props [data-p]').forEach(i => { const k = i.dataset.p;
     if (i !== document.activeElement && k !== 'text' && !TEXT_P.includes(k)) { i.value = fmt(Physics.SCENE.includes(k) ? S[k] ?? SCENE_DEFAULTS[k] : o[k]);
       const n = digits(i.value); if (i.style.getPropertyValue('--n') != n) i.style.setProperty('--n', n); } });
@@ -2803,6 +2879,10 @@ Pn.addEventListener('click', e => {
   }
   else if (t.dataset.menu === 'combine')
     UI.menu(t, COMBINES.map(([v, l]) => ({ value: v, label: l })), L.p.combine || 'none', v => { commit(); L.p.combine = v; refresh(); });
+  else if (t.dataset.menu === 'link') {
+    UI.menu(t, [{ value: '', label: 'Nothing' }, ...linkCandidates(L).map(P => ({ value: String(P.id), label: P.name }))], L.p.link || '', v => {
+      try { commit(); setLink(L, v ? S.layers.find(l => l.id === +v) : null); refresh(); status(v ? `${L.name} follows ${linkOf(L).name}: it moves, turns and grows with it` : `${L.name} follows nothing now`); }
+      catch (e) { status(e.message); } }); }
   else if (t.dataset.menu === 'pinX' || t.dataset.menu === 'pinY') { const k = t.dataset.menu;
     UI.menu(t, (k === 'pinX' ? PIN_X : PIN_Y).map(([v, l]) => ({ value: v, label: l })), L.p[k] || '', v => { commit(); for (const X of selLayers().length ? selLayers() : [L]) X.p[k] = v; refresh(); }); }
   else if (t.dataset.menu === 'ptKind')
@@ -4587,7 +4667,7 @@ function pasteLayer() {
 // keys: 'mod' is ⌘ on Mac / Ctrl elsewhere; several bindings per command are separated by '|'.
 const isMac = /Mac|iPhone|iPad/.test(navigator.platform);
 function nudge(dx, dy) { for (const L of selLayers()) { if (L.locked) continue; const o = state(L, time);
-  if (dx) setProp(L, 'x', o.x + dx); if (dy) setProp(L, 'y', o.y + dy); } refresh(); }
+  moveWorld(L, dx ? o.x + dx : null, dy ? o.y + dy : null); } refresh(); }
 // Align: one layer lines up with the canvas; several line up with each other (their combined box), or with the canvas
 // when `toCanvas`. Centre moves the selection as a whole, keeping the layers' spacing. Distribute evens out the gaps.
 const ALIGN_NAMES = { left: 'left', right: 'right', top: 'top', bottom: 'bottom', hcenter: 'centre horizontally', vcenter: 'centre vertically' };
@@ -4597,14 +4677,14 @@ function alignLayer(how, toCanvas = false) {
   for (const L of ls) {
     const b = box(L, time), o = state(L, time);
     const to = { left: ['x', u.x - u.ex + b.ex], right: ['x', u.x + u.ex - b.ex], hcenter: ['x', u.x], top: ['y', u.y - u.ey + b.ey], bottom: ['y', u.y + u.ey - b.ey], vcenter: ['y', u.y] }[how];
-    setProp(L, to[0], Math.round(o[to[0]] + to[1] - b[to[0]]));
+    const v = Math.round(o[to[0]] + to[1] - b[to[0]]); moveWorld(L, to[0] === 'x' ? v : null, to[0] === 'y' ? v : null);
   }
   refresh(); status(`${ls.length > 1 ? ls.length + ' layers' : ls[0].name}: ${ALIGN_NAMES[how]}${ls.length > 1 && !toCanvas ? '' : ' on the canvas'}`);
 }
 function centerOnCanvas(axes = 'xy') {
   const ls = selLayers().filter(L => !L.locked && !L.fix?.pos); if (!ls.length) return status(selLayers().length ? 'Its position is locked' : 'Select a layer first');
   const u = unionBox(ls), dx = axes.includes('x') ? S.w / 2 - u.x : 0, dy = axes.includes('y') ? S.h / 2 - u.y : 0;
-  for (const L of ls) { const o = state(L, time); if (dx) setProp(L, 'x', Math.round(o.x + dx)); if (dy) setProp(L, 'y', Math.round(o.y + dy)); }
+  for (const L of ls) { const o = state(L, time); moveWorld(L, dx ? Math.round(o.x + dx) : null, dy ? Math.round(o.y + dy) : null); }
   refresh(); status(`Centred ${ls.length > 1 ? ls.length + ' layers' : ls[0].name} ${axes === 'xy' ? 'on the canvas' : axes === 'x' ? 'horizontally' : 'vertically'}`);
 }
 function distribute(axis) {
@@ -4811,7 +4891,7 @@ addEventListener('keydown', e => {
   const sh = e.shiftKey, mod = e.metaKey || e.ctrlKey;
   if (!mod && !e.altKey && /^[0-9]$/.test(e.key) && cur()) { e.preventDefault(); return setOpacity(e.key === '0' ? 1 : +e.key / 10); }
   if (combo === ',' || combo === '.') return step(combo === ',' ? -1 : 1);
-  if (combo === 'shift+,' || combo === 'shift+.') { const L = cur(); if (L) { setProp(L, 'rotation', state(L, time).rotation + (combo === 'shift+,' ? -15 : 15)); refresh(); } return; }
+  if (combo === 'shift+,' || combo === 'shift+.') { const L = cur(); if (L) { setProp(L, 'rotation', keyState(L, kidT(L, time)).rotation + (combo === 'shift+,' ? -15 : 15)); refresh(); } return; }
   if (/arrow(left|right|up|down)$/.test(combo) && !e.altKey) {
     e.preventDefault(); const d = { left: [-1, 0], right: [1, 0], up: [0, -1], down: [0, 1] }[combo.split('arrow')[1]];
     if (mod) return d[0] && step(d[0] * FPS);                                 // ⌘←/→: one second
@@ -5622,6 +5702,7 @@ const LIVE = (() => {
       blend: L.blend || 'normal', ...(L.parent != null ? { group: L.parent } : {}),
       ...(L.comp ? { component: true } : {}), ...(L.inst != null ? { instance_of: L.inst } : {}), ...(L.src != null ? { stands_for: L.src } : {}),
       ...(L.over ? { own_changes: Object.keys(L.over).map(k => k.replace(/^@/, '')) } : {}),
+      ...(linkOf(L) ? { follows: { id: linkOf(L).id, name: linkOf(L).name, note: 'x, y, rotation and scale here are measured from the layer it follows' } } : {}),
       [full ? 'props' : 'props_at_playhead']: props, keyframes };
   };
   const summary = () => ({
@@ -5792,6 +5873,16 @@ const LIVE = (() => {
       const got = await swfAsset(f, true); if (!got) throw new Error(`could not bring in ${f.name}`);
       addImageLayer(got.id, a.x ?? undefined, a.y ?? undefined); const L = cur(); if (a.name) L.name = String(a.name);
       return done(`added the Flash file "${L.name}" as a video`, { id: L.id, dur: S.assets[got.id].dur });
+    },
+    // follow another layer (parenting), or stop following: it keeps its place at the playhead either way
+    link_layer: a => {
+      const L = findL(a), to = a.to ?? a.follow ?? null, P = to == null || to === '' || to === false ? null : S.layers.find(l => String(l.id) === String(to)) || S.layers.find(l => l.name === String(to));
+      if (to != null && to !== '' && to !== false && !P) throw new Error(`No layer ${JSON.stringify(to)} to follow. Call get_project for ids.`);
+      if (!linkable(L)) throw new Error(`"${L.name}" cannot follow another layer (cameras and 3D things move on their own)`);
+      setLink(L, P, a.time != null ? beatTime(a.time) : time); refresh();
+      const o = state(L, time);
+      return done(P ? `"${L.name}" follows "${P.name}": it moves, turns and grows with it` : `"${L.name}" follows nothing now`,
+        { id: L.id, follows: P ? P.id : null, own: { x: round(L.p.x), y: round(L.p.y), rotation: round(L.p.rotation || 0), scale: round(L.p.scale ?? 1) }, on_canvas: { x: round(o.x), y: round(o.y), rotation: round(o.rotation || 0) } });
     },
     update_layer: a => {
       const L = findL(a), t = a.time != null ? beatTime(a.time) : time, props = a.props || {};

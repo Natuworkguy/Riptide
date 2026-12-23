@@ -79,7 +79,7 @@ const SceneEd = (() => {
       <button class="tb small" data-act="add">+ Add</button><span class="extras"></span>
       <div class="seg"><button data-act="snap" class="on" title="Drop what you move onto the ground, or onto the top of what it is over (cameras and lights stay where you put them)">Snap</button></div>
       <div class="seg"><button data-act="speedlock"${ghost.speedLock ? ' class="on"' : ''} title="Ghost view: scrolling changes the speed in steady, fixed steps, for trackpads and Magic Mice">Speed lock</button></div>
-      <div class="seg views"><button data-view="free" title="Fly round the scene">Free</button><button data-view="ghost" title="Fly through the scene  V">Ghost</button><button data-view="film" title="Look through the film camera">Film camera</button></div>
+      <div class="seg views"><button data-view="free" title="Fly round the scene">Free</button><button data-view="ghost" title="Fly through the scene  V">Ghost</button><button data-view="walk" title="Walk through the scene as a person would, with gravity, bumping into what is there  Shift V">Walk</button><button data-view="film" title="Look through the film camera">Film camera</button></div>
       <span class="sp"></span><button class="tb small" data-act="shot" title="Save this view as a PNG, without the grid or handles">Screenshot</button><button class="tb primary" data-act="done">Done</button></header>
       <aside class="outl"><div class="hd">Scene</div><div class="tree"></div></aside>
       <main class="vp"><canvas></canvas><div class="hint">Drag to orbit · right-drag to pan · scroll to zoom · click a prop to pick it</div></main>
@@ -108,8 +108,8 @@ const SceneEd = (() => {
     canvas.addEventListener('pointermove', e => { const r = hook('move', e); if (r && r !== 'pass') e.stopImmediatePropagation(); }, true);
     canvas.addEventListener('pointerup', e => { const r = hook('up', e); if (r) { down = null; if (r !== 'pass') e.stopImmediatePropagation(); } }, true);
     canvas.addEventListener('pointerdown', e => { down = [e.clientX, e.clientY];
-      if (view === 'ghost') { if (!locked()) lockCursor(); ghost.look = [e.clientX, e.clientY]; canvas.setPointerCapture(e.pointerId); } });
-    canvas.addEventListener('pointermove', e => { if (view !== 'ghost') return;
+      if (looking()) { if (!locked()) lockCursor(); ghost.look = [e.clientX, e.clientY]; canvas.setPointerCapture(e.pointerId); } });
+    canvas.addEventListener('pointermove', e => { if (!looking()) return;
       // locked: the cursor stays hidden in the middle and every move turns the view, round and round with no edge;
       // not locked (the browser refused): drag to look, as before
       let dx, dy;
@@ -125,13 +125,13 @@ const SceneEd = (() => {
       ghost.speed = Math.max(.1, Math.min(20, ghost.speed * (e.deltaY < 0 ? 1.2 : 1 / 1.2))); hint(); }, { capture: true, passive: false });
     document.addEventListener('pointerlockchange', () => {
       // the lock went (Esc, which the browser keeps for itself while locked, or the tab losing focus): leave the ghost view
-      if (!locked() && view === 'ghost' && ghost.wantLock) { ghost.wantLock = false; setView('free'); }
-      else if (view === 'ghost') hint();
+      if (!locked() && looking() && ghost.wantLock) { ghost.wantLock = false; setView('free'); }
+      else if (looking()) hint();
     });
     document.addEventListener('pointerlockerror', () => {
-      if (view === 'ghost') { ghost.wantLock = false; status('The browser would not lock the cursor: drag to look instead'); hint(); }
+      if (looking()) { ghost.wantLock = false; status('The browser would not lock the cursor: drag to look instead'); hint(); }
     });
-    canvas.addEventListener('pointerup', e => { ghost.look = null; if (view === 'ghost') { down = null; return; } if (down && Math.hypot(e.clientX - down[0], e.clientY - down[1]) < 4 && !gizmo.dragging && gizmo.axis == null) pick(e); down = null; });
+    canvas.addEventListener('pointerup', e => { ghost.look = null; if (looking()) { down = null; return; } if (down && Math.hypot(e.clientX - down[0], e.clientY - down[1]) < 4 && !gizmo.dragging && gizmo.axis == null) pick(e); down = null; });
     addEventListener('keydown', onKey, true);
     addEventListener('keyup', e => { ghost.keys.delete(e.code); }, true);
     addEventListener('blur', () => ghost.keys.clear());
@@ -171,7 +171,7 @@ const SceneEd = (() => {
   function loop() {
     raf = requestAnimationFrame(loop);
     if (!L || wrap.hidden) return;
-    if (view === 'ghost') fly();
+    if (view === 'ghost') fly(); else if (view === 'walk') walk();
     // the sound plays along: voices said for its people, music, everything on the audio tracks
     if (playing) { const now = performance.now(); time += (now - lastT) / 1000; lastT = now; let wrapped = false; if (time > S.dur) { if (loop_) { time = 0; wrapped = true; } else { stopPlay(); time = S.dur; } } hear(wrapped); footer(); dirty = true; }
     const vp = wrap.querySelector('.vp'), w = vp.clientWidth, h = vp.clientHeight, pr = Math.min(2, devicePixelRatio || 1);
@@ -195,14 +195,62 @@ const SceneEd = (() => {
     const up = v.y; v.y = 0; v.applyQuaternion(cam.quaternion); v.y += up;   // forward follows the look, Q/E go straight down/up
     cam.position.add(v); dirty = true;
   }
+  // ----- the walk view: the viewport's camera as a person's eyes, 1.7 m up, walking on the ground and on what is
+  // there, stepping up onto anything up to knee high, stopped by walls and props, falling off edges, jumping -----
+  const walker = { vy: 0, onGround: false, t: 0 };
+  const solids = () => [B?.props, ...(B?.members || [])].filter(Boolean);
+  // the floor under a point: the ground, or the top of whatever is under it, looking down from STEP above it
+  function floorAt(p, step) {
+    const ray = new T.Raycaster(new T.Vector3(p.x, p.y + step, p.z), new T.Vector3(0, -1, 0), 0, step + 50 * M);
+    const h = ray.intersectObjects(solids(), true).find(x => x.object.visible && x.object.isMesh);
+    return Math.max(gnd ?? 0, h ? h.point.y : -Infinity);
+  }
+  function walk() {
+    const now = performance.now(); let left = Math.min(.25, (now - (walker.t || now)) / 1000); walker.t = now;
+    // in steps of a 60th of a second at most, so it walks and falls the same however fast the screen draws
+    while (left > 1e-4) { const dt = Math.min(1 / 60, left); left -= dt; walkStep(dt); }
+    dirty = true;
+  }
+  function walkStep(dt) {
+    const K = ghost.keys, eye = 1.7 * M, feet = cam.position.clone(); feet.y -= eye;
+    const fw = new T.Vector3(0, 0, -1).applyQuaternion(cam.quaternion); fw.y = 0; fw.normalize();
+    const side = new T.Vector3(-fw.z, 0, fw.x), mv = new T.Vector3();
+    mv.addScaledVector(fw, (K.has('KeyW') ? 1 : 0) - (K.has('KeyS') ? 1 : 0)).addScaledVector(side, (K.has('KeyD') ? 1 : 0) - (K.has('KeyA') ? 1 : 0));
+    if (mv.lengthSq()) {
+      mv.normalize().multiplyScalar((K.has('ShiftLeft') || K.has('ShiftRight') ? 4.5 : 1.6) * M * dt);
+      // walls and props at the knees and the chest: slide along what is in the way
+      for (let tries = 0; tries < 2 && mv.lengthSq(); tries++) {
+        let hit = null;
+        for (const hgt of [.55, 1.2]) { const dir = mv.clone().normalize(), ray = new T.Raycaster(new T.Vector3(feet.x, feet.y + hgt * M, feet.z), dir, 0, mv.length() + .3 * M);
+          const h = ray.intersectObjects(solids(), true).find(x => x.object.visible && x.object.isMesh && x.face); if (h && (!hit || h.distance < hit.distance)) hit = h; }
+        if (!hit) break;
+        const n = hit.face.normal.clone().transformDirection(hit.object.matrixWorld); n.y = 0; if (!n.lengthSq()) break; n.normalize();
+        const into = mv.dot(n); if (into < 0) mv.addScaledVector(n, -into); else break;
+      }
+      feet.add(mv);
+    }
+    if (K.has('Space') && walker.onGround) { walker.vy = 4.2 * M; walker.onGround = false; }
+    walker.vy -= 9.81 * M * dt; feet.y += walker.vy * dt;
+    const floor = floorAt(feet, walker.vy > 0 ? .1 * M : .45 * M);
+    if (feet.y <= floor) { feet.y = floor; walker.vy = 0; walker.onGround = true; } else walker.onGround = feet.y - floor < .02 * M;
+    cam.position.copy(feet); cam.position.y += eye;
+  }
+  function startWalk() {
+    walker.vy = 0; walker.t = 0;
+    const feet = cam.position.clone(); feet.y -= 1.7 * M; const f = floorAt(cam.position, 0); feet.y = Math.max(f, Math.min(feet.y, f + 3 * M));
+    cam.position.copy(feet); cam.position.y += 1.7 * M;
+    const eu = new T.Euler().setFromQuaternion(cam.quaternion, 'YXZ'); eu.x = Math.max(-.3, Math.min(.3, eu.x)); eu.z = 0; cam.quaternion.setFromEuler(eu);
+  }
+  const looking = () => view === 'ghost' || view === 'walk';
   function setView(v) {
     if (v === view) return;
-    if (view === 'ghost') {   // hand back to the orbit, round a point just ahead of where the ghost stopped
+    if (looking()) {   // hand back to the orbit, round a point just ahead of where the ghost stopped
       const d = Math.max(5 * M, cam.position.distanceTo(orbit.target));
       orbit.target.copy(cam.position).add(new T.Vector3(0, 0, -1).applyQuaternion(cam.quaternion).multiplyScalar(d)); orbit.update();
     }
     view = v; ghost.keys.clear(); ghost.look = null; flyT = 0;
-    if (view === 'ghost') lockCursor(); else unlockCursor();
+    if (view === 'walk') startWalk();
+    if (looking()) lockCursor(); else unlockCursor();
     orbit.enabled = view === 'free'; if (view !== 'free') gizmo.detach();
     hint(); tools(); dirty = true;
   }
@@ -215,7 +263,7 @@ const SceneEd = (() => {
     catch { ghost.wantLock = false; }
   }
   function unlockCursor() { ghost.wantLock = false; if (locked()) document.exitPointerLock(); }
-  function hint() { wrap.querySelector('.vp .hint').textContent = pinned && view !== 'ghost' ? 'Drag to look around · right-drag to pan · scroll to zoom · F frames what is picked' : view === 'ghost'
+  function hint() { wrap.querySelector('.vp .hint').textContent = view === 'walk' ? `Walk · WASD to walk · Space to jump · Shift to run · ${locked() || ghost.wantLock ? 'move the mouse' : 'drag'} to look · Esc to leave` : pinned && view !== 'ghost' ? 'Drag to look around · right-drag to pan · scroll to zoom · F frames what is picked' : view === 'ghost'
     ? `Ghost view · WASD to fly · Q/E down/up · ${locked() || ghost.wantLock ? 'move the mouse' : 'drag'} to look · Shift for speed · scroll to change speed (${ghost.speed.toFixed(1)}×) · Esc to leave`
     : 'Drag to orbit · right-drag to pan · scroll to zoom · click a prop to pick it'; }
   function draw(w, h, pr) {
@@ -228,11 +276,11 @@ const SceneEd = (() => {
     if (film) camera = staged.cam; else { cam.aspect = W / H; cam.updateProjectionMatrix(); }
     // what is picked: the gizmo on it and a box round it, in the free view
     const node = selId ? findNode(selId) : null;
-    if (view === 'ghost' || extras.some(x => x.ownsGizmo?.())) { if (view === 'ghost' && gizmo.object) gizmo.detach(); }
+    if (looking() || extras.some(x => x.ownsGizmo?.())) { if (looking() && gizmo.object) gizmo.detach(); }
     else if (node && gizmo.object !== node) gizmo.attach(node); else if (!node && gizmo.object) gizmo.detach();
     const helpers = [];
     // no grid or gizmo in a view drawn as filmed (path traced)
-    if (!film && !shooting && !extras.some(x => x.helpers && !x.helpers())) { grid.position.set(0, staged.ground + 1, 0); helpers.push(grid); if (node) { const b = boxOf(node); if (b) { box.box.copy(b); helpers.push(box); } if (view !== 'ghost') helpers.push(gizmo.getHelper()); } }
+    if (!film && !shooting && !extras.some(x => x.helpers && !x.helpers())) { grid.position.set(0, staged.ground + 1, 0); helpers.push(grid); if (node) { const b = boxOf(node); if (b) { box.box.copy(b); helpers.push(box); } if (!looking()) helpers.push(gizmo.getHelper()); } }
     if (!film && !shooting) for (const x of extras) x.overlay?.(helpers, B);
     for (const x of helpers) B.scene.add(x);
     // the frame: as filmed (in the film view, or with a mode such as path tracing), else lit plainly and fast
@@ -265,10 +313,10 @@ const SceneEd = (() => {
     shown = { fw, fh };
     // the handles, drawn here over the server's picture
     const node = selId ? findNode(selId) : null;
-    if (view === 'ghost' || extras.some(x => x.ownsGizmo?.())) { if (view === 'ghost' && gizmo.object) gizmo.detach(); }
+    if (looking() || extras.some(x => x.ownsGizmo?.())) { if (looking() && gizmo.object) gizmo.detach(); }
     else if (node && gizmo.object !== node) gizmo.attach(node); else if (!node && gizmo.object) gizmo.detach();
     if (film || spec.mode === 'path') return;
-    const helpers = []; if (node && view !== 'ghost') helpers.push(gizmo.getHelper());
+    const helpers = []; if (node && !looking()) helpers.push(gizmo.getHelper());
     for (const x of extras) x.overlay?.(helpers, B);
     if (!helpers.length) return;
     const R = World.remote.overlay(); if (!R) return;
@@ -565,8 +613,9 @@ const SceneEd = (() => {
     if (e.target.closest?.('input, textarea, select')) { if (e.key === 'Escape') e.target.blur(); return; }
     if (extras.some(x => x.key?.(e))) { e.preventDefault(); e.stopPropagation(); return; }
     const k = e.key.toLowerCase(), mod = e.metaKey || e.ctrlKey; let used = true;
-    if (view === 'ghost' && !mod && /^(Key[WASDQE]|Shift(Left|Right))$/.test(e.code)) { ghost.keys.add(e.code); e.preventDefault(); e.stopPropagation(); return; }
-    if (k === 'escape' && view === 'ghost') setView('free');
+    if (looking() && !mod && /^(Key[WASDQE]|Shift(Left|Right)|Space)$/.test(e.code) && !(e.code === 'Space' && view === 'ghost')) { ghost.keys.add(e.code); e.preventDefault(); e.stopPropagation(); return; }
+    if (k === 'escape' && looking()) setView('free');
+    else if (k === 'v' && !mod && e.shiftKey) setView(view === 'walk' ? 'free' : 'walk');
     else if (k === 'v' && !mod) setView(view === 'ghost' ? 'free' : 'ghost');
     else if (k === 'escape') { if (selId) select(null); else if (!pinned) close(); }
     else if ((k === 'g' || k === 'w') && !mod) gizmo.setMode('translate');

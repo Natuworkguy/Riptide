@@ -381,9 +381,16 @@ const AgentEdit = (() => {
   // ----- rendering the finished video to a file, on the computer the Riptide server runs on -----
   async function renderVideo(a) {
     if (playing) togglePlay();
-    const fmt = a.format || 'mp4'; if (!['mp4', 'webm', 'mov', 'gif', 'png'].includes(fmt)) throw new Error('format is mp4, webm, mov, gif or png (a zip of frames)');
-    const o = { format: fmt, fps: [24, 25, 30, 60].includes(+a.fps) ? +a.fps : 30, res: a.resolution == null ? 1080 : +a.resolution, quality: a.quality || 'high',
-      aspect: a.aspect || 'canvas', fit: a.fit || 'fill', alpha: !!a.transparent };
+    // a preset (one of Export's, by its id or name, or one saved in this browser) gives the settings that are not given
+    let P = {};
+    if (a.preset) { const w = String(a.preset).trim().toLowerCase(), mine = savedPresets();
+      const hit = EXPORT_PRESETS.find(x => x[0] === w || x[1].toLowerCase() === w) || Object.entries(mine).map(([n, v]) => [n, n, v]).find(x => x[0].toLowerCase() === w);
+      if (!hit) throw new Error(`No export preset ${JSON.stringify(a.preset)}. Presets: ${[...EXPORT_PRESETS.map(x => `${x[0]} (${x[1]})`), ...Object.keys(mine)].join(', ')}`);
+      P = hit[2]; }
+    const fmt = a.format || P.format || 'mp4'; if (!['mp4', 'webm', 'mov', 'gif', 'png'].includes(fmt)) throw new Error('format is mp4, webm, mov, gif or png (a zip of frames)');
+    const fps0 = a.fps ?? P.fps;
+    const o = { format: fmt, fps: [24, 25, 30, 60].includes(+fps0) ? +fps0 : 30, res: a.resolution != null ? +a.resolution : P.res != null ? +P.res : 1080, quality: a.quality || P.quality || 'high',
+      aspect: a.aspect || P.aspect || 'canvas', fit: a.fit || P.fit || 'fill', alpha: a.transparent != null ? !!a.transparent : !!P.alpha };
     const start = Math.max(0, tm(a.start) ?? 0), end = Math.min(S.dur, tm(a.end) ?? S.dur);
     if (!(end > start)) throw new Error('The end must come after the start');
     const frames = Math.max(1, Math.round((end - start) * o.fps)), F = exportFrame(o), alpha = o.alpha && alphaOK(o, false);

@@ -106,6 +106,30 @@ only public domain, CC0 and CC BY clips, never share-alike, non-commercial or no
 its licence and the credit to show. Agents use `find_footage` and `add_footage`; a clip is downloaded once into
 `~/.riptide/footage` and added as a video layer filling the frame, its credit kept with it.
 
+## Working with other programs
+
+Work goes back and forth between Riptide and the other programs a team uses, in open files they all read. Drop the
+file on Riptide (or Import media), and bring its media in with it; the palette has the exports.
+
+- **A cut to and from another editor:** Export the timeline for other editors (OTIO) writes an OpenTimelineIO file
+  with every picture and sound track: clips with their files, trims, speed and markers. Riptide's own layers (text,
+  shapes, 3D worlds) go in as named stand-ins with no file, so their place is kept. Export the cut as an edit list
+  (EDL) writes a CMX 3600 list, which every editor reads: one picture track, the clip on top at each moment, with
+  speed changes and dissolves. Both name media by file name, so keep the files beside them.
+- **A cut from another editor:** an `.otio` or `.edl` dropped with its media becomes layers at their times, trimmed as
+  they were, with speed, dissolves, sound tracks and markers. A clip whose file did not come along gets a grey
+  stand-in named "Missing: <file>" in its place. An edit list does not say its frame rate; Riptide writes it in a note
+  under the first edit and reads it back, and otherwise guesses 24, 25 or 30 from the timecodes.
+- **Layered pictures:** Export this frame as a layered PSD writes every layer as a layer of its own, with its name,
+  place, opacity and blend mode, groups as folders, and the whole frame as the file's merged picture. A layered PSD
+  (RGB, greyscale or indexed colour, 8 or 16 bits) comes in as image layers the same way, folders as groups; a
+  project with no layers takes its size. Text and layer effects come in as the pictures they make.
+- **3D:** scenes and models go out as `.glb`, `.obj`, `.stl` and `.3mf` and come in as `.glb`, `.gltf`, `.obj` and `.fbx`
+  (Model mode and the 3D world tools). Drawings go out as SVG.
+
+Agents use `export_timeline`, `import_timeline` (it finds the files the timeline names, beside it or in a folder you
+give), `export_psd` and `import_psd`.
+
 ## Music on real instruments
 
 Riptide plays music from a score written as notes on recordings of real instruments, taken note by note: an upright
@@ -374,6 +398,7 @@ Design tools: `group_layers` (group, or make a frame with auto layout, padding, 
 `make_short` (a tall narrated short from a script of beats, in the 3D explainer or robot breakdown look) and `short_options`, `make_launch` (a wide product launch film from a script of beats, in the terminal, clean or reveal look) and `launch_options`,
 `make_showcase` (a reel of 3D scenes, clips and pictures cut to music, ending on a grid of four) and `showcase_options`,
 `play_music` (a bed or a score of notes played on real instruments, onto a track) and `music_options`,
+`export_timeline` and `import_timeline` (a cut to or from another editor, as OpenTimelineIO or a CMX 3600 edit list), `export_psd` and `import_psd` (layered pictures),
 `product_studio` (a lit set round one product, its label printed on, with a camera move) and `studio_lights` (relight a world for a look),
 `develop` (auto tone, light, colour and the colour mixer on a picture), `crop_image` (aspect, straighten, zoom, a quarter turn),
 `heal_spots` (heal or clone spots, list or clear them) and `local_adjust` (brush, radial and linear adjustments),

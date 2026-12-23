@@ -16,6 +16,7 @@ import base64
 import sys
 import json
 import os
+import re
 import tempfile
 import urllib.error
 import urllib.parse
@@ -1879,6 +1880,138 @@ def upload(path: str, name: str, timeout: float = 600) -> str:
         raise RiptideError(f"The Riptide server would not take the file ({e.code}): is it an older Riptide? Update it.") from None
     except urllib.error.URLError:
         raise RiptideError(f"Cannot reach the Riptide server at {RIPTIDE}. Start it with: .venv/bin/python server.py") from None
+
+
+MEDIA_TYPES = {**VIDEO_TYPES, ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp",
+               ".gif": "image/gif", ".wav": "audio/wav", ".mp3": "audio/mpeg", ".m4a": "audio/mp4", ".aac": "audio/aac",
+               ".flac": "audio/flac", ".ogg": "audio/ogg", ".aif": "audio/aiff", ".aiff": "audio/aiff"}
+
+
+def _named_media(text: str, kind: str) -> list[str]:
+    """The files a timeline names: an OTIO file's target_url entries, an edit list's clip and file notes."""
+    names: list[str] = []
+    if kind == "otio":
+        def walk(o):
+            if isinstance(o, dict):
+                if isinstance(o.get("target_url"), str):
+                    names.append(o["target_url"])
+                for v in o.values():
+                    walk(v)
+            elif isinstance(o, list):
+                for v in o:
+                    walk(v)
+        try:
+            walk(json.loads(text))
+        except ValueError:
+            raise RiptideError("That .otio file is not valid JSON") from None
+    else:
+        for line in text.splitlines():
+            m = re.match(r"^\*\s*(?:FROM|TO|SOURCE)\s+(?:CLIP\s+NAME|CLIP|FILE)\s*:\s*(.+)$", line.strip(), re.I)
+            if m:
+                names.append(m.group(1).strip())
+    return list(dict.fromkeys(names))
+
+
+def _find_media(name: str, folders: list[str]) -> str | None:
+    """A file a timeline names, on this computer: where it says, else by its name (or its name without the
+    extension, for an edit list's clip names) in the timeline's folder and the folders given."""
+    raw = urllib.parse.unquote(re.sub(r"^file://[^/]*", "", name))
+    if os.path.isabs(raw) and os.path.isfile(raw):
+        return raw
+    want = os.path.basename(raw.replace("\\", "/")).lower()
+    stem = os.path.splitext(want)[0]
+    for folder in folders:
+        try:
+            entries = os.listdir(folder)
+        except OSError:
+            continue
+        for e in entries:
+            if e.lower() == want and os.path.isfile(os.path.join(folder, e)):
+                return os.path.join(folder, e)
+        for e in entries:
+            if os.path.splitext(e)[0].lower() == stem and os.path.splitext(e)[1].lower() in MEDIA_TYPES:
+                return os.path.join(folder, e)
+    return None
+
+
+@mcp.tool()
+async def export_timeline(path: str, format: Literal["otio", "edl"] = "otio") -> dict:
+    """Write the cut to a file another editor opens. "otio" (OpenTimelineIO, read by most editors and pipelines):
+    every picture and sound track, clips with their files, trims, speed, markers; layers that are Riptide's own (text,
+    shapes, 3D worlds) go in as named stand-ins with no file, so their place is kept. "edl" (a CMX 3600 edit list, read
+    by every editor): one picture track, the clip on top at each moment, with speed changes and dissolves. Media is
+    named by file name: keep the files beside the timeline, or point the other editor at their folder."""
+    out = await acall("export_timeline", {"format": format}, timeout=60)
+    target = os.path.expanduser(path)
+    if os.path.isdir(target) or not target.lower().endswith("." + format):
+        os.makedirs(target, exist_ok=True)
+        target = os.path.join(target, "riptide." + format)
+    else:
+        os.makedirs(os.path.dirname(os.path.abspath(target)), exist_ok=True)
+    with open(target, "w", encoding="utf-8", newline="") as f:
+        f.write(out["text"])
+    keep = {k: out[k] for k in ("clips", "tracks", "stand_ins", "events", "left_out", "fps") if k in out}
+    return {"file": os.path.abspath(target), **keep}
+
+
+@mcp.tool()
+async def import_timeline(path: str, media_folder: str | None = None, fps: float | None = None) -> dict:
+    """Bring another editor's cut into the open project: an .otio (OpenTimelineIO) file or an .edl (CMX 3600). Each
+    clip becomes a layer at its time, trimmed as it was, with its speed and dissolves; sound tracks become audio
+    tracks; markers come too. The files it names are found where it says, or by name in its own folder and in
+    MEDIA_FOLDER, and brought into the project; a clip whose file is not found gets a grey stand-in named
+    "Missing: <file>" in its place. An edit list does not say its frame rate: give FPS when it is not 24, 25 or 30
+    (Riptide guesses from its timecodes). Returns what was placed and what is missing."""
+    p = os.path.abspath(os.path.expanduser(path))
+    if not os.path.isfile(p):
+        raise RiptideError(f"No such file: {p}")
+    kind = "edl" if p.lower().endswith(".edl") else "otio"
+    with open(p, encoding="utf-8", errors="replace") as f:
+        text = f.read()
+    folders = [os.path.dirname(p)] + ([os.path.abspath(os.path.expanduser(media_folder))] if media_folder else [])
+    must_pick()
+    media, sent = [], set()
+    for name in _named_media(text, kind):
+        found = _find_media(name, folders)
+        ext = os.path.splitext(found or "")[1].lower()
+        if not found or found in sent or ext not in MEDIA_TYPES or os.path.getsize(found) > 500e6:
+            continue
+        sent.add(found)
+        url = await anyio.to_thread.run_sync(lambda f=found: upload(f, os.path.basename(f)))
+        media.append({"name": os.path.basename(found), "url": url, "type": MEDIA_TYPES[ext]})
+    return await acall("import_timeline", {"text": text, "name": os.path.basename(p), "media": media, "fps": fps},
+                       timeout=900)
+
+
+@mcp.tool()
+async def export_psd(path: str, at_time: float | str | None = None) -> dict:
+    """Write the frame at AT_TIME (default: the playhead) as a layered PSD file at PATH: every layer a layer of its own,
+    with its name, place, opacity and blend mode, cropped to what it covers; groups as folders; the whole frame as
+    the file's merged picture. Adjustment layers are drawn into the merged picture only."""
+    out = await acall("export_psd", {"time": at_time}, timeout=300)
+    target = os.path.expanduser(path)
+    if os.path.isdir(target) or not target.lower().endswith(".psd"):
+        os.makedirs(target, exist_ok=True)
+        target = os.path.join(target, "riptide.psd")
+    else:
+        os.makedirs(os.path.dirname(os.path.abspath(target)), exist_ok=True)
+    with open(target, "wb") as f:
+        f.write(base64.b64decode(out["psd"]))
+    return {"file": os.path.abspath(target), "bytes": out["bytes"], "layers": out["layers"], "folders": out["folders"],
+            "width": out["width"], "height": out["height"], "time": out["time"]}
+
+
+@mcp.tool()
+async def import_psd(path: str) -> dict:
+    """Open a layered PSD file (RGB, greyscale or indexed colour, 8 or 16 bits) as image layers in the open project,
+    each in its place with its name, opacity, blend mode and visibility, folders as groups. A project with no layers
+    takes the PSD's size. Text and effects come in as the pictures they make."""
+    p = os.path.abspath(os.path.expanduser(path))
+    if not os.path.isfile(p):
+        raise RiptideError(f"No such file: {p}")
+    must_pick()
+    url = await anyio.to_thread.run_sync(lambda: upload(p, os.path.basename(p)))
+    return await acall("import_psd", {"url": url, "name": os.path.basename(p)}, timeout=600)
 
 
 @mcp.tool()

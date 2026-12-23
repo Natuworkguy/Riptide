@@ -3989,6 +3989,8 @@ addEventListener('drop', async e => {
   let files = [...e.dataTransfer.files];
   if (!files.length) files = await filesFromURL(e.dataTransfer);
   if (!files.length) return;
+  // timelines and layered pictures from other programs, with any media dropped along with them
+  if (typeof Exchange !== 'undefined' && files.some(Exchange.takes)) return Exchange.open(files);
   if (files.some(isMedia)) return importAt(files, e);
   const f = files[0]; if (!await confirmDiscard()) return;
   try { loadText(await f.text(), f.name); } catch (err) { UI.alert('Could not open ' + f.name, err.message); }
@@ -4750,10 +4752,10 @@ function renderAssets() {
       <button class="ib" data-rm="${id}" title="Remove asset">${ICON.trash}</button></div>`; }).join('')
     : `<button class="assetdrop" id="assetEmpty">${ICON.upload}<b>Import media</b><span>Images, video or audio. You can also drop or paste files.</span></button>`;
 }
-const assetInput = Object.assign(document.createElement('input'), { type: 'file', accept: 'image/*,video/*,audio/*,.glb,.gltf,.obj,.swf', multiple: true });
+const assetInput = Object.assign(document.createElement('input'), { type: 'file', accept: 'image/*,video/*,audio/*,.glb,.gltf,.obj,.swf,.psd,.otio,.edl', multiple: true });
 const modelInput = Object.assign(document.createElement('input'), { type: 'file', accept: '.glb,.gltf,.obj' });
 modelInput.onchange = async () => { const fs = [...modelInput.files]; modelInput.value = ''; const ids = await addAssets(fs); ids.forEach(id => addImageLayer(id)); };
-assetInput.onchange = async () => { const fs = [...assetInput.files]; assetInput.value = ''; await addAssets(fs); };
+assetInput.onchange = async () => { const fs = [...assetInput.files]; assetInput.value = ''; if (typeof Exchange !== 'undefined' && fs.some(Exchange.takes)) return Exchange.open(fs); await addAssets(fs); };
 $('#assetUpload').onclick = () => assetInput.click();
 $('#assetGrid').addEventListener('click', async e => {
   if (e.target.closest('#assetEmpty')) return assetInput.click();

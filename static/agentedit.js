@@ -509,12 +509,14 @@ const AgentEdit = (() => {
     set_transition: a => {
       const L = findL(a.id), kind = a.kind || 'fade';
       if (kind !== 'none' && !TRANSITIONS.some(t => t[0] === kind)) throw new Error(`Unknown transition. Kinds: ${TRANSITIONS.map(t => t[0]).join(', ')}, or none`);
+      if (TR_VIDEO.has(kind) && L.type !== 'video') throw new Error('A smooth cut is for video clips');
       const d = a.duration != null ? Math.max(1 / FPS, +a.duration) : .5;
       if (a.side === 'next') { transitionToNext(L, kind === 'none' ? 'fade' : kind, d); return say(`transition from "${L.name}" to the next clip`, { clip: clipInfo(L) }); }
       const side = a.side === 'out' ? 'out' : 'in';
       if (kind === 'none') { delete L[side === 'in' ? 'tin' : 'tout']; return say(`no transition ${side} on "${L.name}"`); }
       L[side === 'in' ? 'tin' : 'tout'] = { kind, dur: Math.min(d, lout(L) - lin(L)), dir: a.direction || 'left' };
-      return say(`${kind} ${side} on "${L.name}", ${r3(d)}s`, { clip: clipInfo(L) });
+      const alone = kind === 'smooth' && !Tween.partner(L, side === 'out');
+      return say(`${kind} ${side} on "${L.name}", ${r3(d)}s${alone ? `; it does nothing until a clip ${side === 'in' ? 'ends where this one starts' : 'starts where this one ends'}` : ''}`, { clip: clipInfo(L) });
     },
     set_speed: a => {
       const L = video(a.id), span = played(L, lout(L)), s0 = lin(L);

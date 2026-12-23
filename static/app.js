@@ -763,7 +763,10 @@ const lineH = o => o.size * (o.lineh ?? 110) / 100;
 // first (or last) `dur` seconds of the layer, so two clips that overlap by that much cross from one to the other.
 const TRANSITIONS = [['fade', 'Crossfade'], ['dipblack', 'Dip to black'], ['dipwhite', 'Dip to white'], ['wipe', 'Wipe'],
   ['slide', 'Slide'], ['push', 'Push'], ['zoom', 'Zoom'], ['blur', 'Blur'], ['glitch', 'Glitch'], ['spin', 'Spin'],
-  ['pop', 'Pop']];
+  ['pop', 'Pop'], ['smooth', 'Smooth cut']];
+// transitions that only footage can have
+const TR_VIDEO = new Set(['smooth']);
+const trFor = L => TRANSITIONS.filter(([k]) => !TR_VIDEO.has(k) || L.type === 'video');
 const DIRS = [['left', 'From the left'], ['right', 'From the right'], ['up', 'From above'], ['down', 'From below']];
 const TR_DIRECTED = new Set(['wipe', 'slide', 'push']);
 // where a layer is in its transitions at t: { kind, dir, p } with p from 0 (not there) to 1 (all there), or null
@@ -4129,9 +4132,11 @@ function transitionHandles(bar, L, place) {
 function setTransition(L, side, kind, dir) {
   if (kind === 'none') { if (side === 'in') delete L.tin; else delete L.tout; refresh(); return status(`No transition ${side} on ${L.name}`); }
   const was = side === 'in' ? L.tin : L.tout;
-  const tr = { kind, dur: was?.dur || Math.min(.6, (lout(L) - lin(L)) / 2), dir: dir || was?.dir || 'left' };
+  const tr = { kind, dur: was?.dur || Math.min(kind === 'smooth' ? .4 : .6, (lout(L) - lin(L)) / 2), dir: dir || was?.dir || 'left' };
   if (side === 'in') L.tin = tr; else L.tout = tr;
-  refresh(); status(`${(TRANSITIONS.find(x => x[0] === kind) || [])[1]} ${side} on ${L.name}: drag its end on the timeline to change its length`);
+  refresh();
+  if (kind === 'smooth' && !Tween.partner(L, side === 'out')) return status(`Smooth cut ${side} on ${L.name}: it works once a clip ${side === 'in' ? 'ends where this one starts' : 'starts where this one ends'}`);
+  status(`${(TRANSITIONS.find(x => x[0] === kind) || [])[1]} ${side} on ${L.name}: drag its end on the timeline to change its length`);
 }
 // From this clip to the next one on the timeline: they overlap by the transition's length, and the one drawn on top
 // goes through it (coming in, or going out) while the other plays on underneath.
@@ -4139,6 +4144,13 @@ function transitionToNext(L, kind = 'fade', d = .6) {
   const next = S.layers.filter(o => o !== L && o.type !== 'camera' && lin(o) >= lin(L) + 1e-3 && Math.abs(lin(o) - lout(L)) < 1.01)
     .sort((a, b) => Math.abs(lin(a) - lout(L)) - Math.abs(lin(b) - lout(L)))[0];
   if (!next) return status('Nothing starts where this layer ends: put the next clip right after it first');
+  // a smooth cut does not overlap the clips: it goes on the next clip's start, which must meet this one's end
+  if (kind === 'smooth') {
+    if (L.type !== 'video' || next.type !== 'video') return status('A smooth cut goes between two video clips');
+    if (Math.abs(lin(next) - lout(L)) > 1.5 / FPS) return status(`${next.name} doesn't start where ${L.name} ends: put them back to back first`);
+    next.tin = { kind, dur: Math.max(1 / FPS, Math.min(d, (lout(next) - lin(next)) / 2)), dir: 'left' }; if (L.tout?.kind === 'smooth') delete L.tout;
+    refresh(); return status(`Smooth cut from ${L.name} to ${next.name}, ${next.tin.dur.toFixed(2)}s: the picture flows across the jump`);
+  }
   const overlap = lout(L) - lin(next);
   if (overlap < d) {
     // the layer underneath plays on: it is the one that is lengthened, so the one on top keeps its timing
@@ -5064,7 +5076,8 @@ const COMMANDS = [
   ['View', 'Keyboard shortcuts', '?', () => cheatSheet()],
   ['View', 'Scopes (waveform, parade, vectorscope, histogram)', 'shift+s', () => Scopes.toggle()],
   ['Edit', 'Remove pauses from the clip', '', withL(L => L.type === 'video' ? Cutter.menu(L)[0].act() : status('Select a video clip'))],
-  ['Edit', 'Split the clip at its scene cuts', '', withL(L => L.type === 'video' ? Cutter.menu(L)[1].act() : status('Select a video clip'))],
+  ['Edit', 'Remove pauses from the clip, smoothing the cuts', '', withL(L => L.type === 'video' ? Cutter.menu(L)[1].act() : status('Select a video clip'))],
+  ['Edit', 'Split the clip at its scene cuts', '', withL(L => L.type === 'video' ? Cutter.menu(L)[2].act() : status('Select a video clip'))],
   ['Edit', 'Ripple delete (close the gap)', '', () => Cutter.rippleDelete()],
   ['View', 'Guide library', 'f1', () => Guides.open()],
   ['View', 'Tutorial (the short tour)', '', () => Tutorial.resume()],
@@ -5339,6 +5352,7 @@ function videoEl(L) {
 // while paused, keep each video parked on the right frame (a seek re-renders when it lands)
 function videoFrame(L, t) {
   // slowed down with Slow motion: the frame made between the clip's own two, once it is ready
+  const sc = typeof Tween !== 'undefined' ? Tween.cut(L, t) : null; if (sc) return sc;
   const tw = typeof Tween !== 'undefined' ? Tween.frame(L, t) : null; if (tw) return tw;
   const v = videoEl(L); if (!v) return null;
   if (!playing && !exporting) { const ct = clipT(L, t); if (Math.abs(v.currentTime - ct) > .02 && !v.seeking) v.currentTime = ct; }
@@ -5788,13 +5802,13 @@ function layerItems(L) {
     '-',
     { label: 'Key all properties', icon: ICON.key, kbd: 'K', act: () => { for (const p of PROPS[L.type]) if (ANIM.includes(p)) setKey(L, p, time, val(L, p, time)); refresh(); status('Keyed every property at ' + fmtTime(time)); } },
     ...(L.p.phys === 'falls' ? [{ label: 'Bake physics to keyframes', act: () => { const n = bakePhysics(L); refresh(); status(n ? `${L.name}'s fall is keyframes now` : `${L.name} doesn't move: nothing to bake`); } }] : []),
-    { label: 'Transition in', sub: [...TRANSITIONS.map(([k, n]) => ({ label: n, check: L.tin?.kind === k,
+    { label: 'Transition in', sub: [...trFor(L).map(([k, n]) => ({ label: n, check: L.tin?.kind === k,
         sub: TR_DIRECTED.has(k) ? DIRS.map(([dv, dn]) => ({ label: dn, check: L.tin?.kind === k && L.tin.dir === dv, act: () => setTransition(L, 'in', k, dv) })) : undefined,
         act: TR_DIRECTED.has(k) ? undefined : () => setTransition(L, 'in', k) })), '-', { label: 'None', act: () => setTransition(L, 'in', 'none') }] },
-    { label: 'Transition out', sub: [...TRANSITIONS.map(([k, n]) => ({ label: n, check: L.tout?.kind === k,
+    { label: 'Transition out', sub: [...trFor(L).map(([k, n]) => ({ label: n, check: L.tout?.kind === k,
         sub: TR_DIRECTED.has(k) ? DIRS.map(([dv, dn]) => ({ label: dn.replace('From', 'To'), check: L.tout?.kind === k && L.tout.dir === dv, act: () => setTransition(L, 'out', k, dv) })) : undefined,
         act: TR_DIRECTED.has(k) ? undefined : () => setTransition(L, 'out', k) })), '-', { label: 'None', act: () => setTransition(L, 'out', 'none') }] },
-    { label: 'Transition to next clip', sub: TRANSITIONS.map(([k, n]) => ({ label: n, act: () => transitionToNext(L, k) })) },
+    { label: 'Transition to next clip', sub: trFor(L).map(([k, n]) => ({ label: n, act: () => transitionToNext(L, k, k === 'smooth' ? .4 : .6) })) },
     ...(L.type === 'video' ? [{ label: 'Speed', sub: [
       ...[25, 50, 100, 200, 400].map(v => ({ label: `${v}%`, check: !L.keys.speed?.length && (L.p.speed ?? 100) === v, act: () => setSpeed(L, v) })), '-',
       { label: 'Ramp up', act: () => setSpeed(L, 'up') }, { label: 'Ramp down', act: () => setSpeed(L, 'down') }, '-',
@@ -6012,7 +6026,7 @@ const LIVE = (() => {
       blend_modes: BLENDS.map(b => b[0] === 'source-over' ? 'normal' : b[0]), looks: Object.keys(LOOKS),
       drawing: { doodles: Object.keys(Draw.DOODLES), marks: Draw.MARKS.map(m => m[0]), settings: Draw.SETTINGS.map(s => s[0]), palette: Draw.INK },
       components: 'make_component turns a group or frame into a component; add_instance copies it, and each instance follows every change to the component except props changed on that instance (its own text or colour). list_components shows them; reset_instance and detach_instance.',
-      transitions: { kinds: TRANSITIONS.map(t => t[0]), note: 'a layer\'s tin and tout: {kind, dur, dir}; dir left, right, up or down for wipe, slide and push' },
+      transitions: { kinds: TRANSITIONS.map(t => t[0]), note: 'a layer\'s tin and tout: {kind, dur, dir}; dir left, right, up or down for wipe, slide and push; smooth (video only) hides a jump cut inside one shot by flowing the picture across it, the clips back to back with no overlap' },
       product_shots: { products: Object.keys(Product.KINDS), plinths: Object.keys(Product.PODIUM), lights: Object.fromEntries(Object.entries(Product.RIGS).map(([k, r]) => [k, r.label])),
         note: 'product_studio builds a lit set round one product; studio_lights relights a world; parts cyc, softbox, podium and product' },
       photo: { develop: Photo.DEV, mixer_colours: Photo.BANDS.map(b => b[0]), local_fields: Photo.LOCAL_FIELDS, local_kinds: ['brush', 'radial', 'linear'],

@@ -2253,6 +2253,27 @@ async def export_pictures(path: str, scale: float = 1, layers: list[str] | None 
 
 
 @mcp.tool()
+async def import_svg(path: str, x: float | None = None, y: float | None = None, width: float | None = None,
+                     picture_ok: bool = True) -> dict:
+    """Bring an SVG file (a logo, an icon, an illustration) in as shapes that can be changed and animated: each
+    path, rectangle, circle, ellipse, line, polyline and polygon becomes a line layer with its fill and outline
+    (from attributes, the style sheet and inline styles), every transform worked into its points; gradients come in
+    as two-colour gradients and text as text layers; all in one group named after the file, at the file's own size
+    (or smaller to fit), centred at X, Y, or WIDTH wide. A file that leans on clip paths, masks, filters, patterns or
+    embedded pictures comes in as a picture instead (picture_ok=False makes that an error)."""
+    p = os.path.abspath(os.path.expanduser(path))
+    if not os.path.isfile(p):
+        raise RiptideError(f"No such file: {p}")
+    with open(p, encoding="utf-8", errors="replace") as f:
+        text = f.read()
+    a = {"text": text, "name": os.path.basename(p), "picture_ok": picture_ok}
+    for k, v in (("x", x), ("y", y), ("width", width)):
+        if v is not None:
+            a[k] = v
+    return await acall("import_svg", a, timeout=120)
+
+
+@mcp.tool()
 async def export_pdf(path: str, scale: float = 2, frames: list[str] | None = None, at_time: float | None = None) -> dict:
     """Write the frames (screens, cards, slides) as one PDF at PATH, a page each in reading order (left to right, then
     top to bottom), each page the frame's size with a lossless picture of it SCALE times its size inside (2 is sharp on

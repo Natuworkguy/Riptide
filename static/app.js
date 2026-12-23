@@ -597,7 +597,12 @@ function drawPath(c, o) {
   const strokes = strokesOf(o.pathd); if (!strokes) return;
   const [vx, vy, vw, vh] = viewBox(o.vb), kx = o.w / vw, ky = o.h / vh;
   c.save(); c.translate(-o.w / 2, -o.h / 2); c.scale(kx, ky); c.translate(-vx, -vy);
-  if (o.pfill) { let P; try { P = new Path2D(o.pathd); } catch (_) { P = null; } if (P) { c.fillStyle = fillOf(c, o, vw, vh); c.fill(P); } }
+  // the fill's gradient is laid from the middle of the drawing, as on every other shape
+  if (o.pfill) { let P; try { P = new Path2D(o.pathd); } catch (_) { P = null; }
+    if (P) { const mx = vx + vw / 2, my = vy + vh / 2, Q = new Path2D(); Q.addPath(P, new DOMMatrix([1, 0, 0, 1, -mx, -my]));
+      c.save(); c.translate(mx, my); c.fillStyle = fillOf(c, o, vw, vh); c.fill(Q, o.prule === 'evenodd' ? 'evenodd' : 'nonzero'); c.restore(); } }
+  // shapes brought in from SVG keep the file's line ends and corners (hand-drawn lines are round)
+  if (o.cap) c.lineCap = o.cap; if (o.join) c.lineJoin = o.join;
   const r = Math.max(0, Math.min(1, o.reveal)), e = Math.max(0, Math.min(r, +o.erase || 0));
   if (o.strokeWidth > 0 && r > e) {
     c.lineWidth = o.strokeWidth / Math.sqrt(Math.abs(kx * ky) || 1);
@@ -4463,6 +4468,9 @@ addEventListener('drop', async e => {
   if (!files.length) return;
   // timelines and layered pictures from other programs, with any media dropped along with them
   if (typeof Exchange !== 'undefined' && files.some(Exchange.takes)) return Exchange.open(files);
+  // an SVG drawing comes in as shapes (or as a picture, when it leans on what shapes cannot carry)
+  if (typeof SvgIn !== 'undefined' && files.length === 1 && SvgIn.isSvg(files[0])) { const r = cv.getBoundingClientRect(), k = S.w / r.width, inside = e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom;
+    return SvgIn.open(files[0], inside ? { x: (e.clientX - r.left) * k, y: (e.clientY - r.top) * k } : {}).catch(err => UI.alert('Could not bring in ' + files[0].name, err.message)); }
   if (files.some(isMedia)) return importAt(files, e);
   const f = files[0]; if (!await confirmDiscard()) return;
   try { loadText(await f.text(), f.name); } catch (err) { UI.alert('Could not open ' + f.name, err.message); }

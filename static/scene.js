@@ -235,6 +235,7 @@ const SceneEd = (() => {
     const floor = floorAt(feet, walker.vy > 0 ? .1 * M : .45 * M);
     if (feet.y <= floor) { feet.y = floor; walker.vy = 0; walker.onGround = true; } else walker.onGround = feet.y - floor < .02 * M;
     cam.position.copy(feet); cam.position.y += eye;
+    for (const x of extras) x.walked?.(feet, walker, dt);
   }
   function startWalk() {
     walker.vy = 0; walker.t = 0;
@@ -280,6 +281,7 @@ const SceneEd = (() => {
     }
     view = v; ghost.keys.clear(); ghost.look = null; flyT = 0;
     if (view === 'walk') startWalk();
+    for (const x of extras) x.view?.(view);
     if (looking()) lockCursor(); else unlockCursor();
     orbit.enabled = view === 'free'; if (view !== 'free') gizmo.detach();
     hint(); tools(); dirty = true;
@@ -300,6 +302,8 @@ const SceneEd = (() => {
     World.showGuides = view !== 'film' && !extras.some(x => x.helpers && !x.helpers());
     const remote = !!World.remote?.on && S.layers.includes(L), guides = World.showGuides;
     const o = state(L, time), staged = World.stage(L, o, time); World.showGuides = false; B = staged.B; B.hold = holding; gnd = staged.ground;
+    // what a module changes in the built world for this frame only (things reacting to the walker, in play.js)
+    for (const x of extras) x.staged?.(B, view, cam);
     if (remote) { B.scene.updateMatrixWorld(true); return drawRemote(o, staged, guides); }
     const R = World.renderer, film = view === 'film', W = canvas.width, H = canvas.height;
     let camera = cam;

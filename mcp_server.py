@@ -274,7 +274,8 @@ to the part both share, then type the rest of the new one (reveal 0-1 types, 1-2
     Put it above a photo or video of the subject and size it a little bigger than the canvas. Any layer takes "echo" (copies of it from a moment before, fading:
     a trail on a move, or with "echoScale" growing each copy %, rings pulsing off a logo), "echoGap" (seconds between
     copies), "echoFade" (% the oldest has faded), and "zblur" (zoom blur from its centre, 0 to 200: a rush forward;
-    on a full-canvas "adjust" layer it smears the whole frame). Fluted glass, on any layer or an "adjust" layer above
+    on a full-canvas "adjust" layer it smears the whole frame), and "mosaic" (square blocks this many px across, 0
+    off: with a mask on an "adjust" layer, and track_mask, it hides a face or a number plate). Fluted glass, on any layer or an "adjust" layer above
     others: "flute" (rib width px; 0 off: a few wide ribs, 150 to 300 on 1080, for big panels, 20 to 60 for reeded
     glass), "fluteDir" ("down" or "across"), "fluteBend" (how much each rib bends and mirrors what is behind it, %),
     "fluteStreak" (px drawn out along the ribs), "fluteLines" (fine lines in the glass, %), "fluteShine" (light down

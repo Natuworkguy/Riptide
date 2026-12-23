@@ -166,6 +166,7 @@ The **Photo** section of a picture's inspector develops it the way a photo edito
 - **Heal spots** (**Shift+J**): click a spot and Riptide picks a nearby patch that matches what is round it; drag the source to choose another. Clone copies the source exactly.
 - **Local adjustments:** **+ Brush** (**Shift+B**) paints an adjustment on (Alt erases), **+ Radial** lights or darkens an oval (invert it for a vignette) and **+ Linear** fades one across, such as a darker sky. Each has its own exposure, contrast, highlights, shadows, temperature, tint, saturation and clarity, and **O** shows its mask.
 - **Paint and select** (**Shift+I**, or the button under Heal spots): a brush, an eraser and a paint bucket on the picture's own pixels, and selections that keep paint inside them: a rectangle or an ellipse (**M**), a lasso (**L**) and a magic wand (**W**) that takes colours like the one clicked, within a tolerance. **Shift** adds to a selection and **Alt** takes away; **Alt**-click with the brush picks a colour. A selection can be filled, deleted (**⌫**), turned inside out (**⇧⌘I**) or copied to a layer of its own (**⌘J**). Every stroke is a step of undo, the file itself is never changed, and crops, healing and development stay on top. **Turn into a picture** (the palette) makes any layer, such as text or a shape, a picture of what it shows, to paint on.
+- **Painted masks** (Paint a mask, in any layer's Mask section, or the command palette): the same brush, bucket and selections paint the layer's mask instead of its pixels. Black hides the layer, white shows it, **X** swaps them, and red shows what is hidden while you paint. It works on pictures, footage, text, shapes and 3D, moves and stretches with the layer, and never changes the layer itself
 
 ## Design
 Frames, auto layout, components, a pen and SVG export make Riptide a place to lay out cards, screens and icons as well as animate them.
@@ -403,6 +404,7 @@ Design tools: `group_layers` (group, or make a frame with auto layout, padding, 
 `export_timeline` and `import_timeline` (a cut to or from another editor, as OpenTimelineIO or a CMX 3600 edit list), `export_psd` and `import_psd` (layered pictures),
 `paint_pixels` (brush, eraser, bucket and selections on a picture's own pixels) and `rasterize_layer` (any layer as a picture of what it shows),
 `set_expression` (drive a layer's number with a formula: wiggle, loops, links to other layers, ranges),
+`paint_mask` (brush, fill and select on a layer's mask to hide and show parts of it),
 `product_studio` (a lit set round one product, its label printed on, with a camera move) and `studio_lights` (relight a world for a look),
 `develop` (auto tone, light, colour and the colour mixer on a picture), `crop_image` (aspect, straighten, zoom, a quarter turn),
 `heal_spots` (heal or clone spots, list or clear them) and `local_adjust` (brush, radial and linear adjustments),

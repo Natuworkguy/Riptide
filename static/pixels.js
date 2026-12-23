@@ -5,6 +5,9 @@
 // what was done to it (its "paint"), replayed when it is drawn, so every stroke is one step of undo and the project
 // keeps one copy of the picture. Crops, healing and development stay on top of the paint. Any layer can first be
 // turned into a picture of what it shows, to paint on that.
+// The same tools paint a layer's mask: a picture of its own over the layer's box, white where the layer shows and
+// black where it is hidden (grey in between), kept as its steps of paint like a painted picture. It works on any
+// layer that draws, footage, text and 3D included, and never changes the layer itself.
 const Pixels = (() => {
   const clamp = (v, a, b) => v < a ? a : v > b ? b : v, r1 = v => Math.round(v * 10) / 10;
   const TOOLS = [['brush', 'Brush', 'B'], ['erase', 'Eraser', 'E'], ['bucket', 'Bucket', 'G'], ['rect', 'Rectangle', 'M'], ['ellipse', 'Ellipse', 'M'], ['lasso', 'Lasso', 'L'], ['wand', 'Wand', 'W']];
@@ -125,7 +128,41 @@ const Pixels = (() => {
     if (im?._sig && ready(im._base)) { const [w, h] = sizeOf(im); SEL.set(id, apply(im.getContext('2d', { willReadFrequently: true }), op, SEL.get(id) || null, w, h)); im._sig = sigOf(A.paint); }
     return A;
   }
-  const selection = L => SEL.get(L.p.asset) || null;
+  // ===== painted masks =====
+  const MASKS = new Map(), MAXM = 2048;   // layer id: { cv (white shows, black hides), sig, alpha }
+  const onMask = () => tool?.target === 'mask';
+  const keyOf = (L, mask = onMask()) => mask ? 'm' + L.id : L.p.asset;
+  // a new mask's size: the layer's box, in its own units, at most MAXM on its longer side
+  function maskSize(L) {
+    const b = bounds(L, time), w = Math.max(1, Math.round(b.w)), h = Math.max(1, Math.round(b.h)), k = Math.min(1, MAXM / Math.max(w, h));
+    return [Math.max(1, Math.round(w * k)), Math.max(1, Math.round(h * k))];
+  }
+  const ensureMask = L => { if (!L.pmask) { const [w, h] = maskSize(L); L.pmask = { w, h, paint: [] }; } return L.pmask; };
+  function maskSurface(L) {
+    const P = L.pmask; if (!P) return null;
+    const sig = sigOf(P.paint); let m = MASKS.get(L.id);
+    if (m && m.sig === sig && m.cv.width === P.w && m.cv.height === P.h) return m;
+    const c0 = canvasOf(P.w, P.h), c = c0.getContext('2d', { willReadFrequently: true }); c.fillStyle = '#fff'; c.fillRect(0, 0, P.w, P.h);
+    let sel = null; for (const op of P.paint) sel = apply(c, op, sel, P.w, P.h);
+    m = { cv: c0, sig, alpha: null }; MASKS.set(L.id, m); SEL.set('m' + L.id, sel); return m;
+  }
+  // how much of the layer shows, as the alpha of a sheet: the mask's brightness (a cleared part hides too)
+  function maskAlpha(L) {
+    if (!L.pmask?.paint?.length) return null;
+    const m = maskSurface(L); if (m.alpha) return m.alpha;
+    const w = m.cv.width, h = m.cv.height, img = m.cv.getContext('2d', { willReadFrequently: true }).getImageData(0, 0, w, h), d = img.data;
+    for (let j = 0; j < d.length; j += 4) { d[j + 3] = (.2126 * d[j] + .7152 * d[j + 1] + .0722 * d[j + 2]) * d[j + 3] / 255; d[j] = d[j + 1] = d[j + 2] = 0; }
+    const a = canvasOf(w, h); a.getContext('2d').putImageData(img, 0, 0); m.alpha = a; return a;
+  }
+  function addMask(L, op) {
+    const P = ensureMask(L); P.paint.push(op); SIG.delete(P.paint);
+    const m = MASKS.get(L.id);
+    if (m && m.cv.width === P.w && m.cv.height === P.h) { SEL.set('m' + L.id, apply(m.cv.getContext('2d', { willReadFrequently: true }), op, SEL.get('m' + L.id) || null, P.w, P.h)); m.sig = sigOf(P.paint); m.alpha = null; }
+    return P;
+  }
+  // the step goes to whatever the tool paints on: the mask, or the picture
+  const addTo = (L, op) => onMask() ? addMask(L, op) : add(L, op);
+  const selection = (L, mask = onMask()) => L && SEL.get(keyOf(L, mask)) || null;
 
   // ===== where the picture is on the canvas =====
   function matOf(L, t = time) {
@@ -133,17 +170,29 @@ const Pixels = (() => {
     if (G) { const g = groupScale(G, t); m = m.translate(g.o.x, g.o.y).rotate(g.a * 180 / Math.PI).scale(g.kx, g.ky).translate(-G.p.ax, -G.p.ay); }
     return m.translate(o.x, o.y).rotate(o.rotation).scale(o.scale * o.sx || 1e-6, o.scale * o.sy || 1e-6);
   }
-  const frameOf = L => Photo.frameOf(L, state(L, time), imageFor(L.p.asset));
-  const toSrc = (L, x, y) => { const F = frameOf(L); if (!F) return null; const q = matOf(L).inverse().transformPoint({ x, y }); return Photo.toSrc(F, q.x, q.y); };
-  const toCanvasPt = (L, px, py) => { const F = frameOf(L), q = matOf(L).transformPoint(Object.fromEntries(['x', 'y'].map((k, i) => [k, Photo.fromSrc(F, px, py)[i]]))); return [q.x, q.y]; };
+  const frameOf = L => onMask() ? (L.pmask ? { mask: true } : null) : Photo.frameOf(L, state(L, time), imageFor(L.p.asset));
+  // a mask's pixels lie over the layer's box: (0,0) its top left corner, its size the mask's
+  const boxOf = L => { const b = bounds(L, time), P = L.pmask; return { bw: Math.max(1e-6, b.w), bh: Math.max(1e-6, b.h), mw: P.w, mh: P.h }; };
+  const toSrc = (L, x, y) => {
+    const F = frameOf(L); if (!F) return null; const q = matOf(L).inverse().transformPoint({ x, y });
+    if (F.mask) { const B = boxOf(L); return [(q.x + B.bw / 2) / B.bw * B.mw, (q.y + B.bh / 2) / B.bh * B.mh]; }
+    return Photo.toSrc(F, q.x, q.y);
+  };
+  const toCanvasPt = (L, px, py) => {
+    const F = frameOf(L); let lx, ly;
+    if (F?.mask) { const B = boxOf(L); lx = px / B.mw * B.bw - B.bw / 2; ly = py / B.mh * B.bh - B.bh / 2; } else [lx, ly] = Photo.fromSrc(F, px, py);
+    const q = matOf(L).transformPoint({ x: lx, y: ly }); return [q.x, q.y];
+  };
   // canvas pixels to one of the picture's own
-  const scaleOf = L => { const F = frameOf(L), M = matOf(L); return F ? Math.hypot(M.a, M.b) * F.ux : 1; };
+  const scaleOf = L => { const F = frameOf(L), M = matOf(L); if (!F) return 1; if (F.mask) { const B = boxOf(L); return Math.hypot(M.a, M.b) * B.bw / B.mw; } return Math.hypot(M.a, M.b) * F.ux; };
+  // the picture the tool paints on: the mask's own, or the layer's painted picture
+  const surface = L => onMask() ? maskSurface(L)?.cv : imageFor(L.p.asset);
 
   // ===== the tool on the canvas =====
   const stage = document.getElementById('stage');
   document.head.append(Object.assign(document.createElement('style'), { textContent: `
 #pixover{position:absolute;pointer-events:none;z-index:5}
-#pixover[hidden],#pixbar[hidden],#pixbar .grp[hidden]{display:none}
+#pixover[hidden],#pixbar[hidden],#pixbar .grp[hidden],#pixbar button[hidden]{display:none}
 #pixbar{position:absolute;left:16px;right:16px;bottom:16px;z-index:6;display:flex;align-items:center;flex-wrap:wrap;gap:12px;
   padding:10px 14px;background:var(--panel);border:1px solid var(--line-2);border-radius:8px;box-shadow:0 8px 30px rgba(0,0,0,.45)}
 #pixbar .grp{display:flex;align-items:center;gap:8px}
@@ -180,6 +229,7 @@ const Pixels = (() => {
     // the picture's own pixels onto the overlay: its corners give the matrix
     const p0 = toCanvasPt(L, 0, 0), px = toCanvasPt(L, 1, 0), py = toCanvasPt(L, 0, 1);
     const M = [px[0] - p0[0], px[1] - p0[1], py[0] - p0[0], py[1] - p0[1], p0[0], p0[1]].map(v => v * k);
+    if (onMask()) { const A = maskAlpha(L); if (A) { g.save(); g.setTransform(...M); g.globalAlpha = .35; g.drawImage(hidden(A), 0, 0); g.restore(); } }
     const sel = selection(L);
     if (sel) {
       g.save(); g.setTransform(...M); g.globalAlpha = .28; g.drawImage(tint(sel), 0, 0); g.restore();
@@ -199,23 +249,28 @@ const Pixels = (() => {
       g.strokeStyle = '#fff'; g.beginPath(); g.arc(x * k, y * k, Math.max(2, r), 0, Math.PI * 2); g.stroke();
     }
   }
-  const TINT = new WeakMap();
+  const TINT = new WeakMap(), HID = new WeakMap();
+  // red where a mask hides its layer, to see what is hidden while painting
+  function hidden(a) { let t = HID.get(a); if (t) return t; t = canvasOf(a.width, a.height); const g = t.getContext('2d'); g.fillStyle = '#ff2a2a'; g.fillRect(0, 0, t.width, t.height); g.globalCompositeOperation = 'destination-out'; g.drawImage(a, 0, 0); HID.set(a, t); return t; }
   function tint(m) { let t = TINT.get(m); if (t) return t; t = canvasOf(m.width, m.height); const g = t.getContext('2d'); g.drawImage(m, 0, 0); g.globalCompositeOperation = 'source-in'; g.fillStyle = '#4c8dff'; g.fillRect(0, 0, t.width, t.height); TINT.set(m, t); return t; }
 
   function barHTML() {
     const range = (lab, key, min, max, show, step = 1) => `<div class="grp" data-show="${show}"><span class="lab">${lab}</span><input type="range" min="${min}" max="${max}" step="${step}" data-set="${key}"><span class="val" data-val="${key}"></span></div>`;
     bar.innerHTML = `<div class="grp"><div class="seg">${TOOLS.map(([k, l, key]) => `<button class="tb small" data-mode="${k}" title="${l} (${key})">${l}</button>`).join('')}</div></div>
-      <div class="grp" data-show="brush bucket"><input type="color" data-color title="Colour (⌥-click the picture with the brush to pick one)"></div>
+      <div class="grp" data-show="brush bucket" data-pic><input type="color" data-color title="Colour (⌥-click the picture with the brush to pick one)"></div>
+      <div class="grp" data-show="brush bucket sel" data-mask><div class="seg"><button class="tb small" data-paint="#000000" title="Paint black: hides the layer there (X swaps)">Hide</button><button class="tb small" data-paint="#ffffff" title="Paint white: shows the layer there (X swaps)">Show</button></div></div>
       ${range('Size', 'size', 1, 400, 'brush erase')}${range('Hardness', 'hard', 0, 100, 'brush erase')}${range('Opacity', 'opacity', 1, 100, 'brush erase bucket')}${range('Tolerance', 'tol', 0, 100, 'bucket wand')}
       <div class="grp" data-show="sel"><button class="tb small" data-act="invert" title="Select what is not selected (⇧⌘I)">Invert</button><button class="tb small" data-act="deselect" title="Select nothing (⌘D)">Deselect</button>
         <button class="tb small" data-act="fill" title="Fill the selection with the colour">Fill</button><button class="tb small" data-act="clear" title="Clear what is selected (⌫)">Delete</button>
-        <button class="tb small" data-act="copy" title="Copy what is selected to a layer of its own (⌘J)">To a layer</button></div>
+        <button class="tb small" data-act="copy" data-pic title="Copy what is selected to a layer of its own (⌘J)">To a layer</button></div>
+      <div class="grp" data-mask><span class="lab">Mask</span><button class="tb small" data-act="showall" title="Show the whole layer again">Show all</button><button class="tb small" data-act="nomask" title="Take the painted mask off the layer">Remove</button></div>
       <div class="grp end"><button class="tb small on" data-act="done">Done</button></div>`;
     sync();
   }
   function sync() {
     if (!tool) return;
-    bar.querySelectorAll('[data-mode]').forEach(b => b.classList.toggle('on', b.dataset.mode === tool.mode));
+    bar.querySelectorAll('[data-mode]').forEach(b => { b.classList.toggle('on', b.dataset.mode === tool.mode); b.hidden = onMask() && !MASK_TOOLS.has(b.dataset.mode); });
+    bar.querySelectorAll('[data-paint]').forEach(b => b.classList.toggle('on', b.dataset.paint === tool.color));
     const c = bar.querySelector('[data-color]'); if (c && document.activeElement !== c) c.value = tool.color;
     for (const k of ['size', 'hard', 'opacity', 'tol']) {
       const el = bar.querySelector(`[data-set="${k}"]`); if (el && document.activeElement !== el) el.value = tool[k];
@@ -223,30 +278,35 @@ const Pixels = (() => {
     }
     const has = !!selection(layerOf());
     bar.querySelectorAll('[data-show]').forEach(g => { const w = g.dataset.show.split(' '); g.hidden = !(w.includes(tool.mode) || (w.includes('sel') && (has || SELECTING.has(tool.mode)))); });
+    bar.querySelectorAll('[data-pic]').forEach(g => { if (onMask()) g.hidden = true; });
+    bar.querySelectorAll('[data-mask]').forEach(g => { if (!onMask()) g.hidden = true; else if (!g.dataset.show) g.hidden = false; });
     bar.querySelectorAll('[data-act="invert"],[data-act="deselect"],[data-act="clear"],[data-act="copy"]').forEach(b => b.disabled = !has && b.dataset.act !== 'copy');
   }
   bar.addEventListener('pointerdown', e => e.stopPropagation());
   bar.addEventListener('click', e => {
     const b = e.target.closest('button'); if (!b || !tool) return;
     if (b.dataset.mode) { tool.mode = keep.mode = b.dataset.mode; sync(); return paintOver(); }
+    if (b.dataset.paint) { tool.color = b.dataset.paint; sync(); return paintOver(); }
     act(b.dataset.act);
   });
   bar.addEventListener('input', e => {
     if (!tool) return; const t = e.target;
-    if (t.dataset.color != null) tool.color = keep.color = t.value;
+    if (t.dataset.color != null && !onMask()) tool.color = keep.color = t.value;
     if (t.dataset.set) tool[t.dataset.set] = keep[t.dataset.set] = +t.value;
     sync(); paintOver();
   });
   function act(what) {
     const L = layerOf(); if (!L) return;
     if (what === 'done') return end();
-    if (what === 'copy') return toLayer(L);
+    if (what === 'copy') return onMask() ? null : toLayer(L);
+    if (what === 'nomask') { delete L.pmask; MASKS.delete(L.id); SEL.delete('m' + L.id); end(true); refresh(); return status(`${L.name} has no painted mask now`); }
+    if (what === 'showall') { addMask(L, { do: 'deselect' }); addMask(L, { do: 'fill', color: '#ffffff' }); refresh(); sync(); return paintOver(); }
     const sel = selection(L);
-    if (what === 'fill') add(L, { do: 'fill', color: tool.color, opacity: tool.opacity });
+    if (what === 'fill') addTo(L, { do: 'fill', color: tool.color, opacity: tool.opacity });
     else if (!sel) return status('Select something first');
-    else if (what === 'invert') add(L, { do: 'invert' });
-    else if (what === 'deselect') add(L, { do: 'deselect' });
-    else if (what === 'clear') add(L, { do: 'clear' });
+    else if (what === 'invert') addTo(L, { do: 'invert' });
+    else if (what === 'deselect') addTo(L, { do: 'deselect' });
+    else if (what === 'clear') addTo(L, onMask() ? { do: 'fill', color: '#000000' } : { do: 'clear' });
     refresh(); sync(); paintOver();
   }
   // a picture kept in the project, quietly: the step of undo is the layer made with it
@@ -266,13 +326,27 @@ const Pixels = (() => {
     return X;
   }
 
+  const MASK_TOOLS = new Set(['brush', 'bucket', 'rect', 'ellipse', 'lasso']);
+  // paint a layer's mask: black hides, white shows
+  function enterMask(L) {
+    if (!L) return status('Select a layer to paint its mask');
+    if (['group', 'camera'].includes(L.type)) return status(`A ${L.type} has no mask to paint`);
+    if (L.locked) return status(`${L.name} is locked`);
+    if (typeof PhotoTools !== 'undefined') PhotoTools.end(true);
+    if (tool) end(true);
+    ensureMask(L);
+    tool = { id: L.id, target: 'mask', ...keep, mode: MASK_TOOLS.has(keep.mode) ? keep.mode : 'brush', color: '#000000', drag: null, hover: null };
+    barHTML(); bar.hidden = false; over.hidden = false; place(); render(); paintOver();
+    status('Mask: paint black to hide the layer, white to show it (X swaps); B brush, G bucket, M or L to select; red shows what is hidden. Esc when done');
+  }
   function enter(L) {
     if (!L) return status('Select a picture to paint on it');
     if (L.type !== 'image') return status(`${L.name} is not a picture: turn it into one first (Turn into a picture)`);
     if (L.locked) return status(`${L.name} is locked`);
     if (!ready(imageFor(L.p.asset))) return status(`${L.name}'s picture is still loading: try again in a moment`);
     if (typeof PhotoTools !== 'undefined') PhotoTools.end(true);
-    tool = { id: L.id, ...keep, drag: null, hover: null };
+    if (tool) end(true);
+    tool = { id: L.id, target: 'picture', ...keep, drag: null, hover: null };
     barHTML(); bar.hidden = false; over.hidden = false; place(); paintOver();
     status('Paint: B brush, E eraser, G bucket, M rectangle or ellipse, L lasso, W wand; ⇧ adds to a selection, ⌥ takes away; [ and ] size. Esc when done');
   }
@@ -283,15 +357,24 @@ const Pixels = (() => {
   cv.addEventListener('pointerdown', e => {
     if (e.button !== 0 || !tool) return; const L = layerOf(); if (!L) return end();
     e.stopImmediatePropagation(); e.preventDefault(); place();
+    if (onMask()) ensureMask(L);
     const p = srcAt(L, e); if (!p) return;
     const m = tool.mode, sm = e.shiftKey ? 'add' : e.altKey ? 'subtract' : undefined;
     if ((m === 'brush') && e.altKey) {
       // the colour under the brush, as the brush's colour
+      if (onMask()) { tool.color = tool.color === '#000000' ? '#ffffff' : '#000000'; sync(); return; }
       const im = imageFor(L.p.asset), c = canvasOf(1, 1), g = c.getContext('2d'); g.drawImage(im, -Math.round(p[0]), -Math.round(p[1])); const d = g.getImageData(0, 0, 1, 1).data;
       tool.color = keep.color = '#' + [d[0], d[1], d[2]].map(v => v.toString(16).padStart(2, '0')).join(''); sync(); return;
     }
-    if (m === 'bucket') { add(L, { do: 'bucket', at: [r1(p[0]), r1(p[1])], color: tool.color, tolerance: tool.tol, opacity: tool.opacity }); refresh(); sync(); return paintOver(); }
-    if (m === 'wand') { add(L, { do: 'select', kind: 'wand', at: [r1(p[0]), r1(p[1])], tolerance: tool.tol, ...(sm ? { mode: sm } : {}) }); refresh(); sync(); return paintOver(); }
+    if (m === 'bucket') { addTo(L, { do: 'bucket', at: [r1(p[0]), r1(p[1])], color: tool.color, tolerance: tool.tol, opacity: tool.opacity }); refresh(); sync(); return paintOver(); }
+    if (m === 'wand' && !onMask()) { add(L, { do: 'select', kind: 'wand', at: [r1(p[0]), r1(p[1])], tolerance: tool.tol, ...(sm ? { mode: sm } : {}) }); refresh(); sync(); return paintOver(); }
+    if (onMask() && m === 'brush') {
+      const S0 = maskSurface(L), before = canvasOf(S0.cv.width, S0.cv.height); before.getContext('2d').drawImage(S0.cv, 0, 0);
+      tool.drag = { mode: m, points: [[r1(p[0]), r1(p[1])]], before, id: 'm' + L.id, mask: true };
+      try { cv.setPointerCapture(e.pointerId); } catch {}
+      drawLive(L); return;
+    }
+    if (onMask() && !MASK_TOOLS.has(m)) return;
     if (m === 'brush' || m === 'erase') {
       const id = paintable(L), im = imageFor(id); if (!ready(im) || !im._sig) { refresh(false, false); }
       const pic = imageFor(id), [w, h] = sizeOf(pic), before = canvasOf(w, h); before.getContext('2d').drawImage(pic, 0, 0);
@@ -304,7 +387,8 @@ const Pixels = (() => {
   }, true);
   // the stroke as it is drawn: the picture before it, with the stroke so far laid on
   function drawLive(L) {
-    const d = tool.drag, pic = IMG[d.id]; if (!pic?.getContext) return;
+    const d = tool.drag, M0 = d.mask ? MASKS.get(L.id) : null, pic = d.mask ? M0?.cv : IMG[d.id]; if (!pic?.getContext) return;
+    if (M0) M0.alpha = null;
     const [w, h] = sizeOf(pic), c = pic.getContext('2d', { willReadFrequently: true });
     c.globalCompositeOperation = 'copy'; c.drawImage(d.before, 0, 0); c.globalCompositeOperation = 'source-over';
     const op = { do: d.mode, points: d.points, size: tool.size, hardness: tool.hard, opacity: tool.opacity, color: tool.color };
@@ -322,6 +406,11 @@ const Pixels = (() => {
   cv.addEventListener('pointerup', e => {
     if (!tool) return; const L = layerOf(); if (!L) return; e.stopImmediatePropagation();
     const d = tool.drag; tool.drag = null; if (!d) return;
+    if (d.mask) {
+      const P = L.pmask, op = { do: 'brush', points: d.points, size: Math.round(tool.size), hardness: Math.round(tool.hard), opacity: Math.round(tool.opacity), color: tool.color };
+      P.paint.push(op); SIG.delete(P.paint); const m = MASKS.get(L.id); if (m) { m.sig = sigOf(P.paint); m.alpha = null; }
+      refresh(); sync(); return paintOver();
+    }
     if (d.mode === 'brush' || d.mode === 'erase') {
       const A = S.assets[d.id], op = { do: d.mode, points: d.points, size: Math.round(tool.size), hardness: Math.round(tool.hard), opacity: Math.round(tool.opacity), ...(d.mode === 'brush' ? { color: tool.color } : {}) };
       A.paint.push(op); SIG.delete(A.paint); const im = IMG[d.id]; if (im) im._sig = sigOf(A.paint);
@@ -330,9 +419,9 @@ const Pixels = (() => {
     const box = [r1(d.from[0]), r1(d.from[1]), r1(d.to[0]), r1(d.to[1])];
     if (d.mode === 'lasso' ? d.points.length < 3 : Math.abs(box[2] - box[0]) < 1 || Math.abs(box[3] - box[1]) < 1) {
       // a click with a selecting tool: nothing selected
-      if (selection(L)) { add(L, { do: 'deselect' }); refresh(); } sync(); return paintOver();
+      if (selection(L)) { addTo(L, { do: 'deselect' }); refresh(); } sync(); return paintOver();
     }
-    add(L, { do: 'select', kind: d.mode, ...(d.mode === 'lasso' ? { points: d.points } : { box }), ...(d.sm ? { mode: d.sm } : {}) });
+    addTo(L, { do: 'select', kind: d.mode, ...(d.mode === 'lasso' ? { points: d.points } : { box }), ...(d.sm ? { mode: d.sm } : {}) });
     refresh(); sync(); paintOver();
   }, true);
   cv.addEventListener('pointerleave', () => { if (tool && !tool.drag) { tool.hover = null; paintOver(); } });
@@ -343,12 +432,13 @@ const Pixels = (() => {
     if (mod && k.toLowerCase() === 'd') { stop(); return act('deselect'); }
     if (mod && e.shiftKey && k.toLowerCase() === 'i') { stop(); return act('invert'); }
     if (mod && k.toLowerCase() === 'j') { stop(); return act('copy'); }
+    if (!mod && k.toLowerCase() === 'x' && onMask()) { stop(); tool.color = tool.color === '#000000' ? '#ffffff' : '#000000'; sync(); return paintOver(); }
     if (mod && k.toLowerCase() === 'z') { stop(); undoRedo(e.shiftKey ? 1 : -1); sync(); return paintOver(); }
     if (mod) return;
     if (k === 'Backspace' || k === 'Delete') { stop(); return act('clear'); }
     if (k === '[' || k === ']') { stop(); tool.size = keep.size = clamp(tool.size * (k === ']' ? 1.2 : 1 / 1.2), 1, 400); sync(); return paintOver(); }
     const pick = { b: 'brush', e: 'erase', g: 'bucket', l: 'lasso', w: 'wand' }[k.toLowerCase()];
-    if (pick) { stop(); tool.mode = keep.mode = pick; sync(); return paintOver(); }
+    if (pick && (!onMask() || MASK_TOOLS.has(pick))) { stop(); tool.mode = keep.mode = pick; sync(); return paintOver(); }
     if (k.toLowerCase() === 'm') { stop(); tool.mode = keep.mode = tool.mode === 'rect' ? 'ellipse' : 'rect'; sync(); return paintOver(); }
   }, true);
 
@@ -373,7 +463,12 @@ const Pixels = (() => {
   // ===== commands, the inspector's button, and the agents' side =====
   const paintCmd = { group: 'Image', label: 'Paint and select on the picture', keys: ['shift+i'], run: () => tool ? end() : enter(cur()) };
   COMMANDS.push(paintCmd); BINDINGS.set('shift+i', paintCmd);
-  document.getElementById('props')?.addEventListener('click', e => { if (e.target.closest('[data-pixels]')) { e.stopPropagation(); enter(cur()); } });
+  document.getElementById('props')?.addEventListener('click', e => {
+    if (e.target.closest('[data-pixels]')) { e.stopPropagation(); enter(cur()); }
+    if (e.target.closest('[data-pmask]')) { e.stopPropagation(); enterMask(cur()); }
+    if (e.target.closest('[data-pmask-off]')) { e.stopPropagation(); const L = cur(); if (L?.pmask) { if (tool?.id === L.id && onMask()) end(true); delete L.pmask; MASKS.delete(L.id); refresh(); status(`${L.name} has no painted mask now`); } }
+  });
+  COMMANDS.push({ group: 'Layer', label: 'Paint a mask on the layer', keys: [], run: () => tool && onMask() ? end() : enterMask(cur()) });
   COMMANDS.push({ group: 'Image', label: 'Turn into a picture (to paint on it)', keys: [], run: async () => {
     const L = cur(); try { const P = await rasterize(L); refresh(); status(`${P.name} is a picture now: paint on it with Paint and select`); } catch (e) { status(e.message); } } });
   const findL = ref => { const L = S.layers.find(l => l.id === +ref) || S.layers.find(l => l.name === String(ref)); if (!L) throw new Error(`No layer ${JSON.stringify(ref)}`); return L; };
@@ -395,8 +490,27 @@ const Pixels = (() => {
       refresh();
       return { ok: true, message: `${n} step${n === 1 ? '' : 's'} of paint on ${L.name}`, layer: L.id, width: w, height: h, steps: S.assets[L.p.asset]?.paint?.length || 0, selected: !!selection(L), ...(piece ? { new_layer: piece.id } : {}) };
     },
+    // steps of paint on a layer's mask, in the mask's own pixels over the layer's box (its size is in the answer):
+    // black (or show: false) hides, white (or show: true) shows; remove: true takes the mask off
+    paint_mask: async a => {
+      const L = findL(a.layer); if (['group', 'camera'].includes(L.type)) throw new Error(`A ${L.type} has no mask to paint`);
+      if (a.remove) { delete L.pmask; MASKS.delete(L.id); refresh(); return { ok: true, message: `${L.name} has no painted mask now`, layer: L.id }; }
+      const P = ensureMask(L); let n = 0;
+      for (const s of a.steps || []) {
+        const op = { ...s }; if ('show' in op) { op.color = op.show ? '#ffffff' : '#000000'; delete op.show; }
+        if (op.do === 'erase' || op.do === 'copy_to_layer') throw new Error(`On a mask, paint black to hide and white to show: "${op.do}" isn't a mask step`);
+        if (!OPS.has(op.do)) throw new Error(`Unknown step "${op.do}": brush, bucket, select, deselect, invert, fill or clear`);
+        if (op.do === 'select' && !['rect', 'ellipse', 'lasso'].includes(op.kind)) throw new Error('A select step on a mask needs kind: rect, ellipse or lasso');
+        if (op.do === 'clear') { op.do = 'fill'; op.color = '#000000'; }
+        if ((op.do === 'brush' || op.do === 'fill' || op.do === 'bucket') && !op.color) op.color = '#000000';
+        addMask(L, op); n++;
+      }
+      refresh(); const A = maskAlpha(L);
+      let shown = 1; if (A) { const d = A.getContext('2d', { willReadFrequently: true }).getImageData(0, 0, A.width, A.height).data; let s = 0; for (let j = 3; j < d.length; j += 4) s += d[j]; shown = s / (d.length / 4) / 255; }
+      return { ok: true, message: `${n} step${n === 1 ? '' : 's'} on ${L.name}'s mask`, layer: L.id, width: P.w, height: P.h, steps: P.paint.length, shown_percent: Math.round(shown * 1000) / 10 };
+    },
     rasterize_layer: async a => { const L = findL(a.layer), P = await rasterize(L, a.time != null ? beatTime(a.time) : time); refresh(); return { ok: true, message: `${P.name} is a picture now`, layer: P.id, width: P.p.w, height: P.p.h }; },
   });
 
-  return { enter, end, rasterize, toLayer, apply, get tool() { return tool ? { id: tool.id, mode: tool.mode } : null } };
+  return { enter, enterMask, end, rasterize, toLayer, apply, maskAlpha, get tool() { return tool ? { id: tool.id, mode: tool.mode, target: tool.target } : null } };
 })();

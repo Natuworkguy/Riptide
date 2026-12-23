@@ -2496,6 +2496,18 @@ async def remove_fillers(words: list[str] | None = None, repeats: bool = True) -
 
 
 @mcp.tool()
+async def audio_levels(at: list[float] | None = None) -> dict:
+    """How loud the mix is, measured as the export will write it (every track and clip with its levels, fades,
+    ducking and clean-up, then the export loudness and limiter): the whole mix's loudness in LUFS, its loudest three
+    seconds, its peak in dB, and where the limiter has to hold peaks down (where the mix would clip; bring those
+    parts down or set a quieter export loudness). AT gives the left and right peaks and the loudness at those times."""
+    a = {}
+    if at:
+        a["at"] = at
+    return await acall("audio_levels", a, timeout=300)
+
+
+@mcp.tool()
 async def export_audio(clip: str | None = None, start: float | str | None = None, end: float | str | None = None,
                        save_to: str | None = None) -> dict:
     """Sound as a WAV file on this computer: with clip (a video layer, or an audio clip's id), that clip's whole file

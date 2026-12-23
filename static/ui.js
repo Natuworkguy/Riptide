@@ -144,5 +144,5 @@ const UI = (() => {
       lab.onpointerup = () => { lab.onpointermove = null; document.body.classList.remove('scrubbing'); if (!moved) input.focus(); else input.dispatchEvent(new Event('change', { bubbles: true })); };
     });
   }
-  return { color, menu, dialog, prompt, alert, toast, scrub, close };
+  return { color, menu, dialog, prompt, alert, toast, scrub, close, popover };
 })();

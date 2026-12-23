@@ -108,6 +108,7 @@ Click an audio clip, or a video clip with its own sound, and its inspector clean
 - **EQ:** Low, Mid (at any frequency), Presence and High, with presets (clear and close, warm, a voice in a small room, bright, music under a voice, on the phone, old radio) and the curve drawn as you change it.
 - **Level and loudness:** Level is a compressor (loud words down, quiet ones up), De-ess tames harsh s and sh sounds, Gain adds or takes away. **Measure** reads how loud it is in LUFS, the way broadcasters do, and **Make it as loud as…** matches a voice, music on its own, music under a voice or sound effects.
 - **The whole mix:** pick the export's loudness (online video −14, podcast −16, broadcast −23 LUFS) here or in the Export window. Every export goes through a limiter, so it never clips.
+- **The mix meter:** two bars in the bottom bar show how loud the mix is at the playhead, left and right, as it plays and as you scrub: green, amber above −12 dB, red above −3 dB, with a mark that holds the loudest moment of the last second and a half, and the loudness of the last three seconds in LUFS beside them. It meters the mix as the export will write it, and is measured again a moment after anything changes the sound (past three minutes, on a click). Click it for the whole mix's loudness and peak, the export's loudness, and where the limiter has to hold peaks down, with a button to go there. Agents use `audio_levels`.
 
 ### Directing people
 Walking and running people take no keyframes. Select a person, character or block figure in a world's scene editor and its **Directions** say what it does, beat by beat, the way a director blocks a scene.
@@ -446,7 +447,7 @@ in perspective, and followed through a clip),
 `develop` (auto tone, light, colour and the colour mixer on a picture), `crop_image` (aspect, straighten, zoom, a quarter turn),
 `heal_spots` (heal or clone spots, list or clear them) and `local_adjust` (brush, radial and linear adjustments),
 `clean_audio` (clean up a voice or a music bed, or set noise reduction, hum, EQ, level, de-essing and loudness, on a track,
-a video clip's sound or the whole export) and `measure_loudness` (LUFS, peak and loudest moment),
+a video clip's sound or the whole export) `measure_loudness` (LUFS, peak and loudest moment) and `audio_levels` (the export mix: loudness, peak, where the limiter works, and the levels at given times),
 `list_voices` and `speak_lines` (people and toons say their lines out loud in a voice, their mouths following it),
 `pen_path` (a shape or line from points, straight or smoothed), `get_path_points` and `set_path_points` (edit a line point by
 point) and `export_svg` (write the frame or chosen layers as an SVG file).

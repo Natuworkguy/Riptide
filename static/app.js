@@ -3890,7 +3890,9 @@ function syncAudio(force) {
   const on = playing || (typeof SceneEd !== 'undefined' && SceneEd.playing);
   if (tracks().some(T => T.duck) && S.layers.some(L => L.type === 'video' && !DUCKENV.has(L.p.asset))) duckReady();
   for (const [T, c] of allClips()) {
-    const src = SND[c.sound]; if (!src) continue;
+    const src0 = SND[c.sound]; if (!src0) continue;
+    // a clip with quieted frequencies plays the quieted sound once it is worked out
+    const src = (c.spec?.length && typeof Spectral !== 'undefined' && Spectral.urlFor(c)) || src0;
     live.add(c.id);
     let el = CLIPEL.get(c.id);
     if (!el) { el = new Audio(); el.preload = 'auto'; CLIPEL.set(c.id, el); }
@@ -3953,6 +3955,7 @@ function splitAudio(onlyId = null) {
     if (t <= c.start + 1e-3 || t >= c.start + c.len - 1e-3) continue;
     const cut = t - c.start;
     const r = { ...c, id: newId('c'), start: t, in: c.in + cut, len: c.len - cut, fadeIn: 0, fadeOut: Math.min(c.fadeOut, c.len - cut) };
+    if (c.spec) r.spec = c.spec.map(e => ({ ...e }));
     c.len = cut; c.fadeOut = 0; c.fadeIn = Math.min(c.fadeIn, cut);
     T.clips.splice(++i, 0, r); n++; if (onlyId) selClip = r.id;
   }
@@ -3994,7 +3997,7 @@ async function mixBuffer(t0, t1, only = null) {
     if (only && only !== 't:' + T.id) continue;
     if ((T.muted && !only) || !SND[c.sound]) continue;
     const a = Math.max(c.start, t0), b = Math.min(c.start + c.len, t1); if (b - a < 1e-3) continue;
-    const src = ctx.createBufferSource(), g = ctx.createGain(), raw = await decodeSound(c.sound);
+    const src = ctx.createBufferSource(), g = ctx.createGain(), raw0 = await decodeSound(c.sound), raw = c.spec?.length && typeof Spectral !== 'undefined' ? await Spectral.bufferFor(c, raw0) : raw0;
     src.buffer = FX ? await FX.sourceBuffer(T, raw) : raw;
     // left or right: the same balance the preview plays through (none in the middle)
     const dest = FX ? await FX.input(ctx, T, !!only) : ctx.destination;
@@ -5864,6 +5867,7 @@ function soundClipItems(T, c) {
       { label: 'Set pan…', act: async () => { const v = await UI.prompt('Pan, from -100 (left) to 100 (right)', String(typeof now === 'number' ? now : 0), 'Set'); if (v == null || !Number.isFinite(+v)) return; setPan(Math.max(-100, Math.min(100, Math.round(+v)))); } },
       '-', { label: 'Left to right across the clip', check: now === 'moves' && c.pk[0].v < c.pk.at(-1).v, act: () => sweep(-1, 1) },
       { label: 'Right to left across the clip', check: now === 'moves' && c.pk[0].v > c.pk.at(-1).v, act: () => sweep(1, -1) }]) },
+    ...(typeof Spectral !== 'undefined' ? [{ label: c.spec?.length ? `Frequencies… (${c.spec.length} quieted)` : 'Frequencies…', act: () => Spectral.show(T, c) }] : []),
     { label: 'Split at the playhead', kbd: 'S', disabled: time <= c.start || time >= c.start + c.len, act: () => splitAudio(c.id) },
     ...(c.vk?.length ? [{ label: 'Remove level points', act: () => { delete c.vk; syncAudio(true); refresh(); } }] : []),
     ...(c.fadeIn || c.fadeOut ? [{ label: 'Remove fades', act: () => { c.fadeIn = 0; c.fadeOut = 0; syncAudio(true); refresh(); } }] : []),
@@ -6091,6 +6095,7 @@ const LIVE = (() => {
     audio_tracks: tracks().map(T => ({ id: T.id, name: T.name, volume: T.volume ?? 1, ...(T.pan ? { pan: T.pan } : {}), muted: !!T.muted, ...(T.fx && typeof AudioFX !== 'undefined' ? { clean_up: AudioFX.fxOut(T.fx) } : {}),
       clips: T.clips.map(c => ({ id: c.id, file: S.sounds?.[c.sound]?.name, start: round(c.start), end: round(c.start + c.len), source_start: round(c.in), fade_in: round(c.fadeIn || 0), fade_out: round(c.fadeOut || 0),
         ...(c.vk?.length ? { volume_points: c.vk.map(q => [round(c.start + q.s - c.in), Math.round(q.v * 100)]) } : {}),
+        ...(c.spec?.length ? { quieted: c.spec.map(e => ({ start: round(c.start + e.t0 - c.in), end: round(c.start + e.t1 - c.in), low_hz: e.f0, high_hz: e.f1, reduce_db: e.db })) } : {}),
         ...(c.pk?.length ? { pan_points: c.pk.map(q => [round(c.start + q.s - c.in), Math.round(q.v * 100)]) } : c.pan ? { pan: c.pan } : {}) })) })),
     layers: [...S.layers].reverse().map(L => layerInfo(L, false)),
     note: 'layers are listed top (front) first; coordinates are canvas pixels with x,y at the layer centre; times are seconds',

@@ -2299,6 +2299,20 @@ async def paint_mask(layer: str, steps: list[dict] | None = None, remove: bool =
 
 
 @mcp.tool()
+async def quiet_frequencies(clip: str, start: float | None = None, end: float | None = None, low_hz: float | None = None,
+                            high_hz: float | None = None, reduce_db: float = 24, clear: bool = False) -> dict:
+    """Quiet one noise in a sound clip without touching the rest, as audio repair tools do with a frequency picture:
+    the frequencies from LOW_HZ to HIGH_HZ, from START to END (seconds on the timeline), are turned down by REDUCE_DB
+    (1 to 80; 12 softens, 24 hides, 48 removes), softly at the box's edges. A phone ringing at 1 to 2 kHz, a whistle,
+    a chair creak. CLIP is the sound clip's id (get_project lists each track's clips). Each call adds a box; clear
+    takes them all off. Heard in the preview and in exports."""
+    a = {k: v for k, v in dict(clip=clip, start=start, end=end, low_hz=low_hz, high_hz=high_hz, reduce_db=reduce_db).items() if v is not None}
+    if clear:
+        a["clear"] = True
+    return await acall("quiet_frequencies", a)
+
+
+@mcp.tool()
 async def pages(action: Literal["list", "open", "add", "duplicate", "rename", "delete", "copy_layers"] = "list",
                 page: str | None = None, name: str | None = None, width: int | None = None, height: int | None = None,
                 duration: float | None = None, background: str | None = None, layers: list[str | int] | None = None) -> dict:

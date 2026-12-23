@@ -10,7 +10,8 @@
 // layer that draws, footage, text and 3D included, and never changes the layer itself.
 const Pixels = (() => {
   const clamp = (v, a, b) => v < a ? a : v > b ? b : v, r1 = v => Math.round(v * 10) / 10;
-  const TOOLS = [['brush', 'Brush', 'B'], ['erase', 'Eraser', 'E'], ['bucket', 'Bucket', 'G'], ['rect', 'Rectangle', 'M'], ['ellipse', 'Ellipse', 'M'], ['lasso', 'Lasso', 'L'], ['wand', 'Wand', 'W']];
+  const TOOLS = [['brush', 'Brush', 'B'], ['erase', 'Eraser', 'E'], ['bucket', 'Bucket', 'G'], ['rect', 'Rectangle', 'M'], ['ellipse', 'Ellipse', 'M'], ['lasso', 'Lasso', 'L'], ['wand', 'Wand', 'W'], ['liquify', 'Liquify', 'Q']];
+  const LIQ = [['push', 'Push'], ['pucker', 'Pucker'], ['bloat', 'Bloat'], ['twirl', 'Twirl']];
   const SELECTING = new Set(['rect', 'ellipse', 'lasso', 'wand']);
   const canvasOf = (w, h) => { const c = document.createElement('canvas'); c.width = Math.max(1, w); c.height = Math.max(1, h); return c; };
   const ready = im => !!im && (im.complete !== false) && (im.naturalWidth || im.width) > 0;
@@ -70,6 +71,42 @@ const Pixels = (() => {
     if (sel) { const g = sheet.getContext('2d'); g.globalCompositeOperation = 'destination-in'; g.drawImage(sel, 0, 0); g.globalCompositeOperation = 'source-over'; }
     c.save(); c.globalAlpha = clamp(alpha, 0, 1); c.globalCompositeOperation = op; c.drawImage(sheet, 0, 0); c.restore();
   }
+  // Liquify: the pixels under the brush pushed along the stroke, pulled in (pucker), pushed out (bloat) or turned
+  // (twirl), each stamp read from the picture as the last one left it, so strokes build up as on wet paint
+  function liquify(c, op, w, h) {
+    const P = op.points || []; if (!P.length) return;
+    const r = Math.max(2, (op.size || 60) / 2), k = Math.max(0, Math.min(100, op.strength ?? 50)) / 100, mode = op.mode || 'push';
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity; for (const [x, y] of P) { x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y); }
+    const m = Math.ceil(r * 2 + 2), bx = Math.max(0, Math.floor(x0 - m)), by = Math.max(0, Math.floor(y0 - m)), bw = Math.min(w, Math.ceil(x1 + m)) - bx, bh = Math.min(h, Math.ceil(y1 + m)) - by;
+    if (bw <= 0 || bh <= 0) return;
+    const img = c.getImageData(bx, by, bw, bh), d = img.data, cp = new Uint8ClampedArray(d.length);
+    const sample = (sx, sy, o) => {   // bilinear, from the copy, held at the box's edge
+      sx = Math.max(0, Math.min(bw - 1.001, sx)); sy = Math.max(0, Math.min(bh - 1.001, sy));
+      const ix = sx | 0, iy = sy | 0, fx = sx - ix, fy = sy - iy, a = (iy * bw + ix) * 4, b = a + 4, c2 = a + bw * 4, e = c2 + 4;
+      for (let q = 0; q < 4; q++) d[o + q] = (cp[a + q] * (1 - fx) + cp[b + q] * fx) * (1 - fy) + (cp[c2 + q] * (1 - fx) + cp[e + q] * fx) * fy;
+    };
+    const step = Math.max(1, r * .2), stamps = [];
+    stamps.push([P[0][0], P[0][1], 0, 0]);
+    for (let i = 1; i < P.length; i++) { const [ax, ay] = P[i - 1], [qx, qy] = P[i], L = Math.hypot(qx - ax, qy - ay), n = Math.max(1, Math.ceil(L / step));
+      for (let j = 1; j <= n; j++) stamps.push([ax + (qx - ax) * j / n, ay + (qy - ay) * j / n, (qx - ax) / n, (qy - ay) / n]); }
+    for (const [cx0, cy0, dx, dy] of stamps) {
+      if (mode === 'push' && !dx && !dy) continue;
+      const cx = cx0 - bx, cy = cy0 - by, X0 = Math.max(0, Math.floor(cx - r)), X1 = Math.min(bw - 1, Math.ceil(cx + r)), Y0 = Math.max(0, Math.floor(cy - r)), Y1 = Math.min(bh - 1, Math.ceil(cy + r));
+      // the copy reaches as far as this stamp can read
+      { const g = (mode === 'push' ? Math.ceil(Math.hypot(dx, dy) * k * 1.5) : Math.ceil(r * .1)) + 2, gy0 = Math.max(0, Y0 - g), gy1 = Math.min(bh - 1, Y1 + g), gx0 = Math.max(0, X0 - g), gx1 = Math.min(bw - 1, X1 + g);
+        for (let y = gy0; y <= gy1; y++) cp.set(d.subarray((y * bw + gx0) * 4, (y * bw + gx1 + 1) * 4), (y * bw + gx0) * 4); }
+      for (let y = Y0; y <= Y1; y++) for (let x = X0; x <= X1; x++) {
+        const ex = x - cx, ey = y - cy, dd = Math.hypot(ex, ey); if (dd >= r) continue;
+        const f = (1 - (dd / r) ** 2) ** 2; let sx, sy;
+        if (mode === 'push') { sx = x - dx * k * f * 1.5; sy = y - dy * k * f * 1.5; }
+        else if (mode === 'pucker') { const z = 1 + .08 * k * f; sx = cx + ex * z; sy = cy + ey * z; }
+        else if (mode === 'bloat') { const z = 1 - .08 * k * f; sx = cx + ex * z; sy = cy + ey * z; }
+        else { const a = .06 * k * f, co = Math.cos(a), si = Math.sin(a); sx = cx + ex * co - ey * si; sy = cy + ex * si + ey * co; }
+        sample(sx, sy, (y * bw + x) * 4);
+      }
+    }
+    c.putImageData(img, bx, by);
+  }
   // a filled hole's pixels (Fill from around), kept as a picture in the step itself; drawn once it has loaded
   const PATCH = new Map(); let WAIT = false;
   function patchOf(url) {
@@ -94,6 +131,7 @@ const Pixels = (() => {
       case 'erase': lay(c, strokeSheet(op, w, h), sel, a, 'destination-out'); return sel;
       case 'fill': { const s = canvasOf(w, h), g = s.getContext('2d'); g.fillStyle = op.color || '#000000'; g.fillRect(0, 0, w, h); lay(c, s, sel, a, 'source-over'); return sel; }
       case 'clear': { if (!sel) return sel; const s = canvasOf(w, h); s.getContext('2d').drawImage(sel, 0, 0); lay(c, s, null, 1, 'destination-out'); return sel; }
+      case 'liquify': liquify(c, op, w, h); return sel;
       case 'fillaround': {
         const im = patchOf(op.px); if (!ready(im)) { WAIT = true; return sel; }
         const s = canvasOf(w, h); s.getContext('2d').drawImage(im, op.at[0], op.at[1]); lay(c, s, sel, 1, 'source-over'); return sel;
@@ -220,7 +258,7 @@ const Pixels = (() => {
   const bar = Object.assign(document.createElement('div'), { id: 'pixbar', hidden: true }); stage.append(bar);
   let tool = null;   // { id, mode, color, size, hard, opacity, tol, drag, hover }
   const layerOf = () => tool && S.layers.find(l => l.id === tool.id) || null;
-  const keep = { mode: 'brush', color: '#e8553d', size: 24, hard: 80, opacity: 100, tol: 32 };
+  const keep = { mode: 'brush', color: '#e8553d', size: 24, hard: 80, opacity: 100, tol: 32, liq: 'push', strength: 50 };
   function place() {
     const r = cv.getBoundingClientRect(), s = stage.getBoundingClientRect(), dpr = devicePixelRatio || 1;
     Object.assign(over.style, { left: r.left - s.left + 'px', top: r.top - s.top + 'px', width: r.width + 'px', height: r.height + 'px' });
@@ -254,7 +292,7 @@ const Pixels = (() => {
         if (dr.mode === 'rect') g.rect(x, y, w, h); else g.ellipse(x + w / 2, y + h / 2, w / 2, h / 2, 0, 0, Math.PI * 2); }
       g.stroke(); g.strokeStyle = '#000'; g.lineDashOffset = -ants + 4 * d / Math.hypot(M[0], M[1]); g.stroke(); g.restore();
     }
-    if (tool.hover && (tool.mode === 'brush' || tool.mode === 'erase')) {
+    if (tool.hover && (tool.mode === 'brush' || tool.mode === 'erase' || tool.mode === 'liquify')) {
       const [x, y] = tool.hover, r = tool.size / 2 * scaleOf(L) * k;
       g.lineWidth = 1.5 * d; g.strokeStyle = 'rgba(0,0,0,.7)'; g.beginPath(); g.arc(x * k, y * k, Math.max(2, r) + d, 0, Math.PI * 2); g.stroke();
       g.strokeStyle = '#fff'; g.beginPath(); g.arc(x * k, y * k, Math.max(2, r), 0, Math.PI * 2); g.stroke();
@@ -270,7 +308,8 @@ const Pixels = (() => {
     bar.innerHTML = `<div class="grp"><div class="seg">${TOOLS.map(([k, l, key]) => `<button class="tb small" data-mode="${k}" title="${l} (${key})">${l}</button>`).join('')}</div></div>
       <div class="grp" data-show="brush bucket" data-pic><input type="color" data-color title="Colour (⌥-click the picture with the brush to pick one)"></div>
       <div class="grp" data-show="brush bucket sel" data-mask><div class="seg"><button class="tb small" data-paint="#000000" title="Paint black: hides the layer there (X swaps)">Hide</button><button class="tb small" data-paint="#ffffff" title="Paint white: shows the layer there (X swaps)">Show</button></div></div>
-      ${range('Size', 'size', 1, 400, 'brush erase')}${range('Hardness', 'hard', 0, 100, 'brush erase')}${range('Opacity', 'opacity', 1, 100, 'brush erase bucket')}${range('Tolerance', 'tol', 0, 100, 'bucket wand')}
+      <div class="grp" data-show="liquify" data-pic><div class="seg">${LIQ.map(([k, l]) => `<button class="tb small" data-liq="${k}">${l}</button>`).join('')}</div></div>
+      ${range('Size', 'size', 1, 400, 'brush erase liquify')}${range('Strength', 'strength', 1, 100, 'liquify')}${range('Hardness', 'hard', 0, 100, 'brush erase')}${range('Opacity', 'opacity', 1, 100, 'brush erase bucket')}${range('Tolerance', 'tol', 0, 100, 'bucket wand')}
       <div class="grp" data-show="sel"><button class="tb small" data-act="invert" title="Select what is not selected (⇧⌘I)">Invert</button><button class="tb small" data-act="deselect" title="Select nothing (⌘D)">Deselect</button>
         <button class="tb small" data-act="fill" title="Fill the selection with the colour">Fill</button><button class="tb small" data-act="clear" title="Clear what is selected (⌫)">Delete</button>
         <button class="tb small" data-act="around" data-pic title="Take out what is selected and rebuild it from what is round it (⇧⌫)">Fill from around</button>
@@ -284,7 +323,8 @@ const Pixels = (() => {
     bar.querySelectorAll('[data-mode]').forEach(b => { b.classList.toggle('on', b.dataset.mode === tool.mode); b.hidden = onMask() && !MASK_TOOLS.has(b.dataset.mode); });
     bar.querySelectorAll('[data-paint]').forEach(b => b.classList.toggle('on', b.dataset.paint === tool.color));
     const c = bar.querySelector('[data-color]'); if (c && document.activeElement !== c) c.value = tool.color;
-    for (const k of ['size', 'hard', 'opacity', 'tol']) {
+    bar.querySelectorAll('[data-liq]').forEach(b => b.classList.toggle('on', b.dataset.liq === tool.liq));
+    for (const k of ['size', 'hard', 'opacity', 'tol', 'strength']) {
       const el = bar.querySelector(`[data-set="${k}"]`); if (el && document.activeElement !== el) el.value = tool[k];
       const v = bar.querySelector(`[data-val="${k}"]`); if (v) v.textContent = k === 'size' ? `${Math.round(tool[k])} px` : `${Math.round(tool[k])}%`;
     }
@@ -299,6 +339,7 @@ const Pixels = (() => {
     const b = e.target.closest('button'); if (!b || !tool) return;
     if (b.dataset.mode) { tool.mode = keep.mode = b.dataset.mode; sync(); return paintOver(); }
     if (b.dataset.paint) { tool.color = b.dataset.paint; sync(); return paintOver(); }
+    if (b.dataset.liq) { tool.liq = keep.liq = b.dataset.liq; sync(); return paintOver(); }
     act(b.dataset.act);
   });
   bar.addEventListener('input', e => {
@@ -406,11 +447,13 @@ const Pixels = (() => {
       drawLive(L); return;
     }
     if (onMask() && !MASK_TOOLS.has(m)) return;
-    if (m === 'brush' || m === 'erase') {
+    if (m === 'brush' || m === 'erase' || m === 'liquify') {
       const id = paintable(L), im = imageFor(id); if (!ready(im) || !im._sig) { refresh(false, false); }
       const pic = imageFor(id), [w, h] = sizeOf(pic), before = canvasOf(w, h); before.getContext('2d').drawImage(pic, 0, 0);
       tool.drag = { mode: m, points: [[r1(p[0]), r1(p[1])]], before, id };
       try { cv.setPointerCapture(e.pointerId); } catch {}
+      // pucker, bloat and twirl go on while the brush is held still
+      if (m === 'liquify' && tool.liq !== 'push') tool.drag.hold = setInterval(() => { const d = tool?.drag; if (!d) return; d.points.push(d.points[d.points.length - 1].slice()); drawLive(L); }, 60);
       drawLive(L); return;
     }
     tool.drag = { mode: m, from: p, to: p, points: [[r1(p[0]), r1(p[1])]], sm };
@@ -422,14 +465,15 @@ const Pixels = (() => {
     if (M0) M0.alpha = null;
     const [w, h] = sizeOf(pic), c = pic.getContext('2d', { willReadFrequently: true });
     c.globalCompositeOperation = 'copy'; c.drawImage(d.before, 0, 0); c.globalCompositeOperation = 'source-over';
-    const op = { do: d.mode, points: d.points, size: tool.size, hardness: tool.hard, opacity: tool.opacity, color: tool.color };
+    const op = d.mode === 'liquify' ? { do: 'liquify', mode: tool.liq, points: d.points, size: tool.size, strength: tool.strength }
+      : { do: d.mode, points: d.points, size: tool.size, hardness: tool.hard, opacity: tool.opacity, color: tool.color };
     apply(c, op, SEL.get(d.id) || null, w, h); render();
   }
   cv.addEventListener('pointermove', e => {
     if (!tool) return; const L = layerOf(); if (!L) return; e.stopImmediatePropagation();
     tool.hover = toCanvas(e); const d = tool.drag;
     if (d) { const p = srcAt(L, e); if (p) {
-      if (d.mode === 'brush' || d.mode === 'erase') { const q = d.points[d.points.length - 1]; if (Math.hypot(p[0] - q[0], p[1] - q[1]) >= Math.max(1, tool.size * .1)) { d.points.push([r1(p[0]), r1(p[1])]); drawLive(L); } }
+      if (d.mode === 'brush' || d.mode === 'erase' || d.mode === 'liquify') { const q = d.points[d.points.length - 1]; if (Math.hypot(p[0] - q[0], p[1] - q[1]) >= Math.max(1, tool.size * .1)) { d.points.push([r1(p[0]), r1(p[1])]); drawLive(L); } }
       else if (d.mode === 'lasso') d.points.push([r1(p[0]), r1(p[1])]);
       else d.to = p; } }
     ants = (ants + 1) % 64; paintOver();
@@ -442,8 +486,10 @@ const Pixels = (() => {
       P.paint.push(op); SIG.delete(P.paint); const m = MASKS.get(L.id); if (m) { m.sig = sigOf(P.paint); m.alpha = null; }
       refresh(); sync(); return paintOver();
     }
-    if (d.mode === 'brush' || d.mode === 'erase') {
-      const A = S.assets[d.id], op = { do: d.mode, points: d.points, size: Math.round(tool.size), hardness: Math.round(tool.hard), opacity: Math.round(tool.opacity), ...(d.mode === 'brush' ? { color: tool.color } : {}) };
+    if (d.hold) clearInterval(d.hold);
+    if (d.mode === 'brush' || d.mode === 'erase' || d.mode === 'liquify') {
+      const A = S.assets[d.id], op = d.mode === 'liquify' ? { do: 'liquify', mode: tool.liq, points: d.points, size: Math.round(tool.size), strength: Math.round(tool.strength) }
+        : { do: d.mode, points: d.points, size: Math.round(tool.size), hardness: Math.round(tool.hard), opacity: Math.round(tool.opacity), ...(d.mode === 'brush' ? { color: tool.color } : {}) };
       A.paint.push(op); SIG.delete(A.paint); const im = IMG[d.id]; if (im) im._sig = sigOf(A.paint);
       refresh(); sync(); return paintOver();
     }
@@ -469,7 +515,7 @@ const Pixels = (() => {
     if ((k === 'Backspace' || k === 'Delete') && e.shiftKey && !onMask()) { stop(); return act('around'); }
     if (k === 'Backspace' || k === 'Delete') { stop(); return act('clear'); }
     if (k === '[' || k === ']') { stop(); tool.size = keep.size = clamp(tool.size * (k === ']' ? 1.2 : 1 / 1.2), 1, 400); sync(); return paintOver(); }
-    const pick = { b: 'brush', e: 'erase', g: 'bucket', l: 'lasso', w: 'wand' }[k.toLowerCase()];
+    const pick = { b: 'brush', e: 'erase', g: 'bucket', l: 'lasso', w: 'wand', q: 'liquify' }[k.toLowerCase()];
     if (pick && (!onMask() || MASK_TOOLS.has(pick))) { stop(); tool.mode = keep.mode = pick; sync(); return paintOver(); }
     if (k.toLowerCase() === 'm') { stop(); tool.mode = keep.mode = tool.mode === 'rect' ? 'ellipse' : 'rect'; sync(); return paintOver(); }
   }, true);
@@ -504,7 +550,7 @@ const Pixels = (() => {
   COMMANDS.push({ group: 'Image', label: 'Turn into a picture (to paint on it)', keys: [], run: async () => {
     const L = cur(); try { const P = await rasterize(L); refresh(); status(`${P.name} is a picture now: paint on it with Paint and select`); } catch (e) { status(e.message); } } });
   const findL = ref => { const L = S.layers.find(l => l.id === +ref) || S.layers.find(l => l.name === String(ref)); if (!L) throw new Error(`No layer ${JSON.stringify(ref)}`); return L; };
-  const OPS = new Set(['brush', 'erase', 'bucket', 'select', 'deselect', 'invert', 'fill', 'clear']);
+  const OPS = new Set(['brush', 'erase', 'bucket', 'select', 'deselect', 'invert', 'fill', 'clear', 'liquify']);
   let filled = null;
   Object.assign(LIVE.ops, {
     // steps of paint on a picture layer, in the picture's own pixels (0,0 its top left)
@@ -517,7 +563,7 @@ const Pixels = (() => {
         const op = { ...s, do: s.do };
         if (op.do === 'copy_to_layer') { imageFor(L.p.asset); piece = await toLayer(L, s.name); continue; }
         if (op.do === 'fill_around') { imageFor(L.p.asset); filled = fillAround(L); n++; continue; }
-        if (!OPS.has(op.do)) throw new Error(`Unknown step "${op.do}": brush, erase, bucket, select, deselect, invert, fill, clear, fill_around or copy_to_layer`);
+        if (!OPS.has(op.do)) throw new Error(`Unknown step "${op.do}": brush, erase, bucket, liquify, select, deselect, invert, fill, clear, fill_around or copy_to_layer`);
         if (op.do === 'select' && !['rect', 'ellipse', 'lasso', 'wand'].includes(op.kind)) throw new Error('A select step needs kind: rect, ellipse, lasso or wand');
         add(L, op); imageFor(L.p.asset); n++;
       }

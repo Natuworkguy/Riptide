@@ -2049,6 +2049,8 @@ async def paint_pixels(layer: str, steps: list[dict]) -> dict:
     is in the answer). Each step is one of:
       {"do": "brush", "points": [[x, y], ...], "color": "#rrggbb", "size": px, "hardness": 0-100, "opacity": 0-100};
       {"do": "erase", "points", "size", "hardness", "opacity"};
+      {"do": "liquify", "mode": "push" (along the points) | "pucker" | "bloat" | "twirl", "points", "size", "strength":
+        1-100} (the pixels under the brush moved as on wet paint; repeat a point to keep pulling there);
       {"do": "bucket", "at": [x, y], "color", "tolerance": 0-100, "all": false (true: every pixel of that colour)};
       {"do": "select", "kind": "rect" | "ellipse" (with "box": [x0, y0, x1, y1]) | "lasso" (with "points") | "wand"
         (with "at" and "tolerance"), "mode": "add" | "subtract" (to change the selection there is), "invert": true,

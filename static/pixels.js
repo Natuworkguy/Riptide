@@ -70,6 +70,12 @@ const Pixels = (() => {
     if (sel) { const g = sheet.getContext('2d'); g.globalCompositeOperation = 'destination-in'; g.drawImage(sel, 0, 0); g.globalCompositeOperation = 'source-over'; }
     c.save(); c.globalAlpha = clamp(alpha, 0, 1); c.globalCompositeOperation = op; c.drawImage(sheet, 0, 0); c.restore();
   }
+  // a filled hole's pixels (Fill from around), kept as a picture in the step itself; drawn once it has loaded
+  const PATCH = new Map(); let WAIT = false;
+  function patchOf(url) {
+    let im = PATCH.get(url); if (im) return im;
+    im = new Image(); im.onload = () => render(); im.src = url; PATCH.set(url, im); return im;
+  }
   // one step of paint on the picture C (W by H); the selection after it
   function apply(c, op, sel, w, h) {
     const a = (op.opacity ?? 100) / 100;
@@ -88,6 +94,10 @@ const Pixels = (() => {
       case 'erase': lay(c, strokeSheet(op, w, h), sel, a, 'destination-out'); return sel;
       case 'fill': { const s = canvasOf(w, h), g = s.getContext('2d'); g.fillStyle = op.color || '#000000'; g.fillRect(0, 0, w, h); lay(c, s, sel, a, 'source-over'); return sel; }
       case 'clear': { if (!sel) return sel; const s = canvasOf(w, h); s.getContext('2d').drawImage(sel, 0, 0); lay(c, s, null, 1, 'destination-out'); return sel; }
+      case 'fillaround': {
+        const im = patchOf(op.px); if (!ready(im)) { WAIT = true; return sel; }
+        const s = canvasOf(w, h); s.getContext('2d').drawImage(im, op.at[0], op.at[1]); lay(c, s, sel, 1, 'source-over'); return sel;
+      }
       case 'bucket': {
         const m = maskOf(c, { kind: 'wand', at: op.at, tolerance: op.tolerance ?? 32, all: op.all }, w, h);
         const s = canvasOf(w, h), g = s.getContext('2d'); g.fillStyle = op.color || '#000000'; g.fillRect(0, 0, w, h);
@@ -105,8 +115,9 @@ const Pixels = (() => {
     const sig = sigOf(a.paint), have = IMG[id];
     if (have && have._sig === sig && have._base === base) return have;
     const [w, h] = sizeOf(base), cv = canvasOf(w, h), c = cv.getContext('2d', { willReadFrequently: true }); c.drawImage(base, 0, 0);
-    let sel = null; for (const op of a.paint) sel = apply(c, op, sel, w, h);
-    Object.assign(cv, { complete: true, naturalWidth: w, naturalHeight: h, _sig: sig, _base: base });
+    let sel = null; WAIT = false; for (const op of a.paint) sel = apply(c, op, sel, w, h);
+    // a filled hole still loading: drawn again once it is in
+    Object.assign(cv, { complete: true, naturalWidth: w, naturalHeight: h, _sig: WAIT ? 'wait:' + sig : sig, _base: base });
     IMG[id] = cv; SEL.set(id, sel); return cv;
   }
   const plainImage = imageFor;
@@ -262,6 +273,7 @@ const Pixels = (() => {
       ${range('Size', 'size', 1, 400, 'brush erase')}${range('Hardness', 'hard', 0, 100, 'brush erase')}${range('Opacity', 'opacity', 1, 100, 'brush erase bucket')}${range('Tolerance', 'tol', 0, 100, 'bucket wand')}
       <div class="grp" data-show="sel"><button class="tb small" data-act="invert" title="Select what is not selected (⇧⌘I)">Invert</button><button class="tb small" data-act="deselect" title="Select nothing (⌘D)">Deselect</button>
         <button class="tb small" data-act="fill" title="Fill the selection with the colour">Fill</button><button class="tb small" data-act="clear" title="Clear what is selected (⌫)">Delete</button>
+        <button class="tb small" data-act="around" data-pic title="Take out what is selected and rebuild it from what is round it (⇧⌫)">Fill from around</button>
         <button class="tb small" data-act="copy" data-pic title="Copy what is selected to a layer of its own (⌘J)">To a layer</button></div>
       <div class="grp" data-mask><span class="lab">Mask</span><button class="tb small" data-act="showall" title="Show the whole layer again">Show all</button><button class="tb small" data-act="nomask" title="Take the painted mask off the layer">Remove</button></div>
       <div class="grp end"><button class="tb small on" data-act="done">Done</button></div>`;
@@ -280,7 +292,7 @@ const Pixels = (() => {
     bar.querySelectorAll('[data-show]').forEach(g => { const w = g.dataset.show.split(' '); g.hidden = !(w.includes(tool.mode) || (w.includes('sel') && (has || SELECTING.has(tool.mode)))); });
     bar.querySelectorAll('[data-pic]').forEach(g => { if (onMask()) g.hidden = true; });
     bar.querySelectorAll('[data-mask]').forEach(g => { if (!onMask()) g.hidden = true; else if (!g.dataset.show) g.hidden = false; });
-    bar.querySelectorAll('[data-act="invert"],[data-act="deselect"],[data-act="clear"],[data-act="copy"]').forEach(b => b.disabled = !has && b.dataset.act !== 'copy');
+    bar.querySelectorAll('[data-act="invert"],[data-act="deselect"],[data-act="clear"],[data-act="copy"],[data-act="around"]').forEach(b => b.disabled = !has && b.dataset.act !== 'copy');
   }
   bar.addEventListener('pointerdown', e => e.stopPropagation());
   bar.addEventListener('click', e => {
@@ -307,7 +319,26 @@ const Pixels = (() => {
     else if (what === 'invert') addTo(L, { do: 'invert' });
     else if (what === 'deselect') addTo(L, { do: 'deselect' });
     else if (what === 'clear') addTo(L, onMask() ? { do: 'fill', color: '#000000' } : { do: 'clear' });
+    else if (what === 'around') {
+      status('Filling from around…');
+      return setTimeout(() => { try { const r = fillAround(L); refresh(); sync(); paintOver(); status(`Filled ${r.pixels.toLocaleString()} pixels from what is round them`); } catch (e) { status(e.message); } }, 30);
+    }
     refresh(); sync(); paintOver();
+  }
+  // what is selected, taken out and rebuilt from what is round it (inpaint.js)
+  function fillAround(L) {
+    const sel = selection(L, false); if (!sel) throw new Error('Select what to take out first');
+    const id = paintable(L), pic = imageFor(id); if (!ready(pic)) throw new Error(`${L.name}'s picture is still loading`);
+    const [w, h] = sizeOf(pic), c = canvasOf(w, h), g = c.getContext('2d', { willReadFrequently: true }); g.drawImage(pic, 0, 0);
+    const img = g.getImageData(0, 0, w, h), m = sel.getContext('2d', { willReadFrequently: true }).getImageData(0, 0, w, h).data, hole = new Uint8Array(w * h);
+    let n = 0; for (let i = 0; i < w * h; i++) if (m[i * 4 + 3] > 8) { hole[i] = 1; n++; }
+    if (!n) throw new Error('The selection is empty');
+    if (n > w * h * .6) throw new Error('That is most of the picture: select only what to take out');
+    const seed = (S.assets[id].paint.length + 1) * 7919, got = Inpaint.fill(img, hole, { seed }); if (!got) throw new Error('Nothing to fill');
+    const pc = canvasOf(got.img.width, got.img.height); pc.getContext('2d').putImageData(got.img, 0, 0);
+    const px = pc.toDataURL('image/png'); PATCH.set(px, pc);
+    add(L, { do: 'fillaround', at: [got.x, got.y], px });
+    return { x: got.x, y: got.y, w: got.img.width, h: got.img.height, pixels: n };
   }
   // a picture kept in the project, quietly: the step of undo is the layer made with it
   async function keepPicture(blob, name) {
@@ -435,6 +466,7 @@ const Pixels = (() => {
     if (!mod && k.toLowerCase() === 'x' && onMask()) { stop(); tool.color = tool.color === '#000000' ? '#ffffff' : '#000000'; sync(); return paintOver(); }
     if (mod && k.toLowerCase() === 'z') { stop(); undoRedo(e.shiftKey ? 1 : -1); sync(); return paintOver(); }
     if (mod) return;
+    if ((k === 'Backspace' || k === 'Delete') && e.shiftKey && !onMask()) { stop(); return act('around'); }
     if (k === 'Backspace' || k === 'Delete') { stop(); return act('clear'); }
     if (k === '[' || k === ']') { stop(); tool.size = keep.size = clamp(tool.size * (k === ']' ? 1.2 : 1 / 1.2), 1, 400); sync(); return paintOver(); }
     const pick = { b: 'brush', e: 'erase', g: 'bucket', l: 'lasso', w: 'wand' }[k.toLowerCase()];
@@ -473,6 +505,7 @@ const Pixels = (() => {
     const L = cur(); try { const P = await rasterize(L); refresh(); status(`${P.name} is a picture now: paint on it with Paint and select`); } catch (e) { status(e.message); } } });
   const findL = ref => { const L = S.layers.find(l => l.id === +ref) || S.layers.find(l => l.name === String(ref)); if (!L) throw new Error(`No layer ${JSON.stringify(ref)}`); return L; };
   const OPS = new Set(['brush', 'erase', 'bucket', 'select', 'deselect', 'invert', 'fill', 'clear']);
+  let filled = null;
   Object.assign(LIVE.ops, {
     // steps of paint on a picture layer, in the picture's own pixels (0,0 its top left)
     paint_pixels: async a => {
@@ -483,12 +516,14 @@ const Pixels = (() => {
       for (const s of a.steps || []) {
         const op = { ...s, do: s.do };
         if (op.do === 'copy_to_layer') { imageFor(L.p.asset); piece = await toLayer(L, s.name); continue; }
-        if (!OPS.has(op.do)) throw new Error(`Unknown step "${op.do}": brush, erase, bucket, select, deselect, invert, fill, clear or copy_to_layer`);
+        if (op.do === 'fill_around') { imageFor(L.p.asset); filled = fillAround(L); n++; continue; }
+        if (!OPS.has(op.do)) throw new Error(`Unknown step "${op.do}": brush, erase, bucket, select, deselect, invert, fill, clear, fill_around or copy_to_layer`);
         if (op.do === 'select' && !['rect', 'ellipse', 'lasso', 'wand'].includes(op.kind)) throw new Error('A select step needs kind: rect, ellipse, lasso or wand');
         add(L, op); imageFor(L.p.asset); n++;
       }
       refresh();
-      return { ok: true, message: `${n} step${n === 1 ? '' : 's'} of paint on ${L.name}`, layer: L.id, width: w, height: h, steps: S.assets[L.p.asset]?.paint?.length || 0, selected: !!selection(L), ...(piece ? { new_layer: piece.id } : {}) };
+      const r = { ok: true, message: `${n} step${n === 1 ? '' : 's'} of paint on ${L.name}`, layer: L.id, width: w, height: h, steps: S.assets[L.p.asset]?.paint?.length || 0, selected: !!selection(L, false), ...(piece ? { new_layer: piece.id } : {}), ...(filled ? { filled } : {}) };
+      filled = null; return r;
     },
     // steps of paint on a layer's mask, in the mask's own pixels over the layer's box (its size is in the answer):
     // black (or show: false) hides, white (or show: true) shows; remove: true takes the mask off
@@ -512,5 +547,5 @@ const Pixels = (() => {
     rasterize_layer: async a => { const L = findL(a.layer), P = await rasterize(L, a.time != null ? beatTime(a.time) : time); refresh(); return { ok: true, message: `${P.name} is a picture now`, layer: P.id, width: P.p.w, height: P.p.h }; },
   });
 
-  return { enter, enterMask, end, rasterize, toLayer, apply, maskAlpha, get tool() { return tool ? { id: tool.id, mode: tool.mode, target: tool.target } : null } };
+  return { enter, enterMask, end, rasterize, toLayer, apply, maskAlpha, fillAround, get tool() { return tool ? { id: tool.id, mode: tool.mode, target: tool.target } : null } };
 })();

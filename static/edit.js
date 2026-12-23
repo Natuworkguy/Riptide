@@ -215,6 +215,7 @@ const Cutter = (() => {
   addEventListener('keydown', e => {
     if (e.target.closest?.('input, textarea, select, [contenteditable="true"]') || e.metaKey || e.ctrlKey || e.altKey) return;
     if (document.querySelector('.modal-wrap, .palette, .pop')) return;
+    if (typeof Pixels !== 'undefined' && Pixels.tool) return;   // painting has keys of its own (L lasso, Shift+⌫ fill)
     if (e.key === 'Backspace' && e.shiftKey || e.key === 'Delete' && e.shiftKey) { e.preventDefault(); e.stopImmediatePropagation(); rippleDelete(); return; }
     if (S.mode === 'image') return;
     const k = e.key.toLowerCase();

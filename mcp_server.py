@@ -2044,7 +2044,8 @@ async def paint_pixels(layer: str, steps: list[dict]) -> dict:
         (with "at" and "tolerance"), "mode": "add" | "subtract" (to change the selection there is), "invert": true,
         "feather": px};
       {"do": "fill", "color", "opacity"} (inside the selection, or the whole picture); {"do": "clear"} (what is
-      selected); {"do": "invert"}; {"do": "deselect"}; {"do": "copy_to_layer", "name"} (what is selected, or the whole
+      selected); {"do": "fill_around"} (take out what is selected, a person, a sign, a wire, and rebuild it from what
+      is round it; the answer's "filled" gives the box it worked in); {"do": "invert"}; {"do": "deselect"}; {"do": "copy_to_layer", "name"} (what is selected, or the whole
       picture, onto a new layer above in the same place).
     Brush, eraser and bucket stay inside the selection when there is one. Every step is kept as the picture's paint,
     so undo takes it back and the file itself is never changed. A layer that is not a picture: rasterize_layer first."""

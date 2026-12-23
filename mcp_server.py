@@ -2342,6 +2342,34 @@ async def process_pictures(paths: list[str], folder: str, layer: str | int | Non
 
 
 @mcp.tool()
+async def set_text_style(name: str, from_layer: str | int | None = None, font: str | None = None,
+                         weight: int | None = None, size: float | None = None, line_height: float | None = None,
+                         letter_spacing: float | None = None, word_spacing: float | None = None,
+                         italic: bool | None = None, case: Literal["none", "upper", "lower", "title"] | None = None,
+                         align: Literal["left", "center", "right"] | None = None) -> dict:
+    """Make or change a text style: type settings kept under NAME that text layers take on, so a change to the style
+    changes every text layer using it (headings, captions, body text kept alike across a project). FROM_LAYER starts
+    it from a text layer's settings (and gives that layer the style); the other arguments set or override each one:
+    size in pixels, line_height in percent of the size, letter_spacing and word_spacing as the inspector shows them."""
+    a = {"name": name, "from_layer": from_layer, "font": font, "weight": weight, "size": size, "line_height": line_height,
+         "letter_spacing": letter_spacing, "word_spacing": word_spacing, "italic": italic, "case": case, "align": align}
+    return await acall("set_text_style", {k: v for k, v in a.items() if v is not None})
+
+
+@mcp.tool()
+async def apply_text_style(layers: list[str | int], style: str | None = None) -> dict:
+    """Give text LAYERS (ids or names) the text style STYLE, so they take its type settings now and follow it when it
+    changes. No STYLE unlinks them, keeping their settings as they are."""
+    return await acall("apply_text_style", {"layers": list(layers), "style": style})
+
+
+@mcp.tool()
+async def list_text_styles() -> dict:
+    """The project's text styles, with each one's settings and the text layers that use it."""
+    return await acall("list_text_styles")
+
+
+@mcp.tool()
 async def set_expression(layer: str, property: str, expression: str | None = None) -> dict:
     """Drive one of a layer's numbers with a formula, worked out at every frame in the preview and every export. The
     formula sees: value (what the keyframes give at that moment), time (seconds), frame, fps, duration, width and

@@ -1,7 +1,8 @@
 {
   "name": "riptide",
   "description": "Send Flash's pictures and 3D models to Riptide, and build 3D worlds there, as layers in the project open there, to animate and put in a video. An SVG comes in as editable shapes and text. Brings a video call engine too: Flash calls someone with a face and a voice from Riptide, and hears them as text.",
-  "version": "0.1.0",
+  "version": "0.2.0",
+  "icon": "brand/riptide-icon.svg",
   "prompt": "flash/prompt.md",
   "tools": [
     {

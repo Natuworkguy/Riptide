@@ -2172,6 +2172,25 @@ async def export_pictures(path: str, scale: float = 1, layers: list[str] | None 
 
 
 @mcp.tool()
+async def export_lottie(path: str, transparent: bool = False) -> dict:
+    """Write the composition as a Lottie file (.json) at PATH: the animation format apps and web pages play with the
+    standard players. Shapes stay shapes with their fills and strokes, a line drawing itself on stays a trim,
+    pictures go inside the file, and text and other layers go in as pictures of themselves; moves, turns, sizes, fades
+    and colours keep their keys and eases (anything worked out by a formula or physics is written frame by frame),
+    and groups are parents. transparent leaves the background colour out. The answer lists what was left out (video,
+    3D, cameras) and what the format could not carry (effects, grades, masks)."""
+    out = await acall("export_lottie", {"transparent": transparent or None}, timeout=300)
+    target = os.path.abspath(os.path.expanduser(path))
+    if not target.lower().endswith(".json"):
+        target += ".json"
+    os.makedirs(os.path.dirname(target), exist_ok=True)
+    with open(target, "w", encoding="utf-8") as f:
+        f.write(out["json"])
+    return {"file": target, "bytes": len(out["json"]), "layers": out["layers"], "seconds": out["seconds"],
+            "not_carried": out["not_carried"], "left_out": out["left_out"]}
+
+
+@mcp.tool()
 async def export_psd(path: str, at_time: float | str | None = None) -> dict:
     """Write the frame at AT_TIME (default: the playhead) as a layered PSD file at PATH: every layer a layer of its own,
     with its name, place, opacity and blend mode, cropped to what it covers; groups as folders; the whole frame as

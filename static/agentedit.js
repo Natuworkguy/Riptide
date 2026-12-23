@@ -519,6 +519,7 @@ const AgentEdit = (() => {
     set_speed: a => {
       const L = video(a.id), span = played(L, lout(L)), s0 = lin(L);
       if (a.reverse != null) L.p.reverse = !!a.reverse;
+      if (a.keep_pitch != null) L.p.keepPitch = !!a.keep_pitch;
       if (a.smooth != null) { if (!['none', 'blend', 'flow'].includes(a.smooth)) throw new Error('smooth is none, blend or flow'); L.p.tween = a.smooth; }
       if (a.ramp_to != null) {
         const from = +(a.speed ?? L.p.speed ?? 100), to = +a.ramp_to, t0 = a.ramp_start != null ? tm(a.ramp_start) : lin(L), t1 = a.ramp_end != null ? tm(a.ramp_end) : lout(L);

@@ -80,7 +80,7 @@ const ADJUST = ['bright', 'contrast', 'sat', 'hue', 'gray', 'sepia', 'invert'];
 // Frosted glass: a shape that blurs whatever is under it, tinted with its own fill and lit along its edge (see glassPane)
 const GLASSP = ['frost', 'frostTint', 'frostEdge'];
 // a video clip's own time and sound: its speed (keyframed, a ramp), playing backwards, and its volume and fades
-const CLIP = ['speed', 'reverse', 'tween', 'vol', 'apan', 'mute', 'afadeIn', 'afadeOut'];
+const CLIP = ['speed', 'reverse', 'keepPitch', 'tween', 'vol', 'apan', 'mute', 'afadeIn', 'afadeOut'];
 // Finishing, on any layer that draws: a mask cut from it (a box, an oval or a shape drawn point by point, with soft
 // edges), or the layer above it used as its matte; a colour grade; a vignette; a 3D LUT
 const MASK = ['mask', 'matte', 'mx', 'my', 'mw', 'mh', 'mround', 'feather', 'minv'];
@@ -196,7 +196,7 @@ const LABEL = { lgKind: 'Grid', lgCount: 'Count', lgGutter: 'Gutter', lgMargin: 
   temp: 'Warmth', tint: 'Tint', expo: 'Exposure', lvBlack: 'In black', gamma: 'Gamma', lvWhite: 'In white', outBlack: 'Out black',
   outWhite: 'Out white', liftHue: 'Lift hue°', liftAmt: 'Lift colour %', liftLum: 'Lift', gammaHue: 'Gamma hue°', gammaAmt: 'Gamma colour %', gammaLum: 'Gamma (mids)',
   gainHue: 'Gain hue°', gainAmt: 'Gain colour %', gainLum: 'Gain', offHue: 'Offset hue°', offAmt: 'Offset colour %', offLum: 'Offset', keep: 'Grey the rest %', keepHue: 'Keep hue°', keepRange: 'Hue range°', keepSoft: 'Edge soft°', vig: 'Vignette', vigSize: 'Size %', lut: 'LUT', lutMix: 'LUT mix %',
-  speed: 'Speed %', reverse: 'Reverse', tween: 'Slow motion', vol: 'Volume %', apan: 'Pan', mute: 'Mute', afadeIn: 'Fade in s', afadeOut: 'Fade out s',
+  speed: 'Speed %', reverse: 'Reverse', keepPitch: 'Keep pitch', tween: 'Slow motion', vol: 'Volume %', apan: 'Pan', mute: 'Mute', afadeIn: 'Fade in s', afadeOut: 'Fade out s',
   bright: 'Brightness', contrast: 'Contrast', sat: 'Saturation', hue: 'Hue°', gray: 'Grayscale', sepia: 'Sepia', invert: 'Invert',
   three: '3D layer', shape: 'Shape', rotX: 'Rotate X', rotY: 'Rotate Y', z: 'Depth', d: 'Thickness', material: 'Material', lightAngle: 'Light°',
   orbit: 'Orbit°', tilt: 'Tilt°', dolly: 'Dolly', zoom: 'Zoom', ...Figure.LABELS,
@@ -212,7 +212,7 @@ const DEFAULTS = { apan: 0, warpStyle: 'none', warpBend: 50, warp: null, ...Bend
   count: 90, lineLen: 30, thick: 3, hole: 35, rush: 100, thing: 'ribbon', cover: 60, holeX: 56, holeY: 55, soft: 60, drift: 25, glints: 5, pathd: '', vb: '0 0 100 100', pfill: false, ink: 0, marker: 0, frost: 0, frostTint: 30, frostEdge: 60, boil: 0, vapor: 0, morph: 0, wobble: 40, seed: 1, rotation: 0, scale: 1, sx: 1, sy: 1, opacity: 1, radius: 24, stroke: '#111111', strokeWidth: 0, blur: 0, shadow: 0, rgb: 0,
   words: '', wordGap: 0, wordTimes: '', wordStart: 1, wordEvery: .5, wordMove: .25, wordFill: '', fit: '', fitPad: 30, follow: '', followMix: 100,
   size: 120, tstyle: '', text: 'Hello', weight: 800, spacing: 0, reveal: 1, erase: 0, retype: '', font: 'Inter', italic: false, align: 'center', tcase: 'none', lineh: 110, wrapW: 0,
-  speed: 100, reverse: false, tween: 'none', vol: 100, mute: false, afadeIn: 0, afadeOut: 0,
+  speed: 100, reverse: false, keepPitch: false, tween: 'none', vol: 100, mute: false, afadeIn: 0, afadeOut: 0,
   mask: 'none', matte: 'none', mx: 0, my: 0, mw: 0, mh: 0, mround: 0, feather: 0, minv: false,
   chroma: false, keyColor: '#00b140', keyTol: 30, keySoft: 15, spill: 50, ...Grade.NEUTRAL, ...Grade.WHEELS_NEUTRAL, ...Grade.KEEP_NEUTRAL, ...Grade.TONE_NEUTRAL, ...Grade.QUAL_NEUTRAL, vig: 0, vigSize: 60, lut: '', lutMix: 100, sweep: 270, points: 5, w: 300, h: 300,
   bright: 100, contrast: 100, sat: 100, hue: 0, gray: 0, sepia: 0, invert: 0, grad: 'none', gradAngle: 90, gradMorph: 0, mid1: '', mid2: '', mid3: '',
@@ -2514,6 +2514,7 @@ function renderProps() {
         if (FRAMEP.includes(k) && k !== 'frame' && !o.frame) continue;
         // Slow motion only matters on a clip that is slowed down (or ramps)
         if (k === 'tween' && !((o.speed ?? 100) < 100 || L.keys.speed?.length || L.p.tween !== 'none')) continue;
+        if (k === 'keepPitch' && !((o.speed ?? 100) !== 100 || L.keys.speed?.length || L.p.keepPitch)) continue;
         if (LGRID.includes(k) && (!o.frame || (k !== 'lgKind' && (o.lgKind || 'none') === 'none') || (k === 'lgSize' && o.lgKind !== 'grid') || (k !== 'lgKind' && k !== 'lgSize' && o.lgKind === 'grid'))) continue;
         if (['gap', 'pad', 'alignItems', 'hug'].includes(k) && (o.layout || 'none') === 'none') continue;
         if (k === 'fopacity' && !o.ffill && !L.keys.fopacity?.length) continue;
@@ -2536,7 +2537,7 @@ function renderProps() {
         else if (k === 'font') field = `<button class="selectbtn" data-menu="font"><span style="font-family:${esc(Fonts.stack(v))}">${esc(v || 'Inter')}</span>${ICON.chev}</button>`;
         else if (k === 'mask' || k === 'matte' || k === 'lut') field = `<button class="selectbtn" data-menu="${k}"><span>${esc(k === 'lut' ? v || 'None' : ((k === 'mask' ? MASK_KINDS : TRACK_MATTES).find(x => x[0] === (v || 'none')) || ['', 'None'])[1])}</span>${ICON.chev}</button>`;
         else if (k === 'minv' || k === 'chroma' || k === 'cutout' || k === 'fillBehind' || k === 'alongTurn' || k === 'mblur' || k === 'cpin' || k === 'qual' || k === 'qInvert' || k === 'qShow' || k === 'bendSmooth') field = `<button class="switch ${v ? 'on' : ''}" data-cmd="${k}"><span>${v ? 'On' : 'Off'}</span><i></i></button>`;
-        else if (k === 'reverse' || k === 'mute' || k === 'swayLoop' || k === 'rainPools') field = `<button class="switch ${v ? 'on' : ''}" data-cmd="${k}"${k === 'swayLoop' ? ' title="Fit the sway to the video, so its last frame meets its first"' : k === 'rainPools' ? ' title="The rain gathers in the low places into puddles that grow while it rains"' : ''}><span>${v ? 'On' : 'Off'}</span><i></i></button>`;
+        else if (k === 'reverse' || k === 'mute' || k === 'keepPitch' || k === 'swayLoop' || k === 'rainPools') field = `<button class="switch ${v ? 'on' : ''}" data-cmd="${k}"${k === 'keepPitch' ? ' title="Faster or slower without the voice going higher or lower"' : ''}${k === 'swayLoop' ? ' title="Fit the sway to the video, so its last frame meets its first"' : k === 'rainPools' ? ' title="The rain gathers in the low places into puddles that grow while it rains"' : ''}><span>${v ? 'On' : 'Off'}</span><i></i></button>`;
         else if (k === 'italic') field = `<button class="switch ${v ? 'on' : ''}" data-cmd="italic"><span>${v ? 'On' : 'Off'}</span><i></i></button>`;
         else if (k === 'combine') field = `<button class="selectbtn" data-menu="combine"><span>${(COMBINES.find(a => a[0] === (v || 'none')) || COMBINES[0])[1]}</span>${ICON.chev}</button>`;
         else if (k === 'pinX' || k === 'pinY') field = `<button class="selectbtn" data-menu="${k}"><span>${((k === 'pinX' ? PIN_X : PIN_Y).find(a => a[0] === (v || '')) || ['', '?'])[1]}</span>${ICON.chev}</button>`;
@@ -2904,7 +2905,7 @@ Pn.addEventListener('click', e => {
       if (v === '__load') return lutPicker.click();
       if (v === '__save') return saveLookLUT(L);
       L.p.lut = v; refresh(); });
-  else if (t.dataset.cmd === 'reverse' || t.dataset.cmd === 'mute') { L.p[t.dataset.cmd] = !L.p[t.dataset.cmd]; DUCKENV.clear(); refresh(); }
+  else if (t.dataset.cmd === 'reverse' || t.dataset.cmd === 'mute' || t.dataset.cmd === 'keepPitch') { L.p[t.dataset.cmd] = !L.p[t.dataset.cmd]; DUCKENV.clear(); refresh(); }
   else if (t.dataset.cmd === 'swayLoop') { L.p.swayLoop = !L.p.swayLoop; refresh(); }
   else if (t.dataset.cmd === 'rainPools') { L.p.rainPools = !L.p.rainPools; refresh(); status(L.p.rainPools ? 'The rain now gathers into puddles in the low places, growing while it rains' : 'The rain no longer gathers'); }
   else if (t.dataset.cmd === 'three') { L.p.three = !L.p.three; refresh(); status(L.p.three ? `${L.name} is 3D: turn it with Rotate X and Y, push it back with Depth` : `${L.name} is flat again`); }
@@ -3930,7 +3931,8 @@ async function mixBuffer(t0, t1, only = null) {
     if (timedGroup(TG)) { if (await mixTimedClip(ctx, L, TG, t0, t1, FX, only)) any = true; continue; }
     const a = Math.max(lin(L), t0), b = Math.min(lout(L), t1); if (b - a < 1e-3) continue;
     const raw = await clipSound(L.p.asset, L.p.reverse); if (!raw) continue;
-    const buf = FX ? await FX.sourceBuffer(L, raw) : raw;
+    let buf = FX ? await FX.sourceBuffer(L, raw) : raw;
+    if (L.p.keepPitch && FX?.keepPitch) buf = keptPitch(L, buf, FX);
     const src = ctx.createBufferSource(), g = ctx.createGain(); src.buffer = buf;
     src.connect(g); panInto(ctx, L, g, FX ? await FX.input(ctx, L, !!only) : ctx.destination, a, b, t0);
     const n = Math.max(2, Math.ceil((b - a) * 200) + 1), gain = new Float32Array(n), rate = new Float32Array(n);
@@ -3945,6 +3947,21 @@ async function mixBuffer(t0, t1, only = null) {
     src.start(a - t0, Math.max(0, from)); src.stop(b - t0); any = true;
   }
   return any ? ctx.startRendering() : null;
+}
+// a clip's recording moved against its speed (Keep pitch), from what speed it plays at each moment of the recording
+function keptPitch(L, buf, FX) {
+  const keyed = L.keys.speed?.length, sp0 = Math.max(0, L.p.speed ?? 100) / 100;
+  if (!keyed && Math.abs(sp0 - 1) < 1e-3) return buf;
+  let speed = () => sp0;
+  if (keyed) {
+    // where the clip is in its recording at each moment, and how fast it plays then
+    const a = lin(L), b = lout(L), n = Math.max(2, Math.ceil((b - a) * 100) + 1), S0 = [], V = [];
+    for (let k = 0; k < n; k++) { const t = a + (b - a) * k / (n - 1), s = srcTime(L, t); S0.push(L.p.reverse ? buf.duration - s : s); V.push(Math.max(0, state(L, t).speed ?? 100) / 100); }
+    const up = S0[S0.length - 1] >= S0[0];
+    speed = s => { let lo = 0, hi = n - 1; if (up ? s <= S0[0] : s >= S0[0]) return V[0]; if (up ? s >= S0[hi] : s <= S0[hi]) return V[hi];
+      while (hi - lo > 1) { const m = (lo + hi) >> 1; if ((S0[m] <= s) === up) lo = m; else hi = m; } const f = (s - S0[lo]) / ((S0[hi] - S0[lo]) || 1); return V[lo] + (V[hi] - V[lo]) * f; };
+  }
+  return FX.keepPitch(buf, speed, JSON.stringify([L.p.speed, L.keys.speed || null, L.p.reverse, L.in, L.out, L.p.vin]));
 }
 // a clip's own sound inside a group that keeps its own time: each stretch where the group's time runs straight on
 // is played at that pace from where the clip is then, forwards or backwards (plain clips, at their own speed)
@@ -5314,8 +5331,8 @@ function syncVideos() {
       if (Math.abs(v.currentTime - ct) > .03 && !v.seeking) v.currentTime = ct;
       continue;
     }
-    // as the export plays it: faster is higher, slower is lower
-    v.preservesPitch = false; v.playbackRate = sp;
+    // as the export plays it: faster is higher, slower is lower, unless it keeps its pitch
+    v.preservesPitch = !!L.p.keepPitch; v.playbackRate = sp;
     const vv = Math.min(1, clipVolume(L, time));
     v.muted = !!o.mute; if (!(typeof AudioFX !== 'undefined' && AudioFX.bind(v, 'v:' + L.id, L.afx, vv, Math.max(-100, Math.min(100, +o.apan || 0)) / 100))) v.volume = vv;
     if (v.paused) { v.currentTime = ct; v.play().catch(() => {}); }

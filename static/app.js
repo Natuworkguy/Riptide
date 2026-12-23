@@ -75,7 +75,7 @@ function curveSVG(name, w = 34, h = 22, fn = null) {
 const ANIM = ['pathd', 'x', 'y', 'w', 'h', 'rotation', 'scale', 'sx', 'sy', 'opacity', 'radius', 'fill', 'fill2', 'mid1', 'mid2', 'mid3', 'gradAngle', 'gradMorph', 'stroke', 'strokeWidth',
   'blur', 'shadow', 'rgb', 'size', 'reveal', 'erase', 'sweep', 'spacing', 'bright', 'contrast', 'sat', 'hue', 'gray', 'sepia', 'invert',
   'boil', 'vapor', 'echo', 'echoGap', 'echoFade', 'echoScale', 'rays', 'raysLen', 'raysX', 'raysY', 'raysThr', 'raysTint', 'zblur', 'mosaic', 'film', 'filmGrain', 'filmHalo', 'filmWeave', 'filmFade', 'smear', 'smearAt', 'flute', 'fluteBend', 'fluteStreak', 'fluteLines', 'fluteShine', 'fluteChroma', 'fluteShift', 'cutEdge', 'cutGrow', 'count', 'lineLen', 'thick', 'hole', 'rush', 'cover', 'holeX', 'holeY', 'soft', 'drift', 'glints', 'morph', 'wobble', 'rotX', 'rotY', 'z', 'd', 'lightAngle', 'orbit', 'tilt', 'dolly', 'zoom', ...Figure.JOINTS, 'side', 'limb', 'caps', 'lineh', 'speed', 'vol',
-  'mx', 'my', 'mw', 'mh', 'mround', 'feather', 'keyTol', 'keySoft', 'spill', ...Grade.GRADE, ...Grade.WHEELS, ...Grade.KEEP, ...Grade.TONE, ...Grade.QUAL.filter(k => !['qual', 'qInvert', 'qShow'].includes(k)), 'vig', 'vigSize', 'lutMix', ...Photo.DEV];
+  'mx', 'my', 'mw', 'mh', 'mround', 'feather', 'keyTol', 'keySoft', 'spill', 'lumaCut', 'lumaSoft', ...Grade.GRADE, ...Grade.WHEELS, ...Grade.KEEP, ...Grade.TONE, ...Grade.QUAL.filter(k => !['qual', 'qInvert', 'qShow'].includes(k)), 'vig', 'vigSize', 'lutMix', ...Photo.DEV];
 const ADJUST = ['bright', 'contrast', 'sat', 'hue', 'gray', 'sepia', 'invert'];
 // Frosted glass: a shape that blurs whatever is under it, tinted with its own fill and lit along its edge (see glassPane)
 const GLASSP = ['frost', 'frostTint', 'frostEdge'];
@@ -92,6 +92,9 @@ const FINISH = [...MASK, 'mpts', ...Grade.GRADE, 'wheels', ...Grade.WHEELS, 'cur
 const DEVP = [...Photo.DEV, 'hsl'], CROPP = ['crop', 'straighten'];
 // keying out a green screen: pictures and video only
 const KEYP = ['chroma', 'keyColor', 'keyTol', 'keySoft', 'spill'];
+// Luma key: the dark (or bright) parts taken out by how light they are, for fire, smoke, sparks and light leaks shot on black
+const LUMAP = ['lumaKey', 'lumaCut', 'lumaSoft'];
+const LUMA_KINDS = [['none', 'Off'], ['dark', 'The darks'], ['light', 'The brights']];
 // Echo: copies of the layer from a moment before, fading, each a little bigger if Echo grow is on: the trail a fast
 // move leaves, or rings pulsing off a logo. Zoom blur: the layer smeared out from its centre, as a rush forward does.
 const ECHO = ['echo', 'echoGap', 'echoFade', 'echoScale'];
@@ -152,8 +155,8 @@ const PROPS = {
   // an organic shape: a soft polygon of points sides, pushed out of true by wobble, its outline changing as morph moves
   blob:    [...FLAT, 'w', 'h', 'points', 'wobble', 'morph', 'seed', 'form', 'fill', 'grad', 'mid1', 'mid2', 'mid3', 'fill2', 'gradAngle', 'gradMorph', 'stroke', 'strokeWidth', ...GLASSP, ...PHYS],
   text:    [...FLAT, ...Letters.KEYS, 'tstyle', 'text', 'font', 'size', 'weight', 'italic', 'align', 'tcase', 'lineh', 'wrapW', 'spacing', 'wordGap', 'reveal', 'retype', 'words', 'wordTimes', 'wordStart', 'wordEvery', 'wordMove', 'wordFill', 'fill', 'grad', 'mid1', 'mid2', 'mid3', 'fill2', 'gradAngle', 'gradMorph', 'stroke', 'strokeWidth', ...PHYS],
-  image:   [...FLAT, ...LENSP, 'cels', 'w', 'h', ...CROPP, 'radius', 'stroke', 'strokeWidth', ...FILLP, ...CUTP, ...KEYP, ...DEVP, 'heal', 'local', ...PHYS],
-  video:   [...FLAT, ...LENSP, 'w', 'h', ...CROPP, 'radius', 'stroke', 'strokeWidth', ...CLIP, ...FILLP, ...CUTP, ...KEYP, ...DEVP, 'local', ...PHYS],
+  image:   [...FLAT, ...LENSP, 'cels', 'w', 'h', ...CROPP, 'radius', 'stroke', 'strokeWidth', ...FILLP, ...CUTP, ...KEYP, ...LUMAP, ...DEVP, 'heal', 'local', ...PHYS],
+  video:   [...FLAT, ...LENSP, 'w', 'h', ...CROPP, 'radius', 'stroke', 'strokeWidth', ...CLIP, ...FILLP, ...CUTP, ...KEYP, ...LUMAP, ...DEVP, 'local', ...PHYS],
   // speed lines: streaks rushing out from the middle of the box to its edge, as a dash forward or a hit
   speedlines: [...FLAT, 'w', 'h', 'count', 'lineLen', 'thick', 'hole', 'rush', 'seed', 'fill'],
   particles: [...FLAT, 'w', 'h', ...Particles.KEYS, 'fill', 'fill2', 'mid1'],
@@ -178,7 +181,7 @@ const GROUPS = [['Transform', ['x', 'y', 'w', 'h', 'd', 'rotation', 'scale', 'sx
   ['3D', ['three', 'shape', 'rotX', 'rotY', 'z', 'material', 'lightAngle']], ['Camera', ['follow', 'followMix', 'orbit', 'tilt', 'dolly', 'zoom']], ['Fit around', ['fit', 'fitPad']],
   ['Drawing', ['pathd', 'vb', 'ink', 'marker', 'pfill']], ['Frame by frame', ['cels']], ['Outline', Bend.KEYS], ['Frosted glass', GLASSP], ['Style', ['fill', 'grad', 'mid1', 'mid2', 'mid3', 'fill2', 'gradAngle', 'gradMorph', 'stroke', 'strokeWidth', 'radius', 'points', 'wobble', 'morph', 'seed', 'form', 'sweep', 'opacity']],
   ['Text', ['tstyle', 'text', 'font', 'weight', 'size', 'lineh', 'wrapW', 'italic', 'align', 'tcase', 'spacing', 'wordGap', 'reveal', 'retype']], ['Changing words', ['words', 'wordTimes', 'wordStart', 'wordEvery', 'wordMove', 'wordFill']], ['Pose', ['side', 'limb', 'caps', ...Figure.JOINTS]], ['Physics', PHYS],
-  ['Clip', CLIP], ['Vertical short', FILLP], ['Speed lines', ['count', 'lineLen', 'thick', 'hole', 'rush']], ['Particles', Particles.KEYS], ['Shoot through', ['thing', 'cover', 'holeX', 'holeY', 'soft', 'drift', 'glints']], ['Effects', ['blur', 'zblur', 'mosaic', 'shadow', 'rgb', 'boil', 'vapor', ...MBLUR]], ['Light rays', RAYS], ['Combine shapes', ['combine']], ['Letter by letter', Letters.KEYS], ['Layer styles', STYLE], ['Echo', ECHO], ['Repeat', REPEAT], ['Along a path', ALONG], ['16 mm film', FILM], ['Pixel smear', SMEAR], ['Fluted glass', FLUTE], ['Cut out', CUTP], ['Adjust', ADJUST], ['Green screen', KEYP], ['Mask', MASK],
+  ['Clip', CLIP], ['Vertical short', FILLP], ['Speed lines', ['count', 'lineLen', 'thick', 'hole', 'rush']], ['Particles', Particles.KEYS], ['Shoot through', ['thing', 'cover', 'holeX', 'holeY', 'soft', 'drift', 'glints']], ['Effects', ['blur', 'zblur', 'mosaic', 'shadow', 'rgb', 'boil', 'vapor', ...MBLUR]], ['Light rays', RAYS], ['Combine shapes', ['combine']], ['Letter by letter', Letters.KEYS], ['Layer styles', STYLE], ['Echo', ECHO], ['Repeat', REPEAT], ['Along a path', ALONG], ['16 mm film', FILM], ['Pixel smear', SMEAR], ['Fluted glass', FLUTE], ['Cut out', CUTP], ['Adjust', ADJUST], ['Green screen', KEYP], ['Luma key', LUMAP], ['Mask', MASK],
   ['Grade', Grade.GRADE], ['Colour wheels', ['wheels']], ['Develop', Photo.DEV], ['Curves', ['curves']], ['Colour mixer', ['hsl']], ['Healing', ['heal']], ['Local adjustments', ['local']], ['Change one colour', Grade.QUAL], ['Tone', Grade.TONE], ['Keep one colour', Grade.KEEP], ['Vignette and LUT', LOOKP]];
 GROUPS.splice(1, 0, ...World.GROUPS);
 const LABEL = { lgKind: 'Grid', lgCount: 'Count', lgGutter: 'Gutter', lgMargin: 'Margin', lgSize: 'Size', gstart: 'Start at s', gspeed: 'Speed %', gloop: 'Loop every s', gtime: 'Time s', w: 'Width', h: 'Height', x: 'X', y: 'Y', rotation: 'Rotate', scale: 'Scale', sx: 'Stretch X', sy: 'Stretch Y',
@@ -196,7 +199,7 @@ const LABEL = { lgKind: 'Grid', lgCount: 'Count', lgGutter: 'Gutter', lgMargin: 
   rays: 'Rays %', raysLen: 'Length %', raysX: 'From X %', raysY: 'From Y %', raysThr: 'Threshold %', raysTint: 'Colour',
   echo: 'Echoes', echoGap: 'Echo gap s', echoFade: 'Echo fade %', echoScale: 'Echo grow %', zblur: 'Zoom blur', mosaic: 'Mosaic px',
   fillBehind: 'Blurred fill', fillBlur: 'Fill blur', fillDim: 'Fill brightness %', cutout: 'Cut out person', cutEdge: 'Edge soft', cutGrow: 'Grow', count: 'Lines', lineLen: 'Length %', thick: 'Thickness', hole: 'Clear middle %', rush: 'Rush %', thing: 'In front', cover: 'Covers %', holeX: 'Clear spot x %', holeY: 'Clear spot y %', soft: 'Out of focus %', drift: 'Drift', glints: 'Glints',
-  minv: 'Invert', chroma: 'Key out', keyColor: 'Key colour', keyTol: 'Tolerance', keySoft: 'Softness', spill: 'Spill %',
+  lumaKey: 'Take out', lumaCut: 'Level %', lumaSoft: 'Softness %', minv: 'Invert', chroma: 'Key out', keyColor: 'Key colour', keyTol: 'Tolerance', keySoft: 'Softness', spill: 'Spill %',
   temp: 'Warmth', tint: 'Tint', expo: 'Exposure', lvBlack: 'In black', gamma: 'Gamma', lvWhite: 'In white', outBlack: 'Out black',
   outWhite: 'Out white', liftHue: 'Lift hue°', liftAmt: 'Lift colour %', liftLum: 'Lift', gammaHue: 'Gamma hue°', gammaAmt: 'Gamma colour %', gammaLum: 'Gamma (mids)',
   gainHue: 'Gain hue°', gainAmt: 'Gain colour %', gainLum: 'Gain', offHue: 'Offset hue°', offAmt: 'Offset colour %', offLum: 'Offset', keep: 'Grey the rest %', keepHue: 'Keep hue°', keepRange: 'Hue range°', keepSoft: 'Edge soft°', vig: 'Vignette', vigSize: 'Size %', lut: 'LUT', lutMix: 'LUT mix %',
@@ -212,7 +215,7 @@ const CAMERA_LABEL = { x: 'Aim X', y: 'Aim Y', rotation: 'Roll°' };
 Object.assign(LABEL, World.LABELS, Photo.LABELS);
 const STEP = { repDelay: .01, echoGap: .01, gradMorph: 1, opacity: .05, scale: .05, sx: .05, sy: .05, reveal: .05, erase: .05, zoom: .05, expo: .05, gamma: .05, straighten: .1, ...World.STEP };
 const PALETTE = ['#7c5cff', '#ff5c8a', '#20c997', '#ffb020', '#3fa9ff', '#ff7a45'];
-const DEFAULTS = { rays: 0, raysLen: 50, raysX: 0, raysY: 0, raysThr: 50, raysTint: '', apan: 0, lensBend: 0, lensFill: true, warpStyle: 'none', warpBend: 50, warp: null, ...Bend.DEFAULTS, lgKind: 'none', lgCount: 12, lgGutter: 20, lgMargin: 32, lgSize: 8, ...Styles.DEFAULTS, ...Letters.DEFAULTS, ...Particles.DEFAULTS, combine: 'none', mblur: false, mbAngle: 180, pinX: '', pinY: '', cpin: false, cp1x: 0, cp1y: 0, cp2x: 0, cp2y: 0, cp3x: 0, cp3y: 0, cp4x: 0, cp4y: 0, along: '', alongAt: 0, alongTurn: false, alongLift: 0, rep: 1, repX: 60, repY: 0, repRot: 0, repScale: 100, repFade: 100, repDelay: 0, gstart: 0, gspeed: 100, gloop: 0, gtime: 0, film: 0, filmGrain: 60, filmHalo: 50, filmWeave: 1.5, filmFade: 40, fillBehind: false, fillBlur: 40, fillDim: 55, smear: 0, smearDir: 0, smearAt: 55, flute: 0, fluteDir: 'down', fluteBend: 40, fluteStreak: 30, fluteLines: 55, fluteShine: 40, fluteChroma: 3, fluteShift: 0, echo: 0, echoGap: .05, echoFade: 80, echoScale: 0, zblur: 0, mosaic: 0, cutout: false, cutEdge: 2, cutGrow: 0,
+const DEFAULTS = { lumaKey: 'none', lumaCut: 25, lumaSoft: 20, rays: 0, raysLen: 50, raysX: 0, raysY: 0, raysThr: 50, raysTint: '', apan: 0, lensBend: 0, lensFill: true, warpStyle: 'none', warpBend: 50, warp: null, ...Bend.DEFAULTS, lgKind: 'none', lgCount: 12, lgGutter: 20, lgMargin: 32, lgSize: 8, ...Styles.DEFAULTS, ...Letters.DEFAULTS, ...Particles.DEFAULTS, combine: 'none', mblur: false, mbAngle: 180, pinX: '', pinY: '', cpin: false, cp1x: 0, cp1y: 0, cp2x: 0, cp2y: 0, cp3x: 0, cp3y: 0, cp4x: 0, cp4y: 0, along: '', alongAt: 0, alongTurn: false, alongLift: 0, rep: 1, repX: 60, repY: 0, repRot: 0, repScale: 100, repFade: 100, repDelay: 0, gstart: 0, gspeed: 100, gloop: 0, gtime: 0, film: 0, filmGrain: 60, filmHalo: 50, filmWeave: 1.5, filmFade: 40, fillBehind: false, fillBlur: 40, fillDim: 55, smear: 0, smearDir: 0, smearAt: 55, flute: 0, fluteDir: 'down', fluteBend: 40, fluteStreak: 30, fluteLines: 55, fluteShine: 40, fluteChroma: 3, fluteShift: 0, echo: 0, echoGap: .05, echoFade: 80, echoScale: 0, zblur: 0, mosaic: 0, cutout: false, cutEdge: 2, cutGrow: 0,
   count: 90, lineLen: 30, thick: 3, hole: 35, rush: 100, thing: 'ribbon', cover: 60, holeX: 56, holeY: 55, soft: 60, drift: 25, glints: 5, pathd: '', vb: '0 0 100 100', pfill: false, ink: 0, marker: 0, frost: 0, frostTint: 30, frostEdge: 60, boil: 0, vapor: 0, morph: 0, wobble: 40, seed: 1, rotation: 0, scale: 1, sx: 1, sy: 1, opacity: 1, radius: 24, stroke: '#111111', strokeWidth: 0, blur: 0, shadow: 0, rgb: 0,
   words: '', wordGap: 0, wordTimes: '', wordStart: 1, wordEvery: .5, wordMove: .25, wordFill: '', fit: '', fitPad: 30, follow: '', followMix: 100,
   size: 120, tstyle: '', text: 'Hello', weight: 800, spacing: 0, reveal: 1, erase: 0, retype: '', font: 'Inter', italic: false, align: 'center', tcase: 'none', lineh: 110, wrapW: 0,
@@ -1472,7 +1475,7 @@ const keyedAny = (L, ks) => ks.some(k => L.keys[k]?.length);
 const maskOn = L => L.p.mask === 'rect' || L.p.mask === 'ellipse' || (L.p.mask === 'pen' && (L.p.mpts?.length || 0) >= 3);
 function finishes(L) {
   const p = L.p;
-  return L.type === 'adjust' || maskOn(L) || !!L.pmask?.paint?.length || (p.matte || 'none') !== 'none' || p.chroma || +p.lensBend || !!L.keys.lensBend?.length || +p.rays > 0 || !!L.keys.rays?.length || +p.zblur > 0 || +p.mosaic > 0 || !!L.keys.mosaic?.length || !!L.keys.zblur?.length || +p.smear > 0 || !!L.keys.smear?.length || +p.flute > 0 || !!L.keys.flute?.length || !!(p.lut && S.luts?.[p.lut])
+  return L.type === 'adjust' || maskOn(L) || !!L.pmask?.paint?.length || (p.matte || 'none') !== 'none' || p.chroma || (p.lumaKey && p.lumaKey !== 'none') || +p.lensBend || !!L.keys.lensBend?.length || +p.rays > 0 || !!L.keys.rays?.length || +p.zblur > 0 || +p.mosaic > 0 || !!L.keys.mosaic?.length || !!L.keys.zblur?.length || +p.smear > 0 || !!L.keys.smear?.length || +p.flute > 0 || !!L.keys.flute?.length || !!(p.lut && S.luts?.[p.lut])
     || (L.type !== 'group' && Styles.on(L)) || Grade.graded(p, p.curves) || +p.vig > 0 || keyedAny(L, [...Grade.GRADE, ...Grade.WHEELS, ...Grade.TONE, 'qShift', 'qSat', 'qLum', 'keep', 'vig']) || Photo.needs(L);
 }
 // scratch sheets the size of the canvas being drawn, reused frame to frame
@@ -1577,9 +1580,10 @@ function finishLayer(c, L, t, i, depth = 0) {
   const lut = o.lut && S.luts?.[o.lut];
   // the grade, then developing and local adjustments, then the LUT, which is the last word on colour
   const photo = Photo.active(L, o);
-  if (o.chroma && PROPS[L.type].includes('chroma') || Grade.graded(o, L.p.curves) || lut || photo) {
+  const luma = (o.lumaKey || 'none') !== 'none' && PROPS[L.type].includes('lumaKey');
+  if (o.chroma && PROPS[L.type].includes('chroma') || luma || Grade.graded(o, L.p.curves) || lut || photo) {
     const img = a.getImageData(rg.x, rg.y, rg.w, rg.h);
-    Grade.apply(img.data, PROPS[L.type].includes('chroma') ? o : { ...o, chroma: false }, L.p.curves, photo ? null : lut);
+    Grade.apply(img.data, { ...o, chroma: PROPS[L.type].includes('chroma') && o.chroma, lumaKey: luma ? o.lumaKey : 'none' }, L.p.curves, photo ? null : lut);
     if (photo) { Photo.finish(img, rg, o, L, M, L.type === 'image' ? imageFor(L.p.asset) : L.type === 'video' ? videoFrame(L, t) : null);
       if (lut) Grade.apply(img.data, { lutMix: o.lutMix }, null, lut); }
     a.putImageData(img, rg.x, rg.y);
@@ -2564,6 +2568,7 @@ function renderProps() {
         if ((k === 'mw' || k === 'mh' || k === 'mround') && o.mask === 'pen') continue;
         if (k === 'mround' && o.mask !== 'rect') continue;
         if (KEYP.includes(k) && k !== 'chroma' && !o.chroma) continue;
+        if ((k === 'lumaCut' || k === 'lumaSoft') && (o.lumaKey || 'none') === 'none') continue;
         if (k === 'lutMix' && !o.lut) continue;
         if (k === 'vigSize' && !(o.vig > 0) && !L.keys.vig?.length) continue;
         if (Styles.SUB[k] && !(+o[Styles.SUB[k]] > 0) && !L.keys[Styles.SUB[k]]?.length) continue;
@@ -2612,6 +2617,7 @@ function renderProps() {
         else if (k === 'tstyle') field = typeof TextStyles !== 'undefined' ? TextStyles.field(L) : '';
         else if (k === 'vmode') field = `<button class="selectbtn" data-menu="vmode"><span>${esc(v && S.vmodes?.includes(v) ? v : `The document's (${activeMode()})`)}</span>${ICON.chev}</button>`;
         else if (k === 'font') field = `<button class="selectbtn" data-menu="font"><span style="font-family:${esc(Fonts.stack(v))}">${esc(v || 'Inter')}</span>${ICON.chev}</button>`;
+        else if (k === 'lumaKey') field = `<button class="selectbtn" data-menu="lumaKey"><span>${(LUMA_KINDS.find(x => x[0] === (v || 'none')) || LUMA_KINDS[0])[1]}</span>${ICON.chev}</button>`;
         else if (k === 'mask' || k === 'matte' || k === 'lut') field = `<button class="selectbtn" data-menu="${k}"><span>${esc(k === 'lut' ? v || 'None' : ((k === 'mask' ? MASK_KINDS : TRACK_MATTES).find(x => x[0] === (v || 'none')) || ['', 'None'])[1])}</span>${ICON.chev}</button>`;
         else if (k === 'minv' || k === 'chroma' || k === 'cutout' || k === 'fillBehind' || k === 'alongTurn' || k === 'mblur' || k === 'cpin' || k === 'qual' || k === 'qInvert' || k === 'qShow' || k === 'bendSmooth') field = `<button class="switch ${v ? 'on' : ''}" data-cmd="${k}"><span>${v ? 'On' : 'Off'}</span><i></i></button>`;
         else if (k === 'reverse' || k === 'mute' || k === 'keepPitch' || k === 'lensFill' || k === 'swayLoop' || k === 'rainPools') field = `<button class="switch ${v ? 'on' : ''}" data-cmd="${k}"${k === 'keepPitch' ? ' title="Faster or slower without the voice going higher or lower"' : ''}${k === 'swayLoop' ? ' title="Fit the sway to the video, so its last frame meets its first"' : k === 'rainPools' ? ' title="The rain gathers in the low places into puddles that grow while it rains"' : ''}><span>${v ? 'On' : 'Off'}</span><i></i></button>`;
@@ -2737,7 +2743,7 @@ function lookLUT(L, t = time, N = 33) {
     const i = (r + g * N + b * N * N) * 4; d[i] = Math.round(r / (N - 1) * 255); d[i + 1] = Math.round(g / (N - 1) * 255); d[i + 2] = Math.round(b / (N - 1) * 255); d[i + 3] = 255; }
   // vibrance and the colour mixer are the parts of developing that look at one pixel alone
   const lut = o.lut && S.luts?.[o.lut], mixer = Photo.hslOn(o.hsl) || Math.abs(+o.vibrance || 0) > .01;
-  Grade.apply(d, { ...o, chroma: false }, L.p.curves, mixer ? null : lut);
+  Grade.apply(d, { ...o, chroma: false, lumaKey: 'none' }, L.p.curves, mixer ? null : lut);
   if (mixer) { Photo.develop(d, w, h, { hsl: o.hsl, vibrance: o.vibrance }); if (lut) Grade.apply(d, { lutMix: o.lutMix }, null, lut); }
   const left = [];
   if (Photo.DEV.some(k => k !== 'vibrance' && Math.abs(+o[k] || 0) > .01)) left.push("developing's light and detail");
@@ -2977,6 +2983,7 @@ Pn.addEventListener('click', e => {
     if (v !== 'none') status(above ? `${above.name} is now ${L.name}'s matte, and is hidden` : 'Put a layer above this one to use as its matte'); });
   else if (t.dataset.menu === 'tstyle' && typeof TextStyles !== 'undefined') TextStyles.menu(t, L);
   else if (t.dataset.menu === 'warpStyle' && typeof Warp !== 'undefined') Warp.menu(t, L);
+  else if (t.dataset.menu === 'lumaKey') UI.menu(t, LUMA_KINDS.map(([value, label]) => ({ value, label })), L.p.lumaKey || 'none', v => { L.p.lumaKey = v; refresh(); status(v === 'none' ? 'Luma key off' : `Taking out ${v === 'dark' ? 'the darks' : 'the brights'} of ${L.name}: Level % sets how far`); });
   else if (t.dataset.menu === 'vmode') UI.menu(t, [{ value: '', label: `The document's (${activeMode()})` }, ...(S.vmodes || []).map(m => ({ value: m, label: m }))], L.p.vmode || '',
     v => { L.p.vmode = v; refresh(); status(v ? `${L.name} shows its colours in ${v}` : `${L.name} follows the document's colour mode`); });
   else if (t.dataset.menu === 'lut')

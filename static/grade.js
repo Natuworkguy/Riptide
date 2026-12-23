@@ -215,9 +215,20 @@ const Grade = (() => {
     }
   }
 
+  // Luma key: pixels darker than Level % (or, keying the brights, lighter than 100 − Level %) go, fading in over Softness %
+  function lumaKey(d, o) {
+    const cut = clamp(+o.lumaCut || 0, 0, 100) / 100 * 255, soft = Math.max(1, clamp(+o.lumaSoft || 0, 0, 100) / 100 * 255), dark = o.lumaKey !== 'light';
+    for (let i = 0; i < d.length; i += 4) {
+      if (!d[i + 3]) continue;
+      const l = .2126 * d[i] + .7152 * d[i + 1] + .0722 * d[i + 2], a = dark ? clamp((l - cut) / soft, 0, 1) : clamp((255 - cut - l) / soft, 0, 1);
+      if (a < 1) d[i + 3] = d[i + 3] * a;
+    }
+  }
+
   // Everything, in order, over one layer's pixels: key, grade, LUT.
   function apply(d, o, curves, lut) {
     if (o.chroma) key(d, o);
+    if (o.lumaKey && o.lumaKey !== 'none') lumaKey(d, o);
     // the colour wheels are in the same tables: on their own they need them too
     if (GRADE.some(k => Math.abs((+o[k] || 0) - NEUTRAL[k]) > 1e-4 && o[k] != null) || wheelsOn(o) || curvesOn(curves)) {
       const [R, G, B] = tables(o, curves);

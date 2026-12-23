@@ -273,7 +273,8 @@ to the part both share, then type the rest of the new one (reveal 0-1 types, 1-2
     "soft" (% out of focus), "glints" (discs of out-of-focus light), "drift" (slow hand-held movement), "seed".
     Put it above a photo or video of the subject and size it a little bigger than the canvas. Any layer takes "echo" (copies of it from a moment before, fading:
     a trail on a move, or with "echoScale" growing each copy %, rings pulsing off a logo), "echoGap" (seconds between
-    copies), "echoFade" (% the oldest has faded), "rays" (light rays streaming out of its bright parts, 0 to 300 %,
+    copies), "echoFade" (% the oldest has faded), pictures and clips "lumaKey" ("dark" takes out what is darker than
+    "lumaCut" %, for fire or smoke shot on black; "light" what is lighter; "lumaSoft" % fades it in), "rays" (light rays streaming out of its bright parts, 0 to 300 %,
     with "raysLen" their length %, "raysX" and "raysY" where they stream from, % of the layer's half-size from its
     middle, "raysThr" how bright a part must be to shine, % and "raysTint" a hex colour, "" for its own colours),
     and "zblur" (zoom blur from its centre, 0 to 200: a rush forward;

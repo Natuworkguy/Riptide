@@ -157,7 +157,7 @@ const PROPS = {
   // a whole place to film (world3d.js): the 3D shapes and models above it stand in it
   world:   ['opacity', ...FILLP, ...ADJUST, ...FINISH, ...DEVP, ...World.FIELDS],
   // a group (see groupOf): draws nothing itself, and moves, turns, scales and fades its layers with its box
-  group:   ['x', 'y', 'w', 'h', 'rotation', 'scale', 'sx', 'sy', 'opacity', ...FRAMEP, ...GTIME],
+  group:   ['x', 'y', 'w', 'h', 'rotation', 'scale', 'sx', 'sy', 'opacity', ...FRAMEP, ...GTIME, ...STYLE],
 };
 ANIM.push(...REPEAT, ...STYLE, 'alongAt', 'alongLift', 'gtime', 'frost', 'frostTint', 'frostEdge', 'marker', ...World.NUMBERS, ...World.COLORS, 'form', 'fitPad', 'followMix', 'wordGap', 'fillBlur', 'fillDim', 'ffill', 'fopacity', 'fstroke', 'fradius', 'gap', 'pad');
 const GROUPS = [['Transform', ['x', 'y', 'w', 'h', 'd', 'rotation', 'scale', 'sx', 'sy']], ['Crop', CROPP], ['Frame', FRAMEP], ['Own time', GTIME],
@@ -1104,14 +1104,21 @@ function renderScene(c, t, scale = 1, opt = {}) {
   const firstKid = new Map(); S.layers.forEach((L, i) => { const G = groupOf(L); if (G?.p.frame && !firstKid.has(G.id)) firstKid.set(G.id, i); });
   // an empty frame's box goes down where the frame itself is
   S.layers.forEach((L, i) => { if (L.type === 'group' && L.p.frame && !firstKid.has(L.id)) firstKid.set(L.id, i); });
-  const opened = new Set(), base = c.getTransform();
+  const opened = new Set(), base = c.getTransform(), C = c;
+  // a group with layer styles is drawn as one: its layers go down on a sheet of their own, and the styles work from
+  // what they make together, a shadow under the lot and an outline round the outside of it
+  const asOne = new Map(); S.layers.forEach((L, i) => { const G = groupOf(L); if (G && !asOne.has(G.id) && Styles.on(G) && visibleAt(G, t)) asOne.set(G.id, i); });
+  const stack = [];
   S.layers.forEach((L, i) => {
+    const FG = L.parent != null && groupOf(L);
+    if (FG && asOne.get(FG.id) === i) { const sh = groupSheet(stack.length, c.canvas.width, c.canvas.height); sh.c.setTransform(base); stack.push({ G: FG, prev: c, sh }); c = sh.c; }
     const G = L.parent != null ? groupOf(L) : L.type === 'group' && L.p.frame ? L : null;
     if (G?.p.frame && firstKid.get(G.id) === i && visibleAt(G, t)) {
       drawFrame(c, G, t); c.save(); opened.add(G.id);
       if (G.p.clip !== false) { frameBox(c, G, t); c.setTransform(base); c.clip(); }
     }
     if (L.type === 'group' && opened.has(L.id)) { opened.delete(L.id); c.restore(); }
+    if (stack.length && stack[stack.length - 1].G === L) { const top = stack.pop(); c = top.prev; groupStyles(c, top.sh, L, t, base); }
     if (!visibleAt(L, t) || isMatte(i)) return;
     c.save(); c.globalCompositeOperation = L.blend || 'source-over';
     const TG = L.parent != null && groupOf(L);
@@ -1121,8 +1128,37 @@ function renderScene(c, t, scale = 1, opt = {}) {
     } else if (finishes(L)) finishLayer(c, L, t, i); else drawLayer(c, L, t);
     c.restore();
   });
+  // a group whose own row never came up (it can't, but a broken project shouldn't lose its layers)
+  while (stack.length) { const top = stack.pop(); c = top.prev; groupStyles(c, top.sh, top.G, t, base); }
+  c = C;
   for (const _ of opened) c.restore();
   c.restore(); c.setTransform(1, 0, 0, 1, 0, 0);
+}
+// sheets for groups drawn as one, a level each
+const GSHEETS = [];
+function groupSheet(i, W, H) {
+  let s = GSHEETS[i]; if (!s) { const cv = document.createElement('canvas'); s = GSHEETS[i] = { cv, c: cv.getContext('2d') }; }
+  if (s.cv.width !== W || s.cv.height !== H) { s.cv.width = W; s.cv.height = H; }
+  s.c.setTransform(1, 0, 0, 1, 0, 0); s.c.globalCompositeOperation = 'source-over'; s.c.globalAlpha = 1; s.c.filter = 'none'; s.c.clearRect(0, 0, W, H); return s;
+}
+// the group's styles on what its layers made, then that laid down where the group is in the stack
+function groupStyles(c, sh, G, t, M) {
+  const W = sh.cv.width, H = sh.cv.height, o = state(G, t), k = Math.hypot(M.a, M.b);
+  let rg = null;
+  for (const K of S.layers) {
+    if (K.parent !== G.id || !visibleAt(K, t)) continue;
+    const tk = timedGroup(G) ? innerTime(G, t) : t, was = [INNER, OUTER]; if (timedGroup(G)) { INNER = G.id; OUTER = t; }
+    let r; try { r = K.type === 'group' ? { x: 0, y: 0, w: W, h: H } : pixelRegion(K, tk, state(K, tk), M, W, H); } finally { [INNER, OUTER] = was; }
+    if (!r) continue;
+    rg = rg ? { x: Math.min(rg.x, r.x), y: Math.min(rg.y, r.y), w: Math.max(rg.x + rg.w, r.x + r.w) - Math.min(rg.x, r.x), h: Math.max(rg.y + rg.h, r.y + r.h) - Math.min(rg.y, r.y) } : r;
+  }
+  if (G.p.frame) rg = { x: 0, y: 0, w: W, h: H };
+  if (rg) {
+    const p = Math.ceil(Styles.pad(o) * k), x0 = Math.max(0, rg.x - p), y0 = Math.max(0, rg.y - p);
+    rg = { x: x0, y: y0, w: Math.min(W, rg.x + rg.w + p) - x0, h: Math.min(H, rg.y + rg.h + p) - y0 };
+    if (rg.w > 0 && rg.h > 0) Styles.apply(sh, o, k, rg, 4);
+  }
+  c.save(); c.setTransform(1, 0, 0, 1, 0, 0); c.globalCompositeOperation = G.blend || 'source-over'; c.drawImage(sh.cv, 0, 0); c.restore();
 }
 
 // ---------- 16 mm film ----------
@@ -1194,7 +1230,7 @@ const maskOn = L => L.p.mask === 'rect' || L.p.mask === 'ellipse' || (L.p.mask =
 function finishes(L) {
   const p = L.p;
   return L.type === 'adjust' || maskOn(L) || !!L.pmask?.paint?.length || (p.matte || 'none') !== 'none' || p.chroma || +p.zblur > 0 || !!L.keys.zblur?.length || +p.smear > 0 || !!L.keys.smear?.length || +p.flute > 0 || !!L.keys.flute?.length || !!(p.lut && S.luts?.[p.lut])
-    || Styles.on(L) || Grade.graded(p, p.curves) || +p.vig > 0 || keyedAny(L, [...Grade.GRADE, ...Grade.WHEELS, 'keep', 'vig']) || Photo.needs(L);
+    || (L.type !== 'group' && Styles.on(L)) || Grade.graded(p, p.curves) || +p.vig > 0 || keyedAny(L, [...Grade.GRADE, ...Grade.WHEELS, 'keep', 'vig']) || Photo.needs(L);
 }
 // scratch sheets the size of the canvas being drawn, reused frame to frame
 const SHEETS = [];
@@ -1218,7 +1254,13 @@ function maskPath(c, L, o) {
 // the whole canvas while a transition might have pushed it further
 function pixelRegion(L, t, o, M, W, H) {
   if (transitionAt(L, t) || o.zblur > 0 || o.echo >= 1 || o.rep >= 2 || Photo.wide === L.id) return { x: 0, y: 0, w: W, h: H };
-  const b = box(L, t), k = Math.hypot(M.a, M.b), pad = (Styles.pad(o) + o.blur * 3 + o.shadow * 2 + o.rgb + 4 + (+o.smear || 0) + (o.flute > 0 ? +o.flute + (+o.fluteStreak || 0) : 0)) * k;
+  let b = box(L, t), gk = 1; const G = groupOf(L);
+  // a layer in a group shows where the group's move, turn and size put it
+  if (G && !hull3d(L, t)) { const tg = INNER === G.id && OUTER != null ? OUTER : t, g = groupScale(G, tg);
+    const cs = [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([u, v]) => toGroup(G, tg, b.x + u * b.ex, b.y + v * b.ey)), xs = cs.map(q => q[0]), ys = cs.map(q => q[1]);
+    const l = Math.min(...xs), r = Math.max(...xs), tp = Math.min(...ys), bt = Math.max(...ys);
+    b = { x: (l + r) / 2, y: (tp + bt) / 2, ex: (r - l) / 2, ey: (bt - tp) / 2 }; gk = Math.max(Math.abs(g.kx), Math.abs(g.ky), 1e-6); }
+  const k = Math.hypot(M.a, M.b), pad = gk * (Styles.pad(o) + o.blur * 3 + o.shadow * 2 + o.rgb + 4 + (+o.smear || 0) + (o.flute > 0 ? +o.flute + (+o.fluteStreak || 0) : 0)) * k;
   const x0 = Math.max(0, Math.floor((b.x - b.ex) * k + M.e - pad)), y0 = Math.max(0, Math.floor((b.y - b.ey) * k + M.f - pad));
   const x1 = Math.min(W, Math.ceil((b.x + b.ex) * k + M.e + pad)), y1 = Math.min(H, Math.ceil((b.y + b.ey) * k + M.f + pad));
   return x1 > x0 && y1 > y0 ? { x: x0, y: y0, w: x1 - x0, h: y1 - y0 } : null;

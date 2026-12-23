@@ -836,7 +836,7 @@ async def update_layer(layer: str, props: dict | None = None, at_time: float | s
     and gradAngle (degrees for linear: 0 runs left to right, 90 top to bottom); fill2 and gradAngle animate.
     lock_position, lock_width and lock_height lock or unlock x/y, w and h: while locked, nothing changes them, and
     trying is an error. Respect the user's locks; unlock only when they ask.
-    Layer styles on any flat layer, each off at 0: dsOpacity 0-100 (drop shadow; dsColor, dsAngle light from in degrees,
+    Layer styles on any flat layer or group (a group's go round all its layers together), each off at 0: dsOpacity 0-100 (drop shadow; dsColor, dsAngle light from in degrees,
     120 upper left, dsDist, dsSize softness), ogOpacity (outer glow; ogColor, ogSize), olWidth px (outline; olColor),
     isOpacity (inner shadow; isColor, isAngle, isDist, isSize), igOpacity (inner glow; igColor, igSize), coOpacity
     (colour overlay; coColor), bvDepth (bevel; bvSize, bvAngle). All of them animate."""

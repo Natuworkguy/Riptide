@@ -980,6 +980,27 @@ async def group_layers(layers: list[str], frame: bool = False, layout: Literal["
 
 
 @mcp.tool()
+async def sync_clips(clips: list[str]) -> dict:
+    """Line up video clips of the same moment by their own sound (claps, words, hits), to a few milliseconds: the
+    first clip stays where it is and each other slides in time to match it (a head that would go before 0 is trimmed).
+    The answer gives each clip's offset and how sure the match is (under 1.3: check it). Clips need sound, and no
+    speed change or playing backwards."""
+    return await acall("sync_clips", {"clips": clips}, timeout=300)
+
+
+@mcp.tool()
+async def multicam_cut(clips: list[str], cuts: list[dict], sound: str | int | None = None, sync: bool = False) -> dict:
+    """Cut between cameras of the same moment, as a multicam edit does. CLIPS are the cameras (names or ids), in
+    order; sync=True lines them up by their sound first (or call sync_clips). CUTS: [{"at": seconds or "bar:beat",
+    "camera": the camera's name or its index from 0}], each showing that camera from then until the next cut (before
+    the first cut, the first camera). SOUND: which camera's sound plays the whole way (default the first). The cut is
+    made of real clips, each carrying on from its camera's own frame, so trim_clip, roll_edit and set_transition work
+    on it; the cameras stay, hidden, and calling this again with the same clips replaces the cut."""
+    args = {"clips": clips, "cuts": cuts, "sound": sound, "sync": sync}
+    return await acall("multicam_cut", {k: v for k, v in args.items() if v is not None}, timeout=300)
+
+
+@mcp.tool()
 async def set_group_time(group: str, start: float | None = None, speed: float | None = None, loop: float | None = None,
                          time_keys: list[dict] | None = None, reset: bool = False) -> dict:
     """Give a group its own time, like a composition inside the composition. Its layers play from START seconds of

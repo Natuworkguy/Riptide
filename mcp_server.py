@@ -2350,6 +2350,21 @@ async def import_svg(path: str, x: float | None = None, y: float | None = None, 
 
 
 @mcp.tool()
+async def fit_music(seconds: float, clip: str | None = None, track: str | None = None) -> dict:
+    """Make a song on an audio track last SECONDS without fading it out early: the beats are found, and the song
+    jumps between two moments a whole stretch apart that sound alike (ahead to shorten it, back to play a part again
+    to lengthen it), sample for sample, keeping its intro and its own ending; the clip becomes pieces that cross-fade
+    in 40 ms. CLIP is a clip's id or TRACK a track's name or id (else the selected clip, or the first). The length
+    comes out within a bar or two of SECONDS; the answer gives it, the tempo and each jump."""
+    a: dict = {"seconds": seconds}
+    if clip:
+        a["clip"] = clip
+    if track:
+        a["track"] = track
+    return await acall("fit_music", a, timeout=300)
+
+
+@mcp.tool()
 async def import_lottie(path: str, at: float = 0) -> dict:
     """Bring a Lottie animation (the .json that motion apps export for apps and web pages) in as layers that can be
     changed: rectangles, ovals and drawn lines with their fills, strokes, gradients and trims, solids, embedded

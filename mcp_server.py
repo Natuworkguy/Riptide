@@ -2429,6 +2429,21 @@ async def restore_version(version: str) -> dict:
 
 
 @mcp.tool()
+async def set_behaviour(part: str, kind: str, text: str | None = None, angle: float | None = None,
+                        hinge: str | None = None, near: float | None = None, height: float | None = None) -> dict:
+    """What a prop in the open 3D world (PART, by id or name) does when someone walks through it in the Walk view:
+    kind "door" (swings open ANGLE degrees, 90 if left out, on its "left" or "right" HINGE edge as you come NEAR, and
+    shuts after you), "pickup" (collected when reached; the count shows), "message" (TEXT shows while you are near),
+    "goal" (reaching it ends the run with the time and what was collected; TEXT is what it says), "jump" (a pad that
+    throws you HEIGHT metres up), or "none". NEAR is in metres. Nothing changes the props themselves."""
+    a: dict = {"part": part, "kind": kind}
+    for k, v in (("text", text), ("angle", angle), ("hinge", hinge), ("near", near), ("height", height)):
+        if v is not None:
+            a[k] = v
+    return await acall("set_behaviour", a)
+
+
+@mcp.tool()
 async def simplify_model(keep: float, part: str | None = None) -> dict:
     """Simplify a 3D shape to fewer triangles with the same look, as for a game, the web or a lighter file: the
     shape picked in the 3D view (or PART, by id or name) keeps KEEP of its triangles (0 to 1, or a percent). Flat

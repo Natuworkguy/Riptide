@@ -48,6 +48,7 @@ import voices
 from launch import fingerprint, open_link
 import render_host as render_host_module
 from render_host import RenderError, RenderHost
+import copies
 
 ROOT = Path(__file__).parent
 STATIC = ROOT / "static"
@@ -741,6 +742,33 @@ def live_media_out(name):
     if not MEDIA_NAME.match(name) or not (MEDIA / name).is_file():
         abort(404, "No such file")
     return send_file(MEDIA / name, mimetype=mimetypes.guess_type(name)[0] or "application/octet-stream", conditional=True)
+
+
+@app.post("/api/transcode")
+def transcode():
+    """A copy of the footage sent (copies.py): kind=proxy, a light one to edit with; kind=playable, a full-size one
+    the browser can play, for footage it can't."""
+    kind = request.args.get("kind", "proxy")
+    if kind not in copies.KINDS:
+        abort(400, "kind is proxy or playable")
+    data = request.get_data()
+    if not data:
+        abort(400, "No footage sent")
+    try:
+        out, alpha, cached = copies.make(data, kind, request.args.get("name", ""))
+    except copies.NoFfmpeg as exc:
+        return jsonify(ok=False, error=str(exc)), 501
+    except copies.CopyError as exc:
+        return jsonify(ok=False, error=str(exc)), 422
+    return jsonify(ok=True, url=f"/api/transcode/{out.name}", alpha=alpha, cached=cached)
+
+
+@app.get("/api/transcode/<name>")
+def transcode_out(name):
+    path = copies.path(name)
+    if not path:
+        abort(404, "No such copy")
+    return send_file(path, mimetype="video/webm" if name.endswith(".webm") else "video/mp4", conditional=True, max_age=86400)
 
 
 def _kept(data: bytes, ext: str) -> "Response":

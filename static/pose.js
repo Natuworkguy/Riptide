@@ -108,8 +108,39 @@ const Pose = (() => {
     return pose;
   }
 
+  // ----- reaching: a hand or foot put somewhere, its arm or leg following (two-bone IK) -----
+  // The upper bone and the lower bone are turned so the hand (or foot) lands on TARGET, a point in the world: the
+  // elbow (or knee) stays in the plane it bends in now, the lengths stay as they are, and a point out of reach is
+  // reached for as far as the limb goes. Each bone takes the least turn that gets it there, so the limb's twist is kept.
+  const END = { handl: ['arml', 'forel'], handr: ['armr', 'forer'], footl: ['upLegl', 'legl'], footr: ['upLegr', 'legr'] };
+  const roleOf = (node, name) => { const { found } = rolesOf(node); return Object.keys(END).find(r => found[r]?.name === name) || null; };
+  const wpos = b => b.getWorldPosition(new T.Vector3());
+  function aimBone(b, from, to) {
+    const turn = new T.Quaternion().setFromUnitVectors(from.clone().normalize(), to.clone().normalize());
+    const pw = new T.Quaternion(); b.parent.getWorldQuaternion(pw); const bw = new T.Quaternion(); b.getWorldQuaternion(bw);
+    b.quaternion.copy(pw.clone().invert().multiply(turn).multiply(bw)); b.updateMatrixWorld(true);
+  }
+  function reach(node, role, target) {
+    const { found } = rolesOf(node), [ur, lr] = END[role] || [], up = found[ur], lo = found[lr], end = found[role];
+    if (!up || !lo || !end) return null;
+    node.updateMatrixWorld(true);
+    const A = wpos(up), B = wpos(lo), C = wpos(end), l1 = A.distanceTo(B), l2 = B.distanceTo(C);
+    const toT = target.clone().sub(A), d = Math.max(Math.abs(l1 - l2) + 1e-4, Math.min(l1 + l2 - 1e-4, toT.length()));
+    const u = toT.lengthSq() > 1e-12 ? toT.normalize() : C.clone().sub(A).normalize();
+    // the way the joint bends: where it is now off the line from the root to the end, else elbows back and knees ahead
+    let pole = B.clone().sub(A); pole.sub(u.clone().multiplyScalar(pole.dot(u)));
+    if (pole.lengthSq() < 1e-8) { const q = new T.Quaternion(); node.getWorldQuaternion(q); pole = new T.Vector3(0, 0, role.startsWith('hand') ? -1 : 1).applyQuaternion(q); pole.sub(u.clone().multiplyScalar(pole.dot(u))); }
+    const v = pole.normalize(), cosA = Math.max(-1, Math.min(1, (l1 * l1 + d * d - l2 * l2) / (2 * l1 * d))), sinA = Math.sqrt(1 - cosA * cosA);
+    const B2 = A.clone().add(u.clone().multiplyScalar(l1 * cosA)).add(v.clone().multiplyScalar(l1 * sinA)), C2 = A.clone().add(u.clone().multiplyScalar(d));
+    aimBone(up, B.clone().sub(A), B2.clone().sub(A));
+    const B3 = wpos(lo), C3 = wpos(end); aimBone(lo, C3.clone().sub(B3), C2.clone().sub(B3));
+    return { [up.name]: turnOf(up), [lo.name]: turnOf(lo), reached: wpos(end).distanceTo(target) };
+  }
+
   // ----- in the scene editor -----
-  const st = { on: false, bone: '', start: null };
+  const st = { on: false, bone: '', start: null, turnEnd: false };
+  // the handle a hand or foot is moved by: a point of its own in the scene, the move gizmo on it
+  const target = new T.Object3D(); target.name = 'reach target';
   const ed = () => SceneEd.api, P_ = () => SceneEd.selected;
   const nodeOf = P => P ? ed().findNode(P.id) : null;
   const posable = P => (P?.type === 'model' || P?.type === 'blocky' || P?.type === 'toon' || (P?.type === 'person' && P.body !== 'mannequin')) && (() => { let y = false; nodeOf(P)?.traverse(n => { if (n.isBone) y = true; }); return y; })();
@@ -128,9 +159,14 @@ const Pose = (() => {
     if (hooked) return; hooked = true;
     const gz = ed().gizmo;
     gz.addEventListener('dragging-changed', e => { const P = P_(), b = gz.object;
+      if (b === target && P && !e.value) { write(P, current(P)); return; }
       if (!b?.isBone || !P) return;
       if (!e.value) { const pose = current(P); pose[b.name] = turnOf(b); write(P, pose); } });
-    gz.addEventListener('objectChange', () => { if (gz.object?.isBone) SceneEd.redraw(); });
+    gz.addEventListener('objectChange', () => {
+      if (gz.object === target) { const P = P_(), node = nodeOf(P), role = node && roleOf(node, st.bone); if (!role) return;
+        const r = reach(node, role, target.getWorldPosition(new T.Vector3())); if (!r) return;
+        const pose = current(P); for (const [k, v] of Object.entries(r)) if (k !== 'reached') pose[k] = v; write(P, pose, false); return; }
+      if (gz.object?.isBone) SceneEd.redraw(); });
   }
   // the joints, as dots to click; the picked one brighter
   let temp = [];
@@ -146,9 +182,16 @@ const Pose = (() => {
       new T.PointsMaterial({ color: 0xff9a2e, size: 11, sizeAttenuation: false, depthTest: false }));
     helpers.push(dots, hot); temp = [dots, hot];
     // the gizmo on the picked joint: it is built again with the pose, so found again each frame
-    const b = st.bone && boneIn(node, st.bone), gz = ed().gizmo;
-    if (b && gz.object !== b && !gz.dragging) { gz.attach(b); gz.setMode('rotate'); gz.setSpace('local'); }
-    if (!b && gz.object?.isBone) gz.detach();
+    const b = st.bone && boneIn(node, st.bone), gz = ed().gizmo, role = b && !st.turnEnd ? roleOf(node, st.bone) : null;
+    if (role) {
+      // a hand or foot: moved, the limb reaching after it
+      let root = node; while (root.parent) root = root.parent; if (target.parent !== root) root.add(target);
+      if (!gz.dragging) { target.position.copy(root.worldToLocal(wpos(b))); target.updateMatrixWorld(true); }
+      if (gz.object !== target && !gz.dragging) { gz.attach(target); gz.setMode('translate'); gz.setSpace('world'); }
+    } else {
+      if (b && gz.object !== b && !gz.dragging) { gz.attach(b); gz.setMode('rotate'); gz.setSpace('local'); }
+      if (!b && (gz.object?.isBone || gz.object === target)) gz.detach();
+    }
   }
   function pickJoint(e) {
     const P = P_(), node = nodeOf(P), { cam, canvas } = ed(); if (!node || !cam) return false;
@@ -183,9 +226,10 @@ const Pose = (() => {
       h += `<div class="acts">${b('bones', st.on ? 'Done posing' : 'Pose joints', 'Show the joints: click one and turn it', st.on)}${b('key', keyed(P) ? 'Key pose here' : 'Key this pose', 'Keep this pose at the playhead; between keys it eases from one to the next')}${keyed(P) ? b('unkey', 'Remove key', 'The key at the playhead') : ''}</div>`;
       if (st.on) {
         h += `<label class="f"><span>Joint</span><select data-posebone><option value="">Pick one</option>${bones.map(n => `<option${n === st.bone ? ' selected' : ''}>${n.replace(/[&<>"]/g, '')}</option>`).join('')}</select></label>`;
+        if (st.bone && node && roleOf(node, st.bone)) h += `<div class="acts">${b('reach', 'Move it', 'Move the hand or foot; the arm or leg follows', !st.turnEnd)}${b('turnend', 'Turn it', 'Turn the joint itself', st.turnEnd)}</div>`;
         if (st.bone) { const a = pose[st.bone] || [0, 0, 0];
           h += ['X', 'Y', 'Z'].map((ax, i) => `<label class="f"><span>Turn ${ax}°</span><input type="number" step="1" data-poseaxis="${i}" value="${r1(a[i])}"></label>`).join('') + `<div class="acts">${b('clearbone', 'Reset joint')}</div>`; }
-        h += `<p class="note">Click a joint in the view, then turn it with the rings; Esc lets go.</p>`;
+        h += `<p class="note">Click a joint in the view, then turn it with the rings; a hand or foot moves with the arrows and its arm or leg follows. Esc lets go.</p>`;
       }
       if (bones.some(isEye)) {
         const lk = pose[LOOK] || [0, 0, 0];
@@ -211,6 +255,7 @@ const Pose = (() => {
         P.poseKeys = (P.poseKeys || []).filter(k => Math.abs(k.t - t) >= .005); P.poseKeys.push({ t, pose }); P.poseKeys.sort((x, y) => x.t - y.t);
         delete P.pose; SceneEd.record(); }
       else if (a === 'unkey') { const t = SceneEd.time; P.poseKeys = P.poseKeys.filter(k => Math.abs(k.t - t) >= .005); if (!P.poseKeys.length) { P.pose = current(P); delete P.poseKeys; } SceneEd.record(); }
+      else if (a === 'reach' || a === 'turnend') { st.turnEnd = a === 'turnend'; ed().gizmo.detach(); }
       else if (a === 'clearbone' && st.bone) { const pose = current(P); delete pose[st.bone]; write(P, pose); }
       SceneEd.refreshUI(); return true;
     },
@@ -222,5 +267,5 @@ const Pose = (() => {
     else if (e.target.matches('[data-look]')) { const pose = current(P), a = pose[LOOK] || [0, 0, 0]; a[+e.target.dataset.look] = clampLook(e.target.value, +e.target.dataset.look ? 40 : 30); pose[LOOK] = a; write(P, pose); }
     else if (e.target.matches('[data-poseaxis]') && st.bone) { const pose = current(P), a = pose[st.bone] || [0, 0, 0]; a[+e.target.dataset.poseaxis] = +e.target.value || 0; pose[st.bone] = a; write(P, pose); }
   }, true);
-  return { PRESETS, presetPose, poseAt, rolesOf };
+  return { PRESETS, presetPose, poseAt, rolesOf, reach, END, get state() { return st; }, target };
 })();

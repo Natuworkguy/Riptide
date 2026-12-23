@@ -12,7 +12,7 @@ const Proto = (() => {
   const GAP = 80, MAX = 8192;
   const TRIGGERS = [['tap', 'Tap'], ['hover', 'While hovering'], ['after', 'After a wait']];
   const ACTIONS = [['go', 'Go to a screen'], ['back', 'Go back'], ['link', 'Open a link']];
-  const HOW = [['instant', 'Instant'], ['dissolve', 'Dissolve'], ['slide', 'Slide in'], ['push', 'Push'], ['out', 'Slide out']];
+  const HOW = [['instant', 'Instant'], ['dissolve', 'Dissolve'], ['smart', 'Smart animate'], ['slide', 'Slide in'], ['push', 'Push'], ['out', 'Slide out']];
   // which way the new screen moves; named by where it comes from
   const DIRS = [['left', 'From the right'], ['right', 'From the left'], ['up', 'From below'], ['down', 'From above']];
   const REV = { left: 'right', right: 'left', up: 'down', down: 'up' };
@@ -137,7 +137,7 @@ const Proto = (() => {
 
   // ---------- interactions ----------
   // L.proto = [{ on: tap|hover|after, wait (ms, after a wait), act: go|back|link, to (a screen's id), url,
-  //   how: instant|dissolve|slide|push|out, dir: left|right|up|down (the way the new screen moves), ms }]
+  //   how: instant|dissolve|smart|slide|push|out, dir: left|right|up|down (the way the new screen moves), ms }]
   function link(L, o = {}) {
     const it = { on: o.on || 'tap', act: o.act || 'go', how: o.how || 'slide', dir: o.dir || 'left', ms: o.ms ?? 300 };
     if (it.on === 'after') it.wait = o.wait ?? 800;
@@ -347,8 +347,10 @@ const Proto = (() => {
     if (!back) pv.hist.push({ id: pv.now.id, it });
     if (!back && it.on !== 'hover') pv.hover = null;
     const how = it.how || 'instant';
+    const A = pv.now;
     pv.tr = how === 'instant' || !(+it.ms > 0) ? null : { from, how, dir: it.dir || 'left', ms: +it.ms, t0: performance.now() };
     show(T);
+    if (pv.tr?.how === 'smart') pv.tr.smart = smartStart(A, T);
   }
   function back() {
     if (!pv || !pv.hist.length) return;
@@ -412,6 +414,44 @@ const Proto = (() => {
   }
   function leaveHover() { pv.hover = null; back(); }
 
+  // ---------- Smart animate ----------
+  // Layers with the same name on both screens move, size, turn, fade and change colour from how they are on the
+  // screen being left to how they are on the new one; layers only on the old screen fade out, and ones only on the
+  // new one fade in. Positions are measured from each screen's top left, so a layer in the same spot stays put.
+  const MIXN = ['x', 'y', 'w', 'h', 'rotation', 'scale', 'sx', 'sy', 'opacity', 'radius', 'strokeWidth', 'size', 'blur', 'shadow'];
+  const MIXC = ['fill', 'fill2', 'stroke'];
+  const hexRGB = v => { const m = /^#?([0-9a-f]{6})$/i.exec(String(resolveColor(v) || '').trim()); if (!m) return null; const n = parseInt(m[1], 16); return [n >> 16, (n >> 8) & 255, n & 255]; };
+  const mixHex = (a, b, p) => { const A = hexRGB(a), B = hexRGB(b); if (!A || !B) return p < .5 ? a : b; return '#' + A.map((v, i) => Math.round(v + (B[i] - v) * p).toString(16).padStart(2, '0')).join(''); };
+  const topLeft = G => { const o = state(G, time); return [(G.p.ax ?? o.x) - Math.abs(o.w) / 2, (G.p.ay ?? o.y) - Math.abs(o.h) / 2]; };
+  function smartStart(A, B) {
+    const ak = groupKids(A), used = new Set(), pairs = [];
+    for (const K of groupKids(B)) { const J = ak.find(x => !used.has(x) && x.name === K.name && x.type === K.type); if (J) { used.add(J); pairs.push([J, K]); } }
+    const [ax, ay] = topLeft(A), [bx, by] = topLeft(B);
+    const from = pairs.map(([J, K]) => { const o = state(J, time); return { K, o: { ...o, x: o.x - ax + bx, y: o.y - ay + by } }; });
+    // the old screen's own layers that have no match, on their own, to fade out over the new screen
+    const gone = ak.filter(J => !used.has(J)), hide = new Set([...used]);
+    const keep = { ffill: A.p.ffill, fopacity: A.p.fopacity, fstroke: A.p.fstroke, hidden: new Map([...hide].map(J => [J, J.hidden])) };
+    let out = null;
+    try { A.p.fopacity = 0; A.p.fstroke = ''; for (const J of hide) J.hidden = true; out = gone.length ? shot(A, pv.K, true) : null; }
+    finally { A.p.ffill = keep.ffill; A.p.fopacity = keep.fopacity; A.p.fstroke = keep.fstroke; for (const [J, h] of keep.hidden) J.hidden = h; }
+    const mine = new Set(pairs.map(q => q[1]));
+    return { A, B, from, out, fresh: groupKids(B).filter(K => !mine.has(K)), fill: [A.p.ffill, A.p.fopacity ?? 100] };
+  }
+  // the new screen at progress p, with the matched layers part way and the new ones part faded in
+  function smartShot(sm, p) {
+    const saved = [], set = (L, k, v) => { saved.push([L, k, L.p[k], L.keys[k]]); L.p[k] = v; if (L.keys[k]) delete L.keys[k]; };
+    try {
+      for (const { K, o } of sm.from) {
+        const now = state(K, time);
+        for (const k of MIXN) { const a = +o[k], b = +now[k]; if (Number.isFinite(a) && Number.isFinite(b) && Math.abs(a - b) > 1e-6) set(K, k, a + (b - a) * p); }
+        for (const k of MIXC) if (o[k] && now[k] && o[k] !== now[k]) set(K, k, mixHex(o[k], now[k], p));
+      }
+      for (const K of sm.fresh) set(K, 'opacity', (+state(K, time).opacity || 0) * p);
+      const B = sm.B; if (sm.fill[0] && B.p.ffill && sm.fill[0] !== B.p.ffill) set(B, 'ffill', mixHex(sm.fill[0], B.p.ffill, p));
+      return shot(B, pv.K);
+    } finally { for (let i = saved.length - 1; i >= 0; i--) { const [L, k, v, ks] = saved[i]; L.p[k] = v; if (ks) L.keys[k] = ks; } }
+  }
+
   function loop() {
     if (!pv) return;
     const { c, g } = pv, now = performance.now(), dpr = devicePixelRatio || 1;
@@ -432,6 +472,7 @@ const Proto = (() => {
       else if (T.how === 'slide') { put(A.shot, A.R); const [sx, sy] = span(R, T.dir); put(pv.shot, R, -sx * (1 - p), -sy * (1 - p)); }
       else if (T.how === 'push') { const [ax, ay] = span(A.R, T.dir), [bx, by] = span(R, T.dir); put(A.shot, A.R, ax * p, ay * p); put(pv.shot, R, -bx * (1 - p), -by * (1 - p)); }
       else if (T.how === 'out') { put(pv.shot, R); const [ax, ay] = span(A.R, T.dir); put(A.shot, A.R, ax * p, ay * p); }
+      else if (T.how === 'smart' && T.smart) { put(raw >= 1 ? pv.shot : smartShot(T.smart, p), R); if (T.smart.out && raw < 1) put(T.smart.out, A.R, 0, 0, 1 - p); }
       else put(pv.shot, R);
       g.restore();
       if (raw >= 1) pv.tr = null;

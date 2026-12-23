@@ -218,7 +218,8 @@ const Grade = (() => {
   // Everything, in order, over one layer's pixels: key, grade, LUT.
   function apply(d, o, curves, lut) {
     if (o.chroma) key(d, o);
-    if (GRADE.some(k => Math.abs((+o[k] || 0) - NEUTRAL[k]) > 1e-4 && o[k] != null) || curvesOn(curves)) {
+    // the colour wheels are in the same tables: on their own they need them too
+    if (GRADE.some(k => Math.abs((+o[k] || 0) - NEUTRAL[k]) > 1e-4 && o[k] != null) || wheelsOn(o) || curvesOn(curves)) {
       const [R, G, B] = tables(o, curves);
       for (let i = 0; i < d.length; i += 4) { if (!d[i + 3]) continue; d[i] = R[d[i]]; d[i + 1] = G[d[i + 1]]; d[i + 2] = B[d[i + 2]]; }
     }

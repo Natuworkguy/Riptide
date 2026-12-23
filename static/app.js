@@ -149,6 +149,7 @@ const PROPS = {
   video:   [...FLAT, 'w', 'h', ...CROPP, 'radius', 'stroke', 'strokeWidth', ...CLIP, ...FILLP, ...CUTP, ...KEYP, ...DEVP, 'local', ...PHYS],
   // speed lines: streaks rushing out from the middle of the box to its edge, as a dash forward or a hit
   speedlines: [...FLAT, 'w', 'h', 'count', 'lineLen', 'thick', 'hole', 'rush', 'seed', 'fill'],
+  particles: [...FLAT, 'w', 'h', ...Particles.KEYS, 'fill', 'fill2', 'mid1'],
   // shoot through: something out of focus right in front of the lens (fabric, leaves, a light leak), a clear spot to
   // see the subject through, and glints of light blurred into soft discs
   through: [...FLAT, 'w', 'h', 'thing', 'fill', 'fill2', 'cover', 'hole', 'holeX', 'holeY', 'soft', 'drift', 'glints', 'seed'],
@@ -163,12 +164,12 @@ const PROPS = {
   // a group (see groupOf): draws nothing itself, and moves, turns, scales and fades its layers with its box
   group:   ['x', 'y', 'w', 'h', 'rotation', 'scale', 'sx', 'sy', 'opacity', 'combine', ...FRAMEP, ...GTIME, ...STYLE],
 };
-ANIM.push(...REPEAT, ...STYLE, ...CPIN.slice(1), ...Letters.KEYS.filter(k => k !== 'ltOrder'), 'mbAngle', 'alongAt', 'alongLift', 'gtime', 'frost', 'frostTint', 'frostEdge', 'marker', ...World.NUMBERS, ...World.COLORS, 'form', 'fitPad', 'followMix', 'wordGap', 'fillBlur', 'fillDim', 'ffill', 'fopacity', 'fstroke', 'fradius', 'gap', 'pad');
+ANIM.push(...REPEAT, ...STYLE, ...CPIN.slice(1), ...Particles.KEYS.filter(k => !['ptKind', 'ptRate', 'ptBurst', 'ptStop', 'ptLife', 'ptSeed'].includes(k)), ...Letters.KEYS.filter(k => k !== 'ltOrder'), 'mbAngle', 'alongAt', 'alongLift', 'gtime', 'frost', 'frostTint', 'frostEdge', 'marker', ...World.NUMBERS, ...World.COLORS, 'form', 'fitPad', 'followMix', 'wordGap', 'fillBlur', 'fillDim', 'ffill', 'fopacity', 'fstroke', 'fradius', 'gap', 'pad');
 const GROUPS = [['Transform', ['x', 'y', 'w', 'h', 'd', 'rotation', 'scale', 'sx', 'sy']], ['Corner pin', CPIN], ['Crop', CROPP], ['Frame', FRAMEP], ['Own time', GTIME],
   ['3D', ['three', 'shape', 'rotX', 'rotY', 'z', 'material', 'lightAngle']], ['Camera', ['follow', 'followMix', 'orbit', 'tilt', 'dolly', 'zoom']], ['Fit around', ['fit', 'fitPad']],
   ['Drawing', ['pathd', 'vb', 'ink', 'marker', 'pfill']], ['Frosted glass', GLASSP], ['Style', ['fill', 'grad', 'mid1', 'mid2', 'mid3', 'fill2', 'gradAngle', 'gradMorph', 'stroke', 'strokeWidth', 'radius', 'points', 'wobble', 'morph', 'seed', 'form', 'sweep', 'opacity']],
   ['Text', ['text', 'font', 'weight', 'size', 'lineh', 'wrapW', 'italic', 'align', 'tcase', 'spacing', 'wordGap', 'reveal', 'retype']], ['Changing words', ['words', 'wordTimes', 'wordStart', 'wordEvery', 'wordMove', 'wordFill']], ['Pose', ['side', 'limb', 'caps', ...Figure.JOINTS]], ['Physics', PHYS],
-  ['Clip', CLIP], ['Vertical short', FILLP], ['Speed lines', ['count', 'lineLen', 'thick', 'hole', 'rush']], ['Shoot through', ['thing', 'cover', 'holeX', 'holeY', 'soft', 'drift', 'glints']], ['Effects', ['blur', 'zblur', 'shadow', 'rgb', 'boil', 'vapor', ...MBLUR]], ['Combine shapes', ['combine']], ['Letter by letter', Letters.KEYS], ['Layer styles', STYLE], ['Echo', ECHO], ['Repeat', REPEAT], ['Along a path', ALONG], ['16 mm film', FILM], ['Pixel smear', SMEAR], ['Fluted glass', FLUTE], ['Cut out', CUTP], ['Adjust', ADJUST], ['Green screen', KEYP], ['Mask', MASK],
+  ['Clip', CLIP], ['Vertical short', FILLP], ['Speed lines', ['count', 'lineLen', 'thick', 'hole', 'rush']], ['Particles', Particles.KEYS], ['Shoot through', ['thing', 'cover', 'holeX', 'holeY', 'soft', 'drift', 'glints']], ['Effects', ['blur', 'zblur', 'shadow', 'rgb', 'boil', 'vapor', ...MBLUR]], ['Combine shapes', ['combine']], ['Letter by letter', Letters.KEYS], ['Layer styles', STYLE], ['Echo', ECHO], ['Repeat', REPEAT], ['Along a path', ALONG], ['16 mm film', FILM], ['Pixel smear', SMEAR], ['Fluted glass', FLUTE], ['Cut out', CUTP], ['Adjust', ADJUST], ['Green screen', KEYP], ['Mask', MASK],
   ['Grade', Grade.GRADE], ['Colour wheels', ['wheels']], ['Develop', Photo.DEV], ['Curves', ['curves']], ['Colour mixer', ['hsl']], ['Healing', ['heal']], ['Local adjustments', ['local']], ['Change one colour', Grade.QUAL], ['Tone', Grade.TONE], ['Keep one colour', Grade.KEEP], ['Vignette and LUT', LOOKP]];
 GROUPS.splice(1, 0, ...World.GROUPS);
 const LABEL = { gstart: 'Start at s', gspeed: 'Speed %', gloop: 'Loop every s', gtime: 'Time s', w: 'Width', h: 'Height', x: 'X', y: 'Y', rotation: 'Rotate', scale: 'Scale', sx: 'Stretch X', sy: 'Stretch Y',
@@ -181,7 +182,7 @@ const LABEL = { gstart: 'Start at s', gspeed: 'Speed %', gloop: 'Loop every s', 
   smear: 'Smear px', smearDir: 'Smear to°', smearAt: 'Brighter than %',
   film: 'Film %', filmGrain: 'Grain %', filmHalo: 'Halation %', filmWeave: 'Gate weave px', filmFade: 'Fade %',
   flute: 'Rib width px', fluteDir: 'Ribs run', fluteBend: 'Bend %', fluteStreak: 'Streak px', fluteLines: 'Fine lines %', fluteShine: 'Shine %', fluteChroma: 'Colour split px', fluteShift: 'Slide px',
-  ...Styles.LABEL, ...Letters.LABEL, combine: 'Combine', mblur: 'Motion blur', mbAngle: 'Shutter °', cpin: 'Corner pin', cp1x: '↖ across', cp1y: '↖ down', cp2x: '↗ across', cp2y: '↗ down', cp3x: '↘ across', cp3y: '↘ down', cp4x: '↙ across', cp4y: '↙ down', along: 'On the line', alongAt: 'Along %', alongTurn: 'Turn with it', alongLift: 'Lift px',
+  ...Styles.LABEL, ...Letters.LABEL, ...Particles.LABEL, combine: 'Combine', mblur: 'Motion blur', mbAngle: 'Shutter °', cpin: 'Corner pin', cp1x: '↖ across', cp1y: '↖ down', cp2x: '↗ across', cp2y: '↗ down', cp3x: '↘ across', cp3y: '↘ down', cp4x: '↙ across', cp4y: '↙ down', along: 'On the line', alongAt: 'Along %', alongTurn: 'Turn with it', alongLift: 'Lift px',
   rep: 'Copies', repX: 'Step X', repY: 'Step Y', repRot: 'Turn each °', repScale: 'Size each %', repFade: 'Fade to %', repDelay: 'Delay each s',
   echo: 'Echoes', echoGap: 'Echo gap s', echoFade: 'Echo fade %', echoScale: 'Echo grow %', zblur: 'Zoom blur',
   fillBehind: 'Blurred fill', fillBlur: 'Fill blur', fillDim: 'Fill brightness %', cutout: 'Cut out person', cutEdge: 'Edge soft', cutGrow: 'Grow', count: 'Lines', lineLen: 'Length %', thick: 'Thickness', hole: 'Clear middle %', rush: 'Rush %', thing: 'In front', cover: 'Covers %', holeX: 'Clear spot x %', holeY: 'Clear spot y %', soft: 'Out of focus %', drift: 'Drift', glints: 'Glints',
@@ -201,7 +202,7 @@ const CAMERA_LABEL = { x: 'Aim X', y: 'Aim Y', rotation: 'Roll°' };
 Object.assign(LABEL, World.LABELS, Photo.LABELS);
 const STEP = { repDelay: .01, echoGap: .01, gradMorph: 1, opacity: .05, scale: .05, sx: .05, sy: .05, reveal: .05, erase: .05, zoom: .05, expo: .05, gamma: .05, straighten: .1, ...World.STEP };
 const PALETTE = ['#7c5cff', '#ff5c8a', '#20c997', '#ffb020', '#3fa9ff', '#ff7a45'];
-const DEFAULTS = { ...Styles.DEFAULTS, ...Letters.DEFAULTS, combine: 'none', mblur: false, mbAngle: 180, cpin: false, cp1x: 0, cp1y: 0, cp2x: 0, cp2y: 0, cp3x: 0, cp3y: 0, cp4x: 0, cp4y: 0, along: '', alongAt: 0, alongTurn: false, alongLift: 0, rep: 1, repX: 60, repY: 0, repRot: 0, repScale: 100, repFade: 100, repDelay: 0, gstart: 0, gspeed: 100, gloop: 0, gtime: 0, film: 0, filmGrain: 60, filmHalo: 50, filmWeave: 1.5, filmFade: 40, fillBehind: false, fillBlur: 40, fillDim: 55, smear: 0, smearDir: 0, smearAt: 55, flute: 0, fluteDir: 'down', fluteBend: 40, fluteStreak: 30, fluteLines: 55, fluteShine: 40, fluteChroma: 3, fluteShift: 0, echo: 0, echoGap: .05, echoFade: 80, echoScale: 0, zblur: 0, cutout: false, cutEdge: 2, cutGrow: 0,
+const DEFAULTS = { ...Styles.DEFAULTS, ...Letters.DEFAULTS, ...Particles.DEFAULTS, combine: 'none', mblur: false, mbAngle: 180, cpin: false, cp1x: 0, cp1y: 0, cp2x: 0, cp2y: 0, cp3x: 0, cp3y: 0, cp4x: 0, cp4y: 0, along: '', alongAt: 0, alongTurn: false, alongLift: 0, rep: 1, repX: 60, repY: 0, repRot: 0, repScale: 100, repFade: 100, repDelay: 0, gstart: 0, gspeed: 100, gloop: 0, gtime: 0, film: 0, filmGrain: 60, filmHalo: 50, filmWeave: 1.5, filmFade: 40, fillBehind: false, fillBlur: 40, fillDim: 55, smear: 0, smearDir: 0, smearAt: 55, flute: 0, fluteDir: 'down', fluteBend: 40, fluteStreak: 30, fluteLines: 55, fluteShine: 40, fluteChroma: 3, fluteShift: 0, echo: 0, echoGap: .05, echoFade: 80, echoScale: 0, zblur: 0, cutout: false, cutEdge: 2, cutGrow: 0,
   count: 90, lineLen: 30, thick: 3, hole: 35, rush: 100, thing: 'ribbon', cover: 60, holeX: 56, holeY: 55, soft: 60, drift: 25, glints: 5, pathd: '', vb: '0 0 100 100', pfill: false, ink: 0, marker: 0, frost: 0, frostTint: 30, frostEdge: 60, boil: 0, vapor: 0, morph: 0, wobble: 40, seed: 1, rotation: 0, scale: 1, sx: 1, sy: 1, opacity: 1, radius: 24, stroke: '#111111', strokeWidth: 0, blur: 0, shadow: 0, rgb: 0,
   words: '', wordGap: 0, wordTimes: '', wordStart: 1, wordEvery: .5, wordMove: .25, wordFill: '', fit: '', fitPad: 30, follow: '', followMix: 100,
   size: 120, text: 'Hello', weight: 800, spacing: 0, reveal: 1, erase: 0, retype: '', font: 'Inter', italic: false, align: 'center', tcase: 'none', lineh: 110, wrapW: 0,
@@ -262,6 +263,7 @@ function makeLayer(type, p = {}, name) {
 const NEW_LAYER = { path: { w: 420, h: 300, pathd: 'M8 70 C 18 20, 40 12, 52 40 S 70 92, 92 30', vb: '0 0 100 100', stroke: '#141413', strokeWidth: 10, fill: '#d97757', name: 'Line' },
   blob: { w: 520, h: 500, fill: '#d97757', points: 8, wobble: 40, name: 'Blob' },
   speedlines: () => ({ w: S.w * 1.3, h: S.h * 1.3, fill: '#ffffff', opacity: .7, name: 'Speed lines' }),
+  particles: () => ({ w: Math.round(S.w * .2), h: 10, y: Math.round(S.h * .85), ptKind: 'confetti', ...Particles.PRESETS.confetti, name: 'Confetti' }),
   through: () => ({ w: S.w * 1.1, h: S.h * 1.1, fill: '#d9701a', fill2: '#f5a03c', hole: 38, opacity: .94, name: 'Shoot through' }), figure: { w: 210, h: 460, fill: '#e8c39e' }, adjust: () => ({ w: S.w, h: S.h, name: 'Adjustment', fill: '#8b8b98' }),
   world: () => ({ ...World.DEFAULTS, objects: [], w: S.w, h: S.h, name: '3D world', fill: '#d08a3c' }) };
 // with a frame (or something in one) selected, a shape or text goes into the middle of that frame
@@ -862,6 +864,7 @@ function drawContent(c, L, o, t) {
   if (+o.frost > 0 && (L.type === 'rect' || L.type === 'ellipse' || L.type === 'blob')) return glassPane(c, L, o);
   if (L.type === 'path') return drawPath(c, o);
   if (L.type === 'speedlines') return drawSpeedLines(c, o, t);
+  if (L.type === 'particles') return Particles.draw(c, o, t - lin(L), [o.fill, o.fill2, o.mid1].map(v => resolveColor(v || o.fill)));
   if (L.type === 'through') return drawThrough(c, o, t);
   if (L.type === 'text' && o.words) {
     setFont(c, o); c.textAlign = 'left'; c.textBaseline = 'middle';
@@ -1347,7 +1350,7 @@ function maskPath(c, L, o) {
 // where on the canvas (in its pixels) the layer can have drawn anything: its box with room for blur and shadow;
 // the whole canvas while a transition might have pushed it further
 function pixelRegion(L, t, o, M, W, H) {
-  if (transitionAt(L, t) || o.zblur > 0 || o.echo >= 1 || o.rep >= 2 || Photo.wide === L.id || o.cpin && typeof CornerPin !== 'undefined' && CornerPin.on(L, o)) return { x: 0, y: 0, w: W, h: H };
+  if (transitionAt(L, t) || o.zblur > 0 || o.echo >= 1 || o.rep >= 2 || Photo.wide === L.id || L.type === 'particles' || o.cpin && typeof CornerPin !== 'undefined' && CornerPin.on(L, o)) return { x: 0, y: 0, w: W, h: H };
   let b = box(L, t), gk = 1; const G = groupOf(L);
   // a layer in a group shows where the group's move, turn and size put it
   if (G && !hull3d(L, t)) { const tg = INNER === G.id && OUTER != null ? OUTER : t, g = groupScale(G, tg);
@@ -2060,6 +2063,7 @@ const ICON = {
   pen: ic('<path d="M10.8 2.6l2.6 2.6-7.6 7.6-3.3.7.7-3.3z"/><path d="M9.3 4.1l2.6 2.6"/>'),
   through: ic('<circle cx="9.5" cy="7" r="3"/><path d="M1.5 14c2-5 4.5-9 7-12.5M1.5 9.5C3 6 4.5 3.5 6 1.5" stroke-width="2.4" opacity=".55"/>'),
   speedlines: ic('<path d="M8 6.5V2M8 14v-4.5M6.5 8H2M14 8H9.5M6.9 6.9 4 4M12 12 9.1 9.1M9.1 6.9 12 4M4 12l2.9-2.9"/>'),
+  particles: ic('<circle cx="4" cy="5" r="1.2"/><circle cx="8.5" cy="3" r="1.2"/><circle cx="12" cy="6.5" r="1.2"/><circle cx="6" cy="9.5" r="1.2"/><circle cx="10.5" cy="11" r="1.2"/><path d="M3 14h10"/>'),
   wave: ic('<path d="M1.5 9c1.6-3.4 2.8-3.4 4.2 0s2.6 3.4 4.2 0 2.6-3.4 4.4 0"/>'),
   text: ic('<path d="M3 4V3h10v1M8 3v10M6 13h4"/>'),
   figure: ic('<circle cx="8" cy="3" r="1.6"/><path d="M8 5v5M5 7.5l3-1.5 3 1.5M6 14l2-4 2 4"/>'),
@@ -2370,6 +2374,7 @@ function renderProps() {
         else if (k === 'reverse' || k === 'mute' || k === 'swayLoop' || k === 'rainPools') field = `<button class="switch ${v ? 'on' : ''}" data-cmd="${k}"${k === 'swayLoop' ? ' title="Fit the sway to the video, so its last frame meets its first"' : k === 'rainPools' ? ' title="The rain gathers in the low places into puddles that grow while it rains"' : ''}><span>${v ? 'On' : 'Off'}</span><i></i></button>`;
         else if (k === 'italic') field = `<button class="switch ${v ? 'on' : ''}" data-cmd="italic"><span>${v ? 'On' : 'Off'}</span><i></i></button>`;
         else if (k === 'combine') field = `<button class="selectbtn" data-menu="combine"><span>${(COMBINES.find(a => a[0] === (v || 'none')) || COMBINES[0])[1]}</span>${ICON.chev}</button>`;
+        else if (k === 'ptKind') field = `<button class="selectbtn" data-menu="ptKind"><span>${(Particles.KINDS.find(a => a[0] === v) || Particles.KINDS[0])[1]}</span>${ICON.chev}</button>`;
         else if (k === 'ltOrder') field = `<button class="selectbtn" data-menu="ltOrder"><span>${(Letters.ORDERS.find(a => a[0] === v) || Letters.ORDERS[0])[1]}</span>${ICON.chev}</button>`;
         else if (k === 'align') field = `<button class="selectbtn" data-menu="align"><span>${(TEXT_ALIGNS.find(a => a[0] === v) || TEXT_ALIGNS[1])[1]}</span>${ICON.chev}</button>`;
         else if (k === 'fluteDir') field = `<button class="selectbtn" data-menu="fluteDir"><span>${(FLUTE_DIRS.find(a => a[0] === v) || FLUTE_DIRS[0])[1]}</span>${ICON.chev}</button>`;
@@ -2387,7 +2392,7 @@ function renderProps() {
         else if (k === 'phys') field = `<button class="selectbtn" data-menu="phys"><span>${(Physics.KINDS.find(x => x[0] === (v || 'none')) || Physics.KINDS[0])[1]}</span>${ICON.chev}</button>`;
         else if (k === 'walls') field = `<button class="selectbtn" data-menu="walls"><span>${(Physics.WALLS.find(x => x[0] === v) || Physics.WALLS[0])[1]}</span>${ICON.chev}</button>`;
         else field = `<input data-p="${k}" value="${fmt(v)}" inputmode="decimal" spellcheck="false" style="--n:${digits(fmt(v))}"${isFixed ? ' disabled' : ''}>`;
-        const wide = ['frame', 'ffill', 'fstroke', 'clip', 'layout', 'center', 'alignItems', 'hug', 'fill', 'fill2', 'thing', ...MIDS, 'grad', 'stroke', 'text', 'weight', 'font', 'italic', 'three', 'shape', 'form', 'material', 'phys', 'walls', 'sky', 'ground', 'render', 'letterbox', 'hdri', 'floorFinish', ...World.COLORS, 'mask', 'matte', 'lut', 'keyColor', 'chroma', 'minv', 'follow', 'fit', 'style', 'hands', 'pov', ...Styles.ON, ...Styles.COLORS, 'along', 'alongTurn', 'cpin', 'qual', 'qInvert', 'qShow'].includes(k) ? ' wide' : '';
+        const wide = ['frame', 'ffill', 'fstroke', 'clip', 'layout', 'center', 'alignItems', 'hug', 'fill', 'fill2', 'thing', ...MIDS, 'grad', 'stroke', 'text', 'weight', 'font', 'italic', 'three', 'shape', 'form', 'material', 'phys', 'walls', 'sky', 'ground', 'render', 'letterbox', 'hdri', 'floorFinish', ...World.COLORS, 'mask', 'matte', 'lut', 'keyColor', 'chroma', 'minv', 'follow', 'fit', 'style', 'hands', 'pov', ...Styles.ON, ...Styles.COLORS, 'along', 'alongTurn', 'cpin', 'qual', 'qInvert', 'qShow', 'ptKind'].includes(k) ? ' wide' : '';
         // Keeping the proportions means nothing once either side is locked.
         const lock = k === 'w' && list.includes('h') && !L.fix?.w && !L.fix?.h ? `<button class="ib aspect ${aspectLocked(L) ? 'on' : ''}" data-cmd="aspect" title="${aspectLocked(L) ? 'Aspect ratio locked: click to unlock' : 'Lock aspect ratio'}">${aspectLocked(L) ? ICON.link : ICON.unlink}</button>` : '';
         const drop = MIDS.includes(k) ? `<button class="ib" data-cmd="delstop" data-k="${k}" title="Take this colour out of the gradient">${ICON.trash}</button>`
@@ -2769,6 +2774,8 @@ Pn.addEventListener('click', e => {
   }
   else if (t.dataset.menu === 'combine')
     UI.menu(t, COMBINES.map(([v, l]) => ({ value: v, label: l })), L.p.combine || 'none', v => { commit(); L.p.combine = v; refresh(); });
+  else if (t.dataset.menu === 'ptKind')
+    UI.menu(t, Particles.KINDS.map(([v, l]) => ({ value: v, label: l })), L.p.ptKind || 'confetti', v => { commit(); Object.assign(L.p, Particles.PRESETS[v] || {}, { ptKind: v }); refresh(); status(`${L.name}: ${v}`); });
   else if (t.dataset.menu === 'ltOrder')
     UI.menu(t, Letters.ORDERS.map(([v, l]) => ({ value: v, label: l })), L.p.ltOrder || 'first', v => { commit(); L.p.ltOrder = v; refresh(); });
   else if (t.dataset.menu === 'align')
@@ -4646,6 +4653,7 @@ const COMMANDS = [
   ['Add', 'Hand-drawn line', '', () => newLayer('path')],
   ['Add', 'Blob', '', () => newLayer('blob')],
   ['Add', 'Speed lines', '', () => newLayer('speedlines')],
+  ['Add', 'Particles (confetti, sparks, snow, bubbles, dust, stars)', '', () => newLayer('particles')],
   ['Add', 'Shoot through (something out of focus in front)', '', () => newLayer('through')],
   ['Add', 'Star', 's', () => newLayer('star')],
   ['Add', 'Arc', 'a', () => newLayer('arc')],
@@ -5449,7 +5457,7 @@ function canvasItems(px, py) {
   const add = type => () => { setSelection([]); newLayer(type); const L = cur(); L.p.x = Math.round(px); L.p.y = Math.round(py); if (FRAMED_TYPES.has(type)) adopt([L]); refresh(); };
   return [
     { head: 'Canvas', note: `${S.w}×${S.h}` },
-    { label: 'Add here', icon: ICON.plus, sub: [['rect', 'Rectangle', 'R'], ['ellipse', 'Ellipse', 'O'], ['polygon', 'Polygon', 'P'], ['star', 'Star', ''], ['blob', 'Blob', ''], ['speedlines', 'Speed lines', ''], ['through', 'Shoot through', ''], ['path', 'Hand-drawn line', ''], ['arc', 'Arc', 'A'], ['text', 'Text', 'T']]
+    { label: 'Add here', icon: ICON.plus, sub: [['rect', 'Rectangle', 'R'], ['ellipse', 'Ellipse', 'O'], ['polygon', 'Polygon', 'P'], ['star', 'Star', ''], ['blob', 'Blob', ''], ['speedlines', 'Speed lines', ''], ['particles', 'Particles', ''], ['through', 'Shoot through', ''], ['path', 'Hand-drawn line', ''], ['arc', 'Arc', 'A'], ['text', 'Text', 'T']]
       .map(([t, l, k]) => ({ label: l, icon: ICON[t], kbd: k, act: add(t) })) },
     ...(typeof Proto !== 'undefined' ? Proto.canvasMenu(px, py) : []),
     { label: 'Paste', kbd: '⌘V', disabled: !clip, act: pasteLayer },
@@ -5674,7 +5682,9 @@ const LIVE = (() => {
       const scene = Object.fromEntries(Object.entries(props).filter(([p]) => Physics.SCENE.includes(p)));
       for (const p in scene) delete props[p];
       const N = NEW_LAYER[a.type], { name: _, ...base } = (typeof N === 'function' ? N() : N) || {};
-      const L = makeLayer(a.type, { ...base, ...props }, a.name || _);
+      // particles of another kind start from that kind's own look and motion
+      const kindName = a.type === 'particles' && Particles.PRESETS[props.ptKind] ? (Object.assign(base, Particles.PRESETS[props.ptKind]), Particles.KINDS.find(k => k[0] === props.ptKind)[1]) : null;
+      const L = makeLayer(a.type, { ...base, ...props }, a.name || kindName || _);
       for (const [p, v] of Object.entries(scene)) S[p] = p === 'walls' ? String(v) : +v;
       if (a.in != null) L.in = beatTime(a.in); if (a.out != null) L.out = beatTime(a.out);
       sel = L.id; return done(`added ${L.type} "${L.name}"`, { id: L.id });

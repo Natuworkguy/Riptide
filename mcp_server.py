@@ -2002,6 +2002,21 @@ async def paint_pixels(layer: str, steps: list[dict]) -> dict:
 
 
 @mcp.tool()
+async def paint_mask(layer: str, steps: list[dict] | None = None, remove: bool = False) -> dict:
+    """Paint a layer's mask: a picture of its own over the layer's box, white where the layer shows and black where
+    it is hidden (grey in between). Works on any layer that draws (pictures, footage, text, shapes, 3D). Coordinates
+    are the mask's own pixels, (0,0) the box's top left; its size is in the answer, with how much of the layer still
+    shows. A new mask shows the whole layer. Steps, in order:
+      {"do": "brush", "points": [[x, y], ...], "show": false (hide, the default) or true, "size": px, "hardness": 0-100,
+        "opacity": 0-100}; {"do": "bucket", "at": [x, y], "show", "tolerance": 0-100};
+      {"do": "select", "kind": "rect" | "ellipse" (with "box": [x0, y0, x1, y1]) | "lasso" (with "points"), "mode":
+        "add" | "subtract", "invert": true, "feather": px}; {"do": "fill", "show"} (inside the selection, or all of it);
+      {"do": "clear"} (hide what is selected); {"do": "invert"}; {"do": "deselect"}.
+    Every step is one step of undo; the layer itself never changes. remove=true takes the mask off."""
+    return await acall("paint_mask", {"layer": layer, "steps": steps or [], "remove": remove}, timeout=300)
+
+
+@mcp.tool()
 async def set_expression(layer: str, property: str, expression: str | None = None) -> dict:
     """Drive one of a layer's numbers with a formula, worked out at every frame in the preview and every export. The
     formula sees: value (what the keyframes give at that moment), time (seconds), frame, fps, duration, width and

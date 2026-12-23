@@ -1160,7 +1160,7 @@ const keyedAny = (L, ks) => ks.some(k => L.keys[k]?.length);
 const maskOn = L => L.p.mask === 'rect' || L.p.mask === 'ellipse' || (L.p.mask === 'pen' && (L.p.mpts?.length || 0) >= 3);
 function finishes(L) {
   const p = L.p;
-  return L.type === 'adjust' || maskOn(L) || (p.matte || 'none') !== 'none' || p.chroma || +p.zblur > 0 || !!L.keys.zblur?.length || +p.smear > 0 || !!L.keys.smear?.length || +p.flute > 0 || !!L.keys.flute?.length || !!(p.lut && S.luts?.[p.lut])
+  return L.type === 'adjust' || maskOn(L) || !!L.pmask?.paint?.length || (p.matte || 'none') !== 'none' || p.chroma || +p.zblur > 0 || !!L.keys.zblur?.length || +p.smear > 0 || !!L.keys.smear?.length || +p.flute > 0 || !!L.keys.flute?.length || !!(p.lut && S.luts?.[p.lut])
     || Grade.graded(p, p.curves) || +p.vig > 0 || keyedAny(L, [...Grade.GRADE, ...Grade.WHEELS, 'keep', 'vig']) || Photo.needs(L);
 }
 // scratch sheets the size of the canvas being drawn, reused frame to frame
@@ -1244,6 +1244,13 @@ function finishLayer(c, L, t, i, depth = 0) {
     if (f > .3) b.filter = `blur(${f / 2}px)`;
     b.fillStyle = '#000'; maskPath(b, L, o); b.fill();
     a.globalCompositeOperation = o.minv ? 'destination-out' : 'destination-in'; a.drawImage(B.cv, 0, 0); a.globalCompositeOperation = 'source-over';
+  }
+  // a painted mask: its own picture over the layer's box, its brightness how much of the layer shows
+  const pm = L.pmask?.paint?.length && typeof Pixels !== 'undefined' ? Pixels.maskAlpha(L) : null;
+  if (pm) {
+    const B = sheet(depth * 2 + 1, W, H), b = B.c, bb = bounds(L, t);
+    b.setTransform(M); toLayer(b, o); b.drawImage(pm, -bb.w / 2, -bb.h / 2, bb.w, bb.h); b.setTransform(1, 0, 0, 1, 0, 0);
+    a.globalCompositeOperation = 'destination-in'; a.drawImage(B.cv, 0, 0); a.globalCompositeOperation = 'source-over';
   }
   const kind = L.p.matte || 'none', Mt = S.layers[i + 1];
   if (kind !== 'none' && L.type !== 'adjust') {
@@ -2165,6 +2172,7 @@ function renderProps() {
         const driven = L.ex && typeof Expr !== 'undefined' && Expr.drives(L, k);
         h += `<div class="row${wide}${isFixed ? ' fixed' : ''}${driven ? ' driven' : ''}" data-row="${k}"${driven ? ' title="Worked out by a formula under Expressions"' : ''}>${kb}<label ${field.startsWith('<input') && !isFixed ? `data-scrub="${STEP[k] || 1}"` : ''}${String(lab).length > 9 ? ` title="${esc(lab)}"` : ''}>${lab}</label>${field}${drop}${pin}${lock}</div>`;
       }
+      if (g === 'Mask' && L.type !== 'camera') h += `<div class="btnrow wide"><button class="tb small" data-pmask title="Brush where the layer shows and where it is hidden">${L.pmask?.paint?.length ? 'Paint the mask' : 'Paint a mask'}</button>${L.pmask?.paint?.length ? '<button class="tb small" data-pmask-off title="Take the painted mask off">Remove painted mask</button>' : ''}</div>`;
       if (g === 'Mask' && (o.mask || 'none') !== 'none') h += `<div class="btnrow wide"><button class="tb small${maskEditing === L.id ? ' on' : ''}" data-cmd="maskedit">${maskEditing === L.id ? 'Done editing' : 'Edit on canvas'}</button>${o.mask === 'pen' ? '<button class="tb small" data-cmd="maskclear">Clear points</button>' : ''}</div>`;
       if (g === 'Green screen' && o.chroma) h += `<div class="btnrow wide"><button class="tb small" data-cmd="keypick" title="Pick the screen's colour from anywhere on screen">Pick the colour from the canvas</button></div>`;
       h += Photo.groupHTML?.(g, L, o) || '';

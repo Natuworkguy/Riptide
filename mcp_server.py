@@ -2293,6 +2293,15 @@ async def paint_mask(layer: str, steps: list[dict] | None = None, remove: bool =
 
 
 @mcp.tool()
+async def match_colour(layer: str | int, to: str | int, strength: float = 100) -> dict:
+    """Make a clip or picture (LAYER, an id or name) look like another (TO), as shots from two cameras should cut
+    together: red, green and blue are each mapped from the layer's darkest to brightest values onto the other's, and
+    the result is written into the layer's curves (red, green and blue), where it can be changed. Each is measured
+    where the playhead is if it shows there, otherwise at its middle. strength 0 to 100 (%) moves it part of the way."""
+    return await acall("match_colour", {"id": layer, "to": to, "strength": strength})
+
+
+@mcp.tool()
 async def copy_look(source: str | int, to: list[str | int], parts: list[str] | None = None) -> dict:
     """Give other layers the look of one layer (SOURCE, an id or name), like pasting attributes: each part named in
     PARTS is set on every layer in TO exactly as it is on the source, keyframes included (moved to start where each

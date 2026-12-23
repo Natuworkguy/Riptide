@@ -2253,6 +2253,19 @@ async def export_pictures(path: str, scale: float = 1, layers: list[str] | None 
 
 
 @mcp.tool()
+async def measure_layers(a: str, b: str | None = None, at_time: float | None = None) -> dict:
+    """How far apart two layers are on the canvas, in pixels: the gap across and down between their boxes (below 0
+    where they overlap) and between their centres. With no B, how far A is from each side of the frame holding it,
+    or of the canvas. People see the same by holding Alt and pointing."""
+    args = {"a": a}
+    if b is not None:
+        args["b"] = b
+    if at_time is not None:
+        args["time"] = at_time
+    return await acall("measure_layers", args)
+
+
+@mcp.tool()
 async def set_guides(x: list[float] | None = None, y: list[float] | None = None, add: bool = False,
                      show: bool | None = None) -> dict:
     """Lay guides on the canvas: X are up-and-down lines at those pixels from the left, Y lines across at those

@@ -295,7 +295,7 @@ const Mesh = (() => {
   // axis round (x bends up toward y, y toward x, z toward y). Twist: AMOUNT degrees from one end to the other. Taper:
   // AMOUNT % bigger at the + end and smaller at the - end. Stretch: AMOUNT % longer along AXIS, thinner across it, the
   // same volume.
-  const DEFORMS = ['bend', 'twist', 'taper', 'stretch'];
+  const DEFORMS = ['bend', 'twist', 'taper', 'stretch', 'coil', 'wave'];
   // each face cut into quads from its middle to its edges' middles, the points staying where they are (no rounding),
   // so a blocky shape has enough points along it to bend smoothly
   function splitFlat(m) {
@@ -311,15 +311,34 @@ const Mesh = (() => {
   function deformMesh(m, kind, amount, axis = 'y') {
     const A = { x: 0, y: 1, z: 2 }[axis] ?? 1, B = A === 1 ? 0 : 1, C = 3 - A - B; if (!m.v.length || !amount) return m;
     // bending and twisting need points along the length: blocky faces are cut until none spans more than a twelfth of it
-    if (kind === 'bend' || kind === 'twist' || kind === 'taper') {
+    if (kind === 'bend' || kind === 'twist' || kind === 'taper' || kind === 'coil' || kind === 'wave') {
       let lo = Infinity, hi = -Infinity; for (let i = A; i < m.v.length; i += 3) { lo = Math.min(lo, m.v[i]); hi = Math.max(hi, m.v[i]); }
       const span = m2 => { let worst = 0; for (const face of m2.f) { let a = Infinity, b = -Infinity; for (const i of face) { a = Math.min(a, m2.v[i * 3 + A]); b = Math.max(b, m2.v[i * 3 + A]); } worst = Math.max(worst, b - a); } return worst; };
-      for (let k = 0; k < 5 && m.f.length < 6000 && span(m) > (hi - lo) / 12; k++) m = splitFlat(m);
+      const parts = kind === 'coil' ? Math.max(12, Math.min(96, Math.ceil(Math.abs(amount) / 30))) : kind === 'wave' ? 24 : 12;
+      for (let k = 0; k < 6 && m.f.length < 12000 && span(m) > (hi - lo) / parts; k++) m = splitFlat(m);
     }
     const v = m.v.slice(), n = v.length / 3;
     let lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
     for (let i = 0; i < n; i++) for (let c = 0; c < 3; c++) { lo[c] = Math.min(lo[c], v[i * 3 + c]); hi[c] = Math.max(hi[c], v[i * 3 + c]); }
-    const mid = lo.map((l, c) => (l + hi[c]) / 2), half = Math.max(1e-9, (hi[A] - lo[A]) / 2);
+    const mid = lo.map((l, c) => (l + hi[c]) / 2), half = Math.max(1e-9, (hi[A] - lo[A]) / 2), L = 2 * half;
+    // a coil: its length wound round a spring's axis (the Along axis, through its middle), AMOUNT degrees in all (360 a
+    // turn); the turns sit a shape's thickness and a half apart, so they never touch, and the radius uses up the rest
+    let coil = null;
+    if (kind === 'coil') {
+      const turns = Math.max(.05, Math.abs(amount) / 360), side = Math.max(hi[B] - lo[B], hi[C] - lo[C], 1e-6), per = L / turns;
+      let p = Math.max(side * 1.5, 1e-6); if (p > per * .7) p = per * .7;
+      coil = { turns, p, r: Math.sqrt(Math.max(1e-12, per * per - p * p)) / (2 * Math.PI), dir: amount < 0 ? -1 : 1, H: turns * p };
+    }
+    // a wave: the length laid along two waves (in the next axis's direction), AMOUNT % of one wave's length from crest to
+    // trough; the shape is worked out at unit size and scaled so its path keeps the shape's own length (it bends, it
+    // does not stretch)
+    let wave = null;
+    if (kind === 'wave') {
+      const cyc = 2, ar = amount / 100 / cyc / 2, yr = u => ar * Math.sin(2 * Math.PI * cyc * u), dr = u => ar * 2 * Math.PI * cyc * Math.cos(2 * Math.PI * cyc * u);
+      const N = 800, s1 = new Float64Array(N + 1); for (let j = 1; j <= N; j++) s1[j] = s1[j - 1] + Math.hypot(1 / N, yr(j / N) - yr((j - 1) / N));
+      const X = L / s1[N], s = s1.map(v => v * X);
+      wave = { X, N, s, y: x => X * yr(x / X), slope: x => dr(x / X) };
+    }
     for (let i = 0; i < n; i++) {
       const a = v[i * 3 + A] - mid[A], b = v[i * 3 + B] - mid[B], c = v[i * 3 + C] - mid[C], t = a / half;
       let na = a, nb = b, nc = c;
@@ -327,6 +346,18 @@ const Mesh = (() => {
       else if (kind === 'twist') { const ang = amount * Math.PI / 180 * t / 2; nb = b * Math.cos(ang) - c * Math.sin(ang); nc = b * Math.sin(ang) + c * Math.cos(ang); }
       else if (kind === 'taper') { const k = Math.max(0, 1 + amount / 100 * t); nb = b * k; nc = c * k; }
       else if (kind === 'stretch') { const k = Math.max(.01, 1 + amount / 100), w = 1 / Math.sqrt(k); na = a * k; nb = b * w; nc = c * w; }
+      else if (coil) {
+        const { turns, p, r, dir, H } = coil, th = dir * (a + half) / L * turns * 2 * Math.PI, rise = (a + half) / L * H - H / 2;
+        // the path, its way forward, outward from the axis, and the third way round
+        const ct = Math.cos(th), st = Math.sin(th), tl = Math.hypot(2 * Math.PI * r, p), T = [-st * 2 * Math.PI * r * dir / tl, ct * 2 * Math.PI * r * dir / tl, p / tl], Rh = [ct, st, 0];
+        const Nb = [T[1] * Rh[2] - T[2] * Rh[1], T[2] * Rh[0] - T[0] * Rh[2], T[0] * Rh[1] - T[1] * Rh[0]];
+        nb = (r + b) * ct + c * Nb[0]; nc = (r + b) * st + c * Nb[1]; na = rise + c * Nb[2];
+      }
+      else if (wave) {
+        const { X, N, s, y, slope } = wave, want = a + half; let j = 1; while (j < N && s[j] < want) j++;
+        const f = (want - s[j - 1]) / Math.max(1e-12, s[j] - s[j - 1]), x = ((j - 1) + Math.max(0, Math.min(1, f))) / N * X, k = slope(x), l = Math.hypot(1, k);
+        na = x - X / 2 - b * k / l; nb = y(x) + b / l;
+      }
       v[i * 3 + A] = mid[A] + na; v[i * 3 + B] = mid[B] + nb; v[i * 3 + C] = mid[C] + nc;
     }
     return { ...m, v };
@@ -674,8 +705,8 @@ const Mesh = (() => {
           ${Math.round(+P.arrayN || 1) > 1 ? `<div class="vec"><div class="vh"><span>Copy step m</span></div><div class="v3">${[0, 1, 2].map(i => `<input type="number" step=".05" data-k="arrayStep" data-i="${i}" value="${+(P.arrayStep || [0, 0, 0])[i] || 0}" title="${'XYZ'[i]}; all three at 0 steps by its own width">`).join('')}</div></div>` : ''}
           <label class="f"><span>Bevel m</span><input type="number" min="0" step=".005" data-k="bevel" value="${+P.bevel || 0}" title="Rounds every sharp edge (30° or more) back this far into the faces either side"></label>
           ${+P.bevel > 0 ? `<label class="f"><span>Segments</span><input type="number" min="1" max="8" step="1" data-k="bevelSeg" value="${Math.round(+P.bevelSeg || 1)}" title="1 is a flat chamfer; more rounds it over"></label>` : ''}
-          <label class="f"><span>Deform</span><select data-k="deform"><option value="">Off</option>${[['bend', 'Bend'], ['twist', 'Twist'], ['taper', 'Taper'], ['stretch', 'Stretch']].map(([v, l]) => `<option value="${v}"${P.deform === v ? ' selected' : ''}>${l}</option>`).join('')}</select></label>
-          ${DEFORMS.includes(P.deform) ? `<label class="f"><span>${P.deform === 'bend' || P.deform === 'twist' ? 'Degrees' : 'Amount %'}</span><input type="number" step="${P.deform === 'bend' || P.deform === 'twist' ? 5 : 5}" data-k="deformAmt" value="${+P.deformAmt || 0}"></label>
+          <label class="f"><span>Deform</span><select data-k="deform"><option value="">Off</option>${[['bend', 'Bend'], ['twist', 'Twist'], ['taper', 'Taper'], ['stretch', 'Stretch'], ['coil', 'Coil (a spring)'], ['wave', 'Wave']].map(([v, l]) => `<option value="${v}"${P.deform === v ? ' selected' : ''}>${l}</option>`).join('')}</select></label>
+          ${DEFORMS.includes(P.deform) ? `<label class="f"><span>${P.deform === 'bend' || P.deform === 'twist' || P.deform === 'coil' ? 'Degrees' : P.deform === 'wave' ? 'Height %' : 'Amount %'}</span><input type="number" step="${P.deform === 'bend' || P.deform === 'twist' ? 5 : 5}" data-k="deformAmt" value="${+P.deformAmt || 0}"></label>
           <label class="f"><span>Along</span><select data-k="deformAxis">${['x', 'y', 'z'].map(a => `<option value="${a}"${(P.deformAxis || 'y') === a ? ' selected' : ''}>${a.toUpperCase()}</option>`).join('')}</select></label>` : ''}
           <label class="f"><span>Thickness m</span><input type="number" step=".005" data-k="thick" value="${+P.thick || 0}" title="Gives the surface walls this thick: inward from a closed shape (it becomes hollow), or a slab from a sheet; below 0 outward"></label>
           <div class="acts">${hasMods(P) ? b('applymods', 'Apply the modifiers') : ''}</div>`;
@@ -745,7 +776,7 @@ const Mesh = (() => {
     if (a.bevel_segments != null) P.bevelSeg = Math.max(1, Math.min(8, Math.round(+a.bevel_segments) || 1));
     if (a.thickness != null) { const t = +a.thickness; if (!Number.isFinite(t)) throw new Error('thickness: metres (below 0 grows outward)'); if (t) P.thick = t; else delete P.thick; }
     if (a.deform !== undefined) { if (a.deform && !DEFORMS.includes(a.deform)) throw new Error(`deform: ${DEFORMS.join(', ')} or null`); if (a.deform) P.deform = a.deform; else { delete P.deform; delete P.deformAmt; } }
-    if (a.deform_amount != null) { const d = +a.deform_amount; if (!Number.isFinite(d)) throw new Error('deform_amount: degrees for bend and twist, a percent for taper and stretch'); P.deformAmt = d; }
+    if (a.deform_amount != null) { const d = +a.deform_amount; if (!Number.isFinite(d)) throw new Error('deform_amount: degrees for bend, twist and coil (360 a turn), a percent for taper, stretch and wave'); P.deformAmt = d; }
     if (a.deform_axis != null) { if (!['x', 'y', 'z'].includes(a.deform_axis)) throw new Error('deform_axis: "x", "y" or "z"'); P.deformAxis = a.deform_axis; }
     if (a.subdivide != null) P.subdiv = Math.max(0, Math.min(4, Math.round(+a.subdivide) || 0));
     if (a.smooth != null) P.smooth = !!a.smooth || undefined;

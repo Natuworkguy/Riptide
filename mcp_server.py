@@ -2210,7 +2210,9 @@ async def import_timeline(path: str, media_folder: str | None = None, fps: float
 async def paint_pixels(layer: str, steps: list[dict]) -> dict:
     """Paint on a picture layer's own pixels, in order, in the picture's own pixel units (0,0 its top left; its size
     is in the answer). Each step is one of:
-      {"do": "brush", "points": [[x, y], ...], "color": "#rrggbb", "size": px, "hardness": 0-100, "opacity": 0-100};
+      {"do": "brush", "points": [[x, y], ...], "color": "#rrggbb", "size": px, "hardness": 0-100, "opacity": 0-100}
+        (a point may be [x, y, pressure], pressure 0 to 1 as a pen pressed: the line is that much of size there, a
+        tenth at the lightest, so a stroke can taper and swell; brush and erase take it);
       {"do": "erase", "points", "size", "hardness", "opacity"};
       {"do": "liquify", "mode": "push" (along the points) | "pucker" | "bloat" | "twirl", "points", "size", "strength":
         1-100} (the pixels under the brush moved as on wet paint; repeat a point to keep pulling there);

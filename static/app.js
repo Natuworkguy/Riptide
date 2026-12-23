@@ -3761,6 +3761,15 @@ const hasSound = () => hasAudio() || S.layers.some(L => L.type === 'video' && !L
 const newId = p => p + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
 const soundDur = c => S.sounds?.[c.sound]?.dur ?? c.in + c.len;
 // a clip's loudness `at` seconds into it: linear fade in from its start and fade out into its end, times its level line
+// A sound clip's own pan, -1 (left) to 1 (right), S seconds into its sound: its pan points ({s, v}, on the sound like
+// its level points, joined by straight lines and flat past the ends), or else its one Pan (c.pan, -100 to 100). It
+// adds to its track's pan, so a clip panned right on a track panned right goes further right.
+function clipPanAt(c, s) {
+  const k = c.pk; if (!k?.length) return Math.max(-1, Math.min(1, (+c.pan || 0) / 100));
+  if (s <= k[0].s) return k[0].v; if (s >= k.at(-1).s) return k.at(-1).v;
+  let i = 1; while (k[i].s < s) i++; const a = k[i - 1], b = k[i]; return a.v + (b.v - a.v) * (s - a.s) / ((b.s - a.s) || 1);
+}
+const panOf = (T, c, s) => Math.max(-1, Math.min(1, (+T.pan || 0) / 100 + clipPanAt(c, s)));
 function clipGain(c, at) {
   const fi = c.fadeIn > 0 ? Math.min(1, Math.max(0, at / c.fadeIn)) : 1;
   const fo = c.fadeOut > 0 ? Math.min(1, Math.max(0, (c.len - at) / c.fadeOut)) : 1;
@@ -3789,7 +3798,7 @@ function syncAudio(force) {
     if (el._src !== src) { el.src = src; el._src = src; }
     const at = time - c.start;
     const vol = Math.max(0, Math.min(1, (T.volume ?? 1) * clipGain(c, at) * duckGain(T, time)));
-    el.muted = !!T.muted; if (!(typeof AudioFX !== 'undefined' && AudioFX.bind(el, 't:' + T.id, T.fx, vol, (T.pan || 0) / 100))) el.volume = vol;
+    el.muted = !!T.muted; if (!(typeof AudioFX !== 'undefined' && AudioFX.bind(el, 't:' + T.id, T.fx, vol, panOf(T, c, c.in + Math.max(0, Math.min(c.len, at)))))) el.volume = vol;
     if (!on || at < 0 || at >= c.len) { if (!el.paused) el.pause(); continue; }
     const want = c.in + at;
     if (force || Math.abs(el.currentTime - want) > .08) { try { el.currentTime = want; } catch {} }
@@ -3890,7 +3899,12 @@ async function mixBuffer(t0, t1, only = null) {
     src.buffer = FX ? await FX.sourceBuffer(T, raw) : raw;
     // left or right: the same balance the preview plays through (none in the middle)
     const dest = FX ? await FX.input(ctx, T, !!only) : ctx.destination;
-    if (T.pan && FX) { const pn = FX.balance(ctx); pn.set(T.pan / 100); src.connect(g).connect(pn.in); pn.out.connect(dest); } else src.connect(g).connect(dest);
+    if (FX && (T.pan || c.pan || c.pk?.length)) {
+      const pn = FX.balance(ctx), at = u => panOf(T, c, c.in + (u - c.start));
+      if (c.pk?.length && b - a > 1e-3) { const n = Math.max(2, Math.ceil((b - a) * 100) + 1), P = []; for (let k = 0; k < n; k++) P.push(at(a + (b - a) * k / (n - 1))); pn.curve(P, a - t0, b - a); }
+      else pn.set(at(a));
+      src.connect(g).connect(pn.in); pn.out.connect(dest);
+    } else src.connect(g).connect(dest);
     const vol = Math.max(0, Math.min(1, T.volume ?? 1)), n = Math.max(2, Math.ceil((b - a) * 200) + 1), curve = new Float32Array(n);
     for (let k = 0; k < n; k++) { const at = a + (b - a) * k / (n - 1); curve[k] = vol * clipGain(c, at - c.start) * duckGain(T, at); }
     g.gain.setValueCurveAtTime(curve, a - t0, b - a);
@@ -4152,8 +4166,9 @@ let levelTap = null;                     // the level point clicked last, so a s
 function clipEl(T, c) {
   const el = document.createElement('div'), H = 36;
   el.className = 'clip' + (c.id === selClip && !cur() ? ' sel' : '') + (T.muted ? ' muted' : '');
+  el.dataset.clip = c.id;
   el.innerHTML = `<canvas></canvas><svg class="fadeline" preserveAspectRatio="none"><path vector-effect="non-scaling-stroke"/></svg>
-    <span>${esc(S.sounds?.[c.sound]?.name || 'audio')}</span><div class="th l" title="Trim start"></div><div class="th r" title="Trim end"></div>
+    <span>${esc(S.sounds?.[c.sound]?.name || 'audio')}${c.pk?.length ? '<b class="pantag" title="Pan moves across this clip">L↔R</b>' : c.pan ? `<b class="pantag" title="This clip's own pan">${c.pan < 0 ? 'L' : 'R'}${Math.abs(Math.round(c.pan))}</b>` : ''}</span><div class="th l" title="Trim start"></div><div class="th r" title="Trim end"></div>
     <i class="fdot l"></i><i class="fdot r"></i><svg class="levelline" preserveAspectRatio="none"><path vector-effect="non-scaling-stroke"/></svg>`;
   const cv = el.querySelector('canvas'), svg = el.querySelector('svg'), path = svg.firstElementChild, dl = el.querySelector('.fdot.l'), dr = el.querySelector('.fdot.r');
   const lsvg = el.querySelector('.levelline'), lpath = lsvg.firstElementChild;
@@ -5662,6 +5677,25 @@ function arrange(L, how) {
   const j = { front: a.length, back: 0, up: Math.min(a.length, i + 1), down: Math.max(0, i - 1) }[how]; a.splice(j, 0, L); refresh();
 }
 async function renameLayer(L) { const n = await UI.prompt('Rename layer', L.name, 'Rename'); if (n?.trim()) { L.name = n.trim(); refresh(); } }
+// a sound clip's own menu: where it sits between left and right, and the rest of what can be done to it
+function soundClipItems(T, c) {
+  selClip = c.id; sel = null; setSelection([]); refresh(true, false);
+  const name = S.sounds?.[c.sound]?.name || 'audio', setPan = v => { if (v) c.pan = v; else delete c.pan; delete c.pk; syncAudio(true); refresh(); status(`${name}: ${v ? `${v < 0 ? 'left' : 'right'} ${Math.abs(v)}` : 'in the middle'}`); };
+  const sweep = (a, b) => { c.pk = [{ s: c.in, v: a }, { s: c.in + c.len, v: b }]; delete c.pan; syncAudio(true); refresh(); status(`${name}: pans from ${a < 0 ? 'left' : 'right'} to ${b < 0 ? 'left' : 'right'} across the clip`); };
+  const now = c.pk?.length ? 'moves' : c.pan || 0;
+  return [
+    { head: name, note: fmtTime(c.len) },
+    { label: 'Pan', sub: [[-100, 'Left'], [-50, 'Left 50'], [0, 'Middle'], [50, 'Right 50'], [100, 'Right']].map(([v, l]) => ({ label: l, check: now === v, act: () => setPan(v) })).concat([
+      { label: 'Set pan…', act: async () => { const v = await UI.prompt('Pan, from -100 (left) to 100 (right)', String(typeof now === 'number' ? now : 0), 'Set'); if (v == null || !Number.isFinite(+v)) return; setPan(Math.max(-100, Math.min(100, Math.round(+v)))); } },
+      '-', { label: 'Left to right across the clip', check: now === 'moves' && c.pk[0].v < c.pk.at(-1).v, act: () => sweep(-1, 1) },
+      { label: 'Right to left across the clip', check: now === 'moves' && c.pk[0].v > c.pk.at(-1).v, act: () => sweep(1, -1) }]) },
+    { label: 'Split at the playhead', kbd: 'S', disabled: time <= c.start || time >= c.start + c.len, act: () => splitAudio(c.id) },
+    ...(c.vk?.length ? [{ label: 'Remove level points', act: () => { delete c.vk; syncAudio(true); refresh(); } }] : []),
+    ...(c.fadeIn || c.fadeOut ? [{ label: 'Remove fades', act: () => { c.fadeIn = 0; c.fadeOut = 0; syncAudio(true); refresh(); } }] : []),
+    '-',
+    { label: 'Delete', icon: ICON.trash, danger: true, act: () => deleteClip(c.id) },
+  ];
+}
 function layerItems(L) {
   if (!selIds().has(L.id)) setSelection([L.id]); else sel = L.id;     // right-clicking inside a selection keeps it
   refresh(true, false);
@@ -5783,6 +5817,8 @@ addEventListener('contextmenu', e => {
   if (dia) { const L = S.layers.find(l => l.id === +dia.closest('.trow').dataset.id); if (L) return ctxOpen(e, keyItems(L, +dia.dataset.t, dia.dataset.prop)); }
   if (t.closest('.trow.ruler')) { const ln = t.closest('.trow.ruler').querySelector('.tln'); return ctxOpen(e, rulerItems(frame(x2t(e.clientX - ln.getBoundingClientRect().left)))); }
   if (lrow) { const L = S.layers.find(l => l.id === +lrow.dataset.id); if (L) return ctxOpen(e, layerItems(L)); }
+  const aclip = t.closest('#tlc .clip[data-clip]');
+  if (aclip) { const [T, c] = findClip(aclip.dataset.clip); if (c) return ctxOpen(e, soundClipItems(T, c)); }
   if (asset) { const id = asset.dataset.asset, a = S.assets[id];
     return ctxOpen(e, [{ head: a.name, note: a.kind === 'video' ? fmtTime(a.dur) : `${a.w}×${a.h}` },
       { label: 'Add to canvas', icon: ICON.plus, act: () => addImageLayer(id) },
@@ -5875,7 +5911,8 @@ const LIVE = (() => {
     ...(S.mix?.loud != null ? { mix_loudness: S.mix.loud } : {}),
     audio_tracks: tracks().map(T => ({ id: T.id, name: T.name, volume: T.volume ?? 1, ...(T.pan ? { pan: T.pan } : {}), muted: !!T.muted, ...(T.fx && typeof AudioFX !== 'undefined' ? { clean_up: AudioFX.fxOut(T.fx) } : {}),
       clips: T.clips.map(c => ({ id: c.id, file: S.sounds?.[c.sound]?.name, start: round(c.start), end: round(c.start + c.len), source_start: round(c.in), fade_in: round(c.fadeIn || 0), fade_out: round(c.fadeOut || 0),
-        ...(c.vk?.length ? { volume_points: c.vk.map(q => [round(c.start + q.s - c.in), Math.round(q.v * 100)]) } : {}) })) })),
+        ...(c.vk?.length ? { volume_points: c.vk.map(q => [round(c.start + q.s - c.in), Math.round(q.v * 100)]) } : {}),
+        ...(c.pk?.length ? { pan_points: c.pk.map(q => [round(c.start + q.s - c.in), Math.round(q.v * 100)]) } : c.pan ? { pan: c.pan } : {}) })) })),
     layers: [...S.layers].reverse().map(L => layerInfo(L, false)),
     note: 'layers are listed top (front) first; coordinates are canvas pixels with x,y at the layer centre; times are seconds',
   });
@@ -6176,6 +6213,11 @@ const LIVE = (() => {
       if (a.volume_points != null) { const pts = [].concat(a.volume_points);
         if (!pts.every(q => Array.isArray(q) && q.length === 2 && q.every(Number.isFinite))) throw new Error('volume_points: a list of [seconds on the timeline, percent] pairs');
         c.vk = pts.map(([t, v]) => ({ s: +(c.in + (t - c.start)).toFixed(3), v: Math.max(0, Math.min(1, v / 100)) })).sort((x, y) => x.s - y.s); if (!c.vk.length) delete c.vk; }
+      // its own pan, -100 (left) to 100 (right), or pan points [[time on the timeline, pan], ...] (an empty list takes them off)
+      if (a.pan != null) { if (!Number.isFinite(+a.pan)) throw new Error('pan: -100 (left) to 100 (right)'); c.pan = Math.max(-100, Math.min(100, +a.pan)); if (!c.pan) delete c.pan; delete c.pk; }
+      if (a.pan_points != null) { const pts = [].concat(a.pan_points);
+        if (!pts.every(q => Array.isArray(q) && q.length === 2 && q.every(Number.isFinite))) throw new Error('pan_points: a list of [seconds on the timeline, pan from -100 to 100] pairs');
+        c.pk = pts.map(([t, v]) => ({ s: +(c.in + (t - c.start)).toFixed(3), v: Math.max(-1, Math.min(1, v / 100)) })).sort((x, y) => x.s - y.s); if (!c.pk.length) delete c.pk; else delete c.pan; }
       if (a.track != null) { const NT = findTrack(a.track); if (NT !== T) { T.clips = T.clips.filter(x => x !== c); NT.clips.push(c); } }
       syncAudio(true);
       return done(`clip ${c.id}: ${round(c.start)}s to ${round(c.start + c.len)}s, fade in ${c.fadeIn}s, fade out ${c.fadeOut}s`);

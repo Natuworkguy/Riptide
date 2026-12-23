@@ -1755,15 +1755,18 @@ async def add_model(path: str, name: str | None = None, props: dict | None = Non
 async def update_audio_clip(clip: str, start: float | None = None, length: float | None = None,
                             source_start: float | None = None, fade_in: float | None = None,
                             fade_out: float | None = None, track: str | None = None, volume: float | None = None,
-                            volume_points: list[list[float]] | None = None) -> dict:
+                            volume_points: list[list[float]] | None = None, pan: float | None = None,
+                            pan_points: list[list[float]] | None = None) -> dict:
     """Change one audio clip (ids from get_project's audio_tracks): `start` moves it on the timeline, `length` trims its end,
     `source_start` sets where in the file it begins, `fade_in`/`fade_out` are fade lengths in seconds (0 removes a fade),
     `track` moves it to another audio track. `volume` sets the whole clip's level in percent (100 as recorded).
     `volume_points` draws its level line: [[seconds on the timeline, percent], ...], straight lines between them, as
-    music dipped to 30% while someone speaks and brought back after; an empty list takes the line off."""
+    music dipped to 30% while someone speaks and brought back after; an empty list takes the line off. `pan` places
+    this clip from -100 (left) to 100 (right), on top of its track's pan; `pan_points` moves it over time instead:
+    [[seconds on the timeline, pan], ...], as a car passing from left to right; an empty list takes them off."""
     return await acall("update_audio_clip", {"clip": clip, "start": start, "length": length, "source_start": source_start,
                                              "fade_in": fade_in, "fade_out": fade_out, "track": track, "volume": volume,
-                                             "volume_points": volume_points})
+                                             "volume_points": volume_points, "pan": pan, "pan_points": pan_points})
 
 
 @mcp.tool()

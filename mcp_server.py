@@ -2109,6 +2109,7 @@ async def css_of(layers: list[str]) -> dict:
 # A clip is a video (or image) layer; times are seconds on the timeline (or "bar:beat" with a tempo) unless a tool
 # says a time is in the clip's own file. get_timeline shows the cut; see_frames and check_edit review it; render_video
 # makes the finished file.
+IMAGE_EXTS = {".jpg", ".jpeg", ".png", ".webp", ".gif", ".bmp", ".avif"}
 VIDEO_TYPES = {".mp4": "video/mp4", ".m4v": "video/mp4", ".mov": "video/quicktime", ".webm": "video/webm",
                ".mkv": "video/x-matroska", ".ogv": "video/ogg"}
 
@@ -2289,6 +2290,52 @@ async def copy_look(source: str | int, to: list[str | int], parts: list[str] | N
     if parts:
         a["parts"] = list(parts)
     return await acall("copy_look", a)
+
+
+@mcp.tool()
+async def process_pictures(paths: list[str], folder: str, layer: str | int | None = None,
+                           format: Literal["jpeg", "png", "webp"] = "jpeg", quality: float = 0.92,
+                           long_edge: int = 0) -> dict:
+    """Give photos on this computer (PATHS: picture files, or folders whose pictures are all taken) the look of a
+    picture layer (LAYER, an id or name; left out, the selected one): its grade, colour wheels, curves, developing,
+    colour work, effects, layer styles and LUT. Each keeps its own size and shape (LONG_EDGE, if given, makes the
+    longer side at most that many pixels) and is written into FOLDER as FORMAT under its own name. The layer's place,
+    size, crop and healing stay with its own picture. The project does not change. Returns each file written, and
+    any picture that could not be done with the reason."""
+    files = []
+    for raw in paths:
+        p = os.path.abspath(os.path.expanduser(raw))
+        if os.path.isdir(p):
+            files += sorted(os.path.join(p, n) for n in os.listdir(p) if os.path.splitext(n)[1].lower() in IMAGE_EXTS)
+        elif os.path.isfile(p):
+            files.append(p)
+        else:
+            raise RiptideError(f"No such file or folder: {p}")
+    if not files:
+        raise RiptideError("No pictures there (jpg, jpeg, png, webp, gif, bmp, avif)")
+    must_pick()
+    out_dir = os.path.abspath(os.path.expanduser(folder))
+    os.makedirs(out_dir, exist_ok=True)
+    done, failed, used = [], [], set()
+    for p in files:
+        name = os.path.basename(p)
+        try:
+            if os.path.getsize(p) > 100e6:
+                raise RiptideError("over 100 MB")
+            url = await anyio.to_thread.run_sync(lambda: upload(p, name))
+            r = await acall("process_picture", {"layer": layer, "url": url, "file": name, "format": format,
+                                                "quality": quality, "long_edge": long_edge}, timeout=300)
+            stem, ext = os.path.splitext(r["file"])
+            target, n = os.path.join(out_dir, r["file"]), 2
+            while target in used or (os.path.exists(target) and os.path.samefile(target, p)):
+                target, n = os.path.join(out_dir, f"{stem} {n}{ext}"), n + 1
+            used.add(target)
+            with open(target, "wb") as f:
+                f.write(base64.b64decode(r["data"]))
+            done.append({"file": target, "width": r["width"], "height": r["height"]})
+        except Exception as e:  # one bad photo does not stop the rest
+            failed.append({"file": p, "reason": str(e)})
+    return {"folder": out_dir, "pictures": done, "failed": failed}
 
 
 @mcp.tool()

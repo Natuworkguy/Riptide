@@ -3537,12 +3537,22 @@ const hasAudio = () => allClips().length > 0;
 const hasSound = () => hasAudio() || S.layers.some(L => L.type === 'video' && !L.p.mute && !L.hidden);
 const newId = p => p + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
 const soundDur = c => S.sounds?.[c.sound]?.dur ?? c.in + c.len;
-// a clip's loudness `at` seconds into it: linear fade in from its start and fade out into its end
+// a clip's loudness `at` seconds into it: linear fade in from its start and fade out into its end, times its level line
 function clipGain(c, at) {
   const fi = c.fadeIn > 0 ? Math.min(1, Math.max(0, at / c.fadeIn)) : 1;
   const fo = c.fadeOut > 0 ? Math.min(1, Math.max(0, (c.len - at) / c.fadeOut)) : 1;
-  return fi * fo;
+  return fi * fo * levelAt(c, c.in + at);
 }
+// The level line (rubber band) of a clip: points [{s, v}], s seconds into its sound and v its level (1 as recorded, 0
+// silent), joined by straight lines and flat before the first and after the last. The points sit on the sound, not on
+// the timeline, so a clip moved, trimmed or split keeps its levels where they were in what is said or played.
+function levelAt(c, s) {
+  const k = c.vk; if (!k?.length) return 1;
+  if (s <= k[0].s) return k[0].v;
+  for (let i = 0; i < k.length - 1; i++) { const a = k[i], b = k[i + 1]; if (s <= b.s) return a.v + (b.v - a.v) * (s - a.s) / ((b.s - a.s) || 1); }
+  return k[k.length - 1].v;
+}
+const dbOf = v => v <= 1e-4 ? '-∞ dB' : `${(20 * Math.log10(v)).toFixed(1)} dB`;
 function syncAudio(force) {
   const live = new Set();
   // playing here, or in the 3D view's own Play
@@ -3904,13 +3914,16 @@ function audioTrackRow(T) {
 }
 // one clip: drag the body to move it (also onto another audio track), the side edges to trim it, and the dots at its top
 // corners to fade it in or out. Drag a dot back to its corner, or double-click it, to remove the fade.
+let levelTap = null;                     // the level point clicked last, so a second click soon after takes it out
 function clipEl(T, c) {
   const el = document.createElement('div'), H = 36;
   el.className = 'clip' + (c.id === selClip && !cur() ? ' sel' : '') + (T.muted ? ' muted' : '');
   el.innerHTML = `<canvas></canvas><svg class="fadeline" preserveAspectRatio="none"><path vector-effect="non-scaling-stroke"/></svg>
     <span>${esc(S.sounds?.[c.sound]?.name || 'audio')}</span><div class="th l" title="Trim start"></div><div class="th r" title="Trim end"></div>
-    <i class="fdot l"></i><i class="fdot r"></i>`;
+    <i class="fdot l"></i><i class="fdot r"></i><svg class="levelline" preserveAspectRatio="none"><path vector-effect="non-scaling-stroke"/></svg>`;
   const cv = el.querySelector('canvas'), svg = el.querySelector('svg'), path = svg.firstElementChild, dl = el.querySelector('.fdot.l'), dr = el.querySelector('.fdot.r');
+  const lsvg = el.querySelector('.levelline'), lpath = lsvg.firstElementChild;
+  el.title = 'Drag to move. Cmd or Ctrl-click to add a level point, drag points up and down, double-click one to remove it';
   const pps = () => span() / S.dur;                                   // pixels per second
   let pk = null;
   const draw = () => {
@@ -3931,6 +3944,19 @@ function clipEl(T, c) {
     dr.title = c.fadeOut > 0 ? `Fade out ${c.fadeOut.toFixed(2)}s · drag, or double-click to remove` : 'Fade out: drag left';
     svg.setAttribute('viewBox', `0 0 ${w} ${H}`);
     path.setAttribute('d', (c.fadeIn > 0 ? `M0 ${H} L${fi} 0 ` : '') + (c.fadeOut > 0 ? `M${w - fo} 0 L${w} ${H}` : ''));
+    levels(w);
+  };
+  // the level line and its points: full volume along the top, silence at the bottom
+  const LY = v => 3 + (1 - v) * (H - 6), LV = y => Math.max(0, Math.min(1, 1 - (y - 3) / (H - 6)));
+  const levels = (w = Math.max(4, c.len * pps())) => {
+    el.querySelectorAll('.vk').forEach(x => x.remove());
+    const k = c.vk || [], show = k.length > 0 || c.id === selClip; lsvg.style.display = show ? '' : 'none'; if (!show) return;
+    const xs = [0, ...k.map(q => (q.s - c.in) * pps()).filter(x => x > 0 && x < w), w];
+    lsvg.setAttribute('viewBox', `0 0 ${w} ${H}`);
+    lpath.setAttribute('d', xs.map((x, i) => `${i ? 'L' : 'M'}${x.toFixed(1)} ${LY(levelAt(c, c.in + x / pps())).toFixed(1)}`).join(' '));
+    k.forEach((q, i) => { const x = (q.s - c.in) * pps(); if (x < -1 || x > w + 1) return;
+      const d = document.createElement('i'); d.className = 'vk'; d.dataset.i = i; d.style.left = x + 'px'; d.style.top = LY(q.v) + 'px';
+      d.title = `${Math.round(q.v * 100)}% (${dbOf(q.v)}) · drag, or double-click to remove`; el.append(d); });
   };
   layout();
   if (SND[c.sound]) peaksFor(SND[c.sound]).then(p => { pk = p; draw(); }).catch(() => {});
@@ -3977,6 +4003,32 @@ function clipEl(T, c) {
   dragOn(dr, fadeDrag('fadeOut', -1), done(fadeMsg));
   for (const [d, key] of [[dl, 'fadeIn'], [dr, 'fadeOut']])
     d.addEventListener('dblclick', e => { e.stopPropagation(); c[key] = 0; syncAudio(); refresh(); status(fadeMsg()); });
+  // level points: Cmd or Ctrl-click the clip adds one where the line is (and drags it), a point drags anywhere between
+  // its neighbours, double-click takes it out. The list is copied before a change, since pieces split from one clip share it.
+  const levelDrag = (e, q) => {
+    e.stopImmediatePropagation(); e.preventDefault(); if (playing) togglePlay(); pick();
+    const R = el.getBoundingClientRect(), k = c.vk, i = k.indexOf(q);
+    const lo = i > 0 ? k[i - 1].s + 1e-3 : c.in, hi = i < k.length - 1 ? k[i + 1].s - 1e-3 : c.in + c.len;
+    let moved = false;
+    const mv = ev => { moved = true; q.s = +Math.max(lo, Math.min(hi, c.in + (ev.clientX - R.left) / pps())).toFixed(3); q.v = +LV(ev.clientY - R.top).toFixed(3);
+      levels(); draw(); syncAudio(); status(`Level ${Math.round(q.v * 100)}% (${dbOf(q.v)}) at ${fmtTime(c.start + q.s - c.in)}`); };
+    // a click that does not move leaves the line as it is, so a second click on the same point can take it out
+    const up = () => { removeEventListener('pointermove', mv); removeEventListener('pointerup', up); syncAudio(true);
+      if (moved) { levelTap = null; refresh(); } else levelTap = { c: c.id, s: q.s, at: performance.now() }; };
+    addEventListener('pointermove', mv); addEventListener('pointerup', up);
+  };
+  const dropLevel = i => { c.vk = c.vk.filter((_, j) => j !== i); if (!c.vk.length) delete c.vk; levelTap = null; syncAudio(true); refresh(); status('Level point removed'); };
+  el.addEventListener('pointerdown', e => {
+    const p = e.target.closest('.vk');
+    if (p) { const i = +p.dataset.i;
+      if (levelTap?.c === c.id && Math.abs(levelTap.s - c.vk[i].s) < 1e-6 && performance.now() - levelTap.at < 450) { e.stopImmediatePropagation(); e.preventDefault(); return dropLevel(i); }
+      c.vk = c.vk.map(q => ({ ...q })); return levelDrag(e, c.vk[i]); }
+    if (e.button || !(e.metaKey || e.ctrlKey) || e.target.closest('.th, .fdot')) return;
+    const R = el.getBoundingClientRect(), s = +(c.in + (e.clientX - R.left) / pps()).toFixed(3);
+    c.vk = [...(c.vk || []).map(q => ({ ...q })), { s, v: +levelAt(c, s).toFixed(3) }].sort((a, b) => a.s - b.s);
+    levels(); levelDrag(e, c.vk.find(q => q.s === s));
+  }, true);
+  el.addEventListener('dblclick', e => { const p = e.target.closest('.vk'); if (p) { e.stopPropagation(); dropLevel(+p.dataset.i); } });
   return el;
 }
 
@@ -5516,7 +5568,8 @@ const LIVE = (() => {
     playhead: round(time), selected: sel, markers: (S.markers || []).map(m => ({ t: round(m.t), label: m.label || '' })),
     ...(S.mix?.loud != null ? { mix_loudness: S.mix.loud } : {}),
     audio_tracks: tracks().map(T => ({ id: T.id, name: T.name, volume: T.volume ?? 1, muted: !!T.muted, ...(T.fx && typeof AudioFX !== 'undefined' ? { clean_up: AudioFX.fxOut(T.fx) } : {}),
-      clips: T.clips.map(c => ({ id: c.id, file: S.sounds?.[c.sound]?.name, start: round(c.start), end: round(c.start + c.len), source_start: round(c.in), fade_in: round(c.fadeIn || 0), fade_out: round(c.fadeOut || 0) })) })),
+      clips: T.clips.map(c => ({ id: c.id, file: S.sounds?.[c.sound]?.name, start: round(c.start), end: round(c.start + c.len), source_start: round(c.in), fade_in: round(c.fadeIn || 0), fade_out: round(c.fadeOut || 0),
+        ...(c.vk?.length ? { volume_points: c.vk.map(q => [round(c.start + q.s - c.in), Math.round(q.v * 100)]) } : {}) })) })),
     layers: [...S.layers].reverse().map(L => layerInfo(L, false)),
     note: 'layers are listed top (front) first; coordinates are canvas pixels with x,y at the layer centre; times are seconds',
   });
@@ -5800,6 +5853,11 @@ const LIVE = (() => {
       if (a.fade_in != null) c.fadeIn = Math.max(0, +a.fade_in);
       if (a.fade_out != null) c.fadeOut = Math.max(0, +a.fade_out);
       clampFades(c);
+      // the level line: [[time on the timeline, percent], ...] (an empty list takes it off), or one level for all of it
+      if (a.volume != null) c.vk = [{ s: c.in, v: Math.max(0, Math.min(1, +a.volume / 100)) }];
+      if (a.volume_points != null) { const pts = [].concat(a.volume_points);
+        if (!pts.every(q => Array.isArray(q) && q.length === 2 && q.every(Number.isFinite))) throw new Error('volume_points: a list of [seconds on the timeline, percent] pairs');
+        c.vk = pts.map(([t, v]) => ({ s: +(c.in + (t - c.start)).toFixed(3), v: Math.max(0, Math.min(1, v / 100)) })).sort((x, y) => x.s - y.s); if (!c.vk.length) delete c.vk; }
       if (a.track != null) { const NT = findTrack(a.track); if (NT !== T) { T.clips = T.clips.filter(x => x !== c); NT.clips.push(c); } }
       syncAudio(true);
       return done(`clip ${c.id}: ${round(c.start)}s to ${round(c.start + c.len)}s, fade in ${c.fadeIn}s, fade out ${c.fadeOut}s`);

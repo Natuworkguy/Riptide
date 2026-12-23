@@ -1268,3 +1268,20 @@ html:not(.calm) :is(.tb,.btn,.ib,.tool,.seg button,.mitem):active:not(:disabled)
 .ruler[hidden]{display:none}
 .ruler.rtop{cursor:row-resize}.ruler.rleft{cursor:col-resize}
 .ruler.rcorner{background:#1d1d1d;border-right:1px solid #2a2a2a;border-bottom:1px solid #2a2a2a;box-sizing:border-box}
+
+/* History: every step, and versions */
+.histpop{padding:14px;width:320px;display:flex;flex-direction:column;gap:10px}
+.histpop .hhead{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.histpop .hhead b{font-size:13px;font-weight:600}
+.histpop .hsec{font-size:11px;color:var(--dim);text-transform:uppercase;letter-spacing:.04em;margin-top:2px}
+.histpop .hlist,.histpop .hvers{display:flex;flex-direction:column;gap:4px;max-height:42vh;overflow:auto}
+.histpop .hvers{max-height:22vh}
+.histpop .hver{display:flex;align-items:center;gap:6px}
+.histpop .hver .hrow{flex:1}
+.histpop .hrow{display:flex;align-items:baseline;justify-content:space-between;gap:12px;width:100%;text-align:left;background:none;border:1px solid transparent;border-radius:5px;padding:6px 8px;color:var(--text);font:inherit;font-size:12px;cursor:pointer}
+.histpop .hrow span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+.histpop .hrow small{color:var(--dim);font-size:11px;flex:none}
+.histpop .hrow:hover{background:#2f2f2f}
+.histpop .hrow.now{background:#2b3a52;border-color:#3d5a85}
+.histpop .hrow.later{opacity:.5;font-style:italic}
+.histpop .note{margin:0;color:var(--dim);font-size:11px;line-height:1.45}

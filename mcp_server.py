@@ -980,6 +980,19 @@ async def group_layers(layers: list[str], frame: bool = False, layout: Literal["
 
 
 @mcp.tool()
+async def set_group_time(group: str, start: float | None = None, speed: float | None = None, loop: float | None = None,
+                         time_keys: list[dict] | None = None, reset: bool = False) -> dict:
+    """Give a group its own time, like a composition inside the composition. Its layers play from START seconds of
+    their own time when the group comes in, at SPEED percent (50 is half speed, 200 double), and over again every
+    LOOP seconds (0: no loop). Or key the time by hand with time_keys, a list of {"at": project seconds (or "bar:beat"),
+    "time": the layers' own seconds, "ease"}: hold one value for a freeze, go down for backwards. The group's own box,
+    moves and fades stay on the project's time; its layers' keyframes and in/out are on its own. reset=True puts it
+    back on the project's time. The answer gives the layers' own time at the playhead and at the group's end."""
+    args = {"group": group, "start": start, "speed": speed, "loop": loop, "time_keys": time_keys, "reset": reset}
+    return await acall("set_group_time", {k: v for k, v in args.items() if v is not None})
+
+
+@mcp.tool()
 async def ungroup_layers(layer: str) -> dict:
     """Ungroup a group or frame (or the group a layer is in), leaving each layer where it shows now."""
     return await acall("ungroup_layers", {"id": layer})

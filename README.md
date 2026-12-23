@@ -15,6 +15,7 @@ Think of Riptide as one app: a free, open source replacement for Figma, Blender,
 ## Video mode
 - Layers: rectangle, ellipse, polygon, star, arc, text, image; move, resize, snap to centre, hide/lock, reorder, duplicate, copy/paste
 - Groups: select layers and press Cmd+G (or right-click > Group) to group them; move, resize, turn, scale, fade or keyframe the group to do it to all of them; expand/collapse it in the layer list; Shift+Cmd+G ungroups, leaving each layer where it shows. Groups do not nest, and 3D layers do not follow their group yet
+- Groups with their own time, like a composition inside the composition: a group's Own time section plays its layers from Start at, at Speed %, and over again every Loop every s, or at whatever time its keyed Time says (hold a key for a freeze, key it downwards to play back). The group's own box, moves and fades stay on the project's time, and keying one of its layers lands on that layer's own time. Footage inside plays its own frames to match; a clip's own sound inside such a group still plays on the project's time
 - Keyframe any property with 23 easing curves; edit text in place on the canvas
 - Expressions: drive any number of a layer with a formula in its Expressions section, one line each, such as `rotation = time * 90`, `x = wiggle(2, 20)`, `scale = loop('pingpong')` or `x = layer('Ball', 'x') + 40`. A formula sees the value its keyframes give, the time, the frame and the layer's other numbers, and has wiggle, loop (cycle, pingpong, offset), linear and ease ranges, noise, random, layer links, beat() and the usual maths. Formulas are read as maths only, never run as code, so a project from anyone is safe to open. A number driven by a formula shows its label in blue
 - Fonts: the system's own, a library of 55 web fonts (sans, serif, display, script and monospace, each previewed in itself in the Font menu and fetched only when used), or your own .ttf, .otf, .woff or .woff2 file, saved inside the project. Text also takes italic, alignment (left, centre, right), case (as typed, UPPERCASE, lowercase, Title Case) and leading (line height, keyframeable); exports wait for every font to load
@@ -405,6 +406,7 @@ Design tools: `group_layers` (group, or make a frame with auto layout, padding, 
 `paint_pixels` (brush, eraser, bucket and selections on a picture's own pixels) and `rasterize_layer` (any layer as a picture of what it shows),
 `set_expression` (drive a layer's number with a formula: wiggle, loops, links to other layers, ranges),
 `paint_mask` (brush, fill and select on a layer's mask to hide and show parts of it),
+`set_group_time` (a group's own time: start, speed, loop, or keyed time for freezes and playing back),
 `product_studio` (a lit set round one product, its label printed on, with a camera move) and `studio_lights` (relight a world for a look),
 `develop` (auto tone, light, colour and the colour mixer on a picture), `crop_image` (aspect, straighten, zoom, a quarter turn),
 `heal_spots` (heal or clone spots, list or clear them) and `local_adjust` (brush, radial and linear adjustments),

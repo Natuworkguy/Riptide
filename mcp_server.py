@@ -311,7 +311,10 @@ to the part both share, then type the rest of the new one (reveal 0-1 types, 1-2
     {"rgb" | "r" | "g" | "b": [[x, y], ...] from 0 to 1}, vig (vignette, 0 to 100) with vigSize (%), and lut (the name
     of a .cube LUT loaded in the editor) with lutMix (%). Keep one colour: keep (% the rest is greyed, 0 off) keeps
     the colours near keepHue (degrees: 0 red, 120 green, 240 blue) within keepRange degrees, fading over keepSoft,
-    e.g. a red tie in a grey world. Images and videos key out a green screen with chroma true,
+    e.g. a red tie in a grey world. Change one colour: qual true picks the colours near qHue (degrees) within
+    qWidth degrees either side and at least qSatMin % saturated, fading over qSoft degrees, and changes only them by
+    qShift (degrees round the wheel), qSat (%, 100 unchanged) and qLum (-100 to 100), e.g. a red car made blue;
+    qInvert changes everything else instead, qShow shows what is picked in white. Images and videos key out a green screen with chroma true,
     keyColor (the screen's colour), keyTol and keySoft (0 to 100) and spill (%). An "adjust" layer draws nothing
     itself: its blur, adjustments, grade, vignette and mask apply to everything under it, within its box (w and h;
     it starts the size of the canvas). All the numbers animate."""

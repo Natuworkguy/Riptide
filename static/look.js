@@ -9,7 +9,7 @@ const Look = (() => {
   // sections that make up a look, picked to start with; the rest (where it sits, its size, its timing) are offered off
   const ON = new Set(['Effects', 'Layer styles', 'Outline', 'Echo', '16 mm film', 'Pixel smear', 'Fluted glass', 'Frosted glass', 'Adjust',
     'Green screen', 'Grade', 'Colour wheels', 'Develop', 'Curves', 'Colour mixer', 'Change one colour', 'Tone', 'Keep one colour', 'Vignette and LUT', 'Blend mode']);
-  const NEVER = new Set(['Healing', 'Changing words', 'Pose', 'Drawing']);
+  const NEVER = new Set(['Healing', 'Changing words', 'Pose', 'Drawing', 'Frame by frame']);
   const EXPAND = { wheels: () => Grade.WHEELS };
   const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
   const copyOf = v => v == null || typeof v !== 'object' ? v : JSON.parse(JSON.stringify(v));

@@ -842,6 +842,7 @@ async def update_layer(layer: str, props: dict | None = None, at_time: float | s
     (colour overlay; coColor), bvDepth (bevel; bvSize, bvAngle). All of them animate.
     A group's combine: "union", "subtract", "intersect" or "exclude" draws its layers as one shape ("none" for off).
     Motion blur on any flat layer: mblur true, with mbAngle the shutter in degrees (180 is half a frame).
+    Text wrapW px flows a text layer's words onto new lines within that width (0 for off).
     Text letter by letter: ltX, ltY px, ltScale %, ltTurn degrees and ltFade % are where each letter comes in from;
     key ltSweep 0 to 100 to bring them in, in ltOrder first, last, middle, edges or random, ltSoft % of them at once;
     ltWave px with ltWaveLen letters and ltWaveSpeed waves a second keeps them bobbing."""

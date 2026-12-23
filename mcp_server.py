@@ -2295,6 +2295,21 @@ async def paint_mask(layer: str, steps: list[dict] | None = None, remove: bool =
 
 
 @mcp.tool()
+async def pages(action: Literal["list", "open", "add", "duplicate", "rename", "delete", "copy_layers"] = "list",
+                page: str | None = None, name: str | None = None, width: int | None = None, height: int | None = None,
+                duration: float | None = None, background: str | None = None, layers: list[str | int] | None = None) -> dict:
+    """Pages: several timelines or designs in one project, like an editor's sequences. Each page has its own layers,
+    size, length, background, sound tracks and markers; media, sounds, colour constants and text styles are shared.
+    Every other tool works on the open page. action: list; open (PAGE, by name, id or number); add a new empty page
+    (NAME, WIDTH, HEIGHT, DURATION, BACKGROUND, each left out taken from the open page) and open it; duplicate the
+    open page (NAME) and open the copy; rename PAGE (or the open one) to NAME; delete PAGE; copy_layers copies LAYERS
+    (ids or names on the open page, a group with its layers) to PAGE, with new ids."""
+    a = {k: v for k, v in dict(action=action, page=page, name=name, width=width, height=height, duration=duration,
+                               background=background, layers=layers).items() if v is not None}
+    return await acall("pages", a)
+
+
+@mcp.tool()
 async def list_colour_constants() -> dict:
     """The project's colour constants (named colours, like CSS's --accent), their value in each mode (Light and
     Dark, say) when there are modes, the mode the document shows, and the frames that show another."""

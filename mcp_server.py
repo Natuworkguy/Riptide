@@ -835,7 +835,11 @@ async def update_layer(layer: str, props: dict | None = None, at_time: float | s
     A fill becomes a gradient with props grad ("linear" or "radial"; "none" for solid), fill2 (the second colour)
     and gradAngle (degrees for linear: 0 runs left to right, 90 top to bottom); fill2 and gradAngle animate.
     lock_position, lock_width and lock_height lock or unlock x/y, w and h: while locked, nothing changes them, and
-    trying is an error. Respect the user's locks; unlock only when they ask."""
+    trying is an error. Respect the user's locks; unlock only when they ask.
+    Layer styles on any flat layer, each off at 0: dsOpacity 0-100 (drop shadow; dsColor, dsAngle light from in degrees,
+    120 upper left, dsDist, dsSize softness), ogOpacity (outer glow; ogColor, ogSize), olWidth px (outline; olColor),
+    isOpacity (inner shadow; isColor, isAngle, isDist, isSize), igOpacity (inner glow; igColor, igSize), coOpacity
+    (colour overlay; coColor), bvDepth (bevel; bvSize, bvAngle). All of them animate."""
     return await acall("update_layer", {"id": layer, "props": props or {}, "time": at_time, "keyframe": keyframe, "ease": ease,
                                  "name": name, "in": start, "out": end, "hidden": hidden, "locked": locked, "blend": blend,
                                  "lock_position": lock_position, "lock_width": lock_width,

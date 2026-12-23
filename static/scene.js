@@ -172,6 +172,7 @@ const SceneEd = (() => {
     raf = requestAnimationFrame(loop);
     if (!L || wrap.hidden) return;
     if (view === 'ghost') fly(); else if (view === 'walk') walk();
+    if (take) { if (!looking() || !playing) toggleTake(); else recordTick(); }
     // the sound plays along: voices said for its people, music, everything on the audio tracks
     if (playing) { const now = performance.now(); time += (now - lastT) / 1000; lastT = now; let wrapped = false; if (time > S.dur) { if (loop_) { time = 0; wrapped = true; } else { stopPlay(); time = S.dur; } } hear(wrapped); footer(); dirty = true; }
     const vp = wrap.querySelector('.vp'), w = vp.clientWidth, h = vp.clientHeight, pr = Math.min(2, devicePixelRatio || 1);
@@ -242,6 +243,35 @@ const SceneEd = (() => {
     const eu = new T.Euler().setFromQuaternion(cam.quaternion, 'YXZ'); eu.x = Math.max(-.3, Math.min(.3, eu.x)); eu.z = 0; cam.quaternion.setFromEuler(eu);
   }
   const looking = () => view === 'ghost' || view === 'walk';
+  // ----- recording a walk or a flight as a camera: R starts it (and plays the film), R or Esc stops it. The camera
+  // is a camera prop with a key every twelfth of a second for where it stands and how it is turned, the way the eyes
+  // went; it films from where the recording started (a cut in the shot list, or the default camera if there are none)
+  let take = null;
+  function poseNow() {
+    const inv = new T.Matrix4().copy(B.props.matrixWorld).invert(), m = new T.Matrix4().compose(cam.position, cam.quaternion, new T.Vector3(1, 1, 1)).premultiply(inv);
+    const p = new T.Vector3(), q = new T.Quaternion(); m.decompose(p, q, new T.Vector3()); const e = new T.Euler().setFromQuaternion(q, 'YXZ');
+    return { at: [p.x / M, p.y / M, p.z / M].map(v => Math.round(v * 1e4) / 1e4), turn: [e.x, e.y, e.z].map(v => Math.round(v * 180 / Math.PI * 100) / 100) };
+  }
+  function recordTick() {
+    if (!take || !B?.props) return; const tw = Math.round(wt() * 1000) / 1000;
+    if (take.keys.length && tw - take.keys.at(-1).t < 1 / 12 - 1e-6) return;
+    const pose = poseNow(), last = take.keys.at(-1);
+    // turned all the way round: the angle carries on past 180 so the camera turns the short way, as the eyes did
+    if (last) pose.turn = pose.turn.map((v, i) => { let d = v - last.turn[i]; while (d > 180) d -= 360; while (d < -180) d += 360; return Math.round((last.turn[i] + d) * 100) / 100; });
+    take.keys.push({ t: tw, ...pose });
+  }
+  function toggleTake() {
+    if (!take) { take = { from: time, keys: [] }; if (!playing) startPlay(); recordTick(); hint(); status('Recording the walk as a camera: R to stop'); return; }
+    const k = take.keys, from = take.from; take = null; stopPlay(); hint();
+    if (k.length < 2) return status('Too short to keep: nothing was recorded');
+    const o = L.p, n = objs().filter(P => /^Walk take \d+$/.test(P.name || '')).length + 1;
+    const P = { type: 'camera', name: `Walk take ${n}`, at: k[0].at, turn: k[0].turn, lens: 24,
+      keys: { at: k.map(x => ({ t: x.t, v: x.at, ease: 'linear' })), turn: k.map(x => ({ t: x.t, v: x.turn, ease: 'linear' })) } };
+    objs().push(P); World.ensureIds(objs());
+    if (Array.isArray(o.shots) && o.shots.length) { o.shots.push({ t: Math.round(from * 1000) / 1000, cam: P.id }); o.shots.sort((a, b) => a.t - b.t); } else o.defaultCam = P.id;
+    refresh(); renderTree(); renderInsp(); dirty = true;
+    status(`${P.name}: ${k.length} keys over ${(k.at(-1).t - k[0].t).toFixed(1)} s, filming from ${from.toFixed(1)} s`);
+  }
   function setView(v) {
     if (v === view) return;
     if (looking()) {   // hand back to the orbit, round a point just ahead of where the ghost stopped
@@ -263,8 +293,8 @@ const SceneEd = (() => {
     catch { ghost.wantLock = false; }
   }
   function unlockCursor() { ghost.wantLock = false; if (locked()) document.exitPointerLock(); }
-  function hint() { wrap.querySelector('.vp .hint').textContent = view === 'walk' ? `Walk · WASD to walk · Space to jump · Shift to run · ${locked() || ghost.wantLock ? 'move the mouse' : 'drag'} to look · Esc to leave` : pinned && view !== 'ghost' ? 'Drag to look around · right-drag to pan · scroll to zoom · F frames what is picked' : view === 'ghost'
-    ? `Ghost view · WASD to fly · Q/E down/up · ${locked() || ghost.wantLock ? 'move the mouse' : 'drag'} to look · Shift for speed · scroll to change speed (${ghost.speed.toFixed(1)}×) · Esc to leave`
+  function hint() { wrap.querySelector('.vp .hint').textContent = take ? '● Recording the camera · R to stop' : view === 'walk' ? `Walk · WASD to walk · Space to jump · Shift to run · ${locked() || ghost.wantLock ? 'move the mouse' : 'drag'} to look · R records it as a camera · Esc to leave` : pinned && view !== 'ghost' ? 'Drag to look around · right-drag to pan · scroll to zoom · F frames what is picked' : view === 'ghost'
+    ? `Ghost view · WASD to fly · Q/E down/up · ${locked() || ghost.wantLock ? 'move the mouse' : 'drag'} to look · Shift for speed · scroll to change speed (${ghost.speed.toFixed(1)}×) · R records it as a camera · Esc to leave`
     : 'Drag to orbit · right-drag to pan · scroll to zoom · click a prop to pick it'; }
   function draw(w, h, pr) {
     World.showGuides = view !== 'film' && !extras.some(x => x.helpers && !x.helpers());
@@ -614,7 +644,8 @@ const SceneEd = (() => {
     if (extras.some(x => x.key?.(e))) { e.preventDefault(); e.stopPropagation(); return; }
     const k = e.key.toLowerCase(), mod = e.metaKey || e.ctrlKey; let used = true;
     if (looking() && !mod && /^(Key[WASDQE]|Shift(Left|Right)|Space)$/.test(e.code) && !(e.code === 'Space' && view === 'ghost')) { ghost.keys.add(e.code); e.preventDefault(); e.stopPropagation(); return; }
-    if (k === 'escape' && looking()) setView('free');
+    if (k === 'r' && !mod && looking()) toggleTake();
+    else if (k === 'escape' && looking()) setView('free');
     else if (k === 'v' && !mod && e.shiftKey) setView(view === 'walk' ? 'free' : 'walk');
     else if (k === 'v' && !mod) setView(view === 'ghost' ? 'free' : 'ghost');
     else if (k === 'escape') { if (selId) select(null); else if (!pinned) close(); }

@@ -4630,7 +4630,7 @@ async function serialize() {
   const P = JSON.parse(JSON.stringify(S));
   for (const [id, a] of Object.entries(P.assets || {})) if (a.kind === 'video' && VBLOB[id]) a.src = await readURL(VBLOB[id]);
   // embed the sounds that clips still use, drop the rest
-  const used = new Set((P.audioTracks || []).flatMap(T => T.clips.map(c => c.sound)));
+  const used = new Set([...(P.audioTracks || []), ...(P.pages || []).flatMap(pg => pg.data?.audioTracks || [])].flatMap(T => T.clips.map(c => c.sound)));
   for (const sid of Object.keys(P.sounds || {})) if (used.has(sid) && SND[sid]) P.sounds[sid].src = SND[sid]; else delete P.sounds[sid];
   // the named versions (history.js), with what they need that the project no longer holds
   const versions = typeof HistoryPanel !== 'undefined' ? await HistoryPanel.pack(true) : null;
@@ -4663,7 +4663,7 @@ function loadText(text, name, handle = null) {
   }
   adoptAudio(p); selClip = null; Fonts.adopt(p.fonts);
   S = { dur: 5, bg: '#0b1026', ...p }; projectName = name.replace(/\.(rip|wob)$/i, ''); fileHandle = handle;
-  uid = Math.max(0, ...S.layers.map(l => l.id)) + 1; sel = null; selKey = null; selKeys = []; time = 0;
+  uid = (typeof Pages !== 'undefined' ? Pages.maxId() : Math.max(0, ...S.layers.map(l => l.id))) + 1; sel = null; selKey = null; selKeys = []; time = 0;
   refresh(true, false); resetHistory(); if (typeof HistoryPanel !== 'undefined') HistoryPanel.unpack(d.versions); setDirty(false); setMode(S.mode || 'video'); status('Opened ' + name);
 }
 async function confirmDiscard() { return !dirty || await UI.dialog({ title: 'Discard unsaved changes?', body: `${projectName}.rip has changes that are not saved.`, ok: 'Discard' }); }
@@ -6052,6 +6052,7 @@ const LIVE = (() => {
     playhead: round(time), selected: sel, markers: (S.markers || []).map(m => ({ t: round(m.t), label: m.label || '' })),
     ...(S.mix?.loud != null ? { mix_loudness: S.mix.loud } : {}),
     ...(Object.keys(S.tstyles || {}).length ? { text_styles: Object.keys(S.tstyles) } : {}),
+    ...(S.pages?.length > 1 ? { pages: S.pages.map(pg => pg.name), page: S.pages.find(pg => pg.id === S.page)?.name } : {}),
     ...(Object.keys(S.vars || {}).length ? { colour_constants: Object.keys(S.vars), ...(S.vmodes?.length > 1 ? { colour_modes: S.vmodes, colour_mode: activeMode() } : {}) } : {}),
     audio_tracks: tracks().map(T => ({ id: T.id, name: T.name, volume: T.volume ?? 1, ...(T.pan ? { pan: T.pan } : {}), muted: !!T.muted, ...(T.fx && typeof AudioFX !== 'undefined' ? { clean_up: AudioFX.fxOut(T.fx) } : {}),
       clips: T.clips.map(c => ({ id: c.id, file: S.sounds?.[c.sound]?.name, start: round(c.start), end: round(c.start + c.len), source_start: round(c.in), fade_in: round(c.fadeIn || 0), fade_out: round(c.fadeOut || 0),

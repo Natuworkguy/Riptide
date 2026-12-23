@@ -2098,6 +2098,8 @@ async def paint_pixels(layer: str, steps: list[dict]) -> dict:
         take out a spot, a crease or a mark); {"do": "tone", "mode": "dodge" (lighten) | "burn" (darken), "points",
         "size", "strength"}; {"do": "focus", "mode": "blur" | "sharpen", "points", "size", "strength"};
       {"do": "bucket", "at": [x, y], "color", "tolerance": 0-100, "all": false (true: every pixel of that colour)};
+      {"do": "gradient", "a": [x, y], "b": [x, y], "color", "color2" (leave out to fade to clear), "kind": "linear" |
+        "radial" (round, from a out to b), "opacity"} (inside the selection when there is one);
       {"do": "select", "kind": "rect" | "ellipse" (with "box": [x0, y0, x1, y1]) | "lasso" (with "points") | "wand"
         (with "at" and "tolerance"), "mode": "add" | "subtract" (to change the selection there is), "invert": true,
         "feather": px};
@@ -2118,6 +2120,8 @@ async def paint_mask(layer: str, steps: list[dict] | None = None, remove: bool =
     shows. A new mask shows the whole layer. Steps, in order:
       {"do": "brush", "points": [[x, y], ...], "show": false (hide, the default) or true, "size": px, "hardness": 0-100,
         "opacity": 0-100}; {"do": "bucket", "at": [x, y], "show", "tolerance": 0-100};
+      {"do": "gradient", "a": [x, y], "b": [x, y], "show", "kind": "linear" | "radial"} (hidden or shown at a, the
+        other at b, fading between: a sky faded into a picture, a clip faded out to one side);
       {"do": "select", "kind": "rect" | "ellipse" (with "box": [x0, y0, x1, y1]) | "lasso" (with "points"), "mode":
         "add" | "subtract", "invert": true, "feather": px}; {"do": "fill", "show"} (inside the selection, or all of it);
       {"do": "clear"} (hide what is selected); {"do": "invert"}; {"do": "deselect"}.

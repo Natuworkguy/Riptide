@@ -10,12 +10,13 @@
 // layer that draws, footage, text and 3D included, and never changes the layer itself.
 const Pixels = (() => {
   const clamp = (v, a, b) => v < a ? a : v > b ? b : v, r1 = v => Math.round(v * 10) / 10;
-  const TOOLS = [['brush', 'Brush', 'B'], ['erase', 'Eraser', 'E'], ['bucket', 'Bucket', 'G'], ['rect', 'Rectangle', 'M'], ['ellipse', 'Ellipse', 'M'], ['lasso', 'Lasso', 'L'], ['wand', 'Wand', 'W'], ['liquify', 'Liquify', 'Q'],
+  const TOOLS = [['brush', 'Brush', 'B'], ['erase', 'Eraser', 'E'], ['bucket', 'Bucket', 'G'], ['gradient', 'Gradient', 'G'], ['rect', 'Rectangle', 'M'], ['ellipse', 'Ellipse', 'M'], ['lasso', 'Lasso', 'L'], ['wand', 'Wand', 'W'], ['liquify', 'Liquify', 'Q'],
     ['clone', 'Clone', 'S'], ['heal', 'Heal', 'J'], ['tone', 'Light and dark', 'O'], ['focus', 'Soften and sharpen', 'R']];
   // brushes that work on what is already there: copy from another spot, mend it to match, lighten or darken, soften or sharpen
   const RETOUCH = new Set(['clone', 'heal', 'tone', 'focus']), STROKING = new Set(['brush', 'erase', 'liquify', ...RETOUCH]);
   const TONE = [['dodge', 'Lighten'], ['burn', 'Darken']], FOCUS = [['blur', 'Soften'], ['sharpen', 'Sharpen']];
   const LIQ = [['push', 'Push'], ['pucker', 'Pucker'], ['bloat', 'Bloat'], ['twirl', 'Twirl']];
+  const GRAD = [['linear', 'Straight'], ['radial', 'Round']];
   const SELECTING = new Set(['rect', 'ellipse', 'lasso', 'wand']);
   const canvasOf = (w, h) => { const c = document.createElement('canvas'); c.width = Math.max(1, w); c.height = Math.max(1, h); return c; };
   const ready = im => !!im && (im.complete !== false) && (im.naturalWidth || im.width) > 0;
@@ -184,6 +185,13 @@ const Pixels = (() => {
         const im = patchOf(op.px); if (!ready(im)) { WAIT = true; return sel; }
         const s = canvasOf(w, h); s.getContext('2d').drawImage(im, op.at[0], op.at[1]); lay(c, s, sel, 1, 'source-over'); return sel;
       }
+      // a gradient dragged from A to B: the colour at A fading to clear at B (to Color2 if given), straight or round
+      case 'gradient': {
+        const [ax, ay] = op.a, [bx, by] = op.b, s = canvasOf(w, h), g = s.getContext('2d');
+        const G = op.kind === 'radial' ? g.createRadialGradient(ax, ay, 0, ax, ay, Math.max(1, Math.hypot(bx - ax, by - ay))) : g.createLinearGradient(ax, ay, bx, by);
+        const c1 = op.color || '#000000', c2 = op.color2 || (c1.length === 7 ? c1 + '00' : 'transparent');
+        G.addColorStop(0, c1); G.addColorStop(1, c2); g.fillStyle = G; g.fillRect(0, 0, w, h); lay(c, s, sel, a, 'source-over'); return sel;
+      }
       case 'bucket': {
         const m = maskOf(c, { kind: 'wand', at: op.at, tolerance: op.tolerance ?? 32, all: op.all }, w, h);
         const s = canvasOf(w, h), g = s.getContext('2d'); g.fillStyle = op.color || '#000000'; g.fillRect(0, 0, w, h);
@@ -306,7 +314,7 @@ const Pixels = (() => {
   const bar = Object.assign(document.createElement('div'), { id: 'pixbar', hidden: true }); stage.append(bar);
   let tool = null;   // { id, mode, color, size, hard, opacity, tol, drag, hover }
   const layerOf = () => tool && S.layers.find(l => l.id === tool.id) || null;
-  const keep = { mode: 'brush', color: '#e8553d', size: 24, hard: 80, opacity: 100, tol: 32, liq: 'push', strength: 50, tone: 'dodge', focus: 'blur' };
+  const keep = { mode: 'brush', color: '#e8553d', size: 24, hard: 80, opacity: 100, tol: 32, liq: 'push', strength: 50, tone: 'dodge', focus: 'blur', grad: 'linear', gradTo: 'clear', color2: '#ffffff' };
   function place() {
     const r = cv.getBoundingClientRect(), s = stage.getBoundingClientRect(), dpr = devicePixelRatio || 1;
     Object.assign(over.style, { left: r.left - s.left + 'px', top: r.top - s.top + 'px', width: r.width + 'px', height: r.height + 'px' });
@@ -340,6 +348,13 @@ const Pixels = (() => {
         if (dr.mode === 'rect') g.rect(x, y, w, h); else g.ellipse(x + w / 2, y + h / 2, w / 2, h / 2, 0, 0, Math.PI * 2); }
       g.stroke(); g.strokeStyle = '#000'; g.lineDashOffset = -ants + 4 * d / Math.hypot(M[0], M[1]); g.stroke(); g.restore();
     }
+    if (dr?.mode === 'gradient') {
+      g.save(); g.setTransform(...M); const u = 1 / Math.hypot(M[0], M[1]);
+      g.lineWidth = 3 * d * u; g.strokeStyle = 'rgba(0,0,0,.6)'; g.beginPath(); g.moveTo(...dr.from); g.lineTo(...dr.to); g.stroke();
+      g.lineWidth = 1.5 * d * u; g.strokeStyle = '#fff'; g.stroke();
+      for (const [q, f] of [[dr.from, true], [dr.to, false]]) { g.beginPath(); g.arc(q[0], q[1], 4 * d * u, 0, Math.PI * 2); g.fillStyle = f ? '#fff' : '#000'; g.fill(); g.strokeStyle = f ? '#000' : '#fff'; g.lineWidth = 1.5 * d * u; g.stroke(); }
+      g.restore();
+    }
     if (tool.hover && STROKING.has(tool.mode)) {
       const [x, y] = tool.hover, r = tool.size / 2 * scaleOf(L) * k;
       g.lineWidth = 1.5 * d; g.strokeStyle = 'rgba(0,0,0,.7)'; g.beginPath(); g.arc(x * k, y * k, Math.max(2, r) + d, 0, Math.PI * 2); g.stroke();
@@ -354,13 +369,15 @@ const Pixels = (() => {
   function barHTML() {
     const range = (lab, key, min, max, show, step = 1) => `<div class="grp" data-show="${show}"><span class="lab">${lab}</span><input type="range" min="${min}" max="${max}" step="${step}" data-set="${key}"><span class="val" data-val="${key}"></span></div>`;
     bar.innerHTML = `<div class="grp"><div class="seg">${TOOLS.map(([k, l, key]) => `<button class="tb small" data-mode="${k}" title="${l} (${key})">${l}</button>`).join('')}</div></div>
-      <div class="grp" data-show="brush bucket" data-pic><input type="color" data-color title="Colour (⌥-click the picture with the brush to pick one)"></div>
-      <div class="grp" data-show="brush bucket sel" data-mask><div class="seg"><button class="tb small" data-paint="#000000" title="Paint black: hides the layer there (X swaps)">Hide</button><button class="tb small" data-paint="#ffffff" title="Paint white: shows the layer there (X swaps)">Show</button></div></div>
+      <div class="grp" data-show="brush bucket gradient" data-pic><input type="color" data-color title="Colour (⌥-click the picture with the brush to pick one)"></div>
+      <div class="grp" data-show="gradient"><div class="seg">${GRAD.map(([k, l]) => `<button class="tb small" data-grad="${k}">${l}</button>`).join('')}</div></div>
+      <div class="grp" data-show="gradient" data-pic><div class="seg"><button class="tb small" data-gradto="clear" title="The colour fading out to nothing">To clear</button><button class="tb small" data-gradto="color" title="The colour blending into a second colour">To colour</button></div><input type="color" data-color2 title="The second colour"></div>
+      <div class="grp" data-show="brush bucket gradient sel" data-mask><div class="seg"><button class="tb small" data-paint="#000000" title="Paint black: hides the layer there (X swaps)">Hide</button><button class="tb small" data-paint="#ffffff" title="Paint white: shows the layer there (X swaps)">Show</button></div></div>
       <div class="grp" data-show="liquify" data-pic><div class="seg">${LIQ.map(([k, l]) => `<button class="tb small" data-liq="${k}">${l}</button>`).join('')}</div></div>
       <div class="grp" data-show="tone" data-pic><div class="seg">${TONE.map(([k, l]) => `<button class="tb small" data-tone="${k}">${l}</button>`).join('')}</div></div>
       <div class="grp" data-show="focus" data-pic><div class="seg">${FOCUS.map(([k, l]) => `<button class="tb small" data-focus="${k}">${l}</button>`).join('')}</div></div>
       <div class="grp" data-show="clone heal" data-pic><span class="lab" data-src></span></div>
-      ${range('Size', 'size', 1, 400, 'brush erase liquify clone heal tone focus')}${range('Strength', 'strength', 1, 100, 'liquify tone focus')}${range('Hardness', 'hard', 0, 100, 'brush erase clone heal')}${range('Opacity', 'opacity', 1, 100, 'brush erase bucket clone heal')}${range('Tolerance', 'tol', 0, 100, 'bucket wand')}
+      ${range('Size', 'size', 1, 400, 'brush erase liquify clone heal tone focus')}${range('Strength', 'strength', 1, 100, 'liquify tone focus')}${range('Hardness', 'hard', 0, 100, 'brush erase clone heal')}${range('Opacity', 'opacity', 1, 100, 'brush erase bucket gradient clone heal')}${range('Tolerance', 'tol', 0, 100, 'bucket wand')}
       <div class="grp" data-show="sel"><button class="tb small" data-act="invert" title="Select what is not selected (⇧⌘I)">Invert</button><button class="tb small" data-act="deselect" title="Select nothing (⌘D)">Deselect</button>
         <button class="tb small" data-act="fill" title="Fill the selection with the colour">Fill</button><button class="tb small" data-act="clear" title="Clear what is selected (⌫)">Delete</button>
         <button class="tb small" data-act="around" data-pic title="Take out what is selected and rebuild it from what is round it (⇧⌫)">Fill from around</button>
@@ -375,6 +392,9 @@ const Pixels = (() => {
     bar.querySelectorAll('[data-paint]').forEach(b => b.classList.toggle('on', b.dataset.paint === tool.color));
     const c = bar.querySelector('[data-color]'); if (c && document.activeElement !== c) c.value = tool.color;
     bar.querySelectorAll('[data-liq]').forEach(b => b.classList.toggle('on', b.dataset.liq === tool.liq));
+    bar.querySelectorAll('[data-grad]').forEach(b => b.classList.toggle('on', b.dataset.grad === tool.grad));
+    bar.querySelectorAll('[data-gradto]').forEach(b => b.classList.toggle('on', b.dataset.gradto === tool.gradTo));
+    const c2 = bar.querySelector('[data-color2]'); if (c2) { c2.hidden = tool.gradTo !== 'color'; if (document.activeElement !== c2) c2.value = tool.color2; }
     bar.querySelectorAll('[data-tone]').forEach(b => b.classList.toggle('on', b.dataset.tone === tool.tone));
     bar.querySelectorAll('[data-focus]').forEach(b => b.classList.toggle('on', b.dataset.focus === tool.focus));
     const sl = bar.querySelector('[data-src]'); if (sl) sl.textContent = tool.src ? 'Copying from the spot you ⌥-clicked' : '⌥-click where to copy from';
@@ -394,6 +414,8 @@ const Pixels = (() => {
     if (b.dataset.mode) { tool.mode = keep.mode = b.dataset.mode; sync(); return paintOver(); }
     if (b.dataset.paint) { tool.color = b.dataset.paint; sync(); return paintOver(); }
     if (b.dataset.liq) { tool.liq = keep.liq = b.dataset.liq; sync(); return paintOver(); }
+    if (b.dataset.grad) { tool.grad = keep.grad = b.dataset.grad; sync(); return paintOver(); }
+    if (b.dataset.gradto) { tool.gradTo = keep.gradTo = b.dataset.gradto; sync(); return paintOver(); }
     if (b.dataset.tone) { tool.tone = keep.tone = b.dataset.tone; sync(); return paintOver(); }
     if (b.dataset.focus) { tool.focus = keep.focus = b.dataset.focus; sync(); return paintOver(); }
     act(b.dataset.act);
@@ -401,6 +423,7 @@ const Pixels = (() => {
   bar.addEventListener('input', e => {
     if (!tool) return; const t = e.target;
     if (t.dataset.color != null && !onMask()) tool.color = keep.color = t.value;
+    if (t.dataset.color2 != null) tool.color2 = keep.color2 = t.value;
     if (t.dataset.set) tool[t.dataset.set] = keep[t.dataset.set] = +t.value;
     sync(); paintOver();
   });
@@ -454,7 +477,7 @@ const Pixels = (() => {
     return X;
   }
 
-  const MASK_TOOLS = new Set(['brush', 'bucket', 'rect', 'ellipse', 'lasso']);
+  const MASK_TOOLS = new Set(['brush', 'bucket', 'gradient', 'rect', 'ellipse', 'lasso']);
   // paint a layer's mask: black hides, white shows
   function enterMask(L) {
     if (!L) return status('Select a layer to paint its mask');
@@ -561,6 +584,12 @@ const Pixels = (() => {
       A.paint.push(op); SIG.delete(A.paint); const im = IMG[d.id]; if (im) im._sig = sigOf(A.paint);
       refresh(); sync(); return paintOver();
     }
+    if (d.mode === 'gradient') {
+      if (Math.hypot(d.to[0] - d.from[0], d.to[1] - d.from[1]) < 1) { sync(); return paintOver(); }
+      const two = onMask() ? (tool.color === '#000000' ? '#ffffff' : '#000000') : tool.gradTo === 'color' ? tool.color2 : null;
+      addTo(L, { do: 'gradient', kind: tool.grad, a: [r1(d.from[0]), r1(d.from[1])], b: [r1(d.to[0]), r1(d.to[1])], color: tool.color, ...(two ? { color2: two } : {}), opacity: Math.round(tool.opacity) });
+      refresh(); sync(); return paintOver();
+    }
     const box = [r1(d.from[0]), r1(d.from[1]), r1(d.to[0]), r1(d.to[1])];
     if (d.mode === 'lasso' ? d.points.length < 3 : Math.abs(box[2] - box[0]) < 1 || Math.abs(box[3] - box[1]) < 1) {
       // a click with a selecting tool: nothing selected
@@ -583,7 +612,8 @@ const Pixels = (() => {
     if ((k === 'Backspace' || k === 'Delete') && e.shiftKey && !onMask()) { stop(); return act('around'); }
     if (k === 'Backspace' || k === 'Delete') { stop(); return act('clear'); }
     if (k === '[' || k === ']') { stop(); tool.size = keep.size = clamp(tool.size * (k === ']' ? 1.2 : 1 / 1.2), 1, 400); sync(); return paintOver(); }
-    const pick = { b: 'brush', e: 'erase', g: 'bucket', l: 'lasso', w: 'wand', q: 'liquify', s: 'clone', j: 'heal', o: 'tone', r: 'focus' }[k.toLowerCase()];
+    if (k.toLowerCase() === 'g') { stop(); tool.mode = keep.mode = tool.mode === 'bucket' ? 'gradient' : 'bucket'; sync(); return paintOver(); }
+    const pick = { b: 'brush', e: 'erase', l: 'lasso', w: 'wand', q: 'liquify', s: 'clone', j: 'heal', o: 'tone', r: 'focus' }[k.toLowerCase()];
     if (pick && (!onMask() || MASK_TOOLS.has(pick))) { stop(); tool.mode = keep.mode = pick; sync(); return paintOver(); }
     if (k.toLowerCase() === 'm') { stop(); tool.mode = keep.mode = tool.mode === 'rect' ? 'ellipse' : 'rect'; sync(); return paintOver(); }
   }, true);
@@ -618,7 +648,7 @@ const Pixels = (() => {
   COMMANDS.push({ group: 'Image', label: 'Turn into a picture (to paint on it)', keys: [], run: async () => {
     const L = cur(); try { const P = await rasterize(L); refresh(); status(`${P.name} is a picture now: paint on it with Paint and select`); } catch (e) { status(e.message); } } });
   const findL = ref => { const L = S.layers.find(l => l.id === +ref) || S.layers.find(l => l.name === String(ref)); if (!L) throw new Error(`No layer ${JSON.stringify(ref)}`); return L; };
-  const OPS = new Set(['brush', 'erase', 'bucket', 'select', 'deselect', 'invert', 'fill', 'clear', 'liquify', 'clone', 'heal', 'tone', 'focus']);
+  const OPS = new Set(['brush', 'erase', 'bucket', 'gradient', 'select', 'deselect', 'invert', 'fill', 'clear', 'liquify', 'clone', 'heal', 'tone', 'focus']);
   let filled = null;
   Object.assign(LIVE.ops, {
     // steps of paint on a picture layer, in the picture's own pixels (0,0 its top left)
@@ -631,7 +661,8 @@ const Pixels = (() => {
         const op = { ...s, do: s.do };
         if (op.do === 'copy_to_layer') { imageFor(L.p.asset); piece = await toLayer(L, s.name); continue; }
         if (op.do === 'fill_around') { imageFor(L.p.asset); filled = fillAround(L); n++; continue; }
-        if (!OPS.has(op.do)) throw new Error(`Unknown step "${op.do}": brush, erase, bucket, liquify, clone, heal, tone, focus, select, deselect, invert, fill, clear, fill_around or copy_to_layer`);
+        if (!OPS.has(op.do)) throw new Error(`Unknown step "${op.do}": brush, erase, bucket, gradient, liquify, clone, heal, tone, focus, select, deselect, invert, fill, clear, fill_around or copy_to_layer`);
+        if (op.do === 'gradient' && !([op.a, op.b].every(q => Array.isArray(q) && q.length === 2 && q.every(Number.isFinite)))) throw new Error('A gradient step needs a: [x, y] where it starts and b: [x, y] where it ends');
         if ((op.do === 'clone' || op.do === 'heal') && !(Array.isArray(op.from) && op.from.length === 2 && op.from.every(Number.isFinite)))
           throw new Error(`A ${op.do} step needs from: [dx, dy], how far the spot to copy from is from where the stroke goes`);
         if (op.do === 'select' && !['rect', 'ellipse', 'lasso', 'wand'].includes(op.kind)) throw new Error('A select step needs kind: rect, ellipse, lasso or wand');
@@ -650,7 +681,9 @@ const Pixels = (() => {
       for (const s of a.steps || []) {
         const op = { ...s }; if ('show' in op) { op.color = op.show ? '#ffffff' : '#000000'; delete op.show; }
         if (op.do === 'erase' || op.do === 'copy_to_layer') throw new Error(`On a mask, paint black to hide and white to show: "${op.do}" isn't a mask step`);
-        if (!OPS.has(op.do)) throw new Error(`Unknown step "${op.do}": brush, bucket, select, deselect, invert, fill or clear`);
+        if (!OPS.has(op.do)) throw new Error(`Unknown step "${op.do}": brush, bucket, gradient, select, deselect, invert, fill or clear`);
+        if (op.do === 'gradient') { if (![op.a, op.b].every(q => Array.isArray(q) && q.length === 2 && q.every(Number.isFinite))) throw new Error('A gradient step needs a: [x, y] where it starts and b: [x, y] where it ends');
+          op.color ||= '#000000'; op.color2 ||= op.color === '#ffffff' ? '#000000' : '#ffffff'; }
         if (op.do === 'select' && !['rect', 'ellipse', 'lasso'].includes(op.kind)) throw new Error('A select step on a mask needs kind: rect, ellipse or lasso');
         if (op.do === 'clear') { op.do = 'fill'; op.color = '#000000'; }
         if ((op.do === 'brush' || op.do === 'fill' || op.do === 'bucket') && !op.color) op.color = '#000000';

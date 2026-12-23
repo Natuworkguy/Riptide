@@ -1158,6 +1158,29 @@ async def export_subtitles(path: str, format: str = "srt", source: str | None = 
 
 
 @mcp.tool()
+async def export_lut(path: str, layer: str | int | None = None, size: int = 33, time: float | None = None) -> dict:
+    """Save a layer's colour look to PATH as a 3D LUT (.cube), for other editing and grading programs to give their
+    footage the same look. It holds what the layer does to colour, as at TIME (seconds, left out: the playhead): the
+    grade and colour wheels, curves, keep one colour, change one colour, tone, vibrance, the colour mixer and the LUT
+    already on it. What depends on where a pixel is (developing's light and detail, the vignette, local adjustments)
+    cannot go in a LUT and is listed in left_out. LAYER is its id or name (left out: the selected layer). SIZE is the
+    points a side, 2 to 65 (33 is usual, 65 the finest)."""
+    a = {"size": size}
+    if layer is not None:
+        a["id"] = layer
+    if time is not None:
+        a["time"] = time
+    out = await acall("export_lut", a)
+    target = os.path.abspath(os.path.expanduser(path))
+    if not target.lower().endswith(".cube"):
+        target += ".cube"
+    os.makedirs(os.path.dirname(target), exist_ok=True)
+    with open(target, "w", encoding="utf-8") as f:
+        f.write(out["text"])
+    return {"file": target, "size": out["size"], "left_out": out["left_out"]}
+
+
+@mcp.tool()
 async def make_short(script: dict | str | None = None, example: Literal["explainer", "breakdown", "office"] | None = None,
                      voice: str | None = None) -> dict:
     """Make a short: a tall 1080 x 1920 video of up to three minutes, from a script of narrated beats, in one of two

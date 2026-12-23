@@ -2639,6 +2639,34 @@ lutPicker.onchange = async () => {
   } catch (e) { UI.alert('Could not load ' + f.name, e.message); }
 };
 
+// A layer's look as a 3D LUT (.cube), for another program to grade the same way: every colour of an N x N x N lattice
+// put through what the layer does to colour, in the order it does it (the grade and colour wheels, curves, keep one
+// colour, change one colour, tone, vibrance and the colour mixer, then its own LUT). What depends on where a pixel is
+// or what is round it (developing's light and detail, the vignette, local adjustments) cannot be in a LUT, and is named.
+function lookLUT(L, t = time, N = 33) {
+  const o = state(L, t), w = N * N, h = N, d = new Uint8ClampedArray(w * h * 4);
+  for (let b = 0; b < N; b++) for (let g = 0; g < N; g++) for (let r = 0; r < N; r++) {
+    const i = (r + g * N + b * N * N) * 4; d[i] = Math.round(r / (N - 1) * 255); d[i + 1] = Math.round(g / (N - 1) * 255); d[i + 2] = Math.round(b / (N - 1) * 255); d[i + 3] = 255; }
+  // vibrance and the colour mixer are the parts of developing that look at one pixel alone
+  const lut = o.lut && S.luts?.[o.lut], mixer = Photo.hslOn(o.hsl) || Math.abs(+o.vibrance || 0) > .01;
+  Grade.apply(d, { ...o, chroma: false }, L.p.curves, mixer ? null : lut);
+  if (mixer) { Photo.develop(d, w, h, { hsl: o.hsl, vibrance: o.vibrance }); if (lut) Grade.apply(d, { lutMix: o.lutMix }, null, lut); }
+  const left = [];
+  if (Photo.DEV.some(k => k !== 'vibrance' && Math.abs(+o[k] || 0) > .01)) left.push("developing's light and detail");
+  if (+o.vig > 0) left.push('the vignette');
+  if (Photo.localOn(o)) left.push('local adjustments');
+  const f = v => (v / 255).toFixed(6);
+  const lines = [`TITLE "${String(L.name || 'Riptide look').replace(/"/g, "'")}"`, `# Made by Riptide from the layer ${String(L.name || '').replace(/\n/g, ' ')}`, `LUT_3D_SIZE ${N}`, 'DOMAIN_MIN 0.0 0.0 0.0', 'DOMAIN_MAX 1.0 1.0 1.0'];
+  for (let i = 0; i < w * h; i++) lines.push(`${f(d[i * 4])} ${f(d[i * 4 + 1])} ${f(d[i * 4 + 2])}`);
+  return { text: lines.join('\n') + '\n', size: N, left_out: left };
+}
+function saveLookLUT(L = cur()) {
+  if (!L) return status('Select a layer with a grade to save its look');
+  const r = lookLUT(L), name = `${(L.name || 'look').replace(/[\\/:*?"<>|]+/g, ' ').trim() || 'look'}.cube`;
+  const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(new Blob([r.text], { type: 'text/plain' })), download: name }); a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+  status(`Saved ${name} (${r.size}³)${r.left_out.length ? `: ${r.left_out.join(', ')} can't go in a LUT and ${r.left_out.length > 1 ? 'are' : 'is'} left out` : ''}`);
+}
+
 // Curves: one for all three channels (RGB) and one for each. Points are [x, y] from 0 to 1, the ends included.
 let curveCh = 'rgb';
 const CURVE_COLOR = { rgb: '#e8e8e8', r: '#ff5c5c', g: '#4cd97b', b: '#4c8dff' };
@@ -2860,8 +2888,9 @@ Pn.addEventListener('click', e => {
     L.p.matte = v; refresh(); const above = S.layers[S.layers.indexOf(L) + 1];
     if (v !== 'none') status(above ? `${above.name} is now ${L.name}'s matte, and is hidden` : 'Put a layer above this one to use as its matte'); });
   else if (t.dataset.menu === 'lut')
-    UI.menu(t, [{ value: '', label: 'None' }, ...Object.keys(S.luts || {}).map(n => ({ value: n, label: n })), { value: '__load', label: 'Load a .cube file…', group: 'More' }], L.p.lut || '', v => {
+    UI.menu(t, [{ value: '', label: 'None' }, ...Object.keys(S.luts || {}).map(n => ({ value: n, label: n })), { value: '__load', label: 'Load a .cube file…', group: 'More' }, { value: '__save', label: "Save this layer's look as a .cube file…", group: 'More' }], L.p.lut || '', v => {
       if (v === '__load') return lutPicker.click();
+      if (v === '__save') return saveLookLUT(L);
       L.p.lut = v; refresh(); });
   else if (t.dataset.cmd === 'reverse' || t.dataset.cmd === 'mute') { L.p[t.dataset.cmd] = !L.p[t.dataset.cmd]; DUCKENV.clear(); refresh(); }
   else if (t.dataset.cmd === 'swayLoop') { L.p.swayLoop = !L.p.swayLoop; refresh(); }
@@ -4810,6 +4839,7 @@ const COMMANDS = [
   ['File', 'Import media…', 'mod+i', () => assetInput.click()],
   ['File', 'Export…', 'mod+e', () => $('#export').click()],
   ['File', 'Save current frame as PNG', 'mod+shift+e', () => exportStill({ img: 'png', q: 1, scale: 1 })],
+  ['File', "Save the layer's look as a LUT (.cube)…", '', () => saveLookLUT()],
   // Edit
   ['Edit', 'Undo', 'mod+z', () => undoRedo(-1)],
   ['Edit', 'Redo', 'mod+shift+z|mod+y', () => undoRedo(1)],
@@ -6100,6 +6130,11 @@ const LIVE = (() => {
       return done(`split audio at ${round(time)}s`);
     },
     delete_audio_clip: a => { if (!findClip(String(a.clip))[1]) throw new Error(`no audio clip "${a.clip}"`); deleteClip(String(a.clip)); return done(`deleted clip ${a.clip}`); },
+    export_lut: a => {
+      const L = a?.id != null || a?.name != null ? findL(a) : cur(); if (!L) throw new Error('give id: the layer whose look to save (its id or name)');
+      const N = Math.round(+a?.size || 33); if (!(N >= 2 && N <= 65)) throw new Error('size: 2 to 65 points a side (33 is usual)');
+      const r = lookLUT(L, a?.time ?? time, N); return { ok: true, text: r.text, size: r.size, left_out: r.left_out };
+    },
     set_audio_track: a => {
       const T = findTrack(a.track);
       if (a.delete) { S.audioTracks = tracks().filter(x => x !== T); syncAudio(); return done(`deleted track ${T.name}`); }

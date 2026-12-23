@@ -8,9 +8,9 @@ const Rulers = (() => {
   const T = 18;                                           // a ruler's thickness, in screen pixels
   let on = false, drag = null, hover = null;
   const stage = document.getElementById('stage');
-  const mk = cls => { const c = document.createElement('canvas'); c.className = 'ruler ' + cls; c.hidden = true; stage.appendChild(c); return c; };
+  const mk = cls => { const c = document.createElement('canvas'); c.className = 'cvruler ' + cls; c.hidden = true; stage.appendChild(c); return c; };
   const top = mk('rtop'), left = mk('rleft'), corner = document.createElement('div');
-  corner.className = 'ruler rcorner'; corner.hidden = true; corner.title = 'Rulers: drag from one to lay a guide'; stage.appendChild(corner);
+  corner.className = 'cvruler rcorner'; corner.hidden = true; corner.title = 'Rulers: drag from one to lay a guide'; stage.appendChild(corner);
   const guides = () => (S.guides ||= { x: [], y: [] });
   const tidy = () => { const g = guides(); for (const a of ['x', 'y']) g[a] = [...new Set(g[a].map(v => Math.round(v * 10) / 10))].sort((p, q) => p - q); };
   // where the canvas is on screen, and how many canvas pixels a screen pixel is

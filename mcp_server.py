@@ -2354,6 +2354,46 @@ async def import_svg(path: str, x: float | None = None, y: float | None = None, 
 
 
 @mcp.tool()
+async def list_comments(resolved: bool | None = None) -> dict:
+    """The review comments on the open project: each pinned to a spot (x, y in canvas pixels) and a moment (time,
+    seconds; end if it covers a stretch), with who wrote it, its words, its replies and whether it is resolved.
+    resolved=False lists the open ones only, True the resolved ones."""
+    a: dict = {}
+    if resolved is not None:
+        a["resolved"] = resolved
+    return await acall("list_comments", a)
+
+
+@mcp.tool()
+async def add_comment(text: str, time: float | None = None, x: float | None = None, y: float | None = None,
+                      end: float | None = None, by: str | None = None) -> dict:
+    """Pin a review comment on the project: at TIME (seconds; the playhead if left out) and the spot X, Y (canvas
+    pixels; the middle if left out). END makes it cover a stretch. BY is the name shown (Agent if left out). It shows
+    as a numbered pin over the canvas while that moment plays, and a tick on the timeline."""
+    a: dict = {"text": text}
+    for k, v in (("time", time), ("x", x), ("y", y), ("end", end), ("by", by)):
+        if v is not None:
+            a[k] = v
+    return await acall("add_comment", a)
+
+
+@mcp.tool()
+async def reply_comment(comment: str, text: str, by: str | None = None) -> dict:
+    """Reply to comment COMMENT (its number or id, from list_comments)."""
+    a: dict = {"comment": comment, "text": text}
+    if by:
+        a["by"] = by
+    return await acall("reply_comment", a)
+
+
+@mcp.tool()
+async def resolve_comment(comment: str, resolved: bool = True) -> dict:
+    """Mark comment COMMENT (its number or id) resolved, as when the change it asks for is made; resolved=False
+    opens it again."""
+    return await acall("resolve_comment", {"comment": comment, "resolved": resolved})
+
+
+@mcp.tool()
 async def get_history() -> dict:
     """Every undo step of the open project, oldest first, each named for what it changed (Added Box, Moved Title,
     Animated Logo: Opacity), with when it was made and whether it is undone; plus the saved versions."""

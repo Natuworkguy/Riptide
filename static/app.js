@@ -95,6 +95,8 @@ const KEYP = ['chroma', 'keyColor', 'keyTol', 'keySoft', 'spill'];
 // Echo: copies of the layer from a moment before, fading, each a little bigger if Echo grow is on: the trail a fast
 // move leaves, or rings pulsing off a logo. Zoom blur: the layer smeared out from its centre, as a rush forward does.
 const ECHO = ['echo', 'echoGap', 'echoFade', 'echoScale'];
+// copies of the layer, each moved, turned, sized and faded on from the one before, and later in its animation
+const REPEAT = ['rep', 'repX', 'repY', 'repRot', 'repScale', 'repFade', 'repDelay'];
 // Pixel smear: bright pixels dragged out into streaks, the datamosh look of a frame melting
 const SMEAR = ['smear', 'smearDir', 'smearAt'];
 // Fluted glass: the layer seen through a sheet of reeded glass, ribs side by side, each a little lens that squeezes and
@@ -112,7 +114,7 @@ const CUTP = ['cutout', 'cutEdge', 'cutGrow'];
 const FILLP = ['fillBehind', 'fillBlur', 'fillDim'];
 // turned on X and Y and pushed back in depth: any layer with 3D on, and the 3D layers themselves
 const DEPTH = ['rotX', 'rotY', 'z'];
-const FLAT = [...COMMON, 'three', ...DEPTH];
+const FLAT = [...COMMON, 'three', ...DEPTH, ...REPEAT];
 // Physics: what a layer does when it falls, and the scene's gravity, walls and air, set from any layer
 const PHYS = [...Physics.FIELDS, ...Physics.SCENE];
 // A frame is a group with frame on: a box of its own colour and corners behind its layers that can clip them, and
@@ -153,12 +155,12 @@ const PROPS = {
   // a group (see groupOf): draws nothing itself, and moves, turns, scales and fades its layers with its box
   group:   ['x', 'y', 'w', 'h', 'rotation', 'scale', 'sx', 'sy', 'opacity', ...FRAMEP, ...GTIME],
 };
-ANIM.push('gtime', 'frost', 'frostTint', 'frostEdge', 'marker', ...World.NUMBERS, ...World.COLORS, 'form', 'fitPad', 'followMix', 'wordGap', 'fillBlur', 'fillDim', 'ffill', 'fopacity', 'fstroke', 'fradius', 'gap', 'pad');
+ANIM.push(...REPEAT, 'gtime', 'frost', 'frostTint', 'frostEdge', 'marker', ...World.NUMBERS, ...World.COLORS, 'form', 'fitPad', 'followMix', 'wordGap', 'fillBlur', 'fillDim', 'ffill', 'fopacity', 'fstroke', 'fradius', 'gap', 'pad');
 const GROUPS = [['Transform', ['x', 'y', 'w', 'h', 'd', 'rotation', 'scale', 'sx', 'sy']], ['Crop', CROPP], ['Frame', FRAMEP], ['Own time', GTIME],
   ['3D', ['three', 'shape', 'rotX', 'rotY', 'z', 'material', 'lightAngle']], ['Camera', ['follow', 'followMix', 'orbit', 'tilt', 'dolly', 'zoom']], ['Fit around', ['fit', 'fitPad']],
   ['Drawing', ['pathd', 'vb', 'ink', 'marker', 'pfill']], ['Frosted glass', GLASSP], ['Style', ['fill', 'grad', 'mid1', 'mid2', 'mid3', 'fill2', 'gradAngle', 'gradMorph', 'stroke', 'strokeWidth', 'radius', 'points', 'wobble', 'morph', 'seed', 'form', 'sweep', 'opacity']],
   ['Text', ['text', 'font', 'weight', 'size', 'lineh', 'italic', 'align', 'tcase', 'spacing', 'wordGap', 'reveal', 'retype']], ['Changing words', ['words', 'wordTimes', 'wordStart', 'wordEvery', 'wordMove', 'wordFill']], ['Pose', ['side', 'limb', 'caps', ...Figure.JOINTS]], ['Physics', PHYS],
-  ['Clip', CLIP], ['Vertical short', FILLP], ['Speed lines', ['count', 'lineLen', 'thick', 'hole', 'rush']], ['Shoot through', ['thing', 'cover', 'holeX', 'holeY', 'soft', 'drift', 'glints']], ['Effects', ['blur', 'zblur', 'shadow', 'rgb', 'boil', 'vapor']], ['Echo', ECHO], ['16 mm film', FILM], ['Pixel smear', SMEAR], ['Fluted glass', FLUTE], ['Cut out', CUTP], ['Adjust', ADJUST], ['Green screen', KEYP], ['Mask', MASK],
+  ['Clip', CLIP], ['Vertical short', FILLP], ['Speed lines', ['count', 'lineLen', 'thick', 'hole', 'rush']], ['Shoot through', ['thing', 'cover', 'holeX', 'holeY', 'soft', 'drift', 'glints']], ['Effects', ['blur', 'zblur', 'shadow', 'rgb', 'boil', 'vapor']], ['Echo', ECHO], ['Repeat', REPEAT], ['16 mm film', FILM], ['Pixel smear', SMEAR], ['Fluted glass', FLUTE], ['Cut out', CUTP], ['Adjust', ADJUST], ['Green screen', KEYP], ['Mask', MASK],
   ['Grade', Grade.GRADE], ['Colour wheels', ['wheels']], ['Develop', Photo.DEV], ['Curves', ['curves']], ['Colour mixer', ['hsl']], ['Healing', ['heal']], ['Local adjustments', ['local']], ['Keep one colour', Grade.KEEP], ['Vignette and LUT', LOOKP]];
 GROUPS.splice(1, 0, ...World.GROUPS);
 const LABEL = { gstart: 'Start at s', gspeed: 'Speed %', gloop: 'Loop every s', gtime: 'Time s', w: 'Width', h: 'Height', x: 'X', y: 'Y', rotation: 'Rotate', scale: 'Scale', sx: 'Stretch X', sy: 'Stretch Y',
@@ -171,6 +173,7 @@ const LABEL = { gstart: 'Start at s', gspeed: 'Speed %', gloop: 'Loop every s', 
   smear: 'Smear px', smearDir: 'Smear to°', smearAt: 'Brighter than %',
   film: 'Film %', filmGrain: 'Grain %', filmHalo: 'Halation %', filmWeave: 'Gate weave px', filmFade: 'Fade %',
   flute: 'Rib width px', fluteDir: 'Ribs run', fluteBend: 'Bend %', fluteStreak: 'Streak px', fluteLines: 'Fine lines %', fluteShine: 'Shine %', fluteChroma: 'Colour split px', fluteShift: 'Slide px',
+  rep: 'Copies', repX: 'Step X', repY: 'Step Y', repRot: 'Turn each °', repScale: 'Size each %', repFade: 'Last opacity %', repDelay: 'Delay each s',
   echo: 'Echoes', echoGap: 'Echo gap s', echoFade: 'Echo fade %', echoScale: 'Echo grow %', zblur: 'Zoom blur',
   fillBehind: 'Blurred fill', fillBlur: 'Fill blur', fillDim: 'Fill brightness %', cutout: 'Cut out person', cutEdge: 'Edge soft', cutGrow: 'Grow', count: 'Lines', lineLen: 'Length %', thick: 'Thickness', hole: 'Clear middle %', rush: 'Rush %', thing: 'In front', cover: 'Covers %', holeX: 'Clear spot x %', holeY: 'Clear spot y %', soft: 'Out of focus %', drift: 'Drift', glints: 'Glints',
   minv: 'Invert', chroma: 'Key out', keyColor: 'Key colour', keyTol: 'Tolerance', keySoft: 'Softness', spill: 'Spill %',
@@ -187,9 +190,9 @@ const LABEL = { gstart: 'Start at s', gspeed: 'Speed %', gloop: 'Loop every s', 
 // a camera's position is the point it looks at, and its rotation turns the whole view
 const CAMERA_LABEL = { x: 'Aim X', y: 'Aim Y', rotation: 'Roll°' };
 Object.assign(LABEL, World.LABELS, Photo.LABELS);
-const STEP = { echoGap: .01, gradMorph: 1, opacity: .05, scale: .05, sx: .05, sy: .05, reveal: .05, erase: .05, zoom: .05, expo: .05, gamma: .05, straighten: .1, ...World.STEP };
+const STEP = { repDelay: .01, echoGap: .01, gradMorph: 1, opacity: .05, scale: .05, sx: .05, sy: .05, reveal: .05, erase: .05, zoom: .05, expo: .05, gamma: .05, straighten: .1, ...World.STEP };
 const PALETTE = ['#7c5cff', '#ff5c8a', '#20c997', '#ffb020', '#3fa9ff', '#ff7a45'];
-const DEFAULTS = { gstart: 0, gspeed: 100, gloop: 0, gtime: 0, film: 0, filmGrain: 60, filmHalo: 50, filmWeave: 1.5, filmFade: 40, fillBehind: false, fillBlur: 40, fillDim: 55, smear: 0, smearDir: 0, smearAt: 55, flute: 0, fluteDir: 'down', fluteBend: 40, fluteStreak: 30, fluteLines: 55, fluteShine: 40, fluteChroma: 3, fluteShift: 0, echo: 0, echoGap: .05, echoFade: 80, echoScale: 0, zblur: 0, cutout: false, cutEdge: 2, cutGrow: 0,
+const DEFAULTS = { rep: 1, repX: 60, repY: 0, repRot: 0, repScale: 100, repFade: 100, repDelay: 0, gstart: 0, gspeed: 100, gloop: 0, gtime: 0, film: 0, filmGrain: 60, filmHalo: 50, filmWeave: 1.5, filmFade: 40, fillBehind: false, fillBlur: 40, fillDim: 55, smear: 0, smearDir: 0, smearAt: 55, flute: 0, fluteDir: 'down', fluteBend: 40, fluteStreak: 30, fluteLines: 55, fluteShine: 40, fluteChroma: 3, fluteShift: 0, echo: 0, echoGap: .05, echoFade: 80, echoScale: 0, zblur: 0, cutout: false, cutEdge: 2, cutGrow: 0,
   count: 90, lineLen: 30, thick: 3, hole: 35, rush: 100, thing: 'ribbon', cover: 60, holeX: 56, holeY: 55, soft: 60, drift: 25, glints: 5, pathd: '', vb: '0 0 100 100', pfill: false, ink: 0, marker: 0, frost: 0, frostTint: 30, frostEdge: 60, boil: 0, vapor: 0, morph: 0, wobble: 40, seed: 1, rotation: 0, scale: 1, sx: 1, sy: 1, opacity: 1, radius: 24, stroke: '#111111', strokeWidth: 0, blur: 0, shadow: 0, rgb: 0,
   words: '', wordGap: 0, wordTimes: '', wordStart: 1, wordEvery: .5, wordMove: .25, wordFill: '', fit: '', fitPad: 30, follow: '', followMix: 100,
   size: 120, text: 'Hello', weight: 800, spacing: 0, reveal: 1, erase: 0, retype: '', font: 'Inter', italic: false, align: 'center', tcase: 'none', lineh: 110,
@@ -702,7 +705,7 @@ function filterOf(o, k = 1) {
   return f.join(' ');
 }
 // while an echo is drawn: how see-through it is, and how much bigger
-let echoing = null;
+let echoing = null, repeating = null;
 // while a layer is drawn on its own, for its blurred fill
 let filling = false, fillCanvas = null;
 function drawFilled(c, L, o, t) {
@@ -721,6 +724,8 @@ function drawFilled(c, L, o, t) {
   }
   c.drawImage(off, 0, 0, W, H, 0, 0, S.w, S.h);
 }
+// the repeat's numbers, as they are for the layer itself at its own time (a copy's own time only moves its animation)
+const pick = o => ({ repX: +o.repX || 0, repY: +o.repY || 0, repRot: +o.repRot || 0, repScale: +(o.repScale ?? 100), repFade: +(o.repFade ?? 100) });
 function drawLayer(c, L, t) {
   if (L.type === 'camera') return;
   // a 3D shape or model standing in a 3D world is drawn by the world
@@ -729,6 +734,11 @@ function drawLayer(c, L, t) {
   o._t = t;
   if (o.fillBehind && !filling && !echoing && (L.type === 'video' || L.type === 'image' || L.type === 'world')) return drawFilled(c, L, o, t);
   // its echoes first, the oldest furthest back, then the layer itself over them
+  // its repeats, the last one first so the layer itself is on top: each later in its animation by Delay each
+  if (o.rep >= 2 && !repeating && !echoing && L.type !== 'world' && L.type !== 'adjust') {
+    const n = Math.min(100, Math.floor(o.rep));
+    for (let i = n - 1; i >= 1; i--) { repeating = { i, n, ...pick(o) }; try { drawLayer(c, L, t - i * (+o.repDelay || 0)); } finally { repeating = null; } }
+  }
   if (o.echo >= 1 && !echoing && L.type !== 'world' && L.type !== 'adjust') {
     const n = Math.min(16, Math.round(o.echo)), gap = Math.max(1 / 120, +o.echoGap || .05), fade = Math.max(0, Math.min(100, o.echoFade)) / 100;
     for (let k = n; k >= 1; k--) {
@@ -748,6 +758,12 @@ function drawLayer(c, L, t) {
   c.globalAlpha = Math.min(1, o.opacity) * ga * (echoing ? echoing.a : 1);
   // a 3D layer is placed by the 3D view, which is laid over the whole canvas; effects apply to what it drew
   const deep = R3D.wants(L) || L.type === 'world';
+  if (repeating && !deep) {
+    // copy i: moved on i steps, turned i times round where the layer itself is, sized i times; fading to Last opacity
+    const R = repeating, k = (R.repScale / 100) ** R.i;
+    c.translate(o.x + R.i * R.repX, o.y + R.i * R.repY); c.rotate(R.i * R.repRot * PI / 180); c.scale(k, k); c.translate(-o.x, -o.y);
+    c.globalAlpha *= Math.max(0, 1 + (R.repFade / 100 - 1) * R.i / Math.max(1, R.n - 1));
+  }
   if (!deep) { c.translate(o.x, o.y); c.rotate(o.rotation * PI / 180); c.scale(o.scale * o.sx, o.scale * o.sy); if (echoing) c.scale(echoing.s, echoing.s); }
   { const f = filterOf(o); if (f) c.filter = f; }
   if (o.shadow > 0) { c.shadowColor = 'rgba(0,0,0,.45)'; c.shadowBlur = o.shadow; c.shadowOffsetY = o.shadow / 3; }
@@ -1194,7 +1210,7 @@ function maskPath(c, L, o) {
 // where on the canvas (in its pixels) the layer can have drawn anything: its box with room for blur and shadow;
 // the whole canvas while a transition might have pushed it further
 function pixelRegion(L, t, o, M, W, H) {
-  if (transitionAt(L, t) || o.zblur > 0 || o.echo >= 1 || Photo.wide === L.id) return { x: 0, y: 0, w: W, h: H };
+  if (transitionAt(L, t) || o.zblur > 0 || o.echo >= 1 || o.rep >= 2 || Photo.wide === L.id) return { x: 0, y: 0, w: W, h: H };
   const b = box(L, t), k = Math.hypot(M.a, M.b), pad = (o.blur * 3 + o.shadow * 2 + o.rgb + 4 + (+o.smear || 0) + (o.flute > 0 ? +o.flute + (+o.fluteStreak || 0) : 0)) * k;
   const x0 = Math.max(0, Math.floor((b.x - b.ex) * k + M.e - pad)), y0 = Math.max(0, Math.floor((b.y - b.ey) * k + M.f - pad));
   const x1 = Math.min(W, Math.ceil((b.x + b.ex) * k + M.e + pad)), y1 = Math.min(H, Math.ceil((b.y + b.ey) * k + M.f + pad));

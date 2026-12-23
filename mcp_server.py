@@ -1984,6 +1984,32 @@ async def import_timeline(path: str, media_folder: str | None = None, fps: float
 
 
 @mcp.tool()
+async def paint_pixels(layer: str, steps: list[dict]) -> dict:
+    """Paint on a picture layer's own pixels, in order, in the picture's own pixel units (0,0 its top left; its size
+    is in the answer). Each step is one of:
+      {"do": "brush", "points": [[x, y], ...], "color": "#rrggbb", "size": px, "hardness": 0-100, "opacity": 0-100};
+      {"do": "erase", "points", "size", "hardness", "opacity"};
+      {"do": "bucket", "at": [x, y], "color", "tolerance": 0-100, "all": false (true: every pixel of that colour)};
+      {"do": "select", "kind": "rect" | "ellipse" (with "box": [x0, y0, x1, y1]) | "lasso" (with "points") | "wand"
+        (with "at" and "tolerance"), "mode": "add" | "subtract" (to change the selection there is), "invert": true,
+        "feather": px};
+      {"do": "fill", "color", "opacity"} (inside the selection, or the whole picture); {"do": "clear"} (what is
+      selected); {"do": "invert"}; {"do": "deselect"}; {"do": "copy_to_layer", "name"} (what is selected, or the whole
+      picture, onto a new layer above in the same place).
+    Brush, eraser and bucket stay inside the selection when there is one. Every step is kept as the picture's paint,
+    so undo takes it back and the file itself is never changed. A layer that is not a picture: rasterize_layer first."""
+    return await acall("paint_pixels", {"layer": layer, "steps": steps}, timeout=300)
+
+
+@mcp.tool()
+async def rasterize_layer(layer: str, at_time: float | str | None = None) -> dict:
+    """Turn a layer (text, a shape, a 3D world, anything that draws) into a picture of what it shows at AT_TIME (the
+    playhead if not given), in its place, to paint on with paint_pixels. Its animation is not kept: the picture is
+    what it showed then."""
+    return await acall("rasterize_layer", {"layer": layer, "time": at_time}, timeout=120)
+
+
+@mcp.tool()
 async def export_psd(path: str, at_time: float | str | None = None) -> dict:
     """Write the frame at AT_TIME (default: the playhead) as a layered PSD file at PATH: every layer a layer of its own,
     with its name, place, opacity and blend mode, cropped to what it covers; groups as folders; the whole frame as

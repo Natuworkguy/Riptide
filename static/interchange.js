@@ -453,6 +453,12 @@ const Exchange = (() => {
     }
     return { W, H, mode, layers, merged, palette };
   }
+  // a picture kept in the project quietly: the PSD comes in as one step of undo
+  async function keepPicture(blob, name) {
+    const src = await readURL(blob), im = new Image(); im.src = src; await im.decode();
+    const id = 'a' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+    S.assets[id] = { name, src, w: im.naturalWidth, h: im.naturalHeight }; im._src = src; IMG[id] = im; return id;
+  }
   // the PSD's layers as image layers: in their places, names, opacities, blends and folders
   async function openPsd(file) {
     const doc = await readPsd(await file.arrayBuffer());
@@ -469,7 +475,7 @@ const Exchange = (() => {
     const stem = file.name.replace(/\.[^.]+$/, '');
     if (doc.merged) {
       const [R, G, B, A] = doc.mode !== 3 ? [doc.merged[0], null, null, doc.merged[1]] : doc.merged;
-      const ids = await addAssets([new File([await toPng(doc.W, doc.H, R, G, B, A, doc.mode === 2 ? doc.palette : null)], stem + '.png', { type: 'image/png' })]);
+      const ids = [await keepPicture(await toPng(doc.W, doc.H, R, G, B, A, doc.mode === 2 ? doc.palette : null), stem + '.png')];
       if (ids[0]) { const L = makeLayer('image', { asset: ids[0], x: r3(ox + doc.W / 2), y: r3(oy + doc.H / 2), w: doc.W, h: doc.H, radius: 0, strokeWidth: 0 }, stem); made.push(L); }
     } else {
       // bottom to top; a folder's end comes before its layers, its start after them; folders inside folders join the outer one
@@ -480,7 +486,7 @@ const Exchange = (() => {
         const red = R.data[0]; if (!red || R.w <= 0 || R.h <= 0) continue;
         // a layer with its own green and blue is in colour, whatever the file's mode; otherwise grey, or palette numbers
         const rgb = R.data[1] && R.data[2], ch = rgb ? [red, R.data[1], R.data[2], R.data[-1]] : [red, null, null, R.data[-1]];
-        const ids = await addAssets([new File([await toPng(R.w, R.h, ...ch, !rgb && doc.mode === 2 ? doc.palette : null)], (R.name || 'Layer') + '.png', { type: 'image/png' })]);
+        const ids = [await keepPicture(await toPng(R.w, R.h, ...ch, !rgb && doc.mode === 2 ? doc.palette : null), (R.name || 'Layer') + '.png')];
         if (!ids[0]) continue;
         const L = makeLayer('image', { asset: ids[0], x: r3(ox + R.left + R.w / 2), y: r3(oy + R.top + R.h / 2), w: R.w, h: R.h, radius: 0, strokeWidth: 0, opacity: r3(R.opacity) }, R.name || 'Layer');
         if (R.hidden) L.hidden = true;

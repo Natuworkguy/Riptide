@@ -597,7 +597,7 @@ ${[...Photo.DEV.map(k => `#props .row:has(> input[data-p="${k}"]) input`), '#pro
     if (k === 'heal') {
       const n = spotsOf(L).length;
       return `<p class="pnote">${n ? `${n} spot${n > 1 ? 's' : ''} healed` : 'Click spots, dust, blemishes or wires on the picture to heal them from nearby'}</p>
-        <div class="btnrow wide"><button class="tb small${on('heal') ? ' on' : ''}" data-photo="heal" title="Healing brush (⇧J)">${on('heal') ? 'Done healing' : 'Heal spots'}</button>${n ? '<button class="tb small" data-photo="healclear">Clear all</button>' : ''}</div>`;
+        <div class="btnrow wide"><button class="tb small${on('heal') ? ' on' : ''}" data-photo="heal" title="Healing brush (⇧J)">${on('heal') ? 'Done healing' : 'Heal spots'}</button>${n ? '<button class="tb small" data-photo="healclear">Clear all</button>' : ''}${typeof Pixels !== 'undefined' ? '<button class="tb small" data-pixels title="Brush, eraser, bucket and selections on the picture\'s own pixels (⇧I)">Paint and select</button>' : ''}</div>`;
     }
     if (k === 'local') {
       const list = Array.isArray(L.p.local) ? L.p.local : [], si = clamp(localSel.get(L.id) ?? list.length - 1, -1, list.length - 1);

@@ -2119,6 +2119,23 @@ async def rasterize_layer(layer: str, at_time: float | str | None = None) -> dic
 
 
 @mcp.tool()
+async def export_pictures(path: str, scale: float = 1, layers: list[str] | None = None, at_time: float | str | None = None) -> dict:
+    """Write PNG pictures into the folder PATH: every frame of the project (or the frames named in LAYERS) cut to the
+    frame's own box with only what is in it, at SCALE times its size (1, 2, 3); with no frames, each layer in LAYERS
+    cut to what it draws, its shadow and glow included. Named after each frame or layer."""
+    out = await acall("export_pictures", {"scale": scale, "layers": layers, "time": at_time}, timeout=300)
+    folder = os.path.expanduser(path)
+    os.makedirs(folder, exist_ok=True)
+    files = []
+    for pic in out["pictures"]:
+        target = os.path.join(folder, os.path.basename(pic["file"]))
+        with open(target, "wb") as f:
+            f.write(base64.b64decode(pic["png"]))
+        files.append({"file": os.path.abspath(target), "width": pic["width"], "height": pic["height"]})
+    return {"folder": os.path.abspath(folder), "pictures": files}
+
+
+@mcp.tool()
 async def export_psd(path: str, at_time: float | str | None = None) -> dict:
     """Write the frame at AT_TIME (default: the playhead) as a layered PSD file at PATH: every layer a layer of its own,
     with its name, place, opacity and blend mode, cropped to what it covers; groups as folders; the whole frame as

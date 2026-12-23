@@ -551,6 +551,7 @@ Work happens on the `dev` branch; `main` holds releases. See [CONTRIBUTING.md](C
 - **Echo** (any layer): copies of the layer from a moment before, fading, for a trail on a move, or, with **Echo
   grow**, rings pulsing off a shape.
 - **Zoom blur** (any layer, or an adjustment layer for the whole frame): a rush forward, the middle kept sharp.
+- Light rays (any layer's Light rays section): shafts of light stream out of the layer's bright parts, the way light pours through haze round a title or a logo. Rays % is how strong (past 100 for blinding), Length % how far they reach, From X % and From Y % move the point they stream from, Threshold % how bright a part must be to shine, and Colour tints them; every setting can be keyed, so the light can sweep or burst. Agents set rays, raysLen, raysX, raysY, raysThr and raysTint with update_layer.
 - **Pixel smear** (any layer, or an adjustment layer): bright pixels dragged out into streaks, the datamosh look.
 - **Speed lines** (a layer of its own): streaks rushing out from the middle.
 - In 3D worlds a person is a real-looking man or woman, photographed skin, clothes and hair (fourteen of the Microsoft

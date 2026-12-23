@@ -65,7 +65,7 @@ mcp = MCPServer(
         "x,y at the layer's centre; times are seconds. Colours are hex strings. list_capabilities gives every layer "
         "type's properties, the easing names, presets and blend modes. All edits appear live and can be undone. "
         "To edit footage: add_video brings in a file, get_timeline shows the cut (each clip's place and the part of its "
-        "file it plays), and trim_clip, split_clip, cut_range, sequence_clips, set_transition and set_speed cut it; "
+        "file it plays), and trim_clip, split_clip, insert_clip, cut_range, sequence_clips, set_transition and set_speed cut it; "
         "transcribe (or set_transcript) gives clips their words, so get_transcript, cut_words, remove_fillers and "
         "make_captions(source=\"speech\") edit and caption by what is said; check_edit, see_frames and export_audio "
         "review it, and render_video makes the finished file."
@@ -2213,6 +2213,19 @@ async def split_clip(layer: str, at: float | str | list[float | str]) -> dict:
     """Split a clip in two at a time on the timeline (or into several, at a list of times). Each piece goes on
     playing from the right frame of its file and can then be trimmed, moved, graded or deleted on its own."""
     return await acall("split_clip", {"id": layer, "at": at})
+
+
+@mcp.tool()
+async def insert_clip(media: str, start: float | None = None, end: float | None = None, at_time: float | str | None = None,
+                      overwrite: bool = False) -> dict:
+    """Put part of a video that is already in the project's media on the timeline, as an editor does from the
+    source viewer. media is the video's asset id or file name (get_project lists them), or a video layer whose
+    footage to use. start and end are the part of the file in seconds (the marks set in the viewer, or the whole
+    clip, if not given). at_time is where it goes (the playhead if not given). Insert (the default) opens a gap that
+    long: whatever plays across that time is cut in two and everything after it, sound, keyframes and markers
+    included, moves later. overwrite lays it over what is there instead: video clips under it lose that stretch and
+    nothing moves. It goes at the depth of the clip it lands on, so titles above stay above."""
+    return await acall("insert_clip", {"media": media, "start": start, "end": end, "at": at_time, "overwrite": overwrite or None})
 
 
 @mcp.tool()

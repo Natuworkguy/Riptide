@@ -5043,7 +5043,7 @@ function renderAssets() {
   $('#assetGrid').innerHTML = (ids.length || sids.length) ? au + ids.map(id => { const a = S.assets[id], used = S.layers.some(l => l.p.asset === id || S.assets[l.p.asset]?.base === id);
     return `<div class="asset ${a.kind === 'video' ? 'video' : ''}" data-asset="${id}" title="${esc(a.name)} · ${a.kind === 'model' ? '3D model' : `${a.w}×${a.h}`}${a.dur ? ' · ' + fmtTime(a.dur) : ''}\nClick to add, or drag into the viewer">
       ${a.kind === 'video' ? `<video src="${VURL[id] || ''}#t=0.1" muted preload="metadata" playsinline></video><em class="dur">${fmtTime(a.dur)}</em>` : a.kind === 'model' ? `<span class="modelthumb">${ICON.model}</span>` : `<img src="${a.src}" alt="" draggable="false">`}<span>${esc(a.name)}</span>${used ? '<i class="used"></i>' : ''}
-      <button class="ib" data-rm="${id}" title="Remove asset">${ICON.trash}</button></div>`; }).join('')
+      ${a.kind === 'video' ? `<button class="ib srcopen" data-srcview="${id}" title="Open in the viewer: mark in and out, then insert or overwrite at the playhead">${ICON.expand}</button>` : ''}<button class="ib" data-rm="${id}" title="Remove asset">${ICON.trash}</button></div>`; }).join('')
     : `<button class="assetdrop" id="assetEmpty">${ICON.upload}<b>Import media</b><span>Images, video or audio. You can also drop or paste files.</span></button>`;
 }
 const assetInput = Object.assign(document.createElement('input'), { type: 'file', accept: 'image/*,video/*,audio/*,.glb,.gltf,.obj,.swf,.psd,.otio,.edl', multiple: true });
@@ -5053,6 +5053,8 @@ assetInput.onchange = async () => { const fs = [...assetInput.files]; assetInput
 $('#assetUpload').onclick = () => assetInput.click();
 $('#assetGrid').addEventListener('click', async e => {
   if (e.target.closest('#assetEmpty')) return assetInput.click();
+  const sv = e.target.closest('[data-srcview]')?.dataset.srcview;
+  if (sv && typeof Source !== 'undefined') return Source.open(sv);
   const rm = e.target.closest('[data-rm]')?.dataset.rm;
   const rs = e.target.closest('[data-rm-sound]')?.dataset.rmSound;
   if (rs) { for (const T of tracks()) T.clips = T.clips.filter(c => c.sound !== rs); delete S.sounds[rs];
@@ -5076,7 +5078,7 @@ $('#assetGrid').addEventListener('click', async e => {
 });
 // drag a thumbnail onto the canvas (or click it) to place the image
 $('#assetGrid').addEventListener('pointerdown', e => {
-  const t = e.target.closest('.asset'); if (!t || !t.dataset.asset || e.target.closest('[data-rm]') || e.button) return;
+  const t = e.target.closest('.asset'); if (!t || !t.dataset.asset || e.target.closest('[data-rm], [data-srcview]') || e.button) return;
   const id = t.dataset.asset, x0 = e.clientX, y0 = e.clientY; let ghost = null;
   const mv = ev => {
     if (!ghost) { if (Math.hypot(ev.clientX - x0, ev.clientY - y0) < 5) return;

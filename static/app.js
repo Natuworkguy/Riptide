@@ -142,7 +142,7 @@ const PROPS = {
   path:    [...FLAT, 'w', 'h', 'pathd', 'vb', 'reveal', 'erase', 'stroke', 'strokeWidth', 'ink', 'marker', 'pfill', 'fill', ...PHYS],
   // an organic shape: a soft polygon of points sides, pushed out of true by wobble, its outline changing as morph moves
   blob:    [...FLAT, 'w', 'h', 'points', 'wobble', 'morph', 'seed', 'form', 'fill', 'grad', 'mid1', 'mid2', 'mid3', 'fill2', 'gradAngle', 'gradMorph', 'stroke', 'strokeWidth', ...GLASSP, ...PHYS],
-  text:    [...FLAT, 'text', 'font', 'size', 'weight', 'italic', 'align', 'tcase', 'lineh', 'spacing', 'wordGap', 'reveal', 'retype', 'words', 'wordTimes', 'wordStart', 'wordEvery', 'wordMove', 'wordFill', 'fill', 'grad', 'mid1', 'mid2', 'mid3', 'fill2', 'gradAngle', 'gradMorph', 'stroke', 'strokeWidth', ...PHYS],
+  text:    [...FLAT, ...Letters.KEYS, 'text', 'font', 'size', 'weight', 'italic', 'align', 'tcase', 'lineh', 'spacing', 'wordGap', 'reveal', 'retype', 'words', 'wordTimes', 'wordStart', 'wordEvery', 'wordMove', 'wordFill', 'fill', 'grad', 'mid1', 'mid2', 'mid3', 'fill2', 'gradAngle', 'gradMorph', 'stroke', 'strokeWidth', ...PHYS],
   image:   [...FLAT, 'w', 'h', ...CROPP, 'radius', 'stroke', 'strokeWidth', ...FILLP, ...CUTP, ...KEYP, ...DEVP, 'heal', 'local', ...PHYS],
   video:   [...FLAT, 'w', 'h', ...CROPP, 'radius', 'stroke', 'strokeWidth', ...CLIP, ...FILLP, ...CUTP, ...KEYP, ...DEVP, 'local', ...PHYS],
   // speed lines: streaks rushing out from the middle of the box to its edge, as a dash forward or a hit
@@ -161,12 +161,12 @@ const PROPS = {
   // a group (see groupOf): draws nothing itself, and moves, turns, scales and fades its layers with its box
   group:   ['x', 'y', 'w', 'h', 'rotation', 'scale', 'sx', 'sy', 'opacity', ...FRAMEP, ...GTIME, ...STYLE],
 };
-ANIM.push(...REPEAT, ...STYLE, 'mbAngle', 'alongAt', 'alongLift', 'gtime', 'frost', 'frostTint', 'frostEdge', 'marker', ...World.NUMBERS, ...World.COLORS, 'form', 'fitPad', 'followMix', 'wordGap', 'fillBlur', 'fillDim', 'ffill', 'fopacity', 'fstroke', 'fradius', 'gap', 'pad');
+ANIM.push(...REPEAT, ...STYLE, ...Letters.KEYS.filter(k => k !== 'ltOrder'), 'mbAngle', 'alongAt', 'alongLift', 'gtime', 'frost', 'frostTint', 'frostEdge', 'marker', ...World.NUMBERS, ...World.COLORS, 'form', 'fitPad', 'followMix', 'wordGap', 'fillBlur', 'fillDim', 'ffill', 'fopacity', 'fstroke', 'fradius', 'gap', 'pad');
 const GROUPS = [['Transform', ['x', 'y', 'w', 'h', 'd', 'rotation', 'scale', 'sx', 'sy']], ['Crop', CROPP], ['Frame', FRAMEP], ['Own time', GTIME],
   ['3D', ['three', 'shape', 'rotX', 'rotY', 'z', 'material', 'lightAngle']], ['Camera', ['follow', 'followMix', 'orbit', 'tilt', 'dolly', 'zoom']], ['Fit around', ['fit', 'fitPad']],
   ['Drawing', ['pathd', 'vb', 'ink', 'marker', 'pfill']], ['Frosted glass', GLASSP], ['Style', ['fill', 'grad', 'mid1', 'mid2', 'mid3', 'fill2', 'gradAngle', 'gradMorph', 'stroke', 'strokeWidth', 'radius', 'points', 'wobble', 'morph', 'seed', 'form', 'sweep', 'opacity']],
   ['Text', ['text', 'font', 'weight', 'size', 'lineh', 'italic', 'align', 'tcase', 'spacing', 'wordGap', 'reveal', 'retype']], ['Changing words', ['words', 'wordTimes', 'wordStart', 'wordEvery', 'wordMove', 'wordFill']], ['Pose', ['side', 'limb', 'caps', ...Figure.JOINTS]], ['Physics', PHYS],
-  ['Clip', CLIP], ['Vertical short', FILLP], ['Speed lines', ['count', 'lineLen', 'thick', 'hole', 'rush']], ['Shoot through', ['thing', 'cover', 'holeX', 'holeY', 'soft', 'drift', 'glints']], ['Effects', ['blur', 'zblur', 'shadow', 'rgb', 'boil', 'vapor', ...MBLUR]], ['Layer styles', STYLE], ['Echo', ECHO], ['Repeat', REPEAT], ['Along a path', ALONG], ['16 mm film', FILM], ['Pixel smear', SMEAR], ['Fluted glass', FLUTE], ['Cut out', CUTP], ['Adjust', ADJUST], ['Green screen', KEYP], ['Mask', MASK],
+  ['Clip', CLIP], ['Vertical short', FILLP], ['Speed lines', ['count', 'lineLen', 'thick', 'hole', 'rush']], ['Shoot through', ['thing', 'cover', 'holeX', 'holeY', 'soft', 'drift', 'glints']], ['Effects', ['blur', 'zblur', 'shadow', 'rgb', 'boil', 'vapor', ...MBLUR]], ['Letter by letter', Letters.KEYS], ['Layer styles', STYLE], ['Echo', ECHO], ['Repeat', REPEAT], ['Along a path', ALONG], ['16 mm film', FILM], ['Pixel smear', SMEAR], ['Fluted glass', FLUTE], ['Cut out', CUTP], ['Adjust', ADJUST], ['Green screen', KEYP], ['Mask', MASK],
   ['Grade', Grade.GRADE], ['Colour wheels', ['wheels']], ['Develop', Photo.DEV], ['Curves', ['curves']], ['Colour mixer', ['hsl']], ['Healing', ['heal']], ['Local adjustments', ['local']], ['Keep one colour', Grade.KEEP], ['Vignette and LUT', LOOKP]];
 GROUPS.splice(1, 0, ...World.GROUPS);
 const LABEL = { gstart: 'Start at s', gspeed: 'Speed %', gloop: 'Loop every s', gtime: 'Time s', w: 'Width', h: 'Height', x: 'X', y: 'Y', rotation: 'Rotate', scale: 'Scale', sx: 'Stretch X', sy: 'Stretch Y',
@@ -179,7 +179,7 @@ const LABEL = { gstart: 'Start at s', gspeed: 'Speed %', gloop: 'Loop every s', 
   smear: 'Smear px', smearDir: 'Smear to°', smearAt: 'Brighter than %',
   film: 'Film %', filmGrain: 'Grain %', filmHalo: 'Halation %', filmWeave: 'Gate weave px', filmFade: 'Fade %',
   flute: 'Rib width px', fluteDir: 'Ribs run', fluteBend: 'Bend %', fluteStreak: 'Streak px', fluteLines: 'Fine lines %', fluteShine: 'Shine %', fluteChroma: 'Colour split px', fluteShift: 'Slide px',
-  ...Styles.LABEL, mblur: 'Motion blur', mbAngle: 'Shutter °', along: 'On the line', alongAt: 'Along %', alongTurn: 'Turn with it', alongLift: 'Lift px',
+  ...Styles.LABEL, ...Letters.LABEL, mblur: 'Motion blur', mbAngle: 'Shutter °', along: 'On the line', alongAt: 'Along %', alongTurn: 'Turn with it', alongLift: 'Lift px',
   rep: 'Copies', repX: 'Step X', repY: 'Step Y', repRot: 'Turn each °', repScale: 'Size each %', repFade: 'Fade to %', repDelay: 'Delay each s',
   echo: 'Echoes', echoGap: 'Echo gap s', echoFade: 'Echo fade %', echoScale: 'Echo grow %', zblur: 'Zoom blur',
   fillBehind: 'Blurred fill', fillBlur: 'Fill blur', fillDim: 'Fill brightness %', cutout: 'Cut out person', cutEdge: 'Edge soft', cutGrow: 'Grow', count: 'Lines', lineLen: 'Length %', thick: 'Thickness', hole: 'Clear middle %', rush: 'Rush %', thing: 'In front', cover: 'Covers %', holeX: 'Clear spot x %', holeY: 'Clear spot y %', soft: 'Out of focus %', drift: 'Drift', glints: 'Glints',
@@ -199,7 +199,7 @@ const CAMERA_LABEL = { x: 'Aim X', y: 'Aim Y', rotation: 'Roll°' };
 Object.assign(LABEL, World.LABELS, Photo.LABELS);
 const STEP = { repDelay: .01, echoGap: .01, gradMorph: 1, opacity: .05, scale: .05, sx: .05, sy: .05, reveal: .05, erase: .05, zoom: .05, expo: .05, gamma: .05, straighten: .1, ...World.STEP };
 const PALETTE = ['#7c5cff', '#ff5c8a', '#20c997', '#ffb020', '#3fa9ff', '#ff7a45'];
-const DEFAULTS = { ...Styles.DEFAULTS, mblur: false, mbAngle: 180, along: '', alongAt: 0, alongTurn: false, alongLift: 0, rep: 1, repX: 60, repY: 0, repRot: 0, repScale: 100, repFade: 100, repDelay: 0, gstart: 0, gspeed: 100, gloop: 0, gtime: 0, film: 0, filmGrain: 60, filmHalo: 50, filmWeave: 1.5, filmFade: 40, fillBehind: false, fillBlur: 40, fillDim: 55, smear: 0, smearDir: 0, smearAt: 55, flute: 0, fluteDir: 'down', fluteBend: 40, fluteStreak: 30, fluteLines: 55, fluteShine: 40, fluteChroma: 3, fluteShift: 0, echo: 0, echoGap: .05, echoFade: 80, echoScale: 0, zblur: 0, cutout: false, cutEdge: 2, cutGrow: 0,
+const DEFAULTS = { ...Styles.DEFAULTS, ...Letters.DEFAULTS, mblur: false, mbAngle: 180, along: '', alongAt: 0, alongTurn: false, alongLift: 0, rep: 1, repX: 60, repY: 0, repRot: 0, repScale: 100, repFade: 100, repDelay: 0, gstart: 0, gspeed: 100, gloop: 0, gtime: 0, film: 0, filmGrain: 60, filmHalo: 50, filmWeave: 1.5, filmFade: 40, fillBehind: false, fillBlur: 40, fillDim: 55, smear: 0, smearDir: 0, smearAt: 55, flute: 0, fluteDir: 'down', fluteBend: 40, fluteStreak: 30, fluteLines: 55, fluteShine: 40, fluteChroma: 3, fluteShift: 0, echo: 0, echoGap: .05, echoFade: 80, echoScale: 0, zblur: 0, cutout: false, cutEdge: 2, cutGrow: 0,
   count: 90, lineLen: 30, thick: 3, hole: 35, rush: 100, thing: 'ribbon', cover: 60, holeX: 56, holeY: 55, soft: 60, drift: 25, glints: 5, pathd: '', vb: '0 0 100 100', pfill: false, ink: 0, marker: 0, frost: 0, frostTint: 30, frostEdge: 60, boil: 0, vapor: 0, morph: 0, wobble: 40, seed: 1, rotation: 0, scale: 1, sx: 1, sy: 1, opacity: 1, radius: 24, stroke: '#111111', strokeWidth: 0, blur: 0, shadow: 0, rgb: 0,
   words: '', wordGap: 0, wordTimes: '', wordStart: 1, wordEvery: .5, wordMove: .25, wordFill: '', fit: '', fitPad: 30, follow: '', followMix: 100,
   size: 120, text: 'Hello', weight: 800, spacing: 0, reveal: 1, erase: 0, retype: '', font: 'Inter', italic: false, align: 'center', tcase: 'none', lineh: 110,
@@ -871,7 +871,7 @@ function drawContent(c, L, o, t) {
     c.fillStyle = fillOf(c, o, widest, lh * full.length);
     // lines line up on the left, the middle or the right of the block; left and right ones are anchored where their
     // full text sits, so a typewriter reveal does not shift them, while centred ones centre on what is shown so far
-    shown.forEach((ln, i) => {
+    if (Letters.on(o)) Letters.draw(c, o, t, shown, full, widest, y0, lh); else shown.forEach((ln, i) => {
       const w = c.measureText(full[i] || '').width;
       const x = o.align === 'left' ? -widest / 2 : o.align === 'right' ? widest / 2 - w : -c.measureText(ln).width / 2;
       if (o.strokeWidth > 0) c.strokeText(ln, x, y0 + i * lh);
@@ -1309,7 +1309,7 @@ function pixelRegion(L, t, o, M, W, H) {
     const cs = [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([u, v]) => toGroup(G, tg, b.x + u * b.ex, b.y + v * b.ey)), xs = cs.map(q => q[0]), ys = cs.map(q => q[1]);
     const l = Math.min(...xs), r = Math.max(...xs), tp = Math.min(...ys), bt = Math.max(...ys);
     b = { x: (l + r) / 2, y: (tp + bt) / 2, ex: (r - l) / 2, ey: (bt - tp) / 2 }; gk = Math.max(Math.abs(g.kx), Math.abs(g.ky), 1e-6); }
-  const k = Math.hypot(M.a, M.b), pad = gk * (Styles.pad(o) + o.blur * 3 + o.shadow * 2 + o.rgb + 4 + (+o.smear || 0) + (o.flute > 0 ? +o.flute + (+o.fluteStreak || 0) : 0)) * k;
+  const k = Math.hypot(M.a, M.b), pad = gk * (Styles.pad(o) + (L.type === 'text' ? Letters.pad(o) : 0) + o.blur * 3 + o.shadow * 2 + o.rgb + 4 + (+o.smear || 0) + (o.flute > 0 ? +o.flute + (+o.fluteStreak || 0) : 0)) * k;
   const x0 = Math.max(0, Math.floor((b.x - b.ex) * k + M.e - pad)), y0 = Math.max(0, Math.floor((b.y - b.ey) * k + M.f - pad));
   const x1 = Math.min(W, Math.ceil((b.x + b.ex) * k + M.e + pad)), y1 = Math.min(H, Math.ceil((b.y + b.ey) * k + M.f + pad));
   return x1 > x0 && y1 > y0 ? { x: x0, y: y0, w: x1 - x0, h: y1 - y0 } : null;
@@ -2278,6 +2278,7 @@ function renderProps() {
         if (k === 'vigSize' && !(o.vig > 0) && !L.keys.vig?.length) continue;
         if (Styles.SUB[k] && !(+o[Styles.SUB[k]] > 0) && !L.keys[Styles.SUB[k]]?.length) continue;
         if (k === 'mbAngle' && !o.mblur) continue;
+        if ((k === 'ltWaveLen' || k === 'ltWaveSpeed') && !+o.ltWave && !L.keys.ltWave?.length) continue;
         if (Grade.KEEP.includes(k) && k !== 'keep' && !(+o.keep > 0) && !L.keys.keep?.length) continue;
         if (k === 'curves') { h += curvesHTML(L); continue; }
         if (k === 'wheels') { h += wheelsHTML(L, o); continue; }
@@ -2308,6 +2309,7 @@ function renderProps() {
         else if (k === 'minv' || k === 'chroma' || k === 'cutout' || k === 'fillBehind' || k === 'alongTurn' || k === 'mblur') field = `<button class="switch ${v ? 'on' : ''}" data-cmd="${k}"><span>${v ? 'On' : 'Off'}</span><i></i></button>`;
         else if (k === 'reverse' || k === 'mute' || k === 'swayLoop' || k === 'rainPools') field = `<button class="switch ${v ? 'on' : ''}" data-cmd="${k}"${k === 'swayLoop' ? ' title="Fit the sway to the video, so its last frame meets its first"' : k === 'rainPools' ? ' title="The rain gathers in the low places into puddles that grow while it rains"' : ''}><span>${v ? 'On' : 'Off'}</span><i></i></button>`;
         else if (k === 'italic') field = `<button class="switch ${v ? 'on' : ''}" data-cmd="italic"><span>${v ? 'On' : 'Off'}</span><i></i></button>`;
+        else if (k === 'ltOrder') field = `<button class="selectbtn" data-menu="ltOrder"><span>${(Letters.ORDERS.find(a => a[0] === v) || Letters.ORDERS[0])[1]}</span>${ICON.chev}</button>`;
         else if (k === 'align') field = `<button class="selectbtn" data-menu="align"><span>${(TEXT_ALIGNS.find(a => a[0] === v) || TEXT_ALIGNS[1])[1]}</span>${ICON.chev}</button>`;
         else if (k === 'fluteDir') field = `<button class="selectbtn" data-menu="fluteDir"><span>${(FLUTE_DIRS.find(a => a[0] === v) || FLUTE_DIRS[0])[1]}</span>${ICON.chev}</button>`;
         else if (k === 'thing') field = `<button class="selectbtn" data-menu="thing"><span>${(THINGS.find(a => a[0] === v) || THINGS[0])[1]}</span>${ICON.chev}</button>`;
@@ -2681,6 +2683,8 @@ Pn.addEventListener('click', e => {
       L.p.font = v; Fonts.ensure(v, L.p.weight, L.p.italic); refresh(); status(`${L.name}: ${v}`);
     }, it => it.value === '__add' ? '' : `<b style="font-family:${esc(Fonts.previewStack(it.value))};width:26px;font-weight:600">Aa</b>`);
   }
+  else if (t.dataset.menu === 'ltOrder')
+    UI.menu(t, Letters.ORDERS.map(([v, l]) => ({ value: v, label: l })), L.p.ltOrder || 'first', v => { commit(); L.p.ltOrder = v; refresh(); });
   else if (t.dataset.menu === 'align')
     UI.menu(t, TEXT_ALIGNS.map(([v, l]) => ({ value: v, label: l })), L.p.align || 'center', v => { L.p.align = v; refresh(); });
   else if (t.dataset.menu === 'fluteDir')
@@ -2719,6 +2723,12 @@ const PRESETS = {
     'Bounce in': (a, o) => { [[0, 0], [.3, 1.18], [.45, .92], [.6, 1.04], [.75, 1]].forEach(([t, k]) => a('scale', t, o.scale * k, 'sineInOut')); a('opacity', 0, 0, 'sineOut'); a('opacity', .15, o.opacity); },
     'Tilt in': (a, o) => { a('rotation', 0, o.rotation - 25, 'spring'); a('rotation', .9, o.rotation); a('y', 0, o.y + 60, 'expoOut'); a('y', .7, o.y); a('opacity', 0, 0, 'sineOut'); a('opacity', .3, o.opacity); },
     'Glitch in': (a, o) => { [[0, 0, 0], [.05, 1, 16], [.1, 0, -12], [.15, 1, 8], [.2, .35, -5], [.26, 1, 0]].forEach(([t, v, d]) => { a('opacity', t, v * o.opacity, 'step'); a('x', t, o.x + d, 'step'); }); },
+    // letter by letter (letters.js): each comes in from where the preset says as Sweep runs 0 to 100
+    ...Object.fromEntries([['Letters rise in', { ltY: 60, ltFade: 0 }], ['Letters drop in', { ltY: -80, ltFade: 0 }], ['Letters pop in', { ltScale: 0, ltFade: 0, ltSoft: 20 }],
+      ['Letters spin in', { ltTurn: -90, ltScale: 30, ltY: 30, ltFade: 0 }], ['Letters fade in', { ltFade: 0, ltSoft: 50, ltOrder: 'random' }]].map(([name, from]) => [name, (a, o, L) => {
+      if (L.type !== 'text') return 'Text layers only';
+      if (a.real) Object.assign(L.p, { ltX: 0, ltY: 0, ltScale: 100, ltTurn: 0, ltFade: 100, ltSoft: 30, ltOrder: 'first' }, from);
+      a('ltSweep', 0, 0, 'linear'); a('ltSweep', Math.min(2, .4 + String(o.text).replace(/\s/g, '').length * .04), 100); }])),
     'Typewriter': (a, o, L) => { if (L.type !== 'text') return 'Text layers only'; a('reveal', 0, 0, 'linear'); a('reveal', Math.min(2.5, String(o.text).length * .055), 1); },
     'Retype': (a, o, L) => { if (L.type !== 'text') return 'Text layers only'; if (!o.retype) return 'Set Retype to first';
       const s = String(o.text), t = String(o.retype); let n = 0; while (n < s.length && n < t.length && s[n] === t[n]) n++;
@@ -2747,6 +2757,7 @@ const PRESETS = {
     'Tada': (a, o) => { [[1, 0], [.9, -3], [1.1, 3], [1.1, -3], [1.1, 3], [1, 0]].forEach(([s, r], i) => { a('scale', i * .12, o.scale * s, 'sineInOut'); a('rotation', i * .12, o.rotation + r, 'sineInOut'); }); },
     'Bounce': (a, o) => { a('y', 0, o.y, 'expoOut'); a('y', .25, o.y - 90, 'bounce'); a('y', .9, o.y); },
     'Flash': (a, o) => { [1, 0, 1, 0, 1].forEach((v, i) => a('opacity', i * .12, v * o.opacity, 'step')); },
+    'Letters wave': (a, o, L) => { if (L.type !== 'text') return 'Text layers only'; a('ltWave', -1, Math.round((+o.size || 40) * .15), 'linear'); },
     'Glow': (a, o) => { a('shadow', 0, o.shadow, 'sineInOut'); a('shadow', .4, 60, 'sineInOut'); a('shadow', .8, o.shadow); },
     'Gradient morph': (a, o) => { if (!['linear', 'radial'].includes(o.grad)) return 'Gradient fills only';
       a('gradMorph', 0, 0, 'easeInOut'); a('gradMorph', 1.2, 100); },

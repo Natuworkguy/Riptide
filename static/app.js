@@ -5709,6 +5709,8 @@ function videoFrame(L, t) {
   // slowed down with Slow motion: the frame made between the clip's own two, once it is ready
   const sc = typeof Tween !== 'undefined' ? Tween.cut(L, t) : null; if (sc) return sc;
   const tw = typeof Tween !== 'undefined' ? Tween.frame(L, t) : null; if (tw) return tw;
+  // cleaned of grain by its neighbouring frames (timenr.js), once it is ready
+  const nr = typeof TimeNR !== 'undefined' ? TimeNR.frame(L, t) : null; if (nr) return nr;
   const v = videoEl(L); if (!v) return null;
   if (!playing && !exporting) { const ct = clipT(L, t); if (Math.abs(v.currentTime - ct) > .02 && !v.seeking) v.currentTime = ct; }
   return v;
@@ -5757,6 +5759,8 @@ async function seekVideos(t) {
   if (typeof Nest !== 'undefined') await Nest.seek(t);
   // slowed clips with Slow motion: the frames between their own are made before this one is filmed
   if (typeof Tween !== 'undefined') await Tween.prepare(t);
+  // clips cleaned of grain over time: each frame is cleaned before it is filmed
+  if (typeof TimeNR !== 'undefined') await TimeNR.prepare(t);
   // people cut out of a picture or a video: each frame's cut-out is in before it is filmed
   await Cutout.ready(S.layers.filter(L => (L.type === 'video' || L.type === 'image') && L.p.cutout && visibleAt(L, t))
     .map(L => [L, L.type === 'video' ? videoFrame(L, t) : imageFor(L.p.asset)]));

@@ -3452,6 +3452,25 @@ async def blend(from_layer: str | int | None = None, to_layer: str | int | None 
 
 
 @mcp.tool()
+async def clean_video_noise(layer: str | int | None = None, amount: float = 70, frames: int | None = None,
+                            care: float | None = None) -> dict:
+    """Clean the grain out of a video clip (low light, a small camera, high ISO) with its own neighbouring frames:
+    for each frame, FRAMES each side (1 to 3, 2 by default) are lined up with it by following where every part of the
+    picture moves, then averaged in where they agree with it, so the grain falls away while edges and detail stay.
+    Where something moved in a way that could not be followed, the frame stays as it was there; CARE (0 to 100, 50 by
+    default) says how readily. AMOUNT (0 to 100, 0 turns it off) mixes the cleaned frame with the original. Exports
+    and the paused preview show the cleaned frames (a few seconds a frame to make); playing shows the clip's own."""
+    a: dict = {"amount": amount}
+    if layer is not None:
+        a["layer"] = layer
+    if frames is not None:
+        a["frames"] = frames
+    if care is not None:
+        a["care"] = care
+    return await acall("clean_video_noise", a)
+
+
+@mcp.tool()
 async def deflicker(layer: str | int, smooth: float | None = None) -> dict:
     """Even out a clip's flicker (LAYER, an id or name): brightness that jumps from frame to frame, as in a timelapse.
     Each frame is measured (things moving through the shot do not count) and brightened or darkened to the average

@@ -27,6 +27,11 @@ Think of Riptide as one app: a free, open source replacement for Figma, Blender,
 - Groups with their own time, like a composition inside the composition: a group's Own time section plays its layers from Start at, at Speed %, and over again every Loop every s, or at whatever time its keyed Time says (hold a key for a freeze, key it downwards to play back). The group's own box, moves and fades stay on the project's time, and keying one of its layers lands on that layer's own time. Footage inside plays its own frames and its own sound to match: looped, slower and lower, faster, or backwards
 - Keyframe any property with 23 easing curves; edit text in place on the canvas
 - Outline effects (Outline, on shapes, drawn lines, pictures and clips): Rounding rounds sharp corners, Grow moves the outline out (or in below 0) with round corners, Zig-zag adds ridges (Ridges per 100 px), Roughen pushes it about (Bumps per 100 px, Speed to keep them moving), and Smooth turns the points into curves. All keyable; the fill, the stroke, a picture's edge, SVG and Lottie export follow the changed outline
+- Selection colours: with several layers picked, or one group or frame, the panel lists every colour they draw with
+  (fills, gradient stops, lines, frame fills and borders, styled words and highlights, layer styles), what is inside
+  picked groups and frames too, with how many times each is used. Change a swatch and that colour changes everywhere
+  in the pick, keyframes included, as one undo step; see-through colours stay as see-through. Agents use
+  selection_colours and replace_colour
 - Shape builder: pick two or more overlapping shapes and Shape builder (the palette, Alt+Shift+M or the right-click
   menu). Every area their outlines cut the canvas into lights up under the pointer: drag across areas to join them into
   one shape, click one to make it a shape of its own, and hold Alt (Option) to take areas out. Done (Enter) makes the

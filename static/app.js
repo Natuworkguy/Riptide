@@ -988,6 +988,7 @@ function drawContent(c, L, o, t) {
   if (L.type === 'adjust' || L.type === 'world' || L.type === 'group') return;
   if (L.type === 'shape3d' || L.type === 'model') return placeholder3d(c, L, o);
   if (L.type === 'figure') return Figure.draw(c, o);
+  if (L.type === 'chart' && typeof Chart !== 'undefined') return Chart.draw(c, o, t - lin(L));
   c.fillStyle = o.fill; c.strokeStyle = o.stroke; c.lineWidth = o.strokeWidth; c.lineJoin = 'round'; c.lineCap = 'round';
   if (+o.frost > 0 && (L.type === 'rect' || L.type === 'ellipse' || L.type === 'blob')) return glassPane(c, L, o);
   if (L.type === 'path') return drawPath(c, o, L);
@@ -2624,7 +2625,8 @@ function renderProps() {
         if (k === 'grad') field = `<button class="selectbtn" data-menu="grad"><span>${(GRADS.find(g => g[0] === (v || 'none')) || GRADS[0])[1]}</span>${ICON.chev}</button>`;
         else if (COLORS.includes(k)) { const linked = !L.keys[k]?.length && varName(L.p[k]);
           const cv = v || (NOCOLOR.includes(k) ? '' : o.fill); field = `<button class="swatch${linked ? ' linked' : ''}" data-color="${k}"><i style="background:${cv || 'transparent'}"></i><span>${linked ? '--' + linked : cv ? cv.toUpperCase() : 'None'}</span></button>`; }
-        else if (k === 'text' || k === 'retype' || k === 'pathd') field = `<textarea data-p="${k}" rows="2" spellcheck="false"${k === 'pathd' ? ' class="mono"' : ''}>${esc(v)}</textarea>`;
+        else if (typeof FLAGS !== 'undefined' && FLAGS.has(k)) field = `<button class="switch ${v ? 'on' : ''}" data-cmd="${k}"><span>${v ? 'On' : 'Off'}</span><i></i></button>`;
+        else if (k === 'text' || k === 'retype' || k === 'pathd' || k === 'cdata') field = `<textarea data-p="${k}" rows="2" spellcheck="false"${k === 'pathd' ? ' class="mono"' : ''}>${esc(v)}</textarea>`;
         else if (TEXT_P.includes(k)) field = `<input type="text" data-p="${k}" value="${esc(v ?? '')}" spellcheck="false"${k === 'words' ? ' placeholder="make it | ask Flash | ship it"' : k === 'wordTimes' ? ' placeholder="1.25, 1.75 or 2:1, 2:3"' : k === 'fit' || k === 'follow' ? ' placeholder="a layer\'s name"' : ''}>`;
         else if (k === 'pfill') field = `<button class="switch ${v ? 'on' : ''}" data-cmd="pfill"><span>${v ? 'On' : 'Off'}</span><i></i></button>`;
         else if (k === 'weight') field = `<button class="selectbtn" data-menu="weight"><span>${WEIGHTS.find(w => w[0] == v)?.[1] || v}</span>${ICON.chev}</button>`;
@@ -2980,6 +2982,7 @@ Pn.addEventListener('click', e => {
   else if (t.dataset.cmd === 'makeshort') makeShort(L);
   else if (t.dataset.cmd === 'defaultcam') { if (S.defaultCam === L.id) { delete S.defaultCam; status('No default camera: the top camera on screen films'); }
     else { S.defaultCam = L.id; status(`${L.name} is the default camera: it films unless a shorter camera clip cuts in`); } refresh(); }
+  else if (typeof FLAGS !== 'undefined' && FLAGS.has(t.dataset.cmd)) { L.p[t.dataset.cmd] = !L.p[t.dataset.cmd]; refresh(); }
   else if (t.dataset.cmd === 'minv' || t.dataset.cmd === 'chroma' || t.dataset.cmd === 'pfill' || t.dataset.cmd === 'cutout' || t.dataset.cmd === 'fillBehind' || t.dataset.cmd === 'alongTurn' || t.dataset.cmd === 'mblur' || t.dataset.cmd === 'bendSmooth' || t.dataset.cmd === 'cpin' || t.dataset.cmd === 'qual' || t.dataset.cmd === 'qInvert' || t.dataset.cmd === 'qShow') {
     L.p[t.dataset.cmd] = !L.p[t.dataset.cmd];
     if (t.dataset.cmd === 'cutout' && L.p.cutout) status('Cutting out the person: the first time, Riptide sets it up and downloads its model (about 170 MB)');

@@ -1118,8 +1118,10 @@ function drawContent(c, L, o, t) {
       // a page placed in this one (nest.js) is drawn like a picture of itself at this moment
       const img = L.type === 'video' ? videoFrame(L, t) : L.type === 'page' ? (typeof Nest !== 'undefined' ? Nest.frame(L, t) : null) : imageFor(L.p.asset);
       const have = L.type === 'video' ? img instanceof HTMLCanvasElement || img?.readyState >= 2 : L.type === 'page' ? !!img : img?.complete && img.naturalWidth;
-      // 360 footage (view360.js): the view into it, in place of the whole frame
-      const pic = have && o.v360 && typeof View360 !== 'undefined' ? View360.frame(L, o, img, t) || img : img;
+      // a module's repair of the frame itself (window.FRAME_FIXES: each gives a new picture, or none), then 360
+      // footage (view360.js): the view into it, in place of the whole frame
+      let fixed = img; if (have) for (const f of window.FRAME_FIXES || []) fixed = f(L, o, fixed, t) || fixed;
+      const pic = have && o.v360 && typeof View360 !== 'undefined' ? View360.frame(L, o, fixed, t) || fixed : fixed;
       // cropped, straightened or healed: photo.js draws it
       if (have && Photo.draw(c, L, o, pic)) { /* drawn */ } else {
       c.save(); c.clip();

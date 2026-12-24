@@ -765,6 +765,18 @@ async def make_other_sizes(sizes: list[str], frame: str | int | None = None) -> 
 
 
 @mcp.tool()
+async def rolling_shutter(layer: str, read: float | None = None, measure: bool = True) -> dict:
+    """Repair a clip's rolling shutter: in a quick pan or tilt, a phone or action camera reads its picture row by row,
+    so upright things lean or stretch. This measures how fast the picture moves at each frame (points followed from
+    frame to frame), then puts each row back where it was at the middle of the frame. read: how long the camera
+    takes to read a frame, as a percent of the time between frames (most phones 50 to 90; 80 if not given; 0 turns
+    the repair off). measure: false only changes the read time of a clip already measured."""
+    a = {"layer": layer, "measure": measure}
+    if read is not None: a["read"] = read
+    return await acall("rolling_shutter", a)
+
+
+@mcp.tool()
 async def view_360(id: str, on: bool = True, view: str | None = None, look_across: float | None = None,
                    look_up: float | None = None, tilt: float | None = None, fov: float | None = None,
                    at: float | None = None) -> dict:

@@ -2466,6 +2466,15 @@ async def replace_sky(layer: str | int, sky: str = "blue", lighting: float = 50,
 
 
 @mcp.tool()
+async def scramble_text(layer: str | int, seconds: float = 1.5, start: float | None = None, set: str | None = None,
+                        order: str | None = None, rate: float | None = None, off: bool = False) -> dict:
+    """Make a text layer (LAYER, an id or name) decode into place: unsettled letters flicker through random characters
+    and settle over SECONDS from START (the playhead if left out). SET: letters, digits, symbols, binary or blocks;
+    ORDER: ltr, rtl or random; RATE: changes a second. OFF: true takes the scramble away."""
+    return await acall("scramble_text", {k: v for k, v in {"layer": layer, "seconds": seconds, "start": start, "set": set, "order": order, "rate": rate, "off": off or None}.items() if v is not None})
+
+
+@mcp.tool()
 async def smooth_skin(layer: str | int, amount: float | None = None, texture: float | None = None,
                       radius: float | None = None, skin_only: bool | None = None) -> dict:
     """Even out skin on a picture, clip or adjustment layer (LAYER, an id or name), keeping edges and fine grain.

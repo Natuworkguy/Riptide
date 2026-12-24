@@ -49,13 +49,17 @@ const Letters = (() => {
       // letters of this line that are not shown yet still count, so the order holds while a typewriter reveals them
       let gaps = 0;
       for (let j = 0; j < P.length; j++) {
-        const [ch, px0, cw, font, st] = P[j], px = px0 + g * gaps; if (ch === ' ') gaps++; if (!ch.trim()) continue;
+        const [ch, px0, cw, font, st] = P[j], px = px0 + g * gaps; if (ch === ' ') gaps++;
+        // a highlighted space between highlighted words keeps the highlight going
+        if (!ch.trim()) { if (st?.highlight && j < m && P[j + 1]?.[4]?.highlight) { c.globalAlpha = base; Marks.hl(c, o, st, x + px - .5, y, cw + g + 1); } continue; }
         const idx = k++; if (j >= m) continue;
         const q = Math.max(0, Math.min(1, (u * (1 + w) - at[idx]) / w)), r = moving(o) ? Math.pow(1 - q, 3) : 0;
         const a = Math.max(0, Math.min(1, 1 + ((+o.ltFade ?? 100) / 100 - 1) * r)); if (a <= 0) continue;
         const sc = 1 + ((+o.ltScale ?? 100) / 100 - 1) * r, dy = (+o.ltY || 0) * r + (wave ? wave * Math.sin(2 * Math.PI * (t * ws - idx / wl)) : 0);
-        c.save(); c.translate(x + px + cw / 2 + (+o.ltX || 0) * r, y + dy); if (r && +o.ltTurn) c.rotate((+o.ltTurn) * r * Math.PI / 180); if (sc !== 1) c.scale(sc, sc);
-        c.globalAlpha = base * a; if (font) { c.font = font; c.fillStyle = st?.fill ? resolveColor(st.fill) : fill0; }
+        const lift = st ? (c.font = font0, Marks.rise(c, o, st)) : 0;
+        c.save(); c.translate(x + px + cw / 2 + (+o.ltX || 0) * r, y + dy + lift); if (r && +o.ltTurn) c.rotate((+o.ltTurn) * r * Math.PI / 180); if (sc !== 1) c.scale(sc, sc);
+        c.globalAlpha = base * a; if (st?.highlight) Marks.hl(c, o, st, -cw / 2 - .5, -lift, cw + 1);
+        if (font) { c.font = font; c.fillStyle = st?.fill ? resolveColor(st.fill) : fill0; }
         if (strokeOn) c.strokeText(ch, -cw / 2, 0); c.fillText(ch, -cw / 2, 0); if (st) Marks.deco(c, o, st, -cw / 2, 0, cw); c.restore();
       }
     });

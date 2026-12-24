@@ -28,6 +28,11 @@ const Docx = (() => {
     const u = kid(rPr, 'u'); if (u) o.underline = !!att(u, 'val') && att(u, 'val') !== 'none';
     const sk = kid(rPr, 'strike') || kid(rPr, 'dstrike'); if (sk) o.strike = on(sk);
     const sp = kid(rPr, 'spacing'); if (sp) o.tracking = +att(sp, 'val') * TW;
+    // raised and lowered letters, and a highlight (a marker colour, or a run's own shading)
+    const va = kid(rPr, 'vertAlign'); if (va) { const v = att(va, 'val'); o.pos = v === 'superscript' ? 'sup' : v === 'subscript' ? 'sub' : undefined; }
+    const hlt = kid(rPr, 'highlight'), sh = kid(rPr, 'shd'), HL = { yellow: 'ffff00', green: '00ff00', cyan: '00ffff', magenta: 'ff00ff', blue: '0000ff', red: 'ff0000', darkBlue: '000080', darkCyan: '008080', darkGreen: '008000', darkMagenta: '800080', darkRed: '800000', darkYellow: '808000', darkGray: '808080', lightGray: 'c0c0c0', black: '000000', white: 'ffffff' };
+    if (hlt && HL[att(hlt, 'val')]) o.highlight = '#' + HL[att(hlt, 'val')];
+    else if (sh && /^[0-9a-f]{6}$/i.test(att(sh, 'fill') || '') && att(sh, 'val') !== 'nil') o.highlight = '#' + att(sh, 'fill').toLowerCase();
     return Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined));
   }
   function pLook(pPr) {
@@ -93,9 +98,10 @@ const Docx = (() => {
     for (const r of runs) { const t = r.t.replace(/\t/g, '    '), m = {};
       if (!!r.R.bold !== !!main.bold) m.weight = r.R.bold ? 700 : 400; if (!!r.R.italic !== !!main.italic) m.italic = !!r.R.italic;
       if ((r.R.color || '#000000') !== (main.color || '#000000')) m.fill = r.R.color || '#000000'; if (r.R.font && r.R.font !== main.font) m.font = r.R.font;
-      if (r.R.underline) m.underline = true; if (r.R.strike) m.strike = true;
+      if (r.R.underline) m.underline = true; if (r.R.strike) m.strike = true; if (r.R.pos) m.pos = r.R.pos; if (r.R.highlight) m.highlight = r.R.highlight;
       if (Object.keys(m).length && t) marks.push({ a: text.length, b: text.length + t.length, ...m }); text += t; }
-    const sizes = new Set(runs.filter(r => r.t.trim()).map(r => r.R.pt || 0)), mixed = sizes.size > 1;
+    // raised and lowered letters may be set smaller by hand too; they are not another size of the paragraph
+    const sizes = new Set(runs.filter(r => r.t.trim() && !r.R.pos).map(r => r.R.pt || 0)), mixed = sizes.size > 1;
     return { text, marks, mark: prefix.trim(), R: main, P: LP, style: own.style || C.normal, styleName: sty.name || '', pics, brk, mixed, empty: !runs.length };
   }
   async function picture(dr, C, cache) {
@@ -223,7 +229,7 @@ const Docx = (() => {
     groups.forEach((g, gi) => g.items.forEach(({ L, o, text, segments }, i) => {
       const jc = { center: 'center', right: 'right', justify: 'both' }[o.align] || 'left', sz = Math.max(2, Math.round(o.size * .75 * 2)), col = (resolveColor(o.fill) || '#000000').replace('#', '').slice(0, 6);
       const rOf = st => { const f = st?.font || o.font || 'Inter', w = st?.weight ?? o.weight, it = st?.italic ?? o.italic, c2 = st?.fill ? (resolveColor(st.fill) || '#000000').replace('#', '').slice(0, 6) : col;
-        return `<w:rPr><w:rFonts w:ascii="${X(f)}" w:hAnsi="${X(f)}"/>${(+w || 400) >= 600 ? '<w:b/>' : ''}${it ? '<w:i/>' : ''}${st?.strike ? '<w:strike/>' : ''}<w:color w:val="${c2}"/><w:sz w:val="${sz}"/>${st?.underline ? '<w:u w:val="single"/>' : ''}</w:rPr>`; };
+        return `<w:rPr><w:rFonts w:ascii="${X(f)}" w:hAnsi="${X(f)}"/>${(+w || 400) >= 600 ? '<w:b/>' : ''}${it ? '<w:i/>' : ''}${st?.strike ? '<w:strike/>' : ''}<w:color w:val="${c2}"/><w:sz w:val="${sz}"/>${st?.underline ? '<w:u w:val="single"/>' : ''}${st?.highlight ? `<w:shd w:val="clear" w:color="auto" w:fill="${(resolveColor(st.highlight) || '#ffff00').replace('#', '').slice(0, 6).toUpperCase()}"/>` : ''}${st?.pos === 'sup' ? '<w:vertAlign w:val="superscript"/>' : st?.pos === 'sub' ? '<w:vertAlign w:val="subscript"/>' : ''}</w:rPr>`; };
       const rPr = rOf(null), segsOf = segments || [];
       const brk = gi > 0 && i === 0 ? '<w:pageBreakBefore/>' : '';
       const lines = (text ?? caseOnly(o)).split('\n');

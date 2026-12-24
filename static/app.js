@@ -990,6 +990,8 @@ function drawContent(c, L, o, t) {
   if (L.type === 'figure') return Figure.draw(c, o);
   if (L.type === 'chart' && typeof Chart !== 'undefined') return Chart.draw(c, o, t - lin(L));
   if (L.type === 'noise' && typeof Noise !== 'undefined') return Noise.draw(c, o, t - lin(L));
+  // a layer type a module draws itself (window.DRAW_TYPES, keyed by the type)
+  if (window.DRAW_TYPES?.[L.type]) return window.DRAW_TYPES[L.type](c, L, o, t - lin(L));
   c.fillStyle = o.fill; c.strokeStyle = o.stroke; c.lineWidth = o.strokeWidth; c.lineJoin = 'round'; c.lineCap = 'round';
   if (+o.frost > 0 && (L.type === 'rect' || L.type === 'ellipse' || L.type === 'blob')) return glassPane(c, L, o);
   if (L.type === 'path') return drawPath(c, o, L);
@@ -5967,6 +5969,7 @@ function layerItems(L) {
     ...(typeof SceneCut !== 'undefined' ? SceneCut.items(L) : []),
     ...(typeof Scramble !== 'undefined' ? Scramble.items(L) : []),
     ...(typeof Trace !== 'undefined' ? Trace.items(L) : []),
+    ...(typeof LiveCam !== 'undefined' ? LiveCam.items(L) : []),
     ...(L.type === 'image' && typeof HDR !== 'undefined' && selLayers().filter(x => x.type === 'image').length >= 2 ? [{ label: 'Merge exposures (HDR)', act: () => HDR.run().catch(() => {}) }, { label: 'Focus stack', act: () => HDR.run(undefined, 'focus').catch(() => {}) }, ...(typeof Panorama !== 'undefined' ? [{ label: 'Panorama', act: () => Panorama.run().catch(() => {}) }] : [])] : []),
     { label: 'Group', kbd: '⌘G', disabled: L.type === 'group' || L.parent != null, act: groupSelection },
     ...(L.type === 'group' || L.parent != null ? [{ label: 'Ungroup', kbd: '⇧⌘G', act: ungroup }] : []),

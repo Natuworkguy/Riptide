@@ -1,34 +1,16 @@
 // ---------- Slides in: a .pptx deck opens as frames ----------
 // Dropping or picking a slide deck (.pptx, from any presentation app) opens every slide as a frame of the deck's slide
-// size, laid out in rows, with what is on it as layers to edit and animate: text boxes and placeholders as text (its
-// font, size, bold, italic, colour, alignment, spacing, bullets, with what the layout and master give it), shapes as
-// rectangles, ellipses, stars or drawn shapes (fills, gradients, outlines, turns and flips), pictures as pictures
-// (cropped as on the slide), lines as lines, tables as cells, groups taken apart in place, and the shapes the layout
-// and master put on every slide (a logo, a band). A chart or diagram, which a deck keeps as data, comes in as a
-// labelled stand-in. A text box takes the look of its first run of text. Agents use import_slides.
+// size, laid out in rows, with what is on it as layers to edit and animate. Words come in as text layers, one for each
+// run of paragraphs that look alike (font, size, bold, italic, colour, alignment, spacing, bullets and levels, with
+// what the layout, master and theme give them); shapes as rectangles, ellipses or drawn shapes (fills, gradients,
+// outlines, turns and flips); pictures as pictures, cropped as on the slide; lines as lines; tables as cells coloured
+// by the table's style; groups taken apart in place; and the shapes the layout and master put on every slide (a logo,
+// a band). A chart comes in as a chart layer of its first series, from the numbers the deck keeps with it; a diagram or
+// an embedded object as a labelled stand-in. Opening a deck is one step of undo. Agents use import_slides.
 const SlidesIn = (() => {
   const EMU = 9525, R_NS = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships';
   const dec = new TextDecoder();
-  // ----- the zip the deck is -----
-  async function unzip(bytes) {
-    const v = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-    let e = bytes.length - 22; while (e >= 0 && v.getUint32(e, true) !== 0x06054b50) e--;
-    if (e < 0) throw new Error('That is not a slide deck: it is not a zip file');
-    const n = v.getUint16(e + 10, true), files = new Map(); let p = v.getUint32(e + 16, true);
-    for (let i = 0; i < n && v.getUint32(p, true) === 0x02014b50; i++) {
-      const method = v.getUint16(p + 10, true), csize = v.getUint32(p + 20, true), nl = v.getUint16(p + 28, true), xl = v.getUint16(p + 30, true), cl = v.getUint16(p + 32, true), off = v.getUint32(p + 42, true);
-      const name = dec.decode(bytes.subarray(p + 46, p + 46 + nl)); p += 46 + nl + xl + cl;
-      const start = off + 30 + v.getUint16(off + 26, true) + v.getUint16(off + 28, true);
-      files.set(name, { method, data: bytes.subarray(start, start + csize) });
-    }
-    const read = async name => { const f = files.get(String(name).replace(/^\//, '')); if (!f) return null;
-      if (f.method === 0) return f.data;
-      if (f.method === 8) return new Uint8Array(await new Response(new Blob([f.data]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).arrayBuffer());
-      throw new Error(`a part of the deck is packed a way that cannot be read (${f.method})`); };
-    const xml = async name => { const b = await read(name); if (!b) return null; const d = new DOMParser().parseFromString(dec.decode(b), 'application/xml');
-      if (d.getElementsByTagName('parsererror').length) throw new Error(`a part of the deck is broken (${name})`); return d.documentElement; };
-    return { read, xml, has: n2 => files.has(String(n2).replace(/^\//, '')) };
-  }
+  const unzip = ZipRead.open;
   // ----- walking the XML by local names, whatever the prefixes -----
   const kids = (el, name) => el ? [...el.children].filter(c => c.localName === name) : [];
   const kid = (el, name) => el ? [...el.children].find(c => c.localName === name) || null : null;
@@ -248,6 +230,8 @@ const SlidesIn = (() => {
         const tbl = at(el, 'graphic/graphicData/tbl');
         if (tbl) { tableParts(tbl, box, T, out, name, ctx.tableStyles); continue; }
         const what = at(el, 'graphic/graphicData')?.getAttribute('uri') || '';
+        if (/chart/.test(what)) { const rid = at(el, 'graphic/graphicData/chart')?.getAttributeNS(R_NS, 'id'), cp = rels.get(rid)?.path, ch = cp ? await chartOf(ctx.zip, cp, T, box, name) : null;
+          if (ch) { out.push(...ch); continue; } }
         out.push({ kind: 'standin', name, box, what: /chart/.test(what) ? 'Chart' : /diagram/.test(what) ? 'Diagram' : 'Embedded object' }); continue;
       }
       // a shape: its fill and outline from itself, else from its style's references
@@ -275,6 +259,35 @@ const SlidesIn = (() => {
     const f = fillOf(ln, T), c = f?.kind === 'solid' ? f.c : f?.kind === 'grad' ? f.stops[0].c : refIdx > 0 ? colourOf(ref, T) : null; if (!c) return null;
     const w = ln?.hasAttribute('w') ? num(ln, 'w') / EMU : refIdx > 0 ? T.lines[refIdx - 1] || 1 : 1;
     return { c, w: Math.max(0.5, w), cap: { flat: 'butt', sq: 'square', rnd: 'round' }[ln?.getAttribute('cap')] || null };
+  }
+  // a chart: its first series as a chart layer (columns, bars, a line, an area, a pie or a donut), from the numbers the
+  // deck keeps with it, in its colours, with its title above it
+  const CHART_KIND = { barChart: 'bar', bar3DChart: 'bar', lineChart: 'line', line3DChart: 'line', areaChart: 'area', area3DChart: 'area', pieChart: 'pie', pie3DChart: 'pie', ofPieChart: 'pie', doughnutChart: 'donut', radarChart: 'line', scatterChart: 'line' };
+  async function chartOf(zip, part, T, box, name) {
+    const cs = await zip.xml(part), chart = kid(cs, 'chart'), plot = kid(chart, 'plotArea'); if (!plot) return null;
+    const group = [...plot.children].find(c => CHART_KIND[c.localName]), ser = kid(group, 'ser'); if (!group || !ser) return null;
+    let kind = CHART_KIND[group.localName]; if (kind === 'bar' && kid(group, 'barDir')?.getAttribute('val') === 'bar') kind = 'hbar';
+    const pts = (el, cache) => { const c = el && (at(el, cache) || kid(el, cache.split('/')[0].replace('Ref', 'Lit'))); if (!c) return [];
+      const out = []; for (const p of kids(c, 'pt')) out[num(p, 'idx')] = kid(p, 'v')?.textContent ?? ''; return out; };
+    const cat = kid(ser, 'cat'), labels = pts(cat, 'strRef/strCache').length ? pts(cat, 'strRef/strCache') : pts(cat, 'numRef/numCache').length ? pts(cat, 'numRef/numCache') : pts(cat, 'multiLvlStrRef/multiLvlStrCache');
+    const valEl = kid(ser, 'val') || kid(ser, 'yVal'), vals = pts(valEl, 'numRef/numCache'), fmt = at(valEl, 'numRef/numCache/formatCode')?.textContent || '';
+    if (!vals.length) return null;
+    const pct = /%/.test(fmt), places = (/\.(0+)/.exec(fmt) || [, ''])[1].length;
+    const data = vals.map((v, i) => v === undefined || v === '' ? null : `${String(labels[i] ?? i + 1).replace(/[,\t:;]/g, ' ').trim()}, ${Math.round(+v * (pct ? 100 : 1) * 1e6) / 1e6}`).filter(Boolean).join('\n');
+    const spColour = el => { const f = fillOf(kid(el, 'spPr'), T); return f?.kind === 'solid' ? f.c.slice(0, 7) : f?.kind === 'grad' ? f.stops[0].c.slice(0, 7) : null; };
+    const main = spColour(ser) || '#' + (T.scheme.accent1 || '4472C4'), pie = kind === 'pie' || kind === 'donut';
+    const each = pie ? vals.map((_, i) => { const dp = kids(ser, 'dPt').find(d => num(kid(d, 'idx'), 'val') === i); return (dp && spColour(dp)) || '#' + (T.scheme['accent' + (i % 6 + 1)] || '808080'); }) : null;
+    const lbl = kid(ser, 'dLbls') || kid(group, 'dLbls'), showVal = kid(lbl, 'showVal')?.getAttribute('val') === '1' || (pie && kid(lbl, 'showPercent')?.getAttribute('val') === '1');
+    const grid = !!at(plot, 'valAx/majorGridlines'), txt = fillOf(at(cs, 'txPr/p/pPr/defRPr'), T), ink = txt?.kind === 'solid' ? txt.c.slice(0, 7) : '#595959';
+    // the title: the chart's own words, or its one series' name when the deck shows that
+    const titled = kid(chart, 'title'), auto = kid(chart, 'autoTitleDeleted')?.getAttribute('val') !== '1' && kids(group, 'ser').length === 1;
+    const title = titled ? [...titled.getElementsByTagNameNS('*', 't')].map(t => t.textContent).join('') || pts(kid(ser, 'tx'), 'strRef/strCache')[0] || '' : auto ? pts(kid(ser, 'tx'), 'strRef/strCache')[0] || '' : '';
+    const th = title ? Math.min(box.h * .2, Math.max(16, box.h * .09)) : 0, parts = [];
+    if (title) parts.push({ kind: 'text', name: `${name} title`, groups: [{ p: { text: title, font: T.fonts.mn || 'Inter', size: Math.round(th * .62 * 100) / 100, weight: 700, italic: false, tcase: 'none', align: 'center', lineh: 120, spacing: 0, fill: ink }, marL: 0, before: 0 }],
+      box: { ...box, h: th }, ins: { l: 0, t: 0, r: 0, b: 0 }, wrapNone: false, anchor: 'ctr' });
+    parts.push({ kind: 'chart', name, box: { ...box, y: box.y + th, h: box.h - th }, p: { ckind: kind, cdata: data, fill: main, ccolors: each ? each.join(' ') : '', ctext: ink, cgrow: 0,
+      clabels: true, cvalues: showVal, cgrid: grid, csuf: pct ? '%' : '', cdec: pct ? Math.max(0, places - 2) : places } });
+    return parts;
   }
   // a table: each cell a box with its fill and border, and its words, coloured by the table's style where the cell
   // says nothing itself. The style is the deck's own (tableStyles.xml), or the presentation apps' default one.
@@ -342,6 +355,8 @@ const SlidesIn = (() => {
         if (id == null) { notes.pictures++; put('rect', { ...pos, w, h, fill: '#d9d9d9', radius: 0 }, `${q.name} (picture this browser cannot show)`); continue; }
         put('image', { asset: id, ...pos, w, h, opacity: q.alpha, radius: q.geom === 'ellipse' ? Math.min(w, h) / 2 : 0,
           ...(q.line ? { stroke: q.line.c, strokeWidth: q.line.w } : { strokeWidth: 0 }) }, q.name);
+      } else if (q.kind === 'chart') {
+        put('chart', { ...NEW_LAYER.chart, ...pos, w, h, ...q.p }, q.name);
       } else if (q.kind === 'standin') {
         notes.standins.push(q.what);
         put('rect', { ...pos, w, h, fill: '#ececec', stroke: '#b3b3b3', strokeWidth: 2, radius: 6 }, `${q.what} (stand-in)`);
@@ -398,7 +413,7 @@ const SlidesIn = (() => {
     for (let i = 0; i < D.slides.length; i++) {
       const part = D.slides[i], srels = await relsOf(D.zip, part), lp = relOfType(srels, 'slideLayout'), layout = lp ? await D.zip.xml(lp) : null;
       const mp = lp ? relOfType(await relsOf(D.zip, lp), 'slideMaster') : null, master = mp ? await D.zip.xml(mp) : null, T = await themeOf(D.zip, mp || part, master);
-      const ctx = { T, layoutTree: at(layout, 'cSld/spTree'), masterTree: at(master, 'cSld/spTree'), masterRoot: master, deckStyle: D.deckStyle, tableStyles: D.tableStyles, layoutish: w => w !== part };
+      const ctx = { zip: D.zip, T, layoutTree: at(layout, 'cSld/spTree'), masterTree: at(master, 'cSld/spTree'), masterRoot: master, deckStyle: D.deckStyle, tableStyles: D.tableStyles, layoutish: w => w !== part };
       const sl = await D.zip.xml(part);
       // the slide's ground: its own, else the layout's, else the master's
       let bg = null; for (const r of [sl, layout, master]) { const b = at(r, 'cSld/bg'); if (!b) continue; const pr = kid(b, 'bgPr'), ref = kid(b, 'bgRef');

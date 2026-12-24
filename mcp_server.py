@@ -2461,6 +2461,22 @@ async def replace_sky(layer: str | int, sky: str = "blue", lighting: float = 50,
 
 
 @mcp.tool()
+async def chart(data: list | str | None = None, kind: str | None = None, layer: str | int | None = None, colour: str | None = None,
+                colours: list[str] | None = None, text_colour: str | None = None, grow: float | None = None, before: str | None = None,
+                after: str | None = None, decimals: int | None = None, labels: bool | None = None, values: bool | None = None,
+                grid: bool | None = None, x: float | None = None, y: float | None = None, width: float | None = None,
+                height: float | None = None, name: str | None = None) -> dict:
+    """Make a chart layer, or change one (LAYER, an id or name), that grows in as it appears. DATA is a list of
+    [label, value] pairs or text with a label and a number to a line ("Mon, 12"). KIND: bar (columns), hbar (bars),
+    line, area, pie or donut. GROW is how many seconds it takes to build from the layer's start (0 for none). BEFORE
+    and AFTER go round each number ("$", "%", "k"). COLOURS gives each bar or slice its own colour."""
+    args: dict = {k: v for k, v in {"data": data, "kind": kind, "layer": layer, "colour": colour, "colours": colours, "text_colour": text_colour,
+                                    "grow": grow, "before": before, "after": after, "decimals": decimals, "labels": labels, "values": values,
+                                    "grid": grid, "x": x, "y": y, "width": width, "height": height, "name": name}.items() if v is not None}
+    return await acall("chart", args)
+
+
+@mcp.tool()
 async def tune_voice(track: str | None = None, clip: str | None = None, key: str = "C major", speed: float = 40,
                      amount: float = 100) -> dict:
     """Pull a sung or played line onto the notes of a key (CLIP, its id, or the first clip on TRACK). KEY is like

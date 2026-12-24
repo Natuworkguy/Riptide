@@ -4,7 +4,9 @@
 // plays and as you change things, without handles, guides or anything else of the editor, kept to the project's shape
 // with black round it. In it, or from the palette: B fades to black and back, F freezes the picture (holds it while
 // you set up the next look) and lets it go, Esc leaves full screen. The pointer hides when it rests. Closing the
-// window ends it. Agents use perform.
+// window ends it. Record the show (the palette, with or without the microphone) records what the canvas shows, live,
+// as you play it, change it and move knobs, until you stop it; the recording goes into Media as a video. Agents use
+// perform.
 const Perform = (() => {
   let win = null, pc = null, black = false, fade = 0, frozen = false, raf = 0, lastMove = 0;
   const open_ = () => !!win && !win.closed;
@@ -61,18 +63,52 @@ const Perform = (() => {
     win = w; black = false; fade = 0; frozen = false; held = null; build(); status('Perform: drag the window to the other screen and double-click it to fill that screen'); return true;
   }
   function close() { if (open_()) win.close(); win = null; pc = null; }
+  // ----- recording the show: the clean picture, live, into a video in Media -----
+  let rec = null;                         // { rc, mr, chunks, mic, began, badge, timer, done }
+  function copyRec() { if (!rec) return; const g = rec.rc.getContext('2d'); if (rec.rc.width !== S.w || rec.rc.height !== S.h) { rec.rc.width = S.w; rec.rc.height = S.h; } g.drawImage(cv, 0, 0); }
+  async function record(withMic = false) {
+    if (rec) return stopRecording();
+    if (typeof MediaRecorder === 'undefined') { status('This browser cannot record video'); return false; }
+    const rc = document.createElement('canvas'); rc.width = S.w; rc.height = S.h; rc.getContext('2d').drawImage(cv, 0, 0);
+    const stream = rc.captureStream(S.fps || 30); let mic = null;
+    if (withMic) { try { mic = await navigator.mediaDevices.getUserMedia({ audio: true }); mic.getAudioTracks().forEach(t => stream.addTrack(t)); } catch { status('The microphone was not allowed: recording the picture alone'); } }
+    const type = ['video/webm;codecs=vp9,opus', 'video/webm;codecs=vp8,opus', 'video/webm'].find(t => MediaRecorder.isTypeSupported?.(t)) || '';
+    const mr = new MediaRecorder(stream, type ? { mimeType: type, videoBitsPerSecond: 12e6 } : undefined), chunks = [];
+    mr.ondataavailable = e => { if (e.data?.size) chunks.push(e.data); };
+    const done = new Promise(r => { mr.onstop = r; });
+    const badge = Object.assign(document.createElement('div'), { className: 'recshow' });
+    badge.innerHTML = '<i></i><span>Recording the show 0:00</span><button class="tb small" title="Stop and put the recording in Media">Stop</button>';
+    badge.querySelector('button').onclick = () => stopRecording(); document.getElementById('stage')?.append(badge);
+    rec = { rc, mr, chunks, mic, began: performance.now(), badge, done };
+    rec.timer = setInterval(() => { if (!rec) return; const s2 = Math.floor((performance.now() - rec.began) / 1000); badge.querySelector('span').textContent = `Recording the show ${Math.floor(s2 / 60)}:${String(s2 % 60).padStart(2, '0')}`; }, 500);
+    mr.start(1000); render(); status(`Recording the show${mic ? ' with the microphone' : ''}: play it, change it, then Stop`); return true;
+  }
+  async function stopRecording() {
+    if (!rec) return null; const R = rec; rec = null; clearInterval(R.timer); R.badge.remove();
+    if (R.mr.state !== 'inactive') { R.mr.stop(); await R.done; } R.mic?.getTracks().forEach(t => t.stop());
+    const secs = (performance.now() - R.began) / 1000;
+    if (!R.chunks.length || secs < .3) { status('Nothing was recorded'); return null; }
+    const stamp = new Date().toTimeString().slice(0, 8).replace(/:/g, '.'), file = new File(R.chunks, `Show ${stamp}.webm`, { type: 'video/webm' });
+    const [id] = await addAssets([file]); if (id && S.assets[id] && !(isFinite(S.assets[id].dur) && S.assets[id].dur > 0)) S.assets[id].dur = secs;
+    refresh(true, false); status(`The show (${Math.round(secs)} s) is in Media as Show ${stamp}`); return id;
+  }
+  document.head.append(Object.assign(document.createElement('style'), { textContent: '.recshow{position:absolute;right:16px;top:52px;z-index:7;display:flex;align-items:center;gap:10px;padding:8px 12px;background:var(--panel);border:1px solid var(--line-2);border-radius:8px;font-size:12px;box-shadow:0 8px 30px rgba(0,0,0,.45)}.recshow i{width:8px;height:8px;border-radius:50%;background:#e8553d;animation:recblink 1s steps(2) infinite}@keyframes recblink{50%{opacity:.25}}' }));
   // the clean picture, copied the moment it is drawn, before the editor draws its handles over it
   const drawn = renderScene;
   // eslint-disable-next-line no-global-assign
-  renderScene = function (c, ...rest) { const r = drawn.call(this, c, ...rest); if (c === ctx && open_()) paint(); return r; };
+  renderScene = function (c, ...rest) { const r = drawn.call(this, c, ...rest); if (c === ctx) { if (open_()) paint(); copyRec(); } return r; };
   const addCmd = (label, run_) => COMMANDS.push({ group: 'View', label, keys: [], run: run_ });
   addCmd('Perform on another screen (the picture alone, for a projector)', () => open());
   addCmd('Perform: fade to black and back', () => open_() ? blackout() : status('Open the perform window first'));
   addCmd('Perform: freeze the picture and let it go', () => open_() ? freeze() : status('Open the perform window first'));
+  addCmd('Record the show (what the canvas shows, live, into Media)', () => record(false));
+  addCmd('Record the show with the microphone', () => record(true));
   Object.assign(LIVE.ops, {
     // OPEN true opens the window (the browser may want it opened from the palette), false closes it; BLACKOUT and
     // FREEZE set those
-    perform: a => {
+    perform: async a => {
+      if (a.record === true) { if (!rec && !(await record(!!a.microphone))) throw new Error('This browser cannot record video'); return { ok: true, message: 'Recording the show' }; }
+      if (a.record === false) { const id = await stopRecording(); return { ok: true, message: id ? `The show is in Media` : 'Nothing was recorded', asset: id }; }
       if (a.open === false) { close(); return { ok: true, message: 'The perform window is closed' }; }
       if (a.open && !open()) throw new Error('The browser kept the window from opening: open it with Perform on another screen in the palette');
       if (!open_()) throw new Error('The perform window is not open: open it with Perform on another screen in the palette');
@@ -80,5 +116,5 @@ const Perform = (() => {
       return { ok: true, message: `Performing${black ? ', faded to black' : ''}${frozen ? ', the picture held' : ''}`, size: [win.innerWidth, win.innerHeight] };
     },
   });
-  return { open, close, blackout, freeze, get window() { return open_() ? win : null; }, get canvas() { return pc; } };
+  return { open, close, blackout, freeze, record, stopRecording, get recording() { return !!rec; }, get window() { return open_() ? win : null; }, get canvas() { return pc; } };
 })();

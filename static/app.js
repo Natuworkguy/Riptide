@@ -1774,7 +1774,8 @@ function box(L, t) {
 }
 function render(showUI = true) {
   if (cv.width !== S.w || cv.height !== S.h) { cv.width = S.w; cv.height = S.h; }
-  renderScene(ctx, time);
+  soloNow = soloView(); try { renderScene(ctx, time); } finally { soloNow = null; }
+  const pill = document.getElementById('solopill'); if (pill) { const n = S.layers.filter(L => L.solo).length + tracks().filter(T => T.solo).length; pill.hidden = !n; pill.textContent = n ? `Solo ${n}` : ''; }
   const L = cur(), k = S.w / cv.getBoundingClientRect().width || 1;
   if (showUI && guidesOn) {
     ctx.save(); ctx.strokeStyle = 'rgba(255,255,255,.35)'; ctx.lineWidth = k; ctx.setLineDash([6 * k, 6 * k]);
@@ -2554,6 +2555,7 @@ function renderLayers() {
       <span class="ln">${esc(L.name)}</span>
       ${L.type === 'camera' && S.defaultCam === L.id ? '<span class="ldft" title="The default camera">Default</span>' : ''}
       ${Object.keys(L.keys).length ? '<span class="lk" title="Animated">' + ICON.key + '</span>' : ''}
+      <button class="ib solo ${L.solo ? 'is-on' : ''}" data-act="solo" title="${L.solo ? 'Stop soloing' : 'Solo: see only this while you work'}">S</button>
       <button class="ib ${L.locked ? 'is-on' : ''}" data-act="lock" title="${L.locked ? 'Unlock' : 'Lock'}">${L.locked ? ICON.lock : ICON.unlock}</button>
       <button class="ib" data-act="vis" title="${L.hidden ? 'Show' : 'Hide'}">${L.hidden ? ICON.eyeOff : ICON.eye}</button>
     </div>`).join('');
@@ -2562,7 +2564,7 @@ function renderLayers() {
 $('#layerList').addEventListener('click', e => {
   const row = e.target.closest('.layer'); if (!row) return;
   const L = S.layers.find(l => l.id === +row.dataset.id), act = e.target.closest('[data-act]')?.dataset.act;
-  if (act === 'vis') L.hidden = !L.hidden; else if (act === 'lock') L.locked = !L.locked;
+  if (act === 'vis') L.hidden = !L.hidden; else if (act === 'lock') L.locked = !L.locked; else if (act === 'solo') { toggleSolo([L]); return; }
   else if (act === 'fold') L.closed = !L.closed;
   else if (e.metaKey || e.ctrlKey) { const ids = [...selIds()], on = ids.includes(L.id); setSelection(on ? ids.filter(i => i !== L.id) : [...ids, L.id], on ? sel : L.id); }
   else if (e.shiftKey && cur()) { const order = [...S.layers].reverse().map(l => l.id), a = order.indexOf(sel), b = order.indexOf(L.id);
@@ -3562,7 +3564,25 @@ const t2x = t => PAD + t / S.dur * span();
 const x2t = x => Math.max(0, Math.min(S.dur, (x - PAD) / span() * S.dur));
 const FPS = 30, frame = t => Math.round(t * FPS) / FPS;
 const lin = L => L.in ?? 0, lout = L => Math.min(S.dur, L.out ?? S.dur);
-const visibleAt = (L, t) => { if (L.hidden) return false; t = kidT(L, t); return t >= lin(L) - 1e-6 && t <= lout(L) + 1e-6; };
+// Solo: while any layer is soloed, the editor's canvas shows only the soloed layers (with the groups round them,
+// what is in them and the cameras); while any sound track or clip with sound is soloed, the preview plays only
+// those. Exports always take everything, as they would with nothing soloed
+let soloNow = null;
+function soloView() {
+  if (!S.layers.some(L => L.solo)) return null; const on = new Set();
+  const up = L => { for (let G = groupOf(L); G; G = groupOf(G)) on.add(G); }, down = L => { for (const K of S.layers) if (K.parent === L.id && !on.has(K)) { on.add(K); down(K); } };
+  for (const L of S.layers) if (L.solo) { on.add(L); up(L); down(L); }
+  for (const L of S.layers) if (L.type === 'camera') on.add(L);
+  on.of = S.layers; return on;
+}
+function toggleSolo(ls) {
+  const on = !ls.every(L => L.solo); for (const L of ls) { if (on) L.solo = true; else delete L.solo; }
+  syncAudio(); refresh(); status(on ? `Soloing ${ls.length === 1 ? ls[0].name : ls.length + ' layers'}: the canvas shows only soloed layers while you work; exports take everything` : `Stopped soloing ${ls.length === 1 ? ls[0].name : ls.length + ' layers'}`);
+}
+document.getElementById('solopill')?.addEventListener('click', () => clearSolo());
+function clearSolo() { for (const L of S.layers) delete L.solo; for (const T of tracks()) delete T.solo; syncAudio(); refresh(); status('Nothing is soloed'); }
+const soundSolo = () => tracks().some(T => T.solo) || S.layers.some(L => L.solo && (L.type === 'video' || L.type === 'page'));
+const visibleAt = (L, t) => { if (L.hidden) return false; if (soloNow && soloNow.of === S.layers && !soloNow.has(L)) return false; t = kidT(L, t); return t >= lin(L) - 1e-6 && t <= lout(L) + 1e-6; };
 
 // snapping: playhead, markers, layer in/out points and keyframes, within 6px
 function snapT(t, ev, skip) {
@@ -4051,7 +4071,7 @@ function syncAudio(force) {
     if (el._src !== src) { el.src = src; el._src = src; }
     const at = time - c.start;
     const vol = Math.max(0, Math.min(1, (T.volume ?? 1) * clipGain(c, at) * duckGain(T, time)));
-    el.muted = !!T.muted || hushAll; if (!(typeof AudioFX !== 'undefined' && AudioFX.bind(el, 't:' + T.id, T.fx, vol, panOf(T, c, c.in + Math.max(0, Math.min(c.len, at)))))) el.volume = vol;
+    el.muted = !!T.muted || hushAll || (soundSolo() && !T.solo); if (!(typeof AudioFX !== 'undefined' && AudioFX.bind(el, 't:' + T.id, T.fx, vol, panOf(T, c, c.in + Math.max(0, Math.min(c.len, at)))))) el.volume = vol;
     if (!on || at < 0 || at >= c.len) { if (!el.paused) el.pause(); continue; }
     const want = c.in + at;
     if (force || Math.abs(el.currentTime - want) > .08) { try { el.currentTime = want; } catch {} }
@@ -4428,10 +4448,12 @@ function holdFrame(L, hold = 2) {
 function audioTrackRow(T) {
   const row = rowEl('audio' + (T.muted ? ' off' : ''), `<span class="lt">${ICON.audio}</span><span class="ln" title="${esc(T.name)} · double-click to rename">${esc(T.name)}</span>
     <button class="ib duck${T.duck ? ' on' : ''}" data-a="duck" title="${T.duck ? 'Ducks under clip sound: click to stop' : 'Duck under clip sound: dip this track while a video clip\'s own sound is loud, like someone talking'}">Duck</button>
+    <button class="ib solo ${T.solo ? 'is-on' : ''}" data-a="solo" title="${T.solo ? 'Stop soloing' : 'Solo: hear only this while you work'}">S</button>
     <button class="ib" data-a="mute" title="${T.muted ? 'Unmute track' : 'Mute track'}">${T.muted ? ICON.eyeOff : ICON.eye}</button>
     <button class="ib" data-a="del" title="Delete track">${ICON.trash}</button>`);
   row.dataset.track = T.id;
   row.querySelector('[data-a=mute]').onclick = () => { T.muted = !T.muted; syncAudio(); refresh(); };
+  row.querySelector('[data-a=solo]').onclick = () => { T.solo = !T.solo; if (!T.solo) delete T.solo; syncAudio(); refresh(); status(T.solo ? `Soloing ${T.name}: the preview plays only soloed sound` : `${T.name} is not soloed`); };
   row.querySelector('[data-a=duck]').onclick = () => { T.duck = !T.duck; syncAudio(); refresh();
     status(T.duck ? `${T.name} dips while a clip's own sound is loud` : `${T.name} no longer ducks`); };
   row.querySelector('[data-a=del]').onclick = () => {
@@ -5311,6 +5333,8 @@ const COMMANDS = [
   ['Layer', 'Bring to front', 'mod+shift+]', withL(L => arrange(L, 'front'))],
   ['Layer', 'Send to back', 'mod+shift+[', withL(L => arrange(L, 'back'))],
   ['Layer', 'Hide / show', 'h', withL(L => { L.hidden = !L.hidden; refresh(); })],
+  ['Layer', 'Solo / stop soloing (see only the picked layers while you work)', 'alt+shift+s', () => { const ls = selLayers(); if (!ls.length) return status('Pick a layer'); toggleSolo(ls); }],
+  ['Layer', 'Stop soloing everything', '', () => clearSolo()],
   ['Layer', 'Lock / unlock', 'l', withL(L => { L.locked = !L.locked; refresh(); status(L.locked ? 'Locked' : 'Unlocked'); })],
   ['Layer', 'Flip horizontal', 'shift+h', withL(L => { setProp(L, 'sx', -state(L, time).sx); refresh(); })],
   ['Layer', 'Flip vertical', 'shift+v', withL(L => { setProp(L, 'sy', -state(L, time).sy); refresh(); })],
@@ -5666,7 +5690,7 @@ function syncVideos() {
     // as the export plays it: faster is higher, slower is lower, unless it keeps its pitch
     v.preservesPitch = !!L.p.keepPitch; v.playbackRate = sp;
     const vv = Math.min(1, clipVolume(L, time));
-    v.muted = !!o.mute || hushAll; if (!(typeof AudioFX !== 'undefined' && AudioFX.bind(v, 'v:' + L.id, L.afx, vv, Math.max(-100, Math.min(100, +o.apan || 0)) / 100))) v.volume = vv;
+    v.muted = !!o.mute || hushAll || (soundSolo() && !L.solo); if (!(typeof AudioFX !== 'undefined' && AudioFX.bind(v, 'v:' + L.id, L.afx, vv, Math.max(-100, Math.min(100, +o.apan || 0)) / 100))) v.volume = vv;
     if (v.paused) { v.currentTime = ct; v.play().catch(() => {}); }
     else if (Math.abs(v.currentTime - ct) > .25) v.currentTime = ct;
   }
@@ -6148,6 +6172,7 @@ function layerItems(L) {
     ...(L.type === 'text' ? [{ label: 'Edit text', kbd: '↵', act: () => editText(L) }] : []),
     '-',
     { label: L.hidden ? 'Show' : 'Hide', icon: L.hidden ? ICON.eye : ICON.eyeOff, act: () => { L.hidden = !L.hidden; refresh(); } },
+    { label: L.solo ? 'Stop soloing' : 'Solo', act: () => toggleSolo(selIds().has(L.id) ? selLayers() : [L]) },
     { label: L.locked ? 'Unlock' : 'Lock', icon: L.locked ? ICON.unlock : ICON.lock, act: () => { L.locked = !L.locked; refresh(); } },
     ...['pos', 'w', 'h'].map(which => ({ label: `${L.fix?.[which] ? 'Unlock' : 'Lock'} ${FIX_NAME[which].toLowerCase()}`, icon: L.fix?.[which] ? ICON.unlock : ICON.lock, act: () => toggleFix(L, which) })),
     { label: 'Delete', icon: ICON.trash, kbd: '⌫', danger: true, act: removeLayer },
@@ -6299,7 +6324,7 @@ const LIVE = (() => {
     const props = {}; for (const p of PROPS[L.type]) props[p] = round(L.keys[p]?.length ? val(L, p, time) : L.p[p]);
     if (L.p.asset) props.asset = S.assets[L.p.asset]?.name;
     const keyframes = {}; for (const [p, ks] of Object.entries(L.keys)) if (ks.length) keyframes[p] = full ? ks.map(k => ({ t: round(k.t), v: round(k.v), ease: k.ease === 'bezier' && k.bz ? `cubic-bezier(${k.bz.map(round).join(', ')})` : k.ease || 'easeInOut' })) : ks.length;
-    return { id: L.id, name: L.name, type: L.type, in: round(lin(L)), out: round(lout(L)), hidden: !!L.hidden, locked: !!L.locked,
+    return { id: L.id, name: L.name, type: L.type, in: round(lin(L)), out: round(lout(L)), hidden: !!L.hidden, locked: !!L.locked, ...(L.solo ? { solo: true } : {}),
       locked_position: !!L.fix?.pos, locked_width: !!L.fix?.w, locked_height: !!L.fix?.h,
       blend: L.blend || 'normal', ...(L.parent != null ? { group: L.parent } : {}),
       ...(L.comp ? { component: true } : {}), ...(L.inst != null ? { instance_of: L.inst } : {}), ...(L.src != null ? { stands_for: L.src } : {}),
@@ -6315,7 +6340,7 @@ const LIVE = (() => {
     ...(Object.keys(S.tstyles || {}).length ? { text_styles: Object.keys(S.tstyles) } : {}),
     ...(S.pages?.length > 1 ? { pages: S.pages.map(pg => pg.name), page: S.pages.find(pg => pg.id === S.page)?.name } : {}),
     ...(Object.keys(S.vars || {}).length ? { colour_constants: Object.keys(S.vars), ...(S.vmodes?.length > 1 ? { colour_modes: S.vmodes, colour_mode: activeMode() } : {}) } : {}),
-    audio_tracks: tracks().map(T => ({ id: T.id, name: T.name, volume: T.volume ?? 1, ...(T.pan ? { pan: T.pan } : {}), muted: !!T.muted, ...(T.fx && typeof AudioFX !== 'undefined' ? { clean_up: AudioFX.fxOut(T.fx) } : {}),
+    audio_tracks: tracks().map(T => ({ id: T.id, name: T.name, volume: T.volume ?? 1, ...(T.pan ? { pan: T.pan } : {}), muted: !!T.muted, ...(T.solo ? { solo: true } : {}), ...(T.fx && typeof AudioFX !== 'undefined' ? { clean_up: AudioFX.fxOut(T.fx) } : {}),
       clips: T.clips.map(c => ({ id: c.id, file: S.sounds?.[c.sound]?.name, start: round(c.start), end: round(c.start + c.len), source_start: round(c.in), fade_in: round(c.fadeIn || 0), fade_out: round(c.fadeOut || 0),
         ...(c.vk?.length ? { volume_points: c.vk.map(q => [round(c.start + q.s - c.in), Math.round(q.v * 100)]) } : {}),
         ...(c.spec?.length ? { quieted: c.spec.map(e => ({ start: round(c.start + e.t0 - c.in), end: round(c.start + e.t1 - c.in), low_hz: e.f0, high_hz: e.f1, reduce_db: e.db })) } : {}),
@@ -6533,6 +6558,7 @@ const LIVE = (() => {
       if (a.in !== undefined) L.in = a.in == null ? undefined : beatTime(a.in);
       if (a.out !== undefined) L.out = a.out == null ? undefined : beatTime(a.out);
       if (a.hidden != null) L.hidden = !!a.hidden; if (a.locked != null) L.locked = !!a.locked;
+      if (a.solo != null) { if (a.solo) L.solo = true; else delete L.solo; syncAudio(); }
       for (const [arg, which] of [['lock_position', 'pos'], ['lock_width', 'w'], ['lock_height', 'h']])
         if (a[arg] != null && !!a[arg] !== !!L.fix?.[which]) { L.fix = { ...L.fix, [which]: !!a[arg] }; if (!Object.values(L.fix).some(Boolean)) delete L.fix; }
       if (a.blend) { const b = a.blend === 'normal' ? 'source-over' : a.blend; if (!BLENDS.some(x => x[0] === b)) throw new Error('unknown blend mode'); L.blend = b === 'source-over' ? undefined : b; }
@@ -6676,6 +6702,7 @@ const LIVE = (() => {
       if (a.name != null) T.name = String(a.name);
       if (a.volume != null) T.volume = Math.max(0, Math.min(1, +a.volume));
       if (a.muted != null) T.muted = !!a.muted;
+      if (a.solo != null) { if (a.solo) T.solo = true; else delete T.solo; }
       if (a.pan != null) { const v = Math.round(+a.pan); if (!Number.isFinite(v)) throw new Error('pan: -100 (all left) to 100 (all right)'); T.pan = Math.max(-100, Math.min(100, v)); if (!T.pan) delete T.pan; }
       syncAudio(); return done(`track ${T.name}: volume ${T.volume ?? 1}${T.pan ? `, pan ${T.pan}` : ''}${T.muted ? ', muted' : ''}`);
     },

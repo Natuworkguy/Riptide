@@ -1398,3 +1398,10 @@ html:not(.calm) :is(.tb,.btn,.ib,.tool,.seg button,.mitem):active:not(:disabled)
 /* a weight typed or keyed, beside the menu of named ones */
 .row [data-p="weight"] { flex: 0 0 auto; width: 64px; margin-right: 8px; }
 .row .weightname { flex: 1 1 auto; min-width: 0; }
+
+/* solo: a small S on each layer and sound track, shown on hover or while on; a pill over the canvas while anything is */
+.ib.solo{font:600 10px/1 inherit;width:18px}
+.layer .ib.solo.is-on{visibility:visible}
+.ib.solo.is-on{color:#111;background:#f0c040;border-radius:4px}
+.solopill{margin-right:8px;height:20px;padding:0 8px;border:0;border-radius:10px;background:#f0c040;color:#111;font:600 11px/20px inherit;cursor:pointer}
+.solopill[hidden]{display:none}

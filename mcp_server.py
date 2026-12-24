@@ -2366,6 +2366,14 @@ async def merge_exposures(layers: list[str | int]) -> dict:
 
 
 @mcp.tool()
+async def focus_stack(layers: list[str | int]) -> dict:
+    """Stack photos of the same subject focused at different depths (picture layers) into one sharp all the way through:
+    each part is taken from the photo where it is sharpest, blended so no seams show, after lining them up. The result
+    comes in as a new picture layer, Focus stack, above them, and they are hidden."""
+    return await acall("focus_stack", {"layers": list(layers)}, timeout=300)
+
+
+@mcp.tool()
 async def match_colour(layer: str | int, to: str | int, strength: float = 100) -> dict:
     """Make a clip or picture (LAYER, an id or name) look like another (TO), as shots from two cameras should cut
     together: red, green and blue are each mapped from the layer's darkest to brightest values onto the other's, and

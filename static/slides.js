@@ -32,7 +32,7 @@ const Slides = (() => {
   // a layer goes in as itself only when nothing but these differs from a new layer's settings; any other setting
   // (an effect, a style, a crop, a reveal, a module's own) and it goes in as a picture of how it looks
   const SHAPES = new Set(['rect', 'ellipse', 'polygon', 'star', 'blob', 'path', 'text', 'image']);
-  const SAFE = new Set(['x', 'y', 'rotation', 'scale', 'sx', 'sy', 'opacity', 'w', 'h', 'radius', 'fill', 'fill2', 'grad', 'gradAngle', 'mid1', 'mid2', 'mid3',
+  const SAFE = new Set(['marks', 'x', 'y', 'rotation', 'scale', 'sx', 'sy', 'opacity', 'w', 'h', 'radius', 'fill', 'fill2', 'grad', 'gradAngle', 'mid1', 'mid2', 'mid3',
     'stroke', 'strokeWidth', 'points', 'wobble', 'morph', 'seed', 'form', 'pathd', 'vb', 'pfill', 'text', 'font', 'size', 'weight', 'italic', 'align', 'tcase',
     'lineh', 'wrapW', 'spacing', 'asset', 'fit', 'fitPad', 'meshPts', 'meshFlow', 'meshSpeed', 'cap', 'join',
     'patKind', 'patAsset', 'patSize', 'patMark', 'patAngle', 'patX', 'patY', 'patScrollX', 'patScrollY']);
@@ -111,7 +111,13 @@ const Slides = (() => {
       const bx = bounds(L, t), b = place(M, bx.w, bx.h, ox, oy, k), sz = Math.max(100, Math.round(+o.size * b.scale * k * 0.75 * 100)), lines = (just ? caseOnly(o) : caseText(o)).split('\n');
       const algn = o.align === 'left' || (o.align === 'justify' && !just) ? 'l' : o.align === 'right' ? 'r' : just ? 'just' : 'ctr', bold = Math.round(+o.weight || 400) >= 600 ? ' b="1"' : ' b="0"', ital = o.italic ? ' i="1"' : '';
       const spc = +o.spacing ? ` spc="${Math.round(+o.spacing * b.scale * k * 0.75 * 100)}"` : '', font = X(o.font || 'Inter'), tf = fill(oo, bx.w, bx.h, ctx.media);
-      const runs = lines.map(s => `<a:p><a:pPr algn="${algn}"><a:lnSpc><a:spcPts val="${Math.max(100, Math.round(lineH(o) * b.scale * k * 0.75 * 100))}"/></a:lnSpc></a:pPr>${s ? `<a:r><a:rPr lang="en-US" sz="${sz}"${bold}${ital}${spc} dirty="0">${tf}<a:latin typeface="${font}"/><a:cs typeface="${font}"/></a:rPr><a:t>${X(s)}</a:t></a:r>` : ''}<a:endParaRPr lang="en-US" sz="${sz}"/></a:p>`).join('');
+      // styled words (marks.js): a run for each stretch, in its own weight, slant, colour, font and lines
+      const mk = typeof Marks !== 'undefined' && Marks.on(o) ? Marks.starts(lines) : null;
+      const run = (t2, st) => { const B = st?.weight != null ? (Math.round(+st.weight) >= 600 ? ' b="1"' : ' b="0"') : bold, I = st?.italic != null ? (st.italic ? ' i="1"' : ' i="0"') : ital;
+        const U = st?.underline ? ' u="sng"' : '', St = st?.strike ? ' strike="sngStrike"' : '', fn = st?.font ? X(st.font) : font;
+        const tf2 = st?.fill ? solid(st.fill, op) : tf;
+        return `<a:r><a:rPr lang="en-US" sz="${sz}"${B}${I}${U}${St}${spc} dirty="0">${tf2}<a:latin typeface="${fn}"/><a:cs typeface="${fn}"/></a:rPr><a:t>${X(t2)}</a:t></a:r>`; };
+      const runs = lines.map((s, li) => `<a:p><a:pPr algn="${algn}"><a:lnSpc><a:spcPts val="${Math.max(100, Math.round(lineH(o) * b.scale * k * 0.75 * 100))}"/></a:lnSpc></a:pPr>${s ? (mk ? Marks.segs(o, mk[li], s.length).map(g => run(s.slice(g.a, g.b), g.st)).join('') : run(s, null)) : ''}<a:endParaRPr lang="en-US" sz="${sz}"/></a:p>`).join('');
       return `<p:sp><p:nvSpPr><p:cNvPr id="${id}" name="${nm}"/><p:cNvSpPr txBox="1"/><p:nvPr/></p:nvSpPr><p:spPr>${xfrm(b)}<a:prstGeom prst="rect"><a:avLst/></a:prstGeom><a:noFill/></p:spPr><p:txBody><a:bodyPr wrap="${+o.wrapW > 0 ? 'square' : 'none'}" lIns="0" tIns="0" rIns="0" bIns="0" anchor="ctr" rtlCol="0"><a:noAutofit/></a:bodyPr><a:lstStyle/>${runs}</p:txBody></p:sp>`;
     }
     const w = Math.abs(o.w), h = Math.abs(o.h), b = place(M, w, h, ox, oy, k);

@@ -512,11 +512,45 @@ async def text_to_shapes(layer: str | int | None = None) -> dict:
 
 
 @mcp.tool()
+async def style_words(
+    layer: str | int | None = None,
+    match: str | None = None,
+    occurrence: int | Literal["all"] | None = None,
+    match_case: bool = False,
+    start: int | None = None,
+    end: int | None = None,
+    bold: bool | None = None,
+    weight: int | None = None,
+    italic: bool | None = None,
+    color: str | None = None,
+    font: str | None = None,
+    underline: bool | None = None,
+    strike: bool | None = None,
+    clear: bool = False,
+) -> dict:
+    """Style some words of one text layer, as in a word processor: a word in bold, a name in colour, a price struck
+    through. LAYER is the text layer (an id or name; the picked one if left out). Say which words by MATCH (the words
+    themselves; every time they appear, or only the OCCURRENCE-th from 1; case ignored unless MATCH_CASE), or by START
+    and END, letters of the Text as typed counted from 0 (END not included). Then any of: BOLD, WEIGHT (1 to 1000),
+    ITALIC, COLOR (a colour; "" for the layer's own), FONT ("" for the layer's own), UNDERLINE, STRIKE (through). CLEAR
+    takes every style off those letters first. The styled words stay on their letters as the text is edited, and are
+    kept in pictures, video, SVG, slide decks and Word documents. They show in the layer's plain and letter-by-letter
+    drawing; Word gap and Changing words draw the text in one look. Returns the styled stretches and their words."""
+    args = {"layer": layer, "match": match, "occurrence": occurrence, "match_case": match_case or None, "from": start, "to": end,
+            "bold": bold, "weight": weight, "italic": italic, "color": color, "font": font, "underline": underline,
+            "strike": strike, "clear": clear or None}
+    if match is None and start is None and end is None:
+        raise RiptideError("Say which words: match, or start and end")
+    return await acall("style_text", {k: v for k, v in args.items() if v is not None})
+
+
+@mcp.tool()
 async def place_document(path: str) -> dict:
     """Place a Word document (.docx) as pages to lay out: a frame for each of its pages, the page's size, with each
     paragraph a text layer in its style's font, size, weight, slant, colour, alignment and spacing, wrapped to the
     margins; lists with their marks, tables as bordered cells, pictures at their size; page breaks start a new page.
-    A paragraph keeps the look of most of its words. Returns the pages, how many text layers and pictures came in."""
+    Words in another weight, slant, colour or font, underlined or struck through, come in as styled words; a
+    paragraph keeps the size of most of its words. Returns the pages, how many text layers and pictures came in."""
     p = os.path.abspath(os.path.expanduser(path))
     if not p.lower().endswith(".docx") or not os.path.isfile(p):
         raise RiptideError(f"Not a .docx file here: {p}")

@@ -363,6 +363,8 @@ function setProp(L, prop, v) {
     if (was === v) return;
     setKey(L, prop, lin(L), was); setKey(L, prop, now, v); return;
   }
+  // styled words stay on their letters when the text changes (marks.js)
+  if (prop === 'text' && L.p.marks?.length && typeof Marks !== 'undefined') L.p.marks = Marks.shift(L.p.marks, L.p.text, v);
   L.p[prop] = v;
 }
 function setRecording(on) {
@@ -759,8 +761,9 @@ if (document.fonts) document.fonts.addEventListener?.('loadingdone', () => WRAPS
 function wrapText(s, o) {
   const W = +o.wrapW; if (!(W > 0) || !s.includes(' ')) return s;
   wrapCtx ||= document.createElement('canvas').getContext('2d'); setFont(wrapCtx, o);
-  const key = wrapCtx.font + '|' + (o.spacing || 0) + '|' + W + '|' + s; let r = WRAPS.get(key); if (r != null) return r;
-  r = s.split('\n').map(par => { const ws = par.split(' '); let out = ws[0], cur = ws[0];
+  const styled = typeof Marks !== 'undefined' && Marks.on(o) && s.length === String(o.text).length;
+  const key = wrapCtx.font + '|' + (o.spacing || 0) + '|' + W + '|' + s + (styled ? '|' + JSON.stringify(o.marks) : ''); let r = WRAPS.get(key); if (r != null) return r;
+  if (styled) r = Marks.wrap(wrapCtx, o, s, W); else r = s.split('\n').map(par => { const ws = par.split(' '); let out = ws[0], cur = ws[0];
     for (let i = 1; i < ws.length; i++) { const t = cur + ' ' + ws[i];
       if (cur && wrapCtx.measureText(t).width > W) { out += '\n' + ws[i]; cur = ws[i]; } else { out += ' ' + ws[i]; cur = t; } }
     return out; }).join('\n');
@@ -791,9 +794,11 @@ const lineH = o => o.size * (o.lineh ?? 110) / 100;
 function softEnds(o) { const a = caseOnly(o), b = caseText(o), out = []; let at = 0;
   for (const l of b.split('\n')) { at += l.length; out.push(a[at] === ' '); at += 1; } return out; }
 // how much wider each space on line i is drawn, 0 when that line is not spread
-function justGap(c, o, line, i, widest, soft) {
+function justGap(c, o, line, i, widest, soft, lw) {
   if (o.align !== 'justify' || !(soft || softEnds(o))[i]) return 0; const n = (line.match(/ /g) || []).length;
-  return n ? Math.max(0, (widest - c.measureText(line).width) / n) : 0; }
+  return n ? Math.max(0, (widest - (lw ?? c.measureText(line).width)) / n) : 0; }
+// how wide each line of a text draws, styled words (marks.js) each in their own font
+const lineWidths = (c, o, lines) => typeof Marks !== 'undefined' && Marks.on(o) ? Marks.widths(c, o, lines) : lines.map(s => c.measureText(s).width);
 // a line's first `ln.length` letters with its spaces widened by g, from x
 function spreadText(c, o, ln, F, x, y, g) {
   let i = 0;
@@ -1041,15 +1046,17 @@ function drawContent(c, L, o, t) {
   } else if (L.type === 'text') {
     setFont(c, o); c.textAlign = 'left'; c.textBaseline = 'middle';
     const full = caseText(o).split('\n'), shown = textOf(o).split('\n'), lh = lineH(o), y0 = -(full.length - 1) * lh / 2;
-    const widest = Math.max(10, +o.wrapW || 0, ...full.map(s => c.measureText(s).width));
+    const fw = lineWidths(c, o, full), widest = Math.max(10, +o.wrapW || 0, ...fw), mk = Marks.on(o) ? Marks.starts(full) : null;
     c.fillStyle = fillOf(c, o, widest, lh * full.length);
     // lines line up on the left, the middle or the right of the block; left and right ones are anchored where their
     // full text sits, so a typewriter reveal does not shift them, while centred ones centre on what is shown so far
     const soft = o.align === 'justify' ? softEnds(o) : null;
     if (Letters.on(o)) Letters.draw(c, o, t, shown, full, widest, y0, lh); else shown.forEach((ln, i) => {
-      const w = c.measureText(full[i] || '').width;
-      const x = o.align === 'left' || o.align === 'justify' ? -widest / 2 : o.align === 'right' ? widest / 2 - w : -c.measureText(ln).width / 2;
-      const g = soft ? justGap(c, o, full[i] || '', i, widest, soft) : 0;
+      const w = fw[i] ?? 0;
+      const x = o.align === 'left' || o.align === 'justify' ? -widest / 2 : o.align === 'right' ? widest / 2 - w : -(mk ? Marks.width(c, o, ln, mk[i]) : c.measureText(ln).width) / 2;
+      const g = soft ? justGap(c, o, full[i] || '', i, widest, soft, w) : 0;
+      // styled words: stretch by stretch, each in its own look
+      if (mk) return Marks.drawLine(c, o, ln, full[i] || '', mk[i], x, y0 + i * lh, g);
       if (g) return spreadText(c, o, ln, full[i], x, y0 + i * lh, g);
       if (o.strokeWidth > 0) c.strokeText(ln, x, y0 + i * lh);
       c.fillText(ln, x, y0 + i * lh);
@@ -1286,7 +1293,7 @@ function bounds(L, t) {
   if (L.type === 'text' && o.wordGap > 0) { setFont(ctx, o); const ls = caseText(o).split('\n');
     return { o, w: Math.max(10, +o.wrapW || 0, ...ls.map(l => inkRun(ctx, l, gapOf(o)).w)), h: lineH(o) * ls.length }; }
   if (L.type === 'text') { setFont(ctx, o); const ls = caseText(o).split('\n');
-    return { o, w: Math.max(10, +o.wrapW || 0, ...ls.map(s => ctx.measureText(s).width)), h: lineH(o) * ls.length }; }
+    return { o, w: Math.max(10, +o.wrapW || 0, ...lineWidths(ctx, o, ls)), h: lineH(o) * ls.length }; }
   const lined = L.type === 'arc' || L.type === 'wave' || L.type === 'path';
   return { o, w: Math.abs(o.w) + (lined ? o.strokeWidth : 0), h: Math.abs(o.h) + (lined ? o.strokeWidth : 0) };
 }
@@ -2320,7 +2327,7 @@ function editText(L) {
   editingId = L.id; const before = L.keys.text ? null : L.p.text, ta = document.createElement('textarea');
   ta.className = 'textedit'; ta.value = String(state(L, time).text); ta.spellcheck = false;
   document.body.appendChild(ta);
-  const place = () => {
+  let place = () => {
     const r = cv.getBoundingClientRect(), k = r.width / S.w, o = state(L, time), { w, h } = bounds(L, time);
     const s = o.scale * k;
     ta.style.cssText = `left:${r.left + o.x * k}px;top:${r.top + o.y * k}px;width:${w * s * Math.abs(o.sx) + 40}px;height:${h * s * Math.abs(o.sy) + 16}px;` +
@@ -2328,18 +2335,27 @@ function editText(L) {
       `text-transform:${{ upper: 'uppercase', lower: 'lowercase', title: 'capitalize' }[o.tcase] || 'none'};letter-spacing:${o.spacing * s}px;` +
       `transform:translate(-50%,-50%) rotate(${o.rotation}deg) scale(${o.sx},${o.sy})`;
   };
+  // styled words: a bar over the box styles the letters selected (marks.js)
+  const marks0 = L.keys.text ? null : JSON.stringify(L.p.marks || null), styled = () => { WRAPS.clear(); render(); place(); };
+  const bar = !L.keys.text && typeof Marks !== 'undefined' ? Marks.bar(L, ta, styled) : null;
+  const placeBar = () => { if (!bar) return; const r = ta.getBoundingClientRect(); bar.style.left = Math.max(8, r.left) + 'px'; bar.style.top = Math.max(8, r.top - bar.offsetHeight - 8) + 'px'; };
+  if (bar) { document.body.appendChild(bar); const p0 = place; place = () => { p0(); placeBar(); }; }
   place(); render(); ta.focus(); ta.select();
   ta.oninput = () => { setProp(L, 'text', ta.value); render(); place(); renderLayers(); };
   const finish = cancel => {
     if (editingId !== L.id) return; editingId = null;
-    if (cancel && before != null) L.p.text = before;
-    if (!String(L.p.text).trim() && !L.keys.text) L.p.text = 'Text';
-    ta.remove(); refresh();
+    if (cancel && before != null) { L.p.text = before; const m = marks0 && JSON.parse(marks0); if (m) L.p.marks = m; else delete L.p.marks; }
+    if (!String(L.p.text).trim() && !L.keys.text) { L.p.text = 'Text'; delete L.p.marks; }
+    ta.remove(); bar?.remove(); document.removeEventListener('mousedown', away, true); WRAPS.clear(); refresh();
   };
+  // while the colour is picked the box has no focus; a click anywhere else ends the editing
+  const away = e => { if (bar?.picking && !bar.contains(e.target) && e.target !== ta) { bar.picking = false; finish(false); } };
+  document.addEventListener('mousedown', away, true);
   ta.onkeydown = e => { e.stopPropagation();
+    if (bar && Marks.key(L, ta, e, styled)) return;
     if (e.key === 'Escape') finish(true);
     else if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); finish(false); } };
-  ta.onblur = () => finish(false);
+  ta.onblur = () => { if (bar?.picking) return; finish(false); };
 }
 
 // ---------- icons (simple line icons, 16px grid) ----------
@@ -6475,7 +6491,8 @@ const LIVE = (() => {
         if (p === 'name') { L.name = String(v); continue; }
         if (Physics.SCENE.includes(p)) { S[p] = p === 'walls' ? String(v) : +v; continue; }
         if (p === 'phys' && v === 'falls' && props.physAt == null && !L.p.physAt) L.p.physAt = t;
-        if (a.keyframe || L.keys[p]?.length) setKey(L, p, t, v, easeOK(a.ease) || 'easeInOut'); else L.p[p] = keyValue(p, v);
+        if (a.keyframe || L.keys[p]?.length) setKey(L, p, t, v, easeOK(a.ease) || 'easeInOut');
+        else { if (p === 'text' && L.p.marks?.length && typeof Marks !== 'undefined') L.p.marks = Marks.shift(L.p.marks, L.p.text, String(v)); L.p[p] = keyValue(p, v); }
       }
       if (a.name) L.name = String(a.name);
       if (a.in !== undefined) L.in = a.in == null ? undefined : beatTime(a.in);

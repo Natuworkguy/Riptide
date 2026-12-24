@@ -2437,6 +2437,20 @@ async def track_camera(clip: str | int | None = None, fov: float | str = "auto",
 
 
 @mcp.tool()
+async def media_bins(action: str = "list", name: str | None = None, bin: str | None = None,
+                     items: list[str] | None = None) -> dict:
+    """Keep the Media panel in order with bins (folders). action: list (every bin and what is in it, and what is in
+    none), add (a bin called name, with items moved into it if given), rename (bin to name), delete (bin; its media
+    stays, in no bin) or move (items, by file name, into bin; bin "none" takes them out). Bins belong to the
+    project, so every page sees the same ones."""
+    args: dict = {"action": action}
+    for k, v in (("name", name), ("bin", bin), ("items", items)):
+        if v is not None:
+            args[k] = v
+    return await acall("media_bins", args)
+
+
+@mcp.tool()
 async def match_colour(layer: str | int, to: str | int, strength: float = 100) -> dict:
     """Make a clip or picture (LAYER, an id or name) look like another (TO), as shots from two cameras should cut
     together: red, green and blue are each mapped from the layer's darkest to brightest values onto the other's, and

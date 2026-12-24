@@ -2402,6 +2402,22 @@ async def place_page(page: str, at: float | None = None, loop: str | None = None
 
 
 @mcp.tool()
+async def displace(layer: str | int, map: str | int | None = None, x: float | None = None, y: float | None = None,
+                   use: str | None = None, hide_map: bool = True) -> dict:
+    """Push a layer's pixels about by another layer, the map (a displacement map): where the map is lighter than middle
+    grey the picture moves one way, darker the other, by up to x pixels across and y down. use is rg (the map's red
+    pushes across, its green down) or luma (its brightness pushes both). A noise picture or blurred pattern makes heat
+    haze or water, words or a shape make embossed glass, a moving map makes ripples. Works on an adjustment layer to
+    push everything under it. The map is hidden unless hide_map is false; map "none" turns it off. x and y can be
+    keyframed afterwards as dmapX and dmapY."""
+    args = {"layer": layer, "hide_map": hide_map}
+    for k, v in (("map", map), ("x", x), ("y", y), ("use", use)):
+        if v is not None:
+            args[k] = v
+    return await acall("displace", args)
+
+
+@mcp.tool()
 async def match_colour(layer: str | int, to: str | int, strength: float = 100) -> dict:
     """Make a clip or picture (LAYER, an id or name) look like another (TO), as shots from two cameras should cut
     together: red, green and blue are each mapped from the layer's darkest to brightest values onto the other's, and

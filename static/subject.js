@@ -259,6 +259,6 @@ const Subject = (() => {
     for (let i = 0; i < n; i++) Q[i] = mA[i] * I[i] + mB[i];
     return Q;
   }
-  return { cut, Graph, guided };
+  return { cut, Graph, guided, boxMean };
 })();
 if (typeof module !== 'undefined') module.exports = Subject;

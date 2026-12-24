@@ -123,7 +123,7 @@ const Docx = (() => {
     // a text layer laid at the cursor: wrapped, measured with its font loaded, moved to the next page if it does not fit
     const text = async (para, x, w, nm) => {
       const R = para.R, pt = R.pt || 11, size = Math.round(pt * 4 / 3 * 100) / 100, p = { text: para.text || ' ', size, weight: R.bold ? 700 : 400, italic: !!R.italic, font: R.font || C.T.minor, fill: R.color || '#000000',
-        align: para.P.align || 'left', lineh: lineHPct(para.P, pt), wrapW: Math.max(20, Math.round(w)), spacing: R.tracking || 0, x: 0, y: 0, ...(para.marks?.length ? { marks: para.marks } : {}) };
+        align: para.P.align || 'left', lineh: lineHPct(para.P, pt), wrapW: Math.max(20, Math.round(w)), spacing: R.tracking || 0, x: 0, y: 0, ...(para.marks?.length ? { marks: para.marks } : {}), ...(para.listProps || {}) };
       await Fonts.ready([{ type: 'text', p, keys: {} }]);
       const lines = caseText(p).split('\n').length, h = lines * lineH(p);
       return { p, h, x, w, nm };
@@ -141,9 +141,9 @@ const Docx = (() => {
         const indent = M.l + (para.P.left || 0), w = PW - M.l - M.r - (para.P.left || 0) - (para.P.right || 0);
         const first = para.mark ? indent : indent + (para.P.first || 0) - (para.P.hanging || 0);
         if (!page) newPage();
-        if (!para.empty) { const t = await text(para, first, para.mark ? w : w - (para.P.first || 0) + (para.P.hanging || 0), para.text.split('\n')[0].slice(0, 40) || 'Text'); const pg0 = page; fit(before + t.h); if (page !== pg0) before = 0; y += before;
-          // a list item: its mark hangs out to the left of its words, which keep their own edge as they wrap
-          if (para.mark) { const m = await text({ ...para, text: para.mark, P: { ...para.P, align: 'left' } }, indent - (para.P.hanging || 18), Math.max(12, (para.P.hanging || 18) - 2), 'List mark'); lay({ ...m, p: { ...m.p, wrapW: 0 }, w: m.w }, y); }
+        // a list item (lists.js): its mark hangs out to the left of its words, which keep their own edge as they wrap
+        const hang = para.P.hanging || 18, item = para.mark ? { ...para, listProps: { list: 'custom', listMark: para.mark, listIndent: Math.round(hang * 100) / 100 } } : para;
+        if (!para.empty) { const t = await text(item, para.mark ? indent - hang : first, para.mark ? w + hang : w - (para.P.first || 0) + (para.P.hanging || 0), para.text.split('\n')[0].slice(0, 40) || 'Text'); const pg0 = page; fit(before + t.h); if (page !== pg0) before = 0; y += before;
           lay(t, y); y += t.h;
           if (para.P.under) { const u = para.P.under; y += u.gap; put('path', { x: page._ox + indent + w / 2, y: page._oy + y, w, h: 1, vb: `0 0 ${w} 1`, pathd: `M0 0.5 L${w} 0.5`, pfill: false, stroke: u.c, strokeWidth: u.w, cap: 'butt' }, 'Rule'); y += u.w; }
           y += after; }
@@ -206,8 +206,12 @@ const Docx = (() => {
       return out2.map(r => { const main = r.parts.reduce((a, b) => caseOnly(b.o).length > caseOnly(a.o).length ? b : a);
         const sep = r.parts.length > 1 && r.parts[0].L.name === 'List mark' ? ' ' : '\t', segments = []; let at = 0;
         // each part's styled words (marks.js), where they fall in the joined line
-        const text = r.parts.map((q, j) => { const tx = caseOnly(q.o); if (j) at += sep.length;
-          if (Marks.on(q.o)) for (const g of Marks.segs(q.o, 0, tx.length)) if (g.st) segments.push({ a: g.a + at, b: g.b + at, st: g.st });
+        const text = r.parts.map((q, j) => { const raw = caseOnly(q.o); if (j) at += sep.length;
+          // a list's items each with its mark in front (lists.js); styled words move along with their letters
+          const LI = typeof Lists !== 'undefined' && Lists.on(q.o), pre = []; let tx = raw;
+          if (LI) { let n = 0, pos = 0; tx = raw.split('\n').map(l => { const m = l.trim() ? Lists.markOf(q.o, n++) + '\t' : ''; pre.push([pos, m.length]); pos += l.length + 1; return m + l; }).join('\n'); }
+          const move = v => v + pre.filter(([p0]) => p0 <= v).reduce((t2, [, n]) => t2 + n, 0);
+          if (Marks.on(q.o)) for (const g of Marks.segs(q.o, 0, raw.length)) if (g.st) segments.push({ a: move(g.a) + at, b: move(g.b) + at, st: g.st });
           at += tx.length; return tx; }).join(sep);
         return { L: main.L, o: main.o, text, segments }; }); };
     for (const { F } of frames) out.push({ page: F.name, items: rows(order(texts.filter(L => of(L) === F))) });

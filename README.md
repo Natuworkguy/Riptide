@@ -50,6 +50,12 @@ Think of Riptide as one app: a free, open source replacement for Figma, Blender,
   Next picks each text layer that has the words in turn, Replace changes the picked one and goes on, and Replace all
   changes every one at once, one step of undo. It looks in a layer's Text, its keyed texts, its Changing words and
   its Retype, and styled words keep their looks; agents use find_replace
+- Lists (text layers): List in the Text section makes each paragraph a point or a step, Bullets, Circles,
+  Squares, Numbers, Letters or Own mark, with the mark hanging in front and every wrapped line lined up after it.
+  List indent sets how far the words sit from the mark (0 takes it from the size) and List from the first number;
+  a paragraph with no words has no mark. Kept in SVG, slide decks (the deck's own bullets and numbers, both ways, so
+  a deck's bulleted text comes in as one list) and Word documents (a Word list comes in as list items, and items go
+  out with their marks). The palette has Bulleted list and Numbered list; agents use list_style
 - Styled words (text layers): some words of one text layer in their own weight, slant, colour or font, underlined or
   struck through, as in a word processor. While editing a text layer (double-click), select letters and press Ctrl
   or Cmd with B, I or U, or use the bar over the box: bold, italic, underline, strike-through, a colour, or Plain to

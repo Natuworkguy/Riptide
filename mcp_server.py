@@ -563,6 +563,24 @@ async def find_replace(
 
 
 @mcp.tool()
+async def list_style(
+    layer: str | int | None = None,
+    kind: Literal["none", "bullet", "circle", "square", "number", "letter", "own"] | None = None,
+    mark: str | None = None,
+    indent: float | None = None,
+    start: int | None = None,
+) -> dict:
+    """Make a text layer's paragraphs a list: LAYER (an id or name; the picked one if left out); KIND is bullet,
+    circle, square, number, letter, own (MARK, up to 8 letters, in front of every item) or none. Each paragraph (a
+    line typed with its own break) is an item with its mark hanging in front, and its wrapped lines stay lined up after
+    the mark. INDENT is how far the words sit from the mark in pixels (0 sets it from the size); START is the first
+    number or letter. A paragraph with no words has no mark. Kept in SVG, slide decks (the deck's own bullets and
+    numbers, both ways) and Word documents."""
+    args = {"layer": layer, "kind": kind, "mark": mark, "indent": indent, "start": start}
+    return await acall("list_style", {k: v for k, v in args.items() if v is not None})
+
+
+@mcp.tool()
 async def style_words(
     layer: str | int | None = None,
     match: str | None = None,

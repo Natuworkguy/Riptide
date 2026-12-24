@@ -771,7 +771,8 @@ function plainShape(c, L, o) {
 const WRAPS = new Map(); let wrapCtx = null;
 if (document.fonts) document.fonts.addEventListener?.('loadingdone', () => WRAPS.clear());
 function wrapText(s, o) {
-  const W = +o.wrapW; if (!(W > 0) || !s.includes(' ')) return s;
+  // a list's words wrap short of its marks (lists.js)
+  const W = +o.wrapW - (typeof Lists !== 'undefined' ? Lists.indent(o) : 0); if (!(+o.wrapW > 0) || !s.includes(' ')) return s;
   wrapCtx ||= document.createElement('canvas').getContext('2d'); setFont(wrapCtx, o);
   const styled = typeof Marks !== 'undefined' && Marks.on(o) && s.length === String(o.text).length;
   const key = wrapCtx.font + '|' + (o.spacing || 0) + '|' + W + '|' + s + (styled ? '|' + JSON.stringify(o.marks) : ''); let r = WRAPS.get(key); if (r != null) return r;
@@ -1060,21 +1061,25 @@ function drawContent(c, L, o, t) {
   } else if (L.type === 'text') {
     setFont(c, o); c.textAlign = 'left'; c.textBaseline = 'middle';
     const full = caseText(o).split('\n'), shown = textOf(o).split('\n'), lh = lineH(o), y0 = -(full.length - 1) * lh / 2;
-    const fw = lineWidths(c, o, full), widest = Math.max(10, +o.wrapW || 0, ...fw), mk = Marks.on(o) ? Marks.starts(full) : null;
+    // a list (lists.js): every line in from its mark by the indent, the marks hanging in front of each paragraph
+    const LI = Lists.on(o) ? Lists.info(o, full) : null, ind = LI ? LI.indent : 0;
+    const fw = lineWidths(c, o, full), widest = Math.max(10, +o.wrapW || 0, ...fw.map(w => w + ind)), mk = Marks.on(o) ? Marks.starts(full) : null;
     c.fillStyle = fillOf(c, o, widest, lh * full.length);
     // lines line up on the left, the middle or the right of the block; left and right ones are anchored where their
     // full text sits, so a typewriter reveal does not shift them, while centred ones centre on what is shown so far
     const soft = o.align === 'justify' ? softEnds(o) : null;
-    if (Letters.on(o)) Letters.draw(c, o, t, shown, full, widest, y0, lh); else shown.forEach((ln, i) => {
+    const xs = [];
+    if (Letters.on(o)) Letters.draw(c, o, t, shown, full, widest, y0, lh, LI, xs); else shown.forEach((ln, i) => {
       const w = fw[i] ?? 0;
-      const x = o.align === 'left' || o.align === 'justify' ? -widest / 2 : o.align === 'right' ? widest / 2 - w : -(mk ? Marks.width(c, o, ln, mk[i]) : c.measureText(ln).width) / 2;
-      const g = soft ? justGap(c, o, full[i] || '', i, widest, soft, w) : 0;
+      const x = o.align === 'left' || o.align === 'justify' ? -widest / 2 + ind : o.align === 'right' ? widest / 2 - w : ind / 2 - (mk ? Marks.width(c, o, ln, mk[i]) : c.measureText(ln).width) / 2; xs[i] = x;
+      const g = soft ? justGap(c, o, full[i] || '', i, widest - ind, soft, w) : 0;
       // styled words: stretch by stretch, each in its own look
       if (mk) return Marks.drawLine(c, o, ln, full[i] || '', mk[i], x, y0 + i * lh, g);
       if (g) return spreadText(c, o, ln, full[i], x, y0 + i * lh, g);
       if (o.strokeWidth > 0) c.strokeText(ln, x, y0 + i * lh);
       c.fillText(ln, x, y0 + i * lh);
     });
+    if (LI) Lists.drawMarks(c, o, LI, xs, y0, lh, shown);
   } else {
     c.fillStyle = fillOf(c, o, Math.abs(o.w), Math.abs(o.h));
     shapePath(c, L, o);
@@ -1310,7 +1315,7 @@ function bounds(L, t) {
   if (L.type === 'text' && o.wordGap > 0) { setFont(ctx, o); const ls = caseText(o).split('\n');
     return { o, w: Math.max(10, +o.wrapW || 0, ...ls.map(l => inkRun(ctx, l, gapOf(o)).w)), h: lineH(o) * ls.length }; }
   if (L.type === 'text') { setFont(ctx, o); const ls = caseText(o).split('\n');
-    return { o, w: Math.max(10, +o.wrapW || 0, ...lineWidths(ctx, o, ls)), h: lineH(o) * ls.length }; }
+    const ind = typeof Lists !== 'undefined' ? Lists.indent(o) : 0; return { o, w: Math.max(10, +o.wrapW || 0, ...lineWidths(ctx, o, ls).map(w => w + ind)), h: lineH(o) * ls.length }; }
   const lined = L.type === 'arc' || L.type === 'wave' || L.type === 'path';
   return { o, w: Math.abs(o.w) + (lined ? o.strokeWidth : 0), h: Math.abs(o.h) + (lined ? o.strokeWidth : 0) };
 }

@@ -27,6 +27,11 @@ Think of Riptide as one app: a free, open source replacement for Figma, Blender,
 - Groups with their own time, like a composition inside the composition: a group's Own time section plays its layers from Start at, at Speed %, and over again every Loop every s, or at whatever time its keyed Time says (hold a key for a freeze, key it downwards to play back). The group's own box, moves and fades stay on the project's time, and keying one of its layers lands on that layer's own time. Footage inside plays its own frames and its own sound to match: looped, slower and lower, faster, or backwards
 - Keyframe any property with 23 easing curves; edit text in place on the canvas
 - Outline effects (Outline, on shapes, drawn lines, pictures and clips): Rounding rounds sharp corners, Grow moves the outline out (or in below 0) with round corners, Zig-zag adds ridges (Ridges per 100 px), Roughen pushes it about (Bumps per 100 px, Speed to keep them moving), and Smooth turns the points into curves. All keyable; the fill, the stroke, a picture's edge, SVG and Lottie export follow the changed outline
+- Selective colour and Photo filter (any layer that draws, or an adjustment layer for everything under it): pick a
+  range in Colours (reds, yellows, greens, cyans, blues, magentas, whites, neutrals or blacks) and move its Cyan,
+  Magenta, Yellow and Black; each range keeps its own four, Relative goes by how much of that ink a colour already has
+  and Absolute moves them all alike. Photo filter lays a coloured glass over it, Density % strong, and Keep
+  brightness keeps it to a tint. Every amount keys. Agents use selective_colour and photo_filter
 - Sharpen (any layer that draws, or an adjustment layer for everything under it): an unsharp mask. Amount % (0 off,
   up to 500), Radius px (under 1 for fine detail, a few for a soft picture) and Threshold (how different neighbouring
   pixels must be before they are sharpened, so smooth skin and sky stay smooth). Only the light is sharpened, so no

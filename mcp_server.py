@@ -508,6 +508,17 @@ async def layer_css(layers: list[str | int] | None = None, time: float | None = 
 
 
 @mcp.tool()
+async def sharpen(layer: str | int | None = None, amount: float | None = None, radius: float | None = None,
+                  threshold: float | None = None) -> dict:
+    """Sharpen a layer with an unsharp mask (LAYER, an id or name; the picked one if left out; an adjustment layer
+    sharpens everything under it). AMOUNT is 0 (off) to 500 %, RADIUS how wide an edge it works on in px (under 1
+    for fine detail, a few for a soft picture; 1.5 by default), THRESHOLD how different neighbouring pixels must be
+    before they are sharpened (0 to 255), so smooth skin and sky stay smooth. Only the light is sharpened, so no
+    coloured fringes; every setting keys (usmAmt, usmRad, usmThr through update_layer)."""
+    return await acall("sharpen", {k: v for k, v in {"layer": layer, "amount": amount, "radius": radius, "threshold": threshold}.items() if v is not None})
+
+
+@mcp.tool()
 async def outline_stroke(layer: str | int | None = None) -> dict:
     """Make a layer's line (LAYER, an id or name; the picked layer if left out: a rectangle, ellipse, polygon, star,
     blob or drawn line with a stroke) into a filled drawn shape of the same width, ends and corners, in the line's

@@ -503,6 +503,14 @@ async def add_template(path: str, at_time: float | str | None = None) -> dict:
 
 
 @mcp.tool()
+async def text_to_shapes(layer: str | int | None = None) -> dict:
+    """Make a text layer (LAYER, an id or name; the picked layer if left out) into one filled drawn shape of its words,
+    letter for letter, in its place and its colour, with holes in the letters kept. The words are no longer editable
+    as text; shapes_into_one can then cut them out of another shape or join them to one."""
+    return await acall("text_to_shapes", {k: v for k, v in {"layer": layer}.items() if v is not None})
+
+
+@mcp.tool()
 async def add_world(scene: Literal["wave", "bigsun", "afterglow", "goldfield", "alpine", "rig", "studio", "desert", "night", "mountain", "neon", "golden", "oculus", "blocks", "blockisle", "blockgrave", "blocklava", "blockdungeon", "orbits", "livingroom", "presenter", "mist", "cavern", "wintersun", "firesky", "drowned", "aboveclouds", "cartoon", "sketch", "packshot", "luxury", "colorpop", "skincare", ""] = "", name: str | None = None,
                     props: dict | None = None) -> dict:
     """Add a 3D world at the bottom of the layers: a whole place to film, with a sky, a sun that casts shadows,

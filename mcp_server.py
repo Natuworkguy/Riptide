@@ -2466,6 +2466,14 @@ async def replace_sky(layer: str | int, sky: str = "blue", lighting: float = 50,
 
 
 @mcp.tool()
+async def perform(open: bool | None = None, blackout: bool | None = None, freeze: bool | None = None) -> dict:
+    """The perform window: the picture alone for a second screen or projector. OPEN true opens it (the browser may
+    want the person to open it from the palette), false closes it; BLACKOUT fades it to black or back; FREEZE holds
+    the picture or lets it go."""
+    return await acall("perform", {k: v for k, v in {"open": open, "blackout": blackout, "freeze": freeze}.items() if v is not None})
+
+
+@mcp.tool()
 async def live_camera(layer: str | int | None = None, facing: str | None = None, mirror: bool | None = None, fit: str | None = None, still: bool = False, name: str | None = None) -> dict:
     """A layer showing the computer's camera live (made if LAYER is left out). FACING: front or back; MIRROR; FIT:
     fill or inside. STILL: keep the camera's frame of the moment as a picture layer over it."""

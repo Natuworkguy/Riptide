@@ -245,6 +245,8 @@ async def add_layer(type: Literal["rect", "ellipse", "polygon", "star", "arc", "
     Text wrap: on a picture, shape or group, "runaround" true makes the lines of any text with a width that it covers on
     the same page go round it, "runGap" px off its edge (12 by default, keyable); an oval's lines follow its curve, and
     with it in the middle the words go on past it on the same line.
+Each corner: on a rect, image or video, "rEach" true rounds each corner on its own: "rTL", "rTR", "rBR", "rBL" px (top
+    left round to bottom left, keyable; turned on they start from "radius"). Kept in SVG, CSS, Lottie and decks.
 Changing words: text "words" ("make it | ask Flash | ship it", split by |) take turns after the layer's own "text"
 ("Just"), one space after it, changing at each time in "wordTimes" (comma separated seconds or "bar:beat", e.g.
 "2:1, 2:3, 3:1"; or "wordStart" then every "wordEvery" seconds). On each change the whole line re-centres on its

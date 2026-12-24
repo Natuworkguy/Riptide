@@ -58,7 +58,7 @@ const LayerCSS = (() => {
       const sh = shadows(o, false); if (sh) add('box-shadow', sh);
     } else {
       if (VECTOR.has(L.type) && (L.type !== 'path' || o.pfill)) add('background', paint(o, notes));
-      if (L.type === 'ellipse') add('border-radius', '50%'); else if (+o.radius && (L.type === 'rect' || L.type === 'image' || L.type === 'video')) add('border-radius', px(+o.radius));
+      if (L.type === 'ellipse') add('border-radius', '50%'); else if (L.type === 'rect' || L.type === 'image' || L.type === 'video') { const r = typeof Corners !== 'undefined' ? Corners.of(o, Math.abs(+o.w), Math.abs(+o.h)) : +o.radius; if (Array.isArray(r)) add('border-radius', r.map(px).join(' ')); else if (+r) add('border-radius', px(+r)); }
       if (+o.strokeWidth > 0 && isColor(o.stroke)) { add('border', `${px(+o.strokeWidth)} ${o.dashKind === 'dot' ? 'dotted' : o.dashKind ? 'dashed' : 'solid'} ${colour(o.stroke)}`); if (o.salign === 'in') add('box-sizing', 'border-box'); }
       if (['polygon', 'star', 'blob', 'path', 'arc', 'wave'].includes(L.type)) notes.push(`a ${L.type === 'path' ? 'drawn shape' : L.type} is not a box: use its SVG (Copy as SVG) for the outline`);
       if (L.type === 'image' || L.type === 'video') { add('object-fit', 'cover'); notes.push(`the ${L.type === 'image' ? 'picture' : 'video'} itself goes in an ${L.type === 'image' ? 'img' : 'video'} element`); }

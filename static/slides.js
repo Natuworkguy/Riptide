@@ -32,7 +32,7 @@ const Slides = (() => {
   // a layer goes in as itself only when nothing but these differs from a new layer's settings; any other setting
   // (an effect, a style, a crop, a reveal, a module's own) and it goes in as a picture of how it looks
   const SHAPES = new Set(['rect', 'ellipse', 'polygon', 'star', 'blob', 'path', 'text', 'image', 'arc', 'wave']);
-  const SAFE = new Set(['marks', 'paraGap', 'tabs', 'tabW', 'cols', 'colGap', 'runaround', 'runGap', 'list', 'listIndent', 'listStart', 'listMark', 'salign', 'sweep', 'sgrad', 'stroke2', 'sgradAngle', 'dashKind', 'dash', 'dashGap', 'endStart', 'endEnd', 'endSize', 'x', 'y', 'rotation', 'scale', 'sx', 'sy', 'opacity', 'w', 'h', 'radius', 'fill', 'fill2', 'grad', 'gradAngle', 'mid1', 'mid2', 'mid3',
+  const SAFE = new Set(['marks', 'paraGap', 'tabs', 'tabW', 'cols', 'colGap', 'runaround', 'runGap', 'rEach', 'rTL', 'rTR', 'rBR', 'rBL', 'list', 'listIndent', 'listStart', 'listMark', 'salign', 'sweep', 'sgrad', 'stroke2', 'sgradAngle', 'dashKind', 'dash', 'dashGap', 'endStart', 'endEnd', 'endSize', 'x', 'y', 'rotation', 'scale', 'sx', 'sy', 'opacity', 'w', 'h', 'radius', 'fill', 'fill2', 'grad', 'gradAngle', 'mid1', 'mid2', 'mid3',
     'stroke', 'strokeWidth', 'points', 'wobble', 'morph', 'seed', 'form', 'pathd', 'vb', 'pfill', 'text', 'font', 'size', 'weight', 'italic', 'align', 'tcase',
     'lineh', 'wrapW', 'spacing', 'asset', 'fit', 'fitPad', 'meshPts', 'meshFlow', 'meshSpeed', 'cap', 'join',
     'patKind', 'patAsset', 'patSize', 'patMark', 'patAngle', 'patX', 'patY', 'patScrollX', 'patScrollY']);
@@ -72,7 +72,7 @@ const Slides = (() => {
       quadraticCurveTo(qx, qy, x, y) { cmds.push(['C', cx + 2 / 3 * (qx - cx), cy + 2 / 3 * (qy - cy), x + 2 / 3 * (qx - x), y + 2 / 3 * (qy - y), x, y]); cx = x; cy = y; },
       ellipse(x, y, rx, ry) { fresh = false; cmds.push(['M', x + rx, y], ['C', x + rx, y + k * ry, x + k * rx, y + ry, x, y + ry], ['C', x - k * rx, y + ry, x - rx, y + k * ry, x - rx, y], ['C', x - rx, y - k * ry, x - k * rx, y - ry, x, y - ry], ['C', x + k * rx, y - ry, x + rx, y - k * ry, x + rx, y], ['Z']); },
       arc(x, y, r) { this.ellipse(x, y, r, r); }, rect(x, y, w, h) { fresh = false; cmds.push(['M', x, y], ['L', x + w, y], ['L', x + w, y + h], ['L', x, y + h], ['Z']); },
-      roundRect(x, y, w, h) { this.rect(x, y, w, h); } };
+      roundRect(x, y, w, h, r) { if (Array.isArray(r) && typeof Corners !== 'undefined') { fresh = false; return Corners.path(this, x, y, w, h, r); } this.rect(x, y, w, h); } };
     if (L.type === 'path') { const [vx, vy, vw, vh] = viewBox(o.vb), sx = o.w / vw, sy = o.h / vh;
       for (const sub of Design.parse(o.pathd)) { const n = sub.nodes; if (!n.length) continue; const P = (x, y) => [(x - vx) * sx - o.w / 2, (y - vy) * sy - o.h / 2];
         cmds.push(['M', ...P(n[0][0], n[0][1])]);
@@ -103,7 +103,7 @@ const Slides = (() => {
   // ----- one layer, as slide XML -----
   async function layerXML(L, t, ox, oy, k, ctx) {
     const o = state(L, t), M = chain(L, t), id = ++ctx.n, nm = X(L.name || L.type);
-    if (L.type === 'image') { if (!plain(L, o, t) || !S.assets?.[L.p.asset]) return picture(L, t, ox, oy, k, ctx);
+    if (L.type === 'image') { if (!plain(L, o, t) || !S.assets?.[L.p.asset] || (typeof Corners !== 'undefined' && Array.isArray(Corners.of(o, Math.abs(o.w), Math.abs(o.h))))) return picture(L, t, ox, oy, k, ctx);
       const A = S.assets[L.p.asset], m = /^data:image\/(png|jpe?g|gif|webp)/i.exec(A.src || ''); if (!m) return picture(L, t, ox, oy, k, ctx);
       const ext = m[1].toLowerCase() === 'jpg' ? 'jpeg' : m[1].toLowerCase();
       if (ext === 'webp') return picture(L, t, ox, oy, k, ctx);
@@ -158,7 +158,10 @@ const Slides = (() => {
     }
     const w = Math.abs(o.w), h = Math.abs(o.h), b = place(M, w, h, ox, oy, k);
     let geom;
-    if (L.type === 'rect') geom = +o.radius > 0 ? `<a:prstGeom prst="roundRect"><a:avLst><a:gd name="adj" fmla="val ${Math.round(Math.min(50000, +o.radius / Math.max(1, Math.min(w, h)) * 1e5))}"/></a:avLst></a:prstGeom>` : '<a:prstGeom prst="rect"><a:avLst/></a:prstGeom>';
+    // corners rounded one by one (corners.js): the outline itself; all alike: the deck's own rounded rectangle
+    const rr = typeof Corners !== 'undefined' ? Corners.of(o, w, h) : +o.radius || 0;
+    if (L.type === 'rect' && Array.isArray(rr)) geom = custGeom(outline(L, o), w, h);
+    else if (L.type === 'rect') geom = rr > 0 ? `<a:prstGeom prst="roundRect"><a:avLst><a:gd name="adj" fmla="val ${Math.round(Math.min(50000, rr / Math.max(1, Math.min(w, h)) * 1e5))}"/></a:avLst></a:prstGeom>` : '<a:prstGeom prst="rect"><a:avLst/></a:prstGeom>';
     else if (L.type === 'ellipse') geom = '<a:prstGeom prst="ellipse"><a:avLst/></a:prstGeom>';
     else geom = custGeom(outline(L, o), w, h);
     const filled = L.type === 'path' ? o.pfill : L.type !== 'arc' && L.type !== 'wave';

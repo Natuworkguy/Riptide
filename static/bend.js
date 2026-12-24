@@ -60,6 +60,7 @@ const Bend = (() => {
       arc(cx, cy, r, a0, a1, ccw) { P.ellipse(cx, cy, r, r, 0, a0, a1, ccw); },
       rect(a, b, w, h) { P.moveTo(a, b); P.lineTo(a + w, b); P.lineTo(a + w, b + h); P.lineTo(a, b + h); P.closePath(); },
       roundRect(a, b, w, h, r) {
+        if (Array.isArray(r) && typeof Corners !== 'undefined') return Corners.path(P, a, b, w, h, r);
         if (w < 0) { a += w; w = -w; } if (h < 0) { b += h; h = -h; } r = Math.max(0, Math.min(+(Array.isArray(r) ? r[0] : r) || 0, w / 2, h / 2));
         if (!r) return P.rect(a, b, w, h);
         P.moveTo(a + r, b); P.lineTo(a + w - r, b); P.arcPart(a + w - r, b + r, r, -Math.PI / 2, 0); P.lineTo(a + w, b + h - r); P.arcPart(a + w - r, b + h - r, r, 0, Math.PI / 2);

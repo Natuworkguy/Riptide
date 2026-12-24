@@ -56,7 +56,17 @@ const Lottie = (() => {
   const dashedAsDrawn = (L, o) => typeof Dashes !== 'undefined' && Dashes.on(o) && !['w', 'h', 'radius'].some(k => keyed(L, k));
   const K = .5522847498;
   function rectSh(o) {
-    const w = Math.abs(o.w), h = Math.abs(o.h), r = Math.max(0, Math.min(+o.radius || 0, w / 2, h / 2)), x = w / 2, y = h / 2, k = K * r, z = [0, 0];
+    const w = Math.abs(o.w), h = Math.abs(o.h);
+    // corners rounded one by one (corners.js): each corner its own curve, two points each from the top left round,
+    // so a keyed corner keeps the same points from start to end
+    if (typeof Corners !== 'undefined' && Corners.on(o)) { const x = w / 2, y = h / 2, [a, b, c, d] = Corners.each(Corners.of(o, w, h)), V = [], I = [], O = [], z2 = [0, 0];
+      const pt = (p, i = z2, o2 = z2) => { V.push(p.map(r3)); I.push(i.map(r3)); O.push(o2.map(r3)); };
+      pt([-x, -y + a], z2, [0, -K * a]); pt([-x + a, -y], [-K * a, 0]);
+      pt([x - b, -y], z2, [K * b, 0]); pt([x, -y + b], [0, -K * b]);
+      pt([x, y - c], z2, [0, K * c]); pt([x - c, y], [K * c, 0]);
+      pt([-x + d, y], z2, [-K * d, 0]); pt([-x, y - d], [0, K * d]);
+      return { c: true, v: V, i: I, o: O }; }
+    const r = Math.max(0, Math.min(+o.radius || 0, w / 2, h / 2)), x = w / 2, y = h / 2, k = K * r, z = [0, 0];
     if (r < EPS) return { c: true, v: [[-x, -y], [x, -y], [x, y], [-x, y]].map(p => p.map(r3)), i: [z, z, z, z], o: [z, z, z, z] };
     const v = [[-x + r, -y], [x - r, -y], [x, -y + r], [x, y - r], [x - r, y], [-x + r, y], [-x, y - r], [-x, -y + r]];
     const i = [[-k, 0], z, [0, -k], z, [k, 0], z, [0, k], z], out = [z, [k, 0], z, [0, k], z, [-k, 0], z, [0, -k]];
@@ -201,6 +211,7 @@ const Lottie = (() => {
         if (bent && (Bend.moving(L) || ['w', 'h', 'points', 'radius', 'pathd'].some(k => keyed(L, k)))) notes.add('outline effects that change over time (written as they are at the start)');
         if (bent && L.type !== 'path') { for (const sh of svgShapes(Bend.shapeD(L, o0), p => p)) it.push({ ty: 'sh', ks: plain(sh) }); }
         else if (dashedAsDrawn(L, o0) && (L.type === 'rect' || L.type === 'ellipse')) it.push({ ty: 'sh', ks: plain(L.type === 'rect' ? rectSh(o0) : ovalSh(o0)) });
+        else if (L.type === 'rect' && typeof Corners !== 'undefined' && Corners.on(o0)) it.push({ ty: 'sh', ks: value(L, o => rectSh(o), ['w', 'h', ...Corners.KEYS], ctx) });
         else if (L.type === 'rect') it.push({ ty: 'rc', d: 1, p: plain([0, 0]), s: value(L, o => [r3(o.w), r3(o.h)], ['w', 'h'], ctx), r: value(L, o => r3(Math.max(0, Math.min(o.radius || 0, Math.abs(o.w) / 2, Math.abs(o.h) / 2))), ['radius', 'w', 'h'], ctx) });
         else if (L.type === 'ellipse') it.push({ ty: 'el', d: 1, p: plain([0, 0]), s: value(L, o => [r3(o.w), r3(o.h)], ['w', 'h'], ctx) });
         else if (L.type === 'star' || L.type === 'polygon') it.push({ ty: 'sh', ks: value(L, o => polyShape(L, o), ['w', 'h', 'points'], ctx) });

@@ -2933,13 +2933,22 @@ async def import_lottie(path: str, at: float = 0) -> dict:
 
 
 @mcp.tool()
-async def export_pdf(path: str, scale: float = 2, frames: list[str] | None = None, at_time: float | None = None) -> dict:
+async def export_pdf(path: str, scale: float = 2, frames: list[str] | None = None, at_time: float | None = None,
+                     bleed_mm: float | None = None, crop_marks: bool = False, dpi: float | None = None) -> dict:
     """Write the frames (screens, cards, slides) as one PDF at PATH, a page each in reading order (left to right, then
     top to bottom), each page the frame's size with a lossless picture of it SCALE times its size inside (2 is sharp on
     screens and in print), with a bookmark per page named after its frame. FRAMES picks which (ids or names); with no
     frames in the project, one page of the whole composition. The pages are pictures, so their text cannot be
-    searched."""
+    searched. For print: BLEED_MM (0 to 20, 3 is usual) prints what reaches past each frame's edge, and its fill,
+    round the page; CROP_MARKS adds marks on the trim lines past the bleed; DPI (300 for print) sets the picture's
+    sharpness instead of SCALE. The file then carries trim and bleed boxes for the print shop."""
     a = {"scale": scale}
+    if bleed_mm is not None:
+        a["bleed_mm"] = bleed_mm
+    if crop_marks:
+        a["crop_marks"] = True
+    if dpi is not None:
+        a["dpi"] = dpi
     if frames:
         a["frames"] = frames
     if at_time is not None:

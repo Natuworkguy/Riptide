@@ -6018,7 +6018,7 @@ function layerItems(L) {
       ...(typeof Split !== 'undefined' && Split.linked(L).length ? [] : [{ label: L.p.mute ? 'Unmute clip sound' : 'Mute clip sound', act: () => { L.p.mute = !L.p.mute; refresh(); } }]),
       ...(typeof Cutter !== 'undefined' ? Cutter.menu(L) : [])] : []),
     ...(L.type === 'shape3d' || L.type === 'model' ? [{ label: 'Export as 3D model…', icon: ICON.model, act: () => exportModelFile(L) }] : []),
-    ...(L.type === 'world' ? [{ label: 'Export Scene…', icon: ICON.model, act: () => exportWorldFile(L) }] : []),
+    ...(L.type === 'world' ? [{ label: 'Export Scene…', icon: ICON.model, act: () => exportWorldFile(L) }, { label: 'Export Scene as USDZ…', icon: ICON.model, act: () => exportWorldFile(L, 'usdz') }] : []),
     { label: 'Split at playhead', icon: ICON.blade, kbd: '⌘K', disabled: !(time > lin(L) && time < lout(L)), act: splitLayer },
     { label: 'Start here', kbd: '[', act: () => { Cutter.trimIn(L, Math.min(time, lout(L) - 1 / FPS)); refresh(); } },
     { label: 'End here', kbd: ']', act: () => { L.out = Math.max(time, lin(L) + 1 / FPS); refresh(); } },
@@ -6113,7 +6113,7 @@ addEventListener('contextmenu', e => {
 // A world's land, props, people and the 3D layers in it as one glTF binary (metres, y up, the ground at 0), with what
 // another program needs to light and dress it the same way inside it, in the root's extras as riptideScene: the
 // world's settings (sky, sun, fog, ground, water), the camera, and every prop by id, type, name and place.
-async function exportWorld(L, t) {
+async function exportWorld(L, t, kind = 'glb') {
   if (!L || L.type !== 'world') throw new Error('there is no 3D world to export: add_world first');
   if (!World.available) throw new Error('3D is not available in this window');
   const rnd = v => Math.round(v * 1000) / 1000;
@@ -6143,15 +6143,18 @@ async function exportWorld(L, t) {
   const wrap = new T.Group(); wrap.name = L.name || 'Scene'; wrap.scale.setScalar(1 / M); wrap.position.y = -ground / M;
   wrap.userData.riptideScene = scene;
   const parents = roots.map(r => r.parent); for (const r of roots) wrap.add(r);
-  try { return { scene, glb: new Uint8Array(await new T.GLTFExporter().parseAsync(wrap, { binary: true, onlyVisible: true })) }; }
+  try { if (kind === 'usdz') { const u = await Usd.usdz(wrap, { floor: false });
+      if (!u.meshes) throw new Error(u.floors ? 'there is nothing in this world to export but its endless floor, which a .usdz leaves out: add props or people first' : 'there is nothing in this world to export');
+      return { scene, usdz: u.bytes, meshes: u.meshes, materials: u.materials, textures: u.textures, floor_left_out: !!u.floors }; }
+    return { scene, glb: new Uint8Array(await new T.GLTFExporter().parseAsync(wrap, { binary: true, onlyVisible: true })) }; }
   finally { roots.forEach((r, i) => { parents[i]?.add(r); }); for (const n of hidden) n.visible = true; }
 }
 // from a world's right-click menu: the file, downloaded
-async function exportWorldFile(L) {
+async function exportWorldFile(L, kind = 'glb') {
   status('Exporting the world…');
-  try { const { glb } = await exportWorld(L, time);
-    const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(new Blob([glb], { type: 'model/gltf-binary' })), download: `${(L.name || 'world').replace(/[\\/:*?"<>|]+/g, '-')}.glb` });
-    a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 4000); status('Exported the scene as one file'); }
+  try { const out = await exportWorld(L, time, kind), u = kind === 'usdz';
+    const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(new Blob([u ? out.usdz : out.glb], { type: u ? 'model/vnd.usdz+zip' : 'model/gltf-binary' })), download: `${(L.name || 'world').replace(/[\\/:*?"<>|]+/g, '-')}.${u ? 'usdz' : 'glb'}` });
+    a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 4000); status(u ? `Exported the scene as a .usdz file: phones open it in their augmented reality view${out.floor_left_out ? ' (the endless floor stays out)' : ''}` : 'Exported the scene as one file'); }
   catch (e) { status('Could not export the world: ' + e.message); }
 }
 
@@ -6246,9 +6249,10 @@ const LIVE = (() => {
     // at 0), with its settings (sky, sun, fog, ground, water), the camera and the props listed inside it.
     export_scene: async a => {
       const L = a.id != null ? findL(a) : S.layers.find(l => l.type === 'world');
-      const out = await exportWorld(L, Math.max(0, Math.min(S.dur, beatTime(a.time ?? 0))));
-      let bin = ''; for (let i = 0; i < out.glb.length; i += 0x8000) bin += String.fromCharCode.apply(null, out.glb.subarray(i, i + 0x8000));
-      return { ok: true, scene: out.scene, glb: btoa(bin), bytes: out.glb.length };
+      const usdz = a.format === 'usdz', out = await exportWorld(L, Math.max(0, Math.min(S.dur, beatTime(a.time ?? 0))), usdz ? 'usdz' : 'glb'), b = usdz ? out.usdz : out.glb;
+      let bin = ''; for (let i = 0; i < b.length; i += 0x8000) bin += String.fromCharCode.apply(null, b.subarray(i, i + 0x8000));
+      return usdz ? { ok: true, scene: out.scene, usdz: btoa(bin), bytes: b.length, meshes: out.meshes, materials: out.materials, textures: out.textures, floor_left_out: out.floor_left_out }
+        : { ok: true, scene: out.scene, glb: btoa(bin), bytes: b.length };
     },
     // a time in seconds from "bar:beat" with the project's tempo
     beat_time: a => ({ ok: true, times: [].concat(a.times ?? a.time).map(x => round(beatTime(x))) }),

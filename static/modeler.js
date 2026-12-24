@@ -523,13 +523,14 @@ const Modeler = (() => {
     for (let i = 0; i < tris.length; i++) lines.push(`f ${i * 3 + 1} ${i * 3 + 2} ${i * 3 + 3}`);
     return new Blob([lines.join('\n') + '\n'], { type: 'text/plain' });
   }
-  async function glb() {
+  async function glb(kind) {
     const L = S.model; stage();
     const { B, ground: g } = World.stage(L, state(L, time), time);
     const hidden = []; B.props.traverse(n => { if (n.visible && (n.userData.guide || n.userData.bulb || n.isPoints || n.material?.isShaderMaterial)) { n.visible = false; hidden.push(n); } });
     const wrap = new T.Group(); wrap.name = 'Model'; wrap.scale.setScalar(1 / M); wrap.position.y = -g / M;
     const parent = B.props.parent; wrap.add(B.props);
-    try { return new Blob([await new T.GLTFExporter().parseAsync(wrap, { binary: true, onlyVisible: true })], { type: 'model/gltf-binary' }); }
+    try { if (kind === 'usdz') return new Blob([(await Usd.usdz(wrap)).bytes], { type: 'model/vnd.usdz+zip' });
+      return new Blob([await new T.GLTFExporter().parseAsync(wrap, { binary: true, onlyVisible: true })], { type: 'model/gltf-binary' }); }
     finally { parent?.add(B.props); for (const n of hidden) n.visible = true; }
   }
   async function save(kind) {
@@ -537,6 +538,7 @@ const Modeler = (() => {
     say('Exporting…');
     try {
       if (kind === 'glb') { const b = await glb(); download(b, fileName('glb')); return say(`Saved ${fileName('glb')}: for other 3D apps and game engines`); }
+      if (kind === 'usdz') { const b = await glb('usdz'); download(b, fileName('usdz')); return say(`Saved ${fileName('usdz')}: phones open it in their augmented reality view, and 3D apps read it`); }
       const tris = await triangles(); if (!tris.length) return say('There is nothing solid to export');
       if (kind === 'stl') { download(stl(tris), fileName('stl')); return say(`Saved ${fileName('stl')} in millimetres: open it in your 3D printer's slicer`); }
       download(obj(tris), fileName('obj')); say(`Saved ${fileName('obj')} in metres`);
@@ -546,7 +548,7 @@ const Modeler = (() => {
     const P = typeof Parts !== 'undefined' && Parts.on;
     UI.menu(anchor, [{ value: 'stl', label: 'STL, to 3D print', hint: 'mm' }, ...(P ? [{ value: '3mf', label: '3MF, to 3D print, each part apart', hint: 'mm' }, { value: 'check', label: 'Check it prints', hint: '' }] : []),
       { value: 'obj', label: 'OBJ, for other 3D apps', hint: 'm' },
-      { value: 'glb', label: 'GLB, with colours and finishes', hint: 'm' }, { value: 'image', label: 'Put it in my image', hint: '' }, { value: 'video', label: 'Put it in my video', hint: '' }], null,
+      { value: 'glb', label: 'GLB, with colours and finishes', hint: 'm' }, { value: 'usdz', label: 'USDZ, for augmented reality on phones', hint: 'm' }, { value: 'image', label: 'Put it in my image', hint: '' }, { value: 'video', label: 'Put it in my video', hint: '' }], null,
       v => v === 'video' ? toVideo() : v === 'image' ? toImage() : P && (v === 'stl' || v === '3mf') ? Parts.save(v) : P && v === 'check' ? Parts.check() : save(v));
   }
   // into the video: a copy of what is made, as one group in the 3D world (a studio when there is none)

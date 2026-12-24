@@ -341,21 +341,29 @@ to the part both share, then type the rest of the new one (reveal 0-1 types, 1-2
 
 
 @mcp.tool()
-async def export_scene(path: str, layer: str | None = None, at_time: float | str = 0) -> dict:
+async def export_scene(path: str, layer: str | None = None, at_time: float | str = 0,
+                       format: Literal["glb", "usdz"] = "glb") -> dict:
     """Export a 3D world as one scene file: a .glb of its land, props, people and 3D layers (metres,
     y up, the ground at 0) with the world's sky, sun, fog, ground and water settings, the camera, and every prop by
-    type, name and place inside it (the root's extras, riptideScene). PATH is the file (.glb), or a folder to write
-    <world>.glb into. LAYER is the world (the first if left out); AT_TIME the moment taken, for what moves."""
-    out = await acall("export_scene", {"id": layer, "time": at_time}, timeout=180)
+    type, name and place inside it (the root's extras, riptideScene). FORMAT "usdz" writes a .usdz instead (Universal
+    Scene Description, packed): every shape as a mesh with physically based materials and its pictures as textures,
+    which phones open in their augmented reality view and 3D apps and film pipelines read; the sky, sun and camera
+    stay out of it, and so does a flat floor wider than a kilometre, such as a studio's endless floor. PATH is the file (.glb or .usdz), or a folder to write <world>.<format> into. LAYER is the world
+    (the first if left out); AT_TIME the moment taken, for what moves."""
+    out = await acall("export_scene", {"id": layer, "time": at_time, "format": format}, timeout=180)
     target = os.path.expanduser(path)
-    if os.path.isdir(target) or not target.lower().endswith(".glb"):
+    if os.path.isdir(target) or not target.lower().endswith("." + format):
         name = "".join(c if c.isalnum() else "-" for c in str(out["scene"].get("world_name") or "world").lower()).strip("-")
         os.makedirs(target, exist_ok=True)
-        target = os.path.join(target, f"{name or 'world'}.glb")
+        target = os.path.join(target, f"{name or 'world'}.{format}")
     else:
         os.makedirs(os.path.dirname(os.path.abspath(target)), exist_ok=True)
     with open(target, "wb") as f:
-        f.write(base64.b64decode(out["glb"]))
+        f.write(base64.b64decode(out[format]))
+    if format == "usdz":
+        return {"file": os.path.abspath(target), "bytes": out["bytes"], "meshes": out["meshes"],
+                "materials": out["materials"], "textures": out["textures"],
+                "note": "one .usdz, metres, y up" + ("; the endless floor was left out" if out.get("floor_left_out") else "")}
     return {"file": os.path.abspath(target), "bytes": out["bytes"], "objects": len(out["scene"]["objects"]),
             "note": "one .glb, the scene inside it"}
 

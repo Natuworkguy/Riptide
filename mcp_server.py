@@ -2466,6 +2466,15 @@ async def replace_sky(layer: str | int, sky: str = "blue", lighting: float = 50,
 
 
 @mcp.tool()
+async def data_merge(csv: str | None = None, row: int | None = None, export: bool = False, done: bool = False, name: str | None = None) -> dict:
+    """Make the design again for each row of a spreadsheet. CSV: its text, a first row of column names (commas, tabs
+    or semicolons); text layers with {{Column}} take that column, and a layer named like a column takes it whole
+    (words, a project picture of that file name, or a #colour as its fill). ROW: the row to show, 1 the first under
+    the names. EXPORT: save a picture of each row at the playhead in one zip. DONE: put every layer back as it was."""
+    return await acall("data_merge", {k: v for k, v in {"csv": csv, "row": row, "export": export or None, "done": done or None, "name": name}.items() if v is not None})
+
+
+@mcp.tool()
 async def hue_curves(layer: str | int, curve: str | None = None, points: list[list[float]] | None = None, reset: bool = False) -> dict:
     """Change a layer's (LAYER, an id or name) colours one colour at a time. CURVE: hue_hue, hue_saturation,
     hue_brightness or brightness_saturation. POINTS: [x, y] pairs, x the hue in degrees (0 to 360) or, for

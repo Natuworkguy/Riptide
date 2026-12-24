@@ -361,6 +361,14 @@ body.cppick .cpdrop{background:var(--accent);color:#fff}body.cppick #c{cursor:cr
 .textedit{position:fixed;z-index:40;margin:0;padding:6px 18px;border:1px solid var(--accent);background:transparent;color:transparent;caret-color:#fff;
   text-align:center;resize:none;overflow:hidden;outline:none;white-space:pre;transform-origin:center}
 .textedit::selection{background:rgba(76,141,255,.45);color:transparent}
+/* the caret and selection drawn where the letters are drawn (caret.js); the box's own are hidden then */
+.textedit.drawncaret{caret-color:transparent}
+.textedit.drawncaret::selection{background:transparent}
+.caretbox{position:fixed;left:0;top:0;width:0;height:0;transform-origin:0 0;pointer-events:none;z-index:40}
+.caretbox i{position:absolute;background:rgba(76,141,255,.45)}
+.caretblend{mix-blend-mode:difference}
+.caretbar{position:absolute;background:#fff;animation:caretblink 1.06s steps(1) infinite}
+@keyframes caretblink{50%{opacity:0}}
 /* the bar over a text box being edited: bold, italic, underline, strike-through, colour and plain for the letters selected */
 .textbar{position:fixed;z-index:41;display:flex;gap:6px;align-items:center;padding:6px;background:var(--panel);border:1px solid var(--line);border-radius:var(--r);box-shadow:0 6px 18px rgba(0,0,0,.35)}
 .textbar button{min-width:28px;height:26px;padding:0 8px;border:1px solid var(--line);border-radius:6px;background:var(--panel-2);color:var(--text);font:13px/1 inherit;cursor:pointer}

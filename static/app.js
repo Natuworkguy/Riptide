@@ -2368,7 +2368,12 @@ function editText(L) {
   editingId = L.id; const before = L.keys.text ? null : L.p.text, ta = document.createElement('textarea');
   ta.className = 'textedit'; ta.value = String(state(L, time).text); ta.spellcheck = false;
   document.body.appendChild(ta);
+  // the caret and the selection drawn where the letters are (caret.js)
+  const tc = typeof TextCaret !== 'undefined' ? TextCaret.attach(L, ta) : null;
   let place = () => {
+    const q = tc?.frame(), lk = (o, s) => `font:${Fonts.css(o, o.size * s)};line-height:${(o.lineh ?? 110) / 100};text-align:${o.align || 'center'};`;
+    // over the text as drawn, moved, turned and sized with the layer and its group
+    if (q) { ta.style.cssText = `left:0;top:0;transform-origin:0 0;width:${q.w + 40}px;height:${q.h + 16}px;${lk(q.o, 1)}transform:matrix(${q.M.join(',')}) translate(${-q.w / 2 - 20}px,${-q.h / 2 - 8}px)`; tc.draw(); return; }
     const r = cv.getBoundingClientRect(), k = r.width / S.w, o = state(L, time), { w, h } = bounds(L, time);
     const s = o.scale * k;
     ta.style.cssText = `left:${r.left + o.x * k}px;top:${r.top + o.y * k}px;width:${w * s * Math.abs(o.sx) + 40}px;height:${h * s * Math.abs(o.sy) + 16}px;` +
@@ -2389,13 +2394,14 @@ function editText(L) {
     if (editingId !== L.id) return; editingId = null;
     if (cancel && before != null) { L.p.text = before; const m = marks0 && JSON.parse(marks0); if (m) L.p.marks = m; else delete L.p.marks; }
     if (!String(L.p.text).trim() && !L.keys.text) { L.p.text = 'Text'; delete L.p.marks; }
-    ta.remove(); bar?.remove(); document.removeEventListener('mousedown', away, true); WRAPS.clear(); refresh();
+    tc?.stop(); ta.remove(); bar?.remove(); document.removeEventListener('mousedown', away, true); WRAPS.clear(); refresh();
   };
   // while the colour is picked the box has no focus; a click anywhere else ends the editing
   const away = e => { if (bar?.picking && !bar.contains(e.target) && e.target !== ta) { bar.picking = false; finish(false); } };
   document.addEventListener('mousedown', away, true);
   ta.onkeydown = e => { e.stopPropagation();
     if (bar && Marks.key(L, ta, e, styled)) return;
+    if (tc?.key(e)) return;
     if (e.key === 'Escape') finish(true);
     else if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); finish(false); } };
   ta.onblur = () => { if (bar?.picking) return; finish(false); };

@@ -96,7 +96,12 @@ Think of Riptide as one app: a free, open source replacement for Figma, Blender,
   a marker pen), as in a word processor. Words in a size of their own share the line's baseline, their line grows to
   fit them, and they grow and shrink with the layer's Size. While editing a text layer (double-click), select letters
   and press Ctrl or Cmd with B, I or U, or use the bar over the box: bold, italic, underline, strike-through, raised,
-  lowered, smaller (A−), bigger (A+), a colour, a highlight, or Plain to take the styles off. The styles stay on their letters as the text is edited, wrap and justify by their own widths,
+  lowered, smaller (A−), bigger (A+), a colour, a highlight, or Plain to take the styles off.
+- Editing text in place: while a text layer is edited (double-click), its caret and the letters selected are drawn
+  where its letters are drawn, line by line as it wraps, in each styled word's own font and size, in from a list's
+  marks and on justified lines, and turned and sized with the layer and its group; the caret is as tall as the letter
+  before it. Click to put the caret, drag or Shift-click to select, click twice for a word and three times for a
+  paragraph; Up, Down, Home and End (Cmd with Left and Right on a Mac) go by the lines as drawn. The styles stay on their letters as the text is edited, wrap and justify by their own widths,
   move letter by letter with the rest, and are kept in pictures, video, SVG, slide decks and Word documents (decks
   and Word documents bring theirs in too; weights past bold go to those files as bold). Word gap and Changing words
   draw the text in one look. Clear styled words (the palette) takes them all off; agents use style_words

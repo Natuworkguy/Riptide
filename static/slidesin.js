@@ -181,7 +181,7 @@ const SlidesIn = (() => {
       if (s.trim() && bu?.localName === 'buChar') s = (bu.getAttribute('char') || '•') + '  ' + s;
       else if (s.trim() && bu?.localName === 'buAutoNum') s = `${++autonum}.  ` + s; else if (!bu || bu.localName === 'buNone') autonum = 0;
       const look = { font, size: Math.round(size * 100) / 100, weight: pick('b') === '1' ? 700 : 400, italic: pick('i') === '1', tcase: pick('cap') === 'all' ? 'upper' : 'none',
-        align: algn === 'ctr' ? 'center' : algn === 'r' ? 'right' : 'left', lineh: Math.round(Math.max(60, lineh) * 10) / 10, spacing: (+pick('spc') || 0) / 100 / 0.75,
+        align: algn === 'ctr' ? 'center' : algn === 'r' ? 'right' : algn === 'just' || algn === 'dist' || algn === 'thaiDist' ? 'justify' : 'left', lineh: Math.round(Math.max(60, lineh) * 10) / 10, spacing: (+pick('spc') || 0) / 100 / 0.75,
         ...fillProps(colour && colour.kind !== 'none' ? colour : { kind: 'solid', c: defaults.hex || colourOf(defaults.colour, T) || '#' + (T.scheme[T.map.tx1] || '000000') }) };
       const marL = (+attr('marL') || 0) / EMU + (bu && bu.localName !== 'buNone' && s.trim() ? Math.min(0, (+attr('indent') || 0) / EMU) : 0), key = JSON.stringify([look, marL]);
       if (!s.trim() && cur) { cur.lines.push(''); continue; }          // an empty paragraph is a blank line in what it follows

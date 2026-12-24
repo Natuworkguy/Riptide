@@ -16,7 +16,7 @@ const Proto = (() => {
   // which way the new screen moves; named by where it comes from
   const DIRS = [['left', 'From the right'], ['right', 'From the left'], ['up', 'From below'], ['down', 'From above']];
   const REV = { left: 'right', right: 'left', up: 'down', down: 'up' };
-  const CENTRES = ['none', 'x', 'y', 'both'], ALIGNS = ['left', 'center', 'right'];
+  const CENTRES = ['none', 'x', 'y', 'both'], ALIGNS = ['left', 'center', 'right', 'justify'];
   const clampPct = v => Math.max(0, Math.min(100, Math.round(+v || 0)));
   const nameIn = (list, v) => (list.find(x => x[0] === v) || list[0])[1];
   const r2 = v => Math.round(v * 100) / 100;

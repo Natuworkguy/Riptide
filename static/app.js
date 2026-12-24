@@ -786,6 +786,20 @@ function textOf(o) {
 // its font, asked for from the library the first time (the text redraws when it arrives)
 function setFont(c, o) { Fonts.ensure(o.font, o.weight, o.italic); c.font = Fonts.css(o); if ('letterSpacing' in c) c.letterSpacing = o.spacing + 'px'; }
 const lineH = o => o.size * (o.lineh ?? 110) / 100;
+// Justify: lines the box wrapped are spread to its full width by widening the spaces between their words, as in a
+// column of print; a paragraph's last line, and a line typed with its own break, sits on the left
+function softEnds(o) { const a = caseOnly(o), b = caseText(o), out = []; let at = 0;
+  for (const l of b.split('\n')) { at += l.length; out.push(a[at] === ' '); at += 1; } return out; }
+// how much wider each space on line i is drawn, 0 when that line is not spread
+function justGap(c, o, line, i, widest, soft) {
+  if (o.align !== 'justify' || !(soft || softEnds(o))[i]) return 0; const n = (line.match(/ /g) || []).length;
+  return n ? Math.max(0, (widest - c.measureText(line).width) / n) : 0; }
+// a line's first `ln.length` letters with its spaces widened by g, from x
+function spreadText(c, o, ln, F, x, y, g) {
+  let i = 0;
+  for (const wd of ln.split(' ')) { if (wd) { const px = x + c.measureText(F.slice(0, i)).width + g * (F.slice(0, i).match(/ /g) || []).length;
+    if (o.strokeWidth > 0) c.strokeText(wd, px, y); c.fillText(wd, px, y); } i += wd.length + 1; }
+}
 // ---------- transitions ----------
 // A layer can come in and go out with a transition: L.tin and L.tout, each { kind, dur, dir }. It plays over the
 // first (or last) `dur` seconds of the layer, so two clips that overlap by that much cross from one to the other.
@@ -1004,7 +1018,7 @@ function drawContent(c, L, o, t) {
   if (L.type === 'text' && o.words) {
     setFont(c, o); c.textAlign = 'left'; c.textBaseline = 'middle';
     const q = wordLine(c, o, t), lh = lineH(o), base = c.globalAlpha;
-    const s0 = o.align === 'left' ? -q.full / 2 : o.align === 'right' ? q.full / 2 - q.W : -q.W / 2, xw = s0 + q.leadW;
+    const s0 = o.align === 'left' || o.align === 'justify' ? -q.full / 2 : o.align === 'right' ? q.full / 2 - q.W : -q.W / 2, xw = s0 + q.leadW;
     if (q.lead) { c.fillStyle = fillOf(c, o, q.W, lh); drawRun(c, o, q.lr, s0, 0); }
     // the words slide through a window the height of the line, so the old one is gone before the new one is read
     c.fillStyle = o.wordFill || o.fill; const rise = lh * .9;
@@ -1017,10 +1031,12 @@ function drawContent(c, L, o, t) {
     const runs = full.map(l => inkRun(c, l, gap)), widest = Math.max(10, +o.wrapW || 0, ...runs.map(r => r.w));
     c.fillStyle = fillOf(c, o, widest, lh * full.length);
     // as below, but by the ink: a typewriter reveal shows the first n letters, line after line
-    let at = 0;
+    let at = 0; const soft = o.align === 'justify' ? softEnds(o) : null;
     runs.forEach((r, i) => { const upto = Math.max(0, n - at); at += full[i].length + 1; if (!upto) return;
       const shownW = o.align === 'center' && upto < full[i].length ? inkRun(c, full[i].slice(0, upto).trimEnd(), gap).w : r.w;
-      const x = o.align === 'left' ? -widest / 2 : o.align === 'right' ? widest / 2 - r.w : -shownW / 2;
+      const x = o.align === 'left' || o.align === 'justify' ? -widest / 2 : o.align === 'right' ? widest / 2 - r.w : -shownW / 2;
+      // justified, the words' own gaps widen so the ink reaches both edges
+      if (soft?.[i] && r.parts.length > 1) { const g = Math.max(0, widest - r.w) / (r.parts.length - 1); r = { ...r, parts: r.parts.map((p, j) => ({ ...p, x: p.x + g * j })) }; }
       drawRun(c, o, r, x, y0 + i * lh, upto); });
   } else if (L.type === 'text') {
     setFont(c, o); c.textAlign = 'left'; c.textBaseline = 'middle';
@@ -1029,9 +1045,12 @@ function drawContent(c, L, o, t) {
     c.fillStyle = fillOf(c, o, widest, lh * full.length);
     // lines line up on the left, the middle or the right of the block; left and right ones are anchored where their
     // full text sits, so a typewriter reveal does not shift them, while centred ones centre on what is shown so far
+    const soft = o.align === 'justify' ? softEnds(o) : null;
     if (Letters.on(o)) Letters.draw(c, o, t, shown, full, widest, y0, lh); else shown.forEach((ln, i) => {
       const w = c.measureText(full[i] || '').width;
-      const x = o.align === 'left' ? -widest / 2 : o.align === 'right' ? widest / 2 - w : -c.measureText(ln).width / 2;
+      const x = o.align === 'left' || o.align === 'justify' ? -widest / 2 : o.align === 'right' ? widest / 2 - w : -c.measureText(ln).width / 2;
+      const g = soft ? justGap(c, o, full[i] || '', i, widest, soft) : 0;
+      if (g) return spreadText(c, o, ln, full[i], x, y0 + i * lh, g);
       if (o.strokeWidth > 0) c.strokeText(ln, x, y0 + i * lh);
       c.fillText(ln, x, y0 + i * lh);
     });
@@ -2534,7 +2553,7 @@ function removeLayer() { const ls = selLayers(); if (!ls.length) return; const g
   status(ls.length > 1 ? `Deleted ${ls.length} layers` : 'Deleted ' + ls[0].name); }
 
 // ---------- properties panel ----------
-const TEXT_ALIGNS = [['left', 'Left'], ['center', 'Centre'], ['right', 'Right']];
+const TEXT_ALIGNS = [['left', 'Left'], ['center', 'Centre'], ['right', 'Right'], ['justify', 'Justify']];
 const TEXT_CASES = [['none', 'As typed'], ['upper', 'UPPERCASE'], ['lower', 'lowercase'], ['title', 'Title Case']];
 // A font file the user adds (.ttf, .otf, .woff, .woff2): kept in the project, and given to the selected text.
 const fontPicker = Object.assign(document.createElement('input'), { type: 'file', accept: '.ttf,.otf,.woff,.woff2' });

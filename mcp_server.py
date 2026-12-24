@@ -233,7 +233,8 @@ async def add_layer(type: Literal["rect", "ellipse", "polygon", "star", "arc", "
     """Add a layer on top. `props` are initial values, e.g. {"x": 540, "y": 300, "w": 400, "h": 120, "fill": "#ff5a36", "radius": 20}
     or for text {"text": "Hello", "size": 96, "weight": 800, "fill": "#111111"}. `start`/`end` limit when it is visible (seconds).
     Text also takes "font" (a font's name: Inter, Arial, Georgia, or a library font such as Montserrat, Bebas Neue, Playfair
-    Display, Pacifico, JetBrains Mono, fetched when used), "italic" (true/false), "align" ("left" | "center" | "right"),
+    Display, Pacifico, JetBrains Mono, fetched when used), "italic" (true/false), "align" ("left" | "center" | "right" | "justify",
+    which spreads lines wrapped by "wrapW" to both edges),
     "tcase" ("none" | "upper" | "lower" | "title") and "lineh" (line height, % of the size, 110 by default).
 Changing words: text "words" ("make it | ask Flash | ship it", split by |) take turns after the layer's own "text"
 ("Just"), one space after it, changing at each time in "wordTimes" (comma separated seconds or "bar:beat", e.g.
@@ -2282,7 +2283,7 @@ async def add_screen(size: str = "phone", w: int | None = None, h: int | None = 
 async def style_screen(screen: str, font: str | None = None, text_align: str | None = None,
                        center: str | None = None, fill: str | None = None,
                        fill_opacity: float | None = None) -> dict:
-    """Set the look of SCREEN (id or name). FONT and TEXT_ALIGN (left, center, right) change all the text on it,
+    """Set the look of SCREEN (id or name). FONT and TEXT_ALIGN (left, center, right, justify) change all the text on it,
     and new text put on it takes them. CENTER is none, x (across), y (up and down) or both: what is on the screen
     stays in its middle as one block (with an auto layout, along the layout). FILL is its background colour
     (#rrggbb, or "" for none) and FILL_OPACITY (0 to 100) how solid it is: below 100 the background shows through,
@@ -3219,7 +3220,7 @@ async def set_text_style(name: str, from_layer: str | int | None = None, font: s
                          weight: int | None = None, size: float | None = None, line_height: float | None = None,
                          letter_spacing: float | None = None, word_spacing: float | None = None,
                          italic: bool | None = None, case: Literal["none", "upper", "lower", "title"] | None = None,
-                         align: Literal["left", "center", "right"] | None = None) -> dict:
+                         align: Literal["left", "center", "right", "justify"] | None = None) -> dict:
     """Make or change a text style: type settings kept under NAME that text layers take on, so a change to the style
     changes every text layer using it (headings, captions, body text kept alike across a project). FROM_LAYER starts
     it from a text layer's settings (and gives that layer the style); the other arguments set or override each one:

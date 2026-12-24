@@ -4834,7 +4834,7 @@ addEventListener('beforeunload', e => { if (dirty && !leaving) { e.preventDefaul
 async function reloadKept(href) { try { await within(2000, Keep.save()); } catch { /* the last autosave stands */ } leaving = true; if (href) location.href = href; else location.reload(); }
 // drop files anywhere: images, video and audio are imported (placed where you drop them on the viewer), a .rip (or old .wob) opens.
 // Images dragged straight from another web page arrive as a URL and are fetched.
-const isMedia = f => /^(image|audio|video)\//.test(f.type) || !!R3D.modelFormat(f.name) || Swf.isSwf(f) || (typeof Raw !== 'undefined' && Raw.is(f));
+const isMedia = f => /^(image|audio|video)\//.test(f.type) || !!R3D.modelFormat(f.name) || Swf.isSwf(f) || (typeof Raw !== 'undefined' && Raw.is(f)) || (window.ASSET_READERS || []).some(R => R.is(f));
 const dragKinds = e => [...e.dataTransfer.types];
 addEventListener('dragover', e => { const t = dragKinds(e); if (t.includes('Files') || t.includes('text/uri-list')) { e.preventDefault(); document.body.classList.add('dropping'); } });
 addEventListener('dragleave', e => { if (!e.relatedTarget) document.body.classList.remove('dropping'); });
@@ -4907,7 +4907,7 @@ function exportFrame(o) {
   const k = o.aspect === 'canvas' ? W / S.w : (o.fit === 'fit' ? Math.min : Math.max)(W / S.w, H / S.h);
   return { W, H, k, opt: { dx: (W - S.w * k) / 2, dy: (H - S.h * k) / 2, frame: true, transparent: !!o.alpha } };
 }
-const alphaOK = (o, still) => still ? o.img !== 'jpeg' : ['webm', 'mov', 'png'].includes(o.format);
+const alphaOK = (o, still) => still ? o.img !== 'jpeg' : ['webm', 'mov', 'png'].includes(o.format) || !!window.SEQ_WRITERS?.[o.format];
 // resolution presets set the short side of the frame (1080p = 1920×1080 landscape, 1080×1920 portrait, 1080×1080 square)
 const RES = [[0, 'Original'], [480, '480p'], [720, '720p'], [1080, '1080p'], [1440, '1440p'], [2160, '4K'], [4320, '8K']];
 const resScale = res => res ? res / Math.min(S.w, S.h) : 1;
@@ -4942,14 +4942,16 @@ function exportDialog() {
   return new Promise(res => {
     const o = { ...exportOpts }, mk = (S.markers || []).slice().sort((a, b) => a.t - b.t);
     const still = () => S.mode === 'image' || o.format === 'still';
-    const fields = () => [S.mode === 'image' ? null : ['format', 'Format', [['mp4', 'MP4'], ['webm', 'WebM'], ['mov', 'MOV'], ['gif', 'GIF'], ['png', 'PNG seq.'], ['still', 'Still']]],
-      still() ? ['img', 'Image type', [['png', 'PNG'], ['jpeg', 'JPEG'], ['webp', 'WebP']]] : null,
-      still() && o.img !== 'png' ? ['q', 'Quality', [[.7, 'Low'], [.85, 'Medium'], [.95, 'High'], [1, 'Max']]] : null,
+    // still and frame-sequence kinds a module writes itself (window.STILL_WRITERS, window.SEQ_WRITERS, keyed by kind)
+    const SW = Object.entries(window.STILL_WRITERS || {}), QW = Object.entries(window.SEQ_WRITERS || {});
+    const fields = () => [S.mode === 'image' ? null : ['format', 'Format', [['mp4', 'MP4'], ['webm', 'WebM'], ['mov', 'MOV'], ['gif', 'GIF'], ['png', 'PNG seq.'], ...QW.map(([k, W]) => [k, W.label]), ['still', 'Still']]],
+      still() ? ['img', 'Image type', [['png', 'PNG'], ['jpeg', 'JPEG'], ['webp', 'WebP'], ...SW.map(([k, W]) => [k, W.label])]] : null,
+      still() && !['png', ...SW.map(([k]) => k)].includes(o.img) ? ['q', 'Quality', [[.7, 'Low'], [.85, 'Medium'], [.95, 'High'], [1, 'Max']]] : null,
       still() ? null : ['fps', 'Frame rate', [[24, '24'], [25, '25'], [30, '30'], [60, '60']]],
       ['res', 'Resolution', RES],
       ['aspect', 'Frame', ASPECTS],
       o.aspect !== 'canvas' ? ['fit', 'Fit', [['fill', 'Fill (crop)'], ['fit', 'Fit (bars)']]] : null,
-      still() || o.format === 'gif' || o.format === 'png' || o.format === 'mov' ? null : ['quality', 'Quality', [['draft', 'Draft'], ['standard', 'Standard'], ['high', 'High'], ['max', 'Maximum']]],
+      still() || o.format === 'gif' || o.format === 'png' || o.format === 'mov' || window.SEQ_WRITERS?.[o.format] ? null : ['quality', 'Quality', [['draft', 'Draft'], ['standard', 'Standard'], ['high', 'High'], ['max', 'Maximum']]],
       still() ? null : ['range', 'Range', [['all', 'Whole timeline'], ['markers', 'Between markers'], ['shot', 'Current shot']]]].filter(Boolean);
     const resolveRange = () => {
       if (o.range === 'shot') return currentExportShot(o.fps);
@@ -5032,9 +5034,20 @@ const save1 = (blob, name) => { const a = Object.assign(document.createElement('
 async function runExport(o, say = () => {}, progress = () => {}) {
   const keep = time, sel0 = sel, F = exportFrame(o), { W, H } = F, alpha = !!o.alpha && alphaOK(o, false);
   const oc = document.createElement('canvas'); oc.width = W; oc.height = H; const octx = oc.getContext('2d');
-  const frames = o.frames, ext = { mp4: 'mp4', webm: 'webm', mov: 'mov', gif: 'gif', png: 'zip' }[o.format];
+  const frames = o.frames, ext = { mp4: 'mp4', webm: 'webm', mov: 'mov', gif: 'gif', png: 'zip' }[o.format] || 'zip', SQ = window.SEQ_WRITERS?.[o.format];
   sel = null;
   try {
+    // a kind of frame a module writes itself: every frame written here and packed into one zip, no server needed
+    if (SQ) {
+      say('Loading fonts…'); await Fonts.ready(S.layers); const files = [], pad = String(Math.max(1, frames - 1)).length;
+      for (let f = 0; f < frames; f++) {
+        time = o.first == null ? o.start + f / o.fps : (o.first + f) / o.fps; await seekVideos(time); renderScene(octx, time, F.k, { ...F.opt, transparent: alpha, fps: o.fps });
+        const b = await SQ.write(oc, { alpha }); files.push({ name: `${projectName}_${String(f).padStart(Math.max(4, pad), '0')}.${o.format}`, data: new Uint8Array(await b.arrayBuffer()) });
+        const p = (f + 1) / frames; progress(p); say(`Rendering ${Math.round(p * 100)}%`); if (f % 10 === 0) { render(); placeHead(); }
+      }
+      say('Packing…'); const blob = new Blob([Cad.zip(files.map(f => [f.name, f.data]))], { type: 'application/zip' });
+      return { blob, name: `${projectName}${o.tag ? '-' + o.tag : ''}${o.number ? `-shot-${String(o.number).padStart(2, '0')}` : ''}-${o.format}.zip`, W, H, alpha };
+    }
     if (typeof Voices !== 'undefined') { say('Saying the lines…'); await Voices.sync(); await Voices.idle(); }
     if (typeof Reactive !== 'undefined') { say('Listening to the music…'); await Reactive.ready(); }
     say('Loading fonts…'); await Fonts.ready(S.layers);
@@ -5065,6 +5078,7 @@ async function runExport(o, say = () => {}, progress = () => {}) {
 // the window is open; each version keeps its settings and the stretch of film it was given when it was added.
 const EXPORT_QUEUE = [];
 const FORMAT_NAMES = { mp4: 'MP4', webm: 'WebM', mov: 'MOV', gif: 'GIF', png: 'PNG frames' };
+setTimeout(() => { for (const [k, W] of Object.entries(window.SEQ_WRITERS || {})) FORMAT_NAMES[k] ||= W.name || k.toUpperCase(); });
 function queueLabel(o) {
   const F = exportFrame(o), p = EXPORT_PRESETS.find(x => x[0] === o.preset)?.[1] || (o.preset && o.preset !== 'custom' ? o.preset : null);
   const span = o.range === 'markers' ? 'between markers' : o.range === 'shot' ? `shot ${o.number}` : 'whole timeline';
@@ -5104,9 +5118,10 @@ async function exportStill(o) {
   const F = exportFrame(o), { W, H } = F;
   const oc = document.createElement('canvas'); oc.width = W; oc.height = H;
   await Fonts.ready(S.layers); await seekVideos(time); renderScene(oc.getContext('2d'), time, F.k, { ...F.opt, transparent: !!o.alpha && alphaOK(o, true) });
-  const blob = await new Promise(r => oc.toBlob(r, 'image/' + o.img, o.q));
+  const writer = window.STILL_WRITERS?.[o.img];
+  const blob = writer ? await writer.write(oc, { alpha: !!o.alpha && alphaOK(o, true) }) : await new Promise(r => oc.toBlob(r, 'image/' + o.img, o.q));
   if (!blob) return UI.alert('Export failed', `This browser cannot encode ${o.img.toUpperCase()}.`);
-  const ext = o.img === 'jpeg' ? 'jpg' : o.img;
+  const ext = writer ? writer.ext : o.img === 'jpeg' ? 'jpg' : o.img;
   const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(blob), download: `${projectName}.${ext}` }); a.click();
   status(`Exported ${projectName}.${ext} · ${W}×${H} · ${(blob.size / 1e3).toFixed(0)} KB`);
 }
@@ -5638,6 +5653,8 @@ async function addAssets(files) {
     if (R3D.modelFormat(f.name)) { const id = await addModelAsset(f); if (id) ids.push(id); continue; }
     // a camera's raw file (raw.js): developed from the sensor data, or the picture the camera stored in it
     if (typeof Raw !== 'undefined' && Raw.is(f)) { const id = await Raw.add(f); if (id) ids.push(id); continue; }
+    // a picture kind a module reads itself (window.ASSET_READERS: { is(file), add(file) gives the asset id, note(id) })
+    const reader = (window.ASSET_READERS || []).find(R => R.is(f)); if (reader) { const id = await reader.add(f); if (id) ids.push(id); continue; }
     if (!f.type.startsWith('image/')) { status(`${f.name} is not an image, video or audio file`); continue; }
     if (f.size > 15e6) { status(`${f.name} is over 15 MB`); continue; }
     const src = await readURL(f), im = new Image(); im.src = src;
@@ -5646,7 +5663,7 @@ async function addAssets(files) {
     S.assets[id] = { name: f.name, src, w: im.naturalWidth || 512, h: im.naturalHeight || 512 };
     im._src = src; IMG[id] = im; ids.push(id);
   }
-  if (ids.length) { refresh(); const note = ids.length === 1 && typeof Raw !== 'undefined' ? Raw.note(ids[0]) : null;
+  if (ids.length) { refresh(); const note = ids.length === 1 ? (typeof Raw !== 'undefined' && Raw.note(ids[0])) || (window.ASSET_READERS || []).map(R => R.note?.(ids[0])).find(Boolean) || null : null;
     status(note || (ids.length === 1 ? `Imported ${S.assets[ids[0]].name}` : `Imported ${ids.length} files`)); }
   return ids;
 }
@@ -5720,7 +5737,7 @@ function renderAssets() {
 }
 const assetInput = Object.assign(document.createElement('input'), { type: 'file', accept: 'image/*,video/*,audio/*,.glb,.gltf,.obj,.swf,.psd,.otio,.edl,.dng,.cr2,.cr3,.nef,.nrw,.arw,.raf,.orf,.rw2,.pef,.srw,.3fr,.iiq,.erf,.x3f', multiple: true });
 // the file picker, taking every kind a module opens itself too (window.FILE_OPENERS, each with its accept: '.ext')
-function pickMedia() { const more = (window.FILE_OPENERS || []).map(O => O.accept).filter(a => a && !assetInput.accept.split(',').includes(a)); if (more.length) assetInput.accept += ',' + more.join(','); assetInput.click(); }
+function pickMedia() { const more = [...(window.FILE_OPENERS || []), ...(window.ASSET_READERS || [])].map(O => O.accept).filter(a => a && !assetInput.accept.split(',').includes(a)); if (more.length) assetInput.accept += ',' + more.join(','); assetInput.click(); }
 const modelInput = Object.assign(document.createElement('input'), { type: 'file', accept: '.glb,.gltf,.obj' });
 modelInput.onchange = async () => { const fs = [...modelInput.files]; modelInput.value = ''; const ids = await addAssets(fs); ids.forEach(id => addImageLayer(id)); };
 assetInput.onchange = async () => { const fs = [...assetInput.files]; assetInput.value = ''; const opener = (window.FILE_OPENERS || []).find(O => fs.some(O.takes)); if (opener) return opener.open(fs); if (typeof LottieIn !== 'undefined' && fs.length === 1 && await LottieIn.isLottieFile(fs[0])) return LottieIn.open(fs[0], time).catch(err => UI.alert('Could not bring in ' + fs[0].name, err.message)); if (typeof Exchange !== 'undefined' && fs.some(Exchange.takes)) return Exchange.open(fs); await addAssets(fs); };

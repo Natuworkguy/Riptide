@@ -3913,7 +3913,7 @@ function syncAudio(force) {
   for (const [T, c] of allClips()) {
     const src0 = SND[c.sound]; if (!src0) continue;
     // a clip with quieted frequencies plays the quieted sound once it is worked out
-    const src = (+c.derev > 0 && typeof Derev !== 'undefined' && Derev.urlFor(c)) || (c.spec?.length && typeof Spectral !== 'undefined' && Spectral.urlFor(c)) || src0;
+    const src = (c.tune && typeof Tune !== 'undefined' && Tune.urlFor(c)) || (+c.derev > 0 && typeof Derev !== 'undefined' && Derev.urlFor(c)) || (c.spec?.length && typeof Spectral !== 'undefined' && Spectral.urlFor(c)) || src0;
     live.add(c.id);
     let el = CLIPEL.get(c.id);
     if (!el) { el = new Audio(); el.preload = 'auto'; CLIPEL.set(c.id, el); }
@@ -4020,7 +4020,7 @@ async function mixBuffer(t0, t1, only = null) {
     if (only && only !== 't:' + T.id) continue;
     if ((T.muted && !only) || !SND[c.sound]) continue;
     const a = Math.max(c.start, t0), b = Math.min(c.start + c.len, t1); if (b - a < 1e-3) continue;
-    const src = ctx.createBufferSource(), g = ctx.createGain(), raw0 = await decodeSound(c.sound), raw = +c.derev > 0 && typeof Derev !== 'undefined' ? await Derev.bufferFor(c, raw0) : c.spec?.length && typeof Spectral !== 'undefined' ? await Spectral.bufferFor(c, raw0) : raw0;
+    const src = ctx.createBufferSource(), g = ctx.createGain(), raw0 = await decodeSound(c.sound), raw = c.tune && typeof Tune !== 'undefined' ? await Tune.bufferFor(c, raw0) : +c.derev > 0 && typeof Derev !== 'undefined' ? await Derev.bufferFor(c, raw0) : c.spec?.length && typeof Spectral !== 'undefined' ? await Spectral.bufferFor(c, raw0) : raw0;
     src.buffer = FX ? await FX.sourceBuffer(T, raw) : raw;
     // left or right: the same balance the preview plays through (none in the middle)
     const dest = FX ? await FX.input(ctx, T, !!only) : ctx.destination;
@@ -5901,6 +5901,7 @@ function soundClipItems(T, c) {
       { label: 'Right to left across the clip', check: now === 'moves' && c.pk[0].v > c.pk.at(-1).v, act: () => sweep(1, -1) }]) },
     ...(typeof Spectral !== 'undefined' ? [{ label: c.spec?.length ? `Frequencies… (${c.spec.length} quieted)` : 'Frequencies…', act: () => Spectral.show(T, c) }] : []),
     ...(typeof Derev !== 'undefined' ? Derev.clipItems(T, c) : []),
+    ...(typeof Tune !== 'undefined' ? Tune.clipItems(T, c) : []),
     ...(typeof Split !== 'undefined' ? Split.clipItems(T, c) : []),
     { label: 'Split at the playhead', kbd: 'S', disabled: time <= c.start || time >= c.start + c.len, act: () => splitAudio(c.id) },
     ...(c.vk?.length ? [{ label: 'Remove level points', act: () => { delete c.vk; syncAudio(true); refresh(); } }] : []),

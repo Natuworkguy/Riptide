@@ -5650,6 +5650,9 @@ async function seekVideos(t) {
 }
 async function addAssets(files) {
   S.assets ||= {}; const ids = [];
+  // files a module brings in together as one (window.ASSET_GROUPERS: async files gives { ids, rest }), such as a
+  // render's numbered frames as one clip; the rest come in one by one
+  for (const G of window.ASSET_GROUPERS || []) { const r = await G(files); ids.push(...r.ids); files = r.rest; }
   for (const f of files) {
     if (f.type.startsWith('audio/')) { if (f.size > 40e6) status(`${f.name} is over 40 MB`); else await addSound(f.name, await readURL(f)); continue; }
     if (Swf.isSwf(f)) { const got = await swfAsset(f); if (got) ids.push(got.id); continue; }

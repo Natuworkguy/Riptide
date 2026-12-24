@@ -417,7 +417,7 @@ const Design = (() => {
       get d() { return d.trim(); }, beginPath() { d = ''; }, moveTo(x, y) { d += ` M${f(x)} ${f(y)}`; }, lineTo(x, y) { d += `${at()}${f(x)} ${f(y)}`; },
       bezierCurveTo(...a) { d += ` C${a.map(f).join(' ')}`; }, quadraticCurveTo(...a) { d += ` Q${a.map(f).join(' ')}`; }, closePath() { d += ' Z'; },
       rect(x, y, w, h) { d += ` M${f(x)} ${f(y)} h${f(w)} v${f(h)} h${f(-w)} Z`; },
-      roundRect(x, y, w, h, r) { if (w < 0) { x += w; w = -w; } if (h < 0) { y += h; h = -h; } r = Math.max(0, Math.min(+r || 0, w / 2, h / 2)); if (!r) return R.rect(x, y, w, h);
+      roundRect(x, y, w, h, r) { if (Array.isArray(r)) return Corners.path(R, x, y, w, h, r); if (w < 0) { x += w; w = -w; } if (h < 0) { y += h; h = -h; } r = Math.max(0, Math.min(+r || 0, w / 2, h / 2)); if (!r) return R.rect(x, y, w, h);
         const A = (ex, ey) => ` A${f(r)} ${f(r)} 0 0 1 ${f(ex)} ${f(ey)}`;
         d += ` M${f(x + r)} ${f(y)} H${f(x + w - r)}${A(x + w, y + r)} V${f(y + h - r)}${A(x + w - r, y + h)} H${f(x + r)}${A(x, y + h - r)} V${f(y + r)}${A(x + r, y)} Z`; },
       ellipse(cx, cy, rx, ry, rot, a0, a1) { const p = a => [cx + rx * Math.cos(a), cy + ry * Math.sin(a)], s = p(a0), sweep = a1 - a0;

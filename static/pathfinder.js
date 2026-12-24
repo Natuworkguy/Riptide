@@ -31,7 +31,7 @@ const Pathfinder = (() => {
         seg(x + rx, y + k * ry, x + k * rx, y + ry, x, y + ry); seg(x - k * rx, y + ry, x - rx, y + k * ry, x - rx, y); seg(x - rx, y - k * ry, x - k * rx, y - ry, x, y - ry); seg(x + k * rx, y - ry, x + rx, y - k * ry, x + rx, y); close(); fresh = true; },
       arc(x, y, r) { this.ellipse(x, y, r, r); },
       rect(x, y, w, h) { this.moveTo(x, y); line(x + w, y); line(x + w, y + h); line(x, y + h); close(); fresh = true; },
-      roundRect(x, y, w, h, r) { r = Math.max(0, Math.min(+r || 0, Math.abs(w) / 2, Math.abs(h) / 2)); if (!r) return this.rect(x, y, w, h);
+      roundRect(x, y, w, h, r) { if (Array.isArray(r)) return Corners.path(this, x, y, w, h, r); r = Math.max(0, Math.min(+r || 0, Math.abs(w) / 2, Math.abs(h) / 2)); if (!r) return this.rect(x, y, w, h);
         if (w < 0) { x += w; w = -w; } if (h < 0) { y += h; h = -h; } const k = (1 - KAPPA) * r;
         this.moveTo(x + r, y); line(x + w - r, y); seg(x + w - k, y, x + w, y + k, x + w, y + r); line(x + w, y + h - r); seg(x + w, y + h - k, x + w - k, y + h, x + w - r, y + h);
         line(x + r, y + h); seg(x + k, y + h, x, y + h - k, x, y + h - r); line(x, y + r); seg(x, y + k, x + k, y, x + r, y); close(); fresh = true; },

@@ -367,6 +367,8 @@ function setProp(L, prop, v) {
   if (prop === 'text' && L.p.marks?.length && typeof Marks !== 'undefined') L.p.marks = Marks.shift(L.p.marks, L.p.text, v);
   // words in a size of their own grow and shrink with the layer's Size
   if (prop === 'size' && L.p.marks?.some(m => +m.size > 0) && +L.p.size > 0 && +v > 0) { const f = +v / +L.p.size; for (const m of L.p.marks) if (+m.size > 0) m.size = Math.round(m.size * f * 100) / 100; }
+  // a module's own follow-on to a change (window.ON_SET: each is told the layer, the setting and the new value)
+  for (const f of window.ON_SET || []) f(L, prop, v);
   L.p[prop] = v;
 }
 function setRecording(on) {
@@ -742,7 +744,7 @@ function shapePath(c, L, o) {
 function plainShape(c, L, o) {
   const w = o.w, h = o.h;
   c.beginPath();
-  if (L.type === 'rect' || L.type === 'image' || L.type === 'video' || L.type === 'page') c.roundRect(-w / 2, -h / 2, w, h, Math.max(0, Math.min(o.radius, Math.abs(w) / 2, Math.abs(h) / 2)));
+  if (L.type === 'rect' || L.type === 'image' || L.type === 'video' || L.type === 'page') c.roundRect(-w / 2, -h / 2, w, h, typeof Corners !== 'undefined' ? Corners.of(o, w, h) : Math.max(0, Math.min(o.radius, Math.abs(w) / 2, Math.abs(h) / 2)));
   else if (L.type === 'ellipse') c.ellipse(0, 0, Math.abs(w / 2), Math.abs(h / 2), 0, 0, PI * 2);
   else if (L.type === 'star' || L.type === 'polygon') {
     const n = Math.max(3, Math.round(o.points)), star = L.type === 'star', m = star ? n * 2 : n;
@@ -3143,7 +3145,7 @@ Pn.addEventListener('click', e => {
   else if (t.dataset.cmd === 'makeshort') makeShort(L);
   else if (t.dataset.cmd === 'defaultcam') { if (S.defaultCam === L.id) { delete S.defaultCam; status('No default camera: the top camera on screen films'); }
     else { S.defaultCam = L.id; status(`${L.name} is the default camera: it films unless a shorter camera clip cuts in`); } refresh(); }
-  else if (typeof FLAGS !== 'undefined' && FLAGS.has(t.dataset.cmd)) { L.p[t.dataset.cmd] = !L.p[t.dataset.cmd]; refresh(); }
+  else if (typeof FLAGS !== 'undefined' && FLAGS.has(t.dataset.cmd)) { setProp(L, t.dataset.cmd, !L.p[t.dataset.cmd]); refresh(); }
   else if (t.dataset.cmd === 'minv' || t.dataset.cmd === 'chroma' || t.dataset.cmd === 'pfill' || t.dataset.cmd === 'cutout' || t.dataset.cmd === 'fillBehind' || t.dataset.cmd === 'alongTurn' || t.dataset.cmd === 'mblur' || t.dataset.cmd === 'bendSmooth' || t.dataset.cmd === 'cpin' || t.dataset.cmd === 'qual' || t.dataset.cmd === 'qInvert' || t.dataset.cmd === 'qShow') {
     L.p[t.dataset.cmd] = !L.p[t.dataset.cmd];
     if (t.dataset.cmd === 'cutout' && L.p.cutout) status('Cutting out the person: the first time, Riptide sets it up and downloads its model (about 170 MB)');

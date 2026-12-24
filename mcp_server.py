@@ -2461,6 +2461,16 @@ async def replace_sky(layer: str | int, sky: str = "blue", lighting: float = 50,
 
 
 @mcp.tool()
+async def split_sound(layer: str | int, action: str = "split", early: float = 0, run_on: float = 0) -> dict:
+    """A video clip's own sound as a clip of its own, for J and L cuts. action "split" puts the sound of LAYER (an id
+    or name) on a new track, linked to it: it moves when the clip moves, and the clip itself goes quiet. early (seconds)
+    starts the sound that much before the picture (a J cut), run_on lets it run on that much after it (an L cut).
+    action "back" puts the sound back into the clip; "unlink" leaves the sound where it is, no longer following.
+    The clip must play at normal speed, forwards."""
+    return await acall("split_sound", {"layer": layer, "action": action, "early": early, "run_on": run_on})
+
+
+@mcp.tool()
 async def content_aware_scale(layer: str | int, width: int, height: int, protect: str | int | None = None) -> dict:
     """Make a picture layer's picture a new size (in its own pixels) without squashing what is in it: the plainest
     lines of pixels are taken out (smaller) or doubled (bigger), so people, faces and buildings keep their shape.

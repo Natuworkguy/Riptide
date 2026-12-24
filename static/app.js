@@ -3893,6 +3893,7 @@ function levelAt(c, s) {
 }
 const dbOf = v => v <= 1e-4 ? '-∞ dB' : `${(20 * Math.log10(v)).toFixed(1)} dB`;
 function syncAudio(force) {
+  if (typeof Split !== 'undefined') Split.follow();
   const live = new Set();
   // playing here, or in the 3D view's own Play
   const on = playing || (typeof SceneEd !== 'undefined' && SceneEd.playing);
@@ -3999,6 +4000,7 @@ function panInto(ctx, L, g, dest, a, b, t0) {
   else pn.set(at(a));
 }
 async function mixBuffer(t0, t1, only = null) {
+  if (typeof Split !== 'undefined') Split.follow();
   const SR = 44100, ctx = new OfflineAudioContext(2, Math.max(1, Math.ceil((t1 - t0) * SR)), SR); let any = false;
   const FX = typeof AudioFX !== 'undefined' ? AudioFX : null;
   await duckReady();
@@ -4306,7 +4308,7 @@ function clipEl(T, c) {
   el.className = 'clip' + (c.id === selClip && !cur() ? ' sel' : '') + (T.muted ? ' muted' : '');
   el.dataset.clip = c.id;
   el.innerHTML = `<canvas></canvas><svg class="fadeline" preserveAspectRatio="none"><path vector-effect="non-scaling-stroke"/></svg>
-    <span>${esc(S.sounds?.[c.sound]?.name || 'audio')}${c.pk?.length ? '<b class="pantag" title="Pan moves across this clip">L↔R</b>' : c.pan ? `<b class="pantag" title="This clip's own pan">${c.pan < 0 ? 'L' : 'R'}${Math.abs(Math.round(c.pan))}</b>` : ''}</span><div class="th l" title="Trim start"></div><div class="th r" title="Trim end"></div>
+    <span>${c.link ? `<b class="pantag linktag" title="Follows ${esc(S.layers.find(l => l.id === c.link.layer)?.name || 'its clip')}: moves with it">${ICON.link}</b>` : ''}${esc(S.sounds?.[c.sound]?.name || 'audio')}${c.pk?.length ? '<b class="pantag" title="Pan moves across this clip">L↔R</b>' : c.pan ? `<b class="pantag" title="This clip's own pan">${c.pan < 0 ? 'L' : 'R'}${Math.abs(Math.round(c.pan))}</b>` : ''}</span><div class="th l" title="Trim start"></div><div class="th r" title="Trim end"></div>
     <i class="fdot l"></i><i class="fdot r"></i><svg class="levelline" preserveAspectRatio="none"><path vector-effect="non-scaling-stroke"/></svg>`;
   const cv = el.querySelector('canvas'), svg = el.querySelector('svg'), path = svg.firstElementChild, dl = el.querySelector('.fdot.l'), dr = el.querySelector('.fdot.r');
   const lsvg = el.querySelector('.levelline'), lpath = lsvg.firstElementChild;
@@ -4662,6 +4664,7 @@ function applyWorld(L, name, announce = true) {
 }
 
 function refresh(full = true, record = true) {
+  if (typeof Split !== 'undefined') Split.follow();         // sounds split off a clip move with it (split.js)
   render(); placeHead();
   if (full) { renderLayers(); renderAssets(); renderProps(); renderTracks(); renderBoard(); if (record) commit(); }
 }
@@ -4679,7 +4682,8 @@ async function serialize() {
   for (const [id, a] of Object.entries(P.assets || {})) if (a.kind === 'video' && VBLOB[id]) a.src = await readURL(VBLOB[id]);
   // embed the sounds that clips still use, drop the rest
   const used = new Set([...(P.audioTracks || []), ...(P.pages || []).flatMap(pg => pg.data?.audioTracks || [])].flatMap(T => T.clips.map(c => c.sound)));
-  for (const sid of Object.keys(P.sounds || {})) if (used.has(sid) && SND[sid]) P.sounds[sid].src = SND[sid]; else delete P.sounds[sid];
+  for (const sid of Object.keys(P.sounds || {})) if (used.has(sid) && P.sounds[sid].video && P.assets?.[P.sounds[sid].video]) continue;   // split off a clip (split.js): its footage is saved already
+    else if (used.has(sid) && SND[sid]) P.sounds[sid].src = SND[sid]; else delete P.sounds[sid];
   // the named versions (history.js), with what they need that the project no longer holds
   const versions = typeof HistoryPanel !== 'undefined' ? await HistoryPanel.pack(true) : null;
   return JSON.stringify({ format: 'riptide', version: 3, project: P, ...(versions ? { versions } : {}) });
@@ -5883,6 +5887,7 @@ function soundClipItems(T, c) {
       '-', { label: 'Left to right across the clip', check: now === 'moves' && c.pk[0].v < c.pk.at(-1).v, act: () => sweep(-1, 1) },
       { label: 'Right to left across the clip', check: now === 'moves' && c.pk[0].v > c.pk.at(-1).v, act: () => sweep(1, -1) }]) },
     ...(typeof Spectral !== 'undefined' ? [{ label: c.spec?.length ? `Frequencies… (${c.spec.length} quieted)` : 'Frequencies…', act: () => Spectral.show(T, c) }] : []),
+    ...(typeof Split !== 'undefined' ? Split.clipItems(T, c) : []),
     { label: 'Split at the playhead', kbd: 'S', disabled: time <= c.start || time >= c.start + c.len, act: () => splitAudio(c.id) },
     ...(c.vk?.length ? [{ label: 'Remove level points', act: () => { delete c.vk; syncAudio(true); refresh(); } }] : []),
     ...(c.fadeIn || c.fadeOut ? [{ label: 'Remove fades', act: () => { c.fadeIn = 0; c.fadeOut = 0; syncAudio(true); refresh(); } }] : []),
@@ -5905,6 +5910,7 @@ function layerItems(L) {
     ...(typeof ColourMatch !== 'undefined' ? ColourMatch.items(L) : []),
     ...(typeof SkyReplace !== 'undefined' ? SkyReplace.items(L) : []),
     ...(typeof Carve !== 'undefined' ? Carve.items(L) : []),
+    ...(typeof Split !== 'undefined' ? Split.items(L) : []),
     ...(L.type === 'image' && typeof HDR !== 'undefined' && selLayers().filter(x => x.type === 'image').length >= 2 ? [{ label: 'Merge exposures (HDR)', act: () => HDR.run().catch(() => {}) }, { label: 'Focus stack', act: () => HDR.run(undefined, 'focus').catch(() => {}) }, ...(typeof Panorama !== 'undefined' ? [{ label: 'Panorama', act: () => Panorama.run().catch(() => {}) }] : [])] : []),
     { label: 'Group', kbd: '⌘G', disabled: L.type === 'group' || L.parent != null, act: groupSelection },
     ...(L.type === 'group' || L.parent != null ? [{ label: 'Ungroup', kbd: '⇧⌘G', act: ungroup }] : []),
@@ -5943,7 +5949,7 @@ function layerItems(L) {
       { label: 'Ramp up', act: () => setSpeed(L, 'up') }, { label: 'Ramp down', act: () => setSpeed(L, 'down') }, '-',
       { label: 'Reverse', check: !!L.p.reverse, act: () => { L.p.reverse = !L.p.reverse; refresh(); status(L.p.reverse ? `${L.name} plays backwards` : `${L.name} plays forwards`); } },
       { label: 'Hold this frame (2s)', act: () => holdFrame(L) }] },
-      { label: L.p.mute ? 'Unmute clip sound' : 'Mute clip sound', act: () => { L.p.mute = !L.p.mute; refresh(); } },
+      ...(typeof Split !== 'undefined' && Split.linked(L).length ? [] : [{ label: L.p.mute ? 'Unmute clip sound' : 'Mute clip sound', act: () => { L.p.mute = !L.p.mute; refresh(); } }]),
       ...(typeof Cutter !== 'undefined' ? Cutter.menu(L) : [])] : []),
     ...(L.type === 'shape3d' || L.type === 'model' ? [{ label: 'Export as 3D model…', icon: ICON.model, act: () => exportModelFile(L) }] : []),
     ...(L.type === 'world' ? [{ label: 'Export Scene…', icon: ICON.model, act: () => exportWorldFile(L) }] : []),

@@ -76,6 +76,11 @@ Think of Riptide as one app: a free, open source replacement for Figma, Blender,
   colour in the panel, Delete takes it out, Esc ends; undo takes each change back. Flow % and Flow speed set the
   points drifting, each on its own path, for a living background, and key like any number. SVG export and Copy as
   CSS carry angular fills as such and diamond and mesh fills as a picture of the fill.
+- Pattern fills (Gradient, Pattern, on any shape or text): dots in rows or staggered, stripes, checks, a grid,
+  crosses, zigzags, waves, triangles, a honeycomb, or a picture from Media, repeated across the shape. Fill is the
+  marks' colour and Fill 2 the ground (empty for clear). Tile sets the size of one repeat, Mark % the size of each
+  mark, Pattern angle turns it, Pattern X and Y slide it, and Scroll X and Y move it on its own, pixels a second. All
+  of them key, and it stays sharp at any export size. SVG, web and slide exports carry it as a picture of the fill.
 - Sound shapes (Add, Sound shape): the music or a voice drawn as it plays. Shape is Bars (pitches, low on the
   left), Mirrored bars, a Ring of bars round a circle, a Spectrum line, the Wave itself as a scope draws it, or Voice
   bars (how loud it has been over the last Seconds, scrolling, as a voice note shows it). Listens to is the whole

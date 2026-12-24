@@ -2618,8 +2618,9 @@ function renderProps() {
         if ((k === 'fill2' || k === 'gradAngle' || MIDS.includes(k)) && ((o.grad || 'none') === 'none' || o.grad === 'mesh')) continue;
         // a property a module shows only when it applies (window.PROP_SHOW, keyed by the property)
         if (window.PROP_SHOW?.[k] && !window.PROP_SHOW[k](L, o)) continue;
-        if (MIDS.includes(k) && !isColor(o[k]) && !L.keys[k]?.length) continue;
-        if (k === 'fill2' && MIDS.some(m => !isColor(o[m]) && !L.keys[m]?.length))
+        if (MIDS.includes(k) && ((!isColor(o[k]) && !L.keys[k]?.length) || window.GRAD_NO_STOPS?.has(o.grad))) continue;
+        // a fill kind with no colour stops (window.GRAD_NO_STOPS) keeps Fill 2 but offers no stops
+        if (k === 'fill2' && !window.GRAD_NO_STOPS?.has(o.grad) && MIDS.some(m => !isColor(o[m]) && !L.keys[m]?.length))
           h += `<div class="btnrow wide"><button class="tb small" data-cmd="addstop" title="Run the gradient through another colour on its way to Fill 2">+ Add a colour stop</button></div>`;
         if (k === 'gradAngle' && !['linear', 'conic', 'diamond'].includes(o.grad) && !(o.grad === 'radial' && o.gradMorph > 0)) continue;
         if (k === 'gradMorph' && !['linear', 'radial'].includes(o.grad)) continue;

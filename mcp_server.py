@@ -2386,6 +2386,22 @@ async def panorama(layers: list[str | int], fov: float = 60, crop: bool = True) 
 
 
 @mcp.tool()
+async def place_page(page: str, at: float | None = None, loop: str | None = None, background: str | None = None,
+                     start_at: float | None = None) -> dict:
+    """Place another page of the project in the open one as a layer (a nested sequence or composition): it shows that
+    page as it plays, its sound included, and any edit made on that page shows wherever it is placed. at is when it
+    starts on this page (the playhead if left out); loop is once (it ends with the page), hold (stays on its last frame
+    as long as the layer lasts) or loop; background is clear (see through, the default) or show (the page's own);
+    start_at is how far into the page it begins, in seconds. Move, size, fade, grade or keyframe it like any layer.
+    A page can't be placed in itself or in a page it shows."""
+    args = {"page": page}
+    for k, v in (("at", at), ("loop", loop), ("background", background), ("start_at", start_at)):
+        if v is not None:
+            args[k] = v
+    return await acall("place_page", args)
+
+
+@mcp.tool()
 async def match_colour(layer: str | int, to: str | int, strength: float = 100) -> dict:
     """Make a clip or picture (LAYER, an id or name) look like another (TO), as shots from two cameras should cut
     together: red, green and blue are each mapped from the layer's darkest to brightest values onto the other's, and

@@ -92,6 +92,7 @@ const Pages = (() => {
       { value: 'rename', label: `Rename ${cur.name}…`, group: 'This project' },
       ...(others.length ? [{ value: 'delete', label: `Delete ${cur.name}`, group: 'This project' }] : []),
       ...(chosen.length && others.length ? others.map(p => ({ value: 'copy:' + p.id, label: `Copy the selected layers to ${p.name}`, group: 'Selected layers' })) : []),
+      ...(typeof Nest !== 'undefined' ? others.map(p => ({ value: 'place:' + p.id, label: `Place ${p.name} here`, group: 'Into this page', hint: 'as a layer' })) : []),
     ], 'open:' + cur.id, async v => {
       try {
         if (v.startsWith('open:')) { const p = open(v.slice(5)); status(`${p.name} is open`); }
@@ -99,6 +100,7 @@ const Pages = (() => {
         else if (v === 'dup') { const p = add({ copy: true }); status(`${p.name}: a copy of ${cur.name}`); }
         else if (v === 'rename') { const n = await ask('Rename the page', cur.name, 'Rename'); if (n) { rename(cur.id, n); status(`Renamed to ${n.trim()}`); } }
         else if (v === 'delete') { remove(cur.id); status(`Deleted ${cur.name} (undo brings it back)`); }
+        else if (v.startsWith('place:')) { const L = Nest.place(v.slice(6)); status(`${L.name} is placed at the playhead`); }
         else if (v.startsWith('copy:')) { const r = copyTo(chosen.map(L => L.id), v.slice(5)); status(`Copied ${r.copied.length} layer${r.copied.length > 1 ? 's' : ''} to ${r.page.name}`); }
       } catch (err) { status(err.message); }
     });

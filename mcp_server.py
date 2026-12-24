@@ -392,6 +392,24 @@ async def export_slides(path: str, at_time: float | str | None = None) -> dict:
 
 
 @mcp.tool()
+async def import_slides(path: str) -> dict:
+    """Open a slide deck (.pptx, from any presentation app) in the project: every slide becomes a frame of the deck's
+    slide size, laid out in rows, with what is on it as layers to edit and animate. Text boxes and placeholders come in
+    as text (font, size, bold, italic, colour, alignment, spacing and bullets, with what the slide's layout and master
+    give them), shapes as rectangles, ellipses or drawn shapes with their fills, gradients and outlines, pictures as
+    pictures (cropped as on the slide), lines as lines, tables as cells, groups taken apart in place, and the shapes the
+    layout and master put on every slide. A chart or diagram comes in as a labelled stand-in. A text box takes the look
+    of its first run of text. An empty project takes the size of the laid-out frames; otherwise they go below what is
+    there."""
+    p = os.path.abspath(os.path.expanduser(path))
+    if not os.path.isfile(p):
+        raise RiptideError(f"No such file: {p}")
+    must_pick()
+    url = await anyio.to_thread.run_sync(lambda: upload(p, os.path.basename(p)))
+    return await acall("import_slides", {"url": url, "name": os.path.basename(p)}, timeout=600)
+
+
+@mcp.tool()
 async def add_world(scene: Literal["wave", "bigsun", "afterglow", "goldfield", "alpine", "rig", "studio", "desert", "night", "mountain", "neon", "golden", "oculus", "blocks", "blockisle", "blockgrave", "blocklava", "blockdungeon", "orbits", "livingroom", "presenter", "mist", "cavern", "wintersun", "firesky", "drowned", "aboveclouds", "cartoon", "sketch", "packshot", "luxury", "colorpop", "skincare", ""] = "", name: str | None = None,
                     props: dict | None = None) -> dict:
     """Add a 3D world at the bottom of the layers: a whole place to film, with a sky, a sun that casts shadows,

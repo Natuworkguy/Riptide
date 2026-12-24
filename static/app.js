@@ -4832,6 +4832,8 @@ addEventListener('drop', async e => {
   let files = [...e.dataTransfer.files];
   if (!files.length) files = await filesFromURL(e.dataTransfer);
   if (!files.length) return;
+  // a file kind a module opens itself (window.FILE_OPENERS: { takes(file), open(files) })
+  const opener = (window.FILE_OPENERS || []).find(O => files.some(O.takes)); if (opener) return opener.open(files);
   // timelines and layered pictures from other programs, with any media dropped along with them
   if (typeof Exchange !== 'undefined' && files.some(Exchange.takes)) return Exchange.open(files);
   // a Lottie animation (a .json from a motion app) comes in as layers with their keys
@@ -5166,7 +5168,7 @@ const COMMANDS = [
   ['File', 'Save', 'mod+s', () => save(false)],
   ['File', 'Save as…', 'mod+shift+s', () => save(true)],
   ['File', 'Open…', 'mod+o', () => openFile()],
-  ['File', 'Import media…', 'mod+i', () => assetInput.click()],
+  ['File', 'Import media…', 'mod+i', () => pickMedia()],
   ['File', 'Export…', 'mod+e', () => $('#export').click()],
   ['File', 'Save current frame as PNG', 'mod+shift+e', () => exportStill({ img: 'png', q: 1, scale: 1 })],
   ['File', "Save the layer's look as a LUT (.cube)…", '', () => saveLookLUT()],
@@ -5304,7 +5306,7 @@ const ALWAYS = new Set(['mod+s', 'mod+shift+s', 'mod+o', 'mod+e', 'mod+shift+e',
 // The Mac app shows the bar's row of menus (New, Open, Save, Guides, Help, Settings, and Sound) in the Mac's own menu bar, which runs each
 // item here by name. Like the bar's buttons, none runs while one of Riptide's own windows is open over the editor.
 const MENU_ITEMS = { new: () => newFile(), open: () => openFile(), save: () => save(false), saveAs: () => save(true),
-  import: () => assetInput.click(), export: () => $('#export').click(), frame: () => exportStill({ img: 'png', q: 1, scale: 1 }),
+  import: () => pickMedia(), export: () => $('#export').click(), frame: () => exportStill({ img: 'png', q: 1, scale: 1 }),
   guides: () => Guides.open(), tutorial: () => Tutorial.resume(), keys: () => cheatSheet(), palette: () => palette(), updates: () => Updates.open(),
   settings: () => Settings.open(), voices: () => Voices.open(), sayAll: () => Settings.run('Say every line again'),
   cleanVoice: () => Settings.run('Clean up voice'), loudness: () => Settings.run('Measure loudness'),
@@ -5693,12 +5695,14 @@ function renderAssets() {
     : `<button class="assetdrop" id="assetEmpty">${ICON.upload}<b>Import media</b><span>Images, video or audio. You can also drop or paste files.</span></button>`;
 }
 const assetInput = Object.assign(document.createElement('input'), { type: 'file', accept: 'image/*,video/*,audio/*,.glb,.gltf,.obj,.swf,.psd,.otio,.edl,.dng,.cr2,.cr3,.nef,.nrw,.arw,.raf,.orf,.rw2,.pef,.srw,.3fr,.iiq,.erf,.x3f', multiple: true });
+// the file picker, taking every kind a module opens itself too (window.FILE_OPENERS, each with its accept: '.ext')
+function pickMedia() { const more = (window.FILE_OPENERS || []).map(O => O.accept).filter(a => a && !assetInput.accept.split(',').includes(a)); if (more.length) assetInput.accept += ',' + more.join(','); assetInput.click(); }
 const modelInput = Object.assign(document.createElement('input'), { type: 'file', accept: '.glb,.gltf,.obj' });
 modelInput.onchange = async () => { const fs = [...modelInput.files]; modelInput.value = ''; const ids = await addAssets(fs); ids.forEach(id => addImageLayer(id)); };
-assetInput.onchange = async () => { const fs = [...assetInput.files]; assetInput.value = ''; if (typeof LottieIn !== 'undefined' && fs.length === 1 && await LottieIn.isLottieFile(fs[0])) return LottieIn.open(fs[0], time).catch(err => UI.alert('Could not bring in ' + fs[0].name, err.message)); if (typeof Exchange !== 'undefined' && fs.some(Exchange.takes)) return Exchange.open(fs); await addAssets(fs); };
-$('#assetUpload').onclick = () => assetInput.click();
+assetInput.onchange = async () => { const fs = [...assetInput.files]; assetInput.value = ''; const opener = (window.FILE_OPENERS || []).find(O => fs.some(O.takes)); if (opener) return opener.open(fs); if (typeof LottieIn !== 'undefined' && fs.length === 1 && await LottieIn.isLottieFile(fs[0])) return LottieIn.open(fs[0], time).catch(err => UI.alert('Could not bring in ' + fs[0].name, err.message)); if (typeof Exchange !== 'undefined' && fs.some(Exchange.takes)) return Exchange.open(fs); await addAssets(fs); };
+$('#assetUpload').onclick = () => pickMedia();
 $('#assetGrid').addEventListener('click', async e => {
-  if (e.target.closest('#assetEmpty')) return assetInput.click();
+  if (e.target.closest('#assetEmpty')) return pickMedia();
   const sv = e.target.closest('[data-srcview]')?.dataset.srcview;
   if (sv && typeof Source !== 'undefined') return Source.open(sv);
   const rm = e.target.closest('[data-rm]')?.dataset.rm;
@@ -6057,7 +6061,7 @@ function canvasItems(px, py) {
       .map(([t, l, k]) => ({ label: l, icon: ICON[t], kbd: k, act: add(t) })) },
     ...(typeof Proto !== 'undefined' ? Proto.canvasMenu(px, py) : []),
     { label: 'Paste', kbd: '⌘V', disabled: !clip, act: pasteLayer },
-    { label: 'Import media…', icon: ICON.upload, act: () => assetInput.click() },
+    { label: 'Import media…', icon: ICON.upload, act: () => pickMedia() },
     '-',
     { label: 'Background', sub: [{ swatches: ['#ffffff', '#ece8e1', '#151515', '#0b1026', '#ff5a36', '#4c8dff', '#2fbf71', '#ffb020'], current: S.bg, act: c => { S.bg = c; refresh(); } }] },
     { label: 'Safe areas', check: guidesOn, kbd: "'", act: () => $('#guides').click() },

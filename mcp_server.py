@@ -2451,6 +2451,16 @@ async def media_bins(action: str = "list", name: str | None = None, bin: str | N
 
 
 @mcp.tool()
+async def replace_sky(layer: str | int, sky: str = "blue", lighting: float = 50, feather: float = 1) -> dict:
+    """Give a photo (a picture layer) a new sky. The sky is found from the top of the picture (it needs open sky along
+    its top edge), its border worked out pixel by pixel so branches and leaves keep their shape. sky is blue, golden,
+    dusk, overcast or night (made here), or the name of a picture layer to use as the sky. It comes in as layers over
+    the photo: Sky edge colours, New sky (move or scale it to frame the sky) and Sky mask. lighting (0 to 100) gives
+    the photo some of the new sky's light (warmth, tint, exposure); feather softens the border in pixels."""
+    return await acall("replace_sky", {"layer": layer, "sky": sky, "lighting": lighting, "feather": feather}, timeout=300)
+
+
+@mcp.tool()
 async def match_colour(layer: str | int, to: str | int, strength: float = 100) -> dict:
     """Make a clip or picture (LAYER, an id or name) look like another (TO), as shots from two cameras should cut
     together: red, green and blue are each mapped from the layer's darkest to brightest values onto the other's, and

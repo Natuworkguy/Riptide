@@ -124,8 +124,9 @@ const Slides = (() => {
       const run = (t2, st) => { const B = st?.weight != null ? (Math.round(+st.weight) >= 600 ? ' b="1"' : ' b="0"') : bold, I = st?.italic != null ? (st.italic ? ' i="1"' : ' i="0"') : ital;
         const U = st?.underline ? ' u="sng"' : '', St = st?.strike ? ' strike="sngStrike"' : '', fn = st?.font ? X(st.font) : font;
         const tf2 = st?.fill ? solid(st.fill, op) : tf, Bl = st?.pos === 'sup' ? ' baseline="30000"' : st?.pos === 'sub' ? ' baseline="-25000"' : '';
+        const SZ = +st?.size > 0 ? Math.max(100, Math.round(+st.size * b.scale * k * 0.75 * 100)) : sz;
         const Hl = st?.highlight ? `<a:highlight><a:srgbClr val="${(resolveColor(st.highlight) || '#ffff00').replace('#', '').slice(0, 6).toUpperCase()}"/></a:highlight>` : '';
-        return `<a:r><a:rPr lang="en-US" sz="${sz}"${B}${I}${U}${St}${Bl}${spc} dirty="0">${tf2}${Hl}<a:latin typeface="${fn}"/><a:cs typeface="${fn}"/></a:rPr><a:t>${X(t2)}</a:t></a:r>`; };
+        return `<a:r><a:rPr lang="en-US" sz="${SZ}"${B}${I}${U}${St}${Bl}${spc} dirty="0">${tf2}${Hl}<a:latin typeface="${fn}"/><a:cs typeface="${fn}"/></a:rPr><a:t>${X(t2)}</a:t></a:r>`; };
       // a list (lists.js): the deck's own bullets and numbers, the words in by the indent, wrapped lines with no mark
       const LI = typeof Lists !== 'undefined' && Lists.on(o) ? (whole ? (() => { let n = 0; return { indent: Lists.indent(o), first: lines.map(() => true), mark: lines.map(l => l.trim() ? Lists.markOf(o, n++) : null) }; })() : Lists.info(o, lines)) : null;
       const NUM = { number: 'arabicPeriod', letter: 'alphaLcPeriod' };
@@ -135,7 +136,9 @@ const Slides = (() => {
         return [` marL="${ind}" indent="-${ind}"`, NUM[o.list] ? `<a:buAutoNum type="${NUM[o.list]}" startAt="${Math.round(+o.listStart || 1) + nth - 1}"/>` : `<a:buFont typeface="Arial"/><a:buChar char="${X(m)}"/>`]; };
       // Paragraph gap: room before each paragraph after the first, each paragraph its own for the deck to wrap
       const aft = li => +o.paraGap > 0 && li > 0 ? `<a:spcBef><a:spcPts val="${Math.round(+o.paraGap * b.scale * k * 0.75 * 100)}"/></a:spcBef>` : '';
-      const runs = lines.map((s, li) => `<a:p><a:pPr algn="${algn}"${LI ? bu(li)[0] : ''}><a:lnSpc><a:spcPts val="${Math.max(100, Math.round(lineH(o) * b.scale * k * 0.75 * 100))}"/></a:lnSpc>${aft(li)}${LI ? bu(li)[1] : ''}</a:pPr>${s ? (mk ? Marks.segs(o, mk[li], s.length).map(g => run(s.slice(g.a, g.b), g.st)).join('') : run(s, null)) : ''}<a:endParaRPr lang="en-US" sz="${sz}"/></a:p>`).join('');
+      // a line with bigger words of its own is spaced for them
+      const lsc = li => mk ? Marks.lineScale(o, lines[li], mk[li]) : 1;
+      const runs = lines.map((s, li) => `<a:p><a:pPr algn="${algn}"${LI ? bu(li)[0] : ''}><a:lnSpc><a:spcPts val="${Math.max(100, Math.round(lineH(o) * lsc(li) * b.scale * k * 0.75 * 100))}"/></a:lnSpc>${aft(li)}${LI ? bu(li)[1] : ''}</a:pPr>${s ? (mk ? Marks.segs(o, mk[li], s.length).map(g => run(s.slice(g.a, g.b), g.st)).join('') : run(s, null)) : ''}<a:endParaRPr lang="en-US" sz="${sz}"/></a:p>`).join('');
       return `<p:sp><p:nvSpPr><p:cNvPr id="${id}" name="${nm}"/><p:cNvSpPr txBox="1"/><p:nvPr/></p:nvSpPr><p:spPr>${xfrm(b)}<a:prstGeom prst="rect"><a:avLst/></a:prstGeom><a:noFill/></p:spPr><p:txBody><a:bodyPr wrap="${+o.wrapW > 0 ? 'square' : 'none'}" lIns="0" tIns="0" rIns="0" bIns="0" anchor="ctr" rtlCol="0"><a:noAutofit/></a:bodyPr><a:lstStyle/>${runs}</p:txBody></p:sp>`;
     }
     const w = Math.abs(o.w), h = Math.abs(o.h), b = place(M, w, h, ox, oy, k);

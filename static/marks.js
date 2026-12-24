@@ -11,7 +11,7 @@
 // editor, in pictures and video, and written to SVG, slide decks and Word documents; decks and Word documents
 // bring their own styled words in. The layer's own Word gap and Changing words draw it in one look.
 const Marks = (() => {
-  const KEYS = ['weight', 'italic', 'fill', 'font', 'underline', 'strike', 'pos', 'highlight'];
+  const KEYS = ['weight', 'italic', 'fill', 'font', 'underline', 'strike', 'pos', 'highlight', 'size'];
   // raised and lowered letters: this much of the size, their baseline moved by RISE of the size (as decks do)
   const SMALL = .6, RISE = { sup: .3, sub: -.25 };
   const pick = m => { const s = {}; for (const k of KEYS) if (m[k] != null && m[k] !== '') s[k] = m[k]; return s; };
@@ -44,7 +44,9 @@ const Marks = (() => {
       const last = out[out.length - 1]; if (last && same(last.st, st)) last.b = b; else out.push({ a, b, st }); }
     return out;
   }
-  const look = (o, st) => st ? { ...o, ...(st.weight != null ? { weight: st.weight } : {}), ...(st.italic != null ? { italic: !!st.italic } : {}), ...(st.font ? { font: st.font } : {}), ...(RISE[st.pos] ? { size: o.size * SMALL } : {}) } : o;
+  // a stretch's own size (Size, in px) before raising or lowering makes it smaller
+  const sizeOf = (o, st) => +st?.size > 0 ? +st.size : +o.size;
+  const look = (o, st) => st ? { ...o, ...(st.weight != null ? { weight: st.weight } : {}), ...(st.italic != null ? { italic: !!st.italic } : {}), ...(st.font ? { font: st.font } : {}), ...(RISE[st.pos] || +st.size > 0 ? { size: sizeOf(o, st) * (RISE[st.pos] ? SMALL : 1) } : {}) } : o;
   const fontOf = (o, st) => { const L = look(o, st); if (typeof Fonts !== 'undefined') { Fonts.ensure(L.font, L.weight, L.italic); return Fonts.css(L); } return `${L.italic ? 'italic ' : ''}${L.weight || 400} ${L.size}px sans-serif`; };
   // where each line of the text as shown starts in the text as typed (a wrap takes a space's place)
   function starts(lines) { const out = []; let at = 0; for (const l of lines) { out.push(at); at += l.length + 1; } return out; }
@@ -66,9 +68,27 @@ const Marks = (() => {
         pos += ws[i].length + 1; }
       at += par.length + 1; return out; }).join('\n');
   }
-  // how far a raised or lowered stretch moves from the line, drawn as the canvas sets lines (on the middle of the em
-  // box): its baseline RISE of the size off the line's, with c in the layer's own font
-  function rise(c, o, st) { if (!st || !RISE[st.pos]) return 0; return rules(c).base * (1 - SMALL) - RISE[st.pos] * o.size; }
+  // words in sizes of their own share the line's baseline: a line is as tall as its biggest words (its scale, against
+  // the layer's Size), and each stretch sits on that baseline, a raised or lowered one RISE of its size off it
+  const BASE = new Map();
+  // how far a font's baseline is below the middle of its em box (measured as the canvas sets lines, whatever c's own
+  // setting is)
+  const baseOf = (c, font) => { let v = BASE.get(font); if (v == null) { const f0 = c.font, tb = c.textBaseline; c.font = font; c.textBaseline = 'middle'; v = rules(c).base; c.font = f0; c.textBaseline = tb; BASE.set(font, v); if (BASE.size > 400) BASE.delete(BASE.keys().next().value); } return v; };
+  function lineScale(o, line, start) {
+    if (!line.trim() || !(o.marks || []).some(m => +m.size > 0)) return 1; let m = 0;
+    for (const g of segs(o, start, line.length)) if (line.slice(g.a, g.b).trim()) m = Math.max(m, sizeOf(o, g.st) / +o.size);
+    return m || 1;
+  }
+  // how far below or above the line's middle Y (drawn on the middle of the em box, with c in the layer's own font) a
+  // stretch is drawn, on a line of scale M
+  function dy(c, o, st, m = 1) {
+    if (!st || (!RISE[st.pos] && !(+st.size > 0) && m === 1)) return 0;
+    const b0 = baseOf(c, c.font), bs = st ? baseOf(c, fontOf(o, st)) : b0;
+    return m * b0 - bs - (RISE[st?.pos] || 0) * sizeOf(o, st);
+  }
+  const rise = (c, o, st, m = 1) => dy(c, o, st, m);
+  // the same for a writer that puts each stretch on its baseline (SVG): how far that baseline is off the line's
+  const baseShift = (c, o, st, m = 1) => (m - 1) * baseOf(c, c.font) - (RISE[st?.pos] || 0) * sizeOf(o, st);
   // a highlight behind letters x..x+w of a line drawn at y
   // (as tall as a line, so the highlights of lines one under another meet and do not overlap)
   const hlH = o => Math.min(o.size * 1.16, lineH(o));
@@ -83,7 +103,7 @@ const Marks = (() => {
   // one line drawn from x: the letters shown (ln) of the full line F, which starts at `start` in the text as typed;
   // g widens each space (justified text)
   function drawLine(c, o, ln, F, start, x, y, g = 0) {
-    const f0 = c.font, fill0 = c.fillStyle, ss = segs(o, start, ln.length), lift = ss.map(s => rise(c, o, s.st));
+    const f0 = c.font, fill0 = c.fillStyle, ss = segs(o, start, ln.length), M = lineScale(o, F, start), b0 = baseOf(c, f0), lift = ss.map(s => s.st ? rise(c, o, s.st, M) : (M - 1) * b0);
     // highlights first, so no letter is under the next stretch's
     if (ss.some(s => s.st?.highlight)) { let px = x;
       for (const s of ss) { c.font = s.st ? fontOf(o, s.st) : f0; const text = ln.slice(s.a, s.b), x0 = px;
@@ -129,7 +149,7 @@ const Marks = (() => {
   }
   const isBold = w => (+w || 400) >= 600;
   // what each letter of a..b shows, the layer's own where no stretch says
-  function lookAt(L, i) { const st = letters(L.p.marks, String(L.p.text).length)[i] || {}; return { weight: st.weight ?? L.p.weight ?? 400, italic: st.italic ?? !!L.p.italic, underline: !!st.underline, strike: !!st.strike, pos: st.pos || null, fill: st.fill ?? null, font: st.font ?? L.p.font }; }
+  function lookAt(L, i) { const st = letters(L.p.marks, String(L.p.text).length)[i] || {}; return { weight: st.weight ?? L.p.weight ?? 400, italic: st.italic ?? !!L.p.italic, underline: !!st.underline, strike: !!st.strike, pos: st.pos || null, size: +st.size > 0 ? +st.size : null, fill: st.fill ?? null, font: st.font ?? L.p.font }; }
   function toggle(L, a, b, what) {
     if (a >= b) return false; const all = [...Array(b - a)].map((_, j) => lookAt(L, a + j)).filter((_, j) => String(L.p.text)[a + j]?.trim());
     if (!all.length) return false;
@@ -138,6 +158,9 @@ const Marks = (() => {
     if (what === 'italic') { const onAll = all.every(q => q.italic); return apply(L, a, b, 'italic', !onAll, !!L.p.italic); }
     if (what === 'underline' || what === 'strike') { const onAll = all.every(q => q[what]); return apply(L, a, b, what, onAll ? null : true, null); }
     if (what === 'sup' || what === 'sub') { const onAll = all.every(q => q.pos === what); return apply(L, a, b, 'pos', onAll ? null : what, null); }
+    // a size step at a time, a fifth bigger or smaller than the first letter's, back to the layer's own when it meets it
+    if (what === 'bigger' || what === 'smaller') { const base = +L.p.size, now = all[0].size || base, next = Math.max(4, Math.round(now * (what === 'bigger' ? 1.2 : 1 / 1.2)));
+      return apply(L, a, b, 'size', Math.abs(next - base) < .5 ? null : next, base); }
     return false;
   }
   // the fonts styled words ask for, so a render waits for them
@@ -149,7 +172,7 @@ const Marks = (() => {
     const btn = (label, title, what, css = '') => `<button type="button" data-m="${what}" title="${title}" style="${css}">${label}</button>`;
     el.innerHTML = btn('B', 'Bold (Ctrl or Cmd + B)', 'bold', 'font-weight:700') + btn('I', 'Italic (Ctrl or Cmd + I)', 'italic', 'font-style:italic')
       + btn('U', 'Underline (Ctrl or Cmd + U)', 'underline', 'text-decoration:underline') + btn('S', 'Strike through', 'strike', 'text-decoration:line-through')
-      + btn('x²', 'Raised, as in x²', 'sup') + btn('x₂', 'Lowered, as in H₂O', 'sub')
+      + btn('x²', 'Raised, as in x²', 'sup') + btn('x₂', 'Lowered, as in H₂O', 'sub') + btn('A−', 'Smaller', 'smaller') + btn('A+', 'Bigger', 'bigger')
       + `<label class="textbar-col" title="Colour of the selected letters"><input type="color" data-m="fill"></label>`
       + `<label class="textbar-col textbar-hl" title="Highlight behind the selected letters"><input type="color" data-m="highlight" value="#ffe14d"></label>` + btn('Plain', 'Take the styles off the selected letters', 'clear');
     let keep = null; el.picking = false;
@@ -190,6 +213,7 @@ const Marks = (() => {
       if (a.superscript != null) apply(L, x, y, 'pos', a.superscript ? 'sup' : null, null);
       if (a.subscript != null) apply(L, x, y, 'pos', a.subscript ? 'sub' : null, null);
       if (a.highlight != null) apply(L, x, y, 'highlight', a.highlight === '' ? null : a.highlight, null);
+      if (a.size != null) { const v = a.size === '' || a.size === 0 ? null : Math.max(4, Math.min(2000, +a.size)); if (v != null && !Number.isFinite(v)) throw new Error('size: a number of px'); apply(L, x, y, 'size', v, +L.p.size); }
     }
     return { styled: spans.map(([x, y]) => text.slice(x, y)), marks: (L.p.marks || []).map(m => ({ ...m, text: text.slice(m.a, m.b) })) };
   }
@@ -206,5 +230,5 @@ const Marks = (() => {
         const r = styleText(L, a); commit(); refresh(); return { ok: true, layer: L.id, ...r }; },
     });
   });
-  return { KEYS, SMALL, RISE, rise, hl, hlH, on, segs, look, fontOf, starts, width, widths, wrap, drawLine, deco, rules, prefixes, shift, apply, toggle, letters, stretches, fonts, bar, key, styleText };
+  return { KEYS, SMALL, RISE, rise, dy, baseShift, lineScale, sizeOf, baseOf, hl, hlH, on, segs, look, fontOf, starts, width, widths, wrap, drawLine, deco, rules, prefixes, shift, apply, toggle, letters, stretches, fonts, bar, key, styleText };
 })();

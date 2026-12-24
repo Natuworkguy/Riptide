@@ -703,6 +703,7 @@ async def style_words(
     superscript: bool | None = None,
     subscript: bool | None = None,
     highlight: str | None = None,
+    size: float | None = None,
     clear: bool = False,
 ) -> dict:
     """Style some words of one text layer, as in a word processor: a word in bold, a name in colour, a price struck
@@ -711,13 +712,14 @@ async def style_words(
     and END, letters of the Text as typed counted from 0 (END not included). Then any of: BOLD, WEIGHT (1 to 1000),
     ITALIC, COLOR (a colour; "" for the layer's own), FONT ("" for the layer's own), UNDERLINE, STRIKE (through),
     SUPERSCRIPT (raised and smaller, as in x²), SUBSCRIPT (lowered and smaller, as in H₂O), HIGHLIGHT (a colour behind
-    the letters, as a marker pen; "" for none). CLEAR
+    the letters, as a marker pen; "" for none), SIZE (px; 0 for the layer's own; the words share the line's baseline
+    and their line grows to fit them). CLEAR
     takes every style off those letters first. The styled words stay on their letters as the text is edited, and are
     kept in pictures, video, SVG, slide decks and Word documents. They show in the layer's plain and letter-by-letter
     drawing; Word gap and Changing words draw the text in one look. Returns the styled stretches and their words."""
     args = {"layer": layer, "match": match, "occurrence": occurrence, "match_case": match_case or None, "from": start, "to": end,
             "bold": bold, "weight": weight, "italic": italic, "color": color, "font": font, "underline": underline,
-            "strike": strike, "superscript": superscript, "subscript": subscript, "highlight": highlight, "clear": clear or None}
+            "strike": strike, "superscript": superscript, "subscript": subscript, "highlight": highlight, "size": size, "clear": clear or None}
     if match is None and start is None and end is None:
         raise RiptideError("Say which words: match, or start and end")
     return await acall("style_text", {k: v for k, v in args.items() if v is not None})

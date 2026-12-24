@@ -72,7 +72,7 @@ function curveSVG(name, w = 34, h = 22, fn = null) {
 }
 
 // ---------- model ----------
-const ANIM = ['pathd', 'weight', 'x', 'y', 'w', 'h', 'rotation', 'scale', 'sx', 'sy', 'opacity', 'radius', 'fill', 'fill2', 'mid1', 'mid2', 'mid3', 'gradAngle', 'gradMorph', 'stroke', 'strokeWidth',
+const ANIM = ['pathd', 'paraGap', 'weight', 'x', 'y', 'w', 'h', 'rotation', 'scale', 'sx', 'sy', 'opacity', 'radius', 'fill', 'fill2', 'mid1', 'mid2', 'mid3', 'gradAngle', 'gradMorph', 'stroke', 'strokeWidth',
   'blur', 'shadow', 'rgb', 'size', 'reveal', 'erase', 'sweep', 'spacing', 'bright', 'contrast', 'sat', 'hue', 'gray', 'sepia', 'invert',
   'boil', 'vapor', 'echo', 'echoGap', 'echoFade', 'echoScale', 'rays', 'raysLen', 'raysX', 'raysY', 'raysThr', 'raysTint', 'zblur', 'mosaic', 'film', 'filmGrain', 'filmHalo', 'filmWeave', 'filmFade', 'smear', 'smearAt', 'flute', 'fluteBend', 'fluteStreak', 'fluteLines', 'fluteShine', 'fluteChroma', 'fluteShift', 'cutEdge', 'cutGrow', 'count', 'lineLen', 'thick', 'hole', 'rush', 'cover', 'holeX', 'holeY', 'soft', 'drift', 'glints', 'morph', 'wobble', 'rotX', 'rotY', 'z', 'd', 'lightAngle', 'orbit', 'tilt', 'dolly', 'zoom', ...Figure.JOINTS, 'side', 'limb', 'caps', 'lineh', 'speed', 'vol',
   'mx', 'my', 'mw', 'mh', 'mround', 'feather', 'keyTol', 'keySoft', 'spill', 'lumaCut', 'lumaSoft', ...Grade.GRADE, ...Grade.WHEELS, ...Grade.KEEP, ...Grade.TONE, ...Grade.QUAL.filter(k => !['qual', 'qInvert', 'qShow'].includes(k)), 'vig', 'vigSize', 'lutMix', ...Photo.DEV];
@@ -154,7 +154,7 @@ const PROPS = {
   path:    [...FLAT, 'w', 'h', 'pathd', 'vb', 'reveal', 'erase', 'stroke', 'strokeWidth', 'ink', 'marker', 'pfill', 'fill', ...PHYS],
   // an organic shape: a soft polygon of points sides, pushed out of true by wobble, its outline changing as morph moves
   blob:    [...FLAT, 'w', 'h', 'points', 'wobble', 'morph', 'seed', 'form', 'fill', 'grad', 'mid1', 'mid2', 'mid3', 'fill2', 'gradAngle', 'gradMorph', 'stroke', 'strokeWidth', ...GLASSP, ...PHYS],
-  text:    [...FLAT, ...Letters.KEYS, 'tstyle', 'text', 'font', 'size', 'weight', 'fstretch', 'italic', 'align', 'tcase', 'lineh', 'wrapW', 'spacing', 'wordGap', 'reveal', 'retype', 'words', 'wordTimes', 'wordStart', 'wordEvery', 'wordMove', 'wordFill', 'fill', 'grad', 'mid1', 'mid2', 'mid3', 'fill2', 'gradAngle', 'gradMorph', 'stroke', 'strokeWidth', ...PHYS],
+  text:    [...FLAT, ...Letters.KEYS, 'tstyle', 'text', 'font', 'size', 'weight', 'fstretch', 'italic', 'align', 'tcase', 'lineh', 'paraGap', 'wrapW', 'spacing', 'wordGap', 'reveal', 'retype', 'words', 'wordTimes', 'wordStart', 'wordEvery', 'wordMove', 'wordFill', 'fill', 'grad', 'mid1', 'mid2', 'mid3', 'fill2', 'gradAngle', 'gradMorph', 'stroke', 'strokeWidth', ...PHYS],
   image:   [...FLAT, ...LENSP, 'cels', 'w', 'h', ...CROPP, 'radius', 'stroke', 'strokeWidth', ...FILLP, ...CUTP, ...KEYP, ...LUMAP, ...DEVP, 'heal', 'local', ...PHYS],
   video:   [...FLAT, ...LENSP, 'w', 'h', ...CROPP, 'radius', 'stroke', 'strokeWidth', ...CLIP, ...FILLP, ...CUTP, ...KEYP, ...LUMAP, ...DEVP, 'local', ...PHYS],
   // speed lines: streaks rushing out from the middle of the box to its edge, as a dash forward or a hit
@@ -180,11 +180,11 @@ ANIM.push('apan', 'warpBend', 'warp', 'lensBend', ...Bend.KEYS.filter(k => k !==
 const GROUPS = [['Transform', ['x', 'y', 'w', 'h', 'd', 'rotation', 'scale', 'sx', 'sy']], ['Constraints', ['pinX', 'pinY']], ['Corner pin', CPIN], ['Warp', WARPP], ['Lens', LENSP], ['Crop', CROPP], ['Frame', FRAMEP], ['Layout grid', LGRID], ['Own time', GTIME],
   ['3D', ['three', 'shape', 'rotX', 'rotY', 'z', 'material', 'lightAngle']], ['Camera', ['follow', 'followMix', 'orbit', 'tilt', 'dolly', 'zoom']], ['Fit around', ['fit', 'fitPad']],
   ['Drawing', ['pathd', 'vb', 'ink', 'marker', 'pfill']], ['Frame by frame', ['cels']], ['Outline', Bend.KEYS], ['Frosted glass', GLASSP], ['Style', ['fill', 'grad', 'mid1', 'mid2', 'mid3', 'fill2', 'gradAngle', 'gradMorph', 'stroke', 'strokeWidth', 'radius', 'points', 'wobble', 'morph', 'seed', 'form', 'sweep', 'opacity']],
-  ['Text', ['tstyle', 'text', 'font', 'weight', 'fstretch', 'size', 'lineh', 'wrapW', 'italic', 'align', 'tcase', 'spacing', 'wordGap', 'reveal', 'retype']], ['Changing words', ['words', 'wordTimes', 'wordStart', 'wordEvery', 'wordMove', 'wordFill']], ['Pose', ['side', 'limb', 'caps', ...Figure.JOINTS]], ['Physics', PHYS],
+  ['Text', ['tstyle', 'text', 'font', 'weight', 'fstretch', 'size', 'lineh', 'paraGap', 'wrapW', 'italic', 'align', 'tcase', 'spacing', 'wordGap', 'reveal', 'retype']], ['Changing words', ['words', 'wordTimes', 'wordStart', 'wordEvery', 'wordMove', 'wordFill']], ['Pose', ['side', 'limb', 'caps', ...Figure.JOINTS]], ['Physics', PHYS],
   ['Clip', CLIP], ['Vertical short', FILLP], ['Speed lines', ['count', 'lineLen', 'thick', 'hole', 'rush']], ['Particles', Particles.KEYS], ['Shoot through', ['thing', 'cover', 'holeX', 'holeY', 'soft', 'drift', 'glints']], ['Effects', ['blur', 'zblur', 'mosaic', 'shadow', 'rgb', 'boil', 'vapor', ...MBLUR]], ['Light rays', RAYS], ['Combine shapes', ['combine']], ['Letter by letter', Letters.KEYS], ['Layer styles', STYLE], ['Echo', ECHO], ['Repeat', REPEAT], ['Along a path', ALONG], ['16 mm film', FILM], ['Pixel smear', SMEAR], ['Fluted glass', FLUTE], ['Cut out', CUTP], ['Adjust', ADJUST], ['Green screen', KEYP], ['Luma key', LUMAP], ['Mask', MASK],
   ['Grade', Grade.GRADE], ['Colour wheels', ['wheels']], ['Develop', Photo.DEV], ['Curves', ['curves']], ['Colour mixer', ['hsl']], ['Healing', ['heal']], ['Local adjustments', ['local']], ['Change one colour', Grade.QUAL], ['Tone', Grade.TONE], ['Keep one colour', Grade.KEEP], ['Vignette and LUT', LOOKP]];
 GROUPS.splice(1, 0, ...World.GROUPS);
-const LABEL = { lgKind: 'Grid', lgCount: 'Count', lgGutter: 'Gutter', lgMargin: 'Margin', lgSize: 'Size', gstart: 'Start at s', gspeed: 'Speed %', gloop: 'Loop every s', gtime: 'Time s', w: 'Width', h: 'Height', x: 'X', y: 'Y', rotation: 'Rotate', scale: 'Scale', sx: 'Stretch X', sy: 'Stretch Y',
+const LABEL = { paraGap: 'Paragraph gap', lgKind: 'Grid', lgCount: 'Count', lgGutter: 'Gutter', lgMargin: 'Margin', lgSize: 'Size', gstart: 'Start at s', gspeed: 'Speed %', gloop: 'Loop every s', gtime: 'Time s', w: 'Width', h: 'Height', x: 'X', y: 'Y', rotation: 'Rotate', scale: 'Scale', sx: 'Stretch X', sy: 'Stretch Y',
   opacity: 'Opacity', radius: 'Corners', fill: 'Fill', grad: 'Gradient', fill2: 'Fill 2', mid1: 'Via', mid2: 'Via 2', mid3: 'Via 3', gradAngle: 'Angle°', gradMorph: 'To radial %', stroke: 'Stroke', strokeWidth: 'Stroke W', blur: 'Blur', shadow: 'Shadow', rgb: 'RGB split',
   size: 'Font size', fstretch: 'Width', text: 'Text', points: 'Points', pathd: 'Path', vb: 'View box', pfill: 'Fill it', ink: 'Ink taper %', boil: 'Boil', vapor: 'Vaporize %', morph: 'Morph', wobble: 'Wobble', seed: 'Seed', form: 'Shape', weight: 'Weight', reveal: 'Reveal', erase: 'Erased', retype: 'Retype to', sweep: 'Sweep°', spacing: 'Tracking',
   lensBend: 'Lens bend %', lensFill: 'Fill the frame', warpStyle: 'Warp', warpBend: 'Bend %', warp: 'Warp grid', tstyle: 'Style', font: 'Font', italic: 'Italic', align: 'Align', tcase: 'Case', lineh: 'Leading', wrapW: 'Wrap at px', gmap: 'Gradient map %', gmapLo: 'Dark to', gmapHi: 'Light to', qual: 'Change it', qHue: 'Hue°', qWidth: 'Hue width°', qSatMin: 'Min sat %', qSoft: 'Soft°', qShift: 'Shift hue°', qSat: 'Saturation %', qLum: 'Lightness', qInvert: 'Invert', qShow: 'Show picked', poster: 'Posterize', thresh: 'Threshold', marker: 'Marker %', frost: 'Frost blur', frostTint: 'Tint %', frostEdge: 'Edge light %',
@@ -215,7 +215,7 @@ const CAMERA_LABEL = { x: 'Aim X', y: 'Aim Y', rotation: 'Roll°' };
 Object.assign(LABEL, World.LABELS, Photo.LABELS);
 const STEP = { weight: 10, repDelay: .01, echoGap: .01, gradMorph: 1, opacity: .05, scale: .05, sx: .05, sy: .05, reveal: .05, erase: .05, zoom: .05, expo: .05, gamma: .05, straighten: .1, ...World.STEP };
 const PALETTE = ['#7c5cff', '#ff5c8a', '#20c997', '#ffb020', '#3fa9ff', '#ff7a45'];
-const DEFAULTS = { lumaKey: 'none', lumaCut: 25, lumaSoft: 20, rays: 0, raysLen: 50, raysX: 0, raysY: 0, raysThr: 50, raysTint: '', apan: 0, lensBend: 0, lensFill: true, warpStyle: 'none', warpBend: 50, warp: null, ...Bend.DEFAULTS, lgKind: 'none', lgCount: 12, lgGutter: 20, lgMargin: 32, lgSize: 8, ...Styles.DEFAULTS, ...Letters.DEFAULTS, ...Particles.DEFAULTS, combine: 'none', mblur: false, mbAngle: 180, pinX: '', pinY: '', cpin: false, cp1x: 0, cp1y: 0, cp2x: 0, cp2y: 0, cp3x: 0, cp3y: 0, cp4x: 0, cp4y: 0, along: '', alongAt: 0, alongTurn: false, alongLift: 0, rep: 1, repX: 60, repY: 0, repRot: 0, repScale: 100, repFade: 100, repDelay: 0, gstart: 0, gspeed: 100, gloop: 0, gtime: 0, film: 0, filmGrain: 60, filmHalo: 50, filmWeave: 1.5, filmFade: 40, fillBehind: false, fillBlur: 40, fillDim: 55, smear: 0, smearDir: 0, smearAt: 55, flute: 0, fluteDir: 'down', fluteBend: 40, fluteStreak: 30, fluteLines: 55, fluteShine: 40, fluteChroma: 3, fluteShift: 0, echo: 0, echoGap: .05, echoFade: 80, echoScale: 0, zblur: 0, mosaic: 0, cutout: false, cutEdge: 2, cutGrow: 0,
+const DEFAULTS = { paraGap: 0, lumaKey: 'none', lumaCut: 25, lumaSoft: 20, rays: 0, raysLen: 50, raysX: 0, raysY: 0, raysThr: 50, raysTint: '', apan: 0, lensBend: 0, lensFill: true, warpStyle: 'none', warpBend: 50, warp: null, ...Bend.DEFAULTS, lgKind: 'none', lgCount: 12, lgGutter: 20, lgMargin: 32, lgSize: 8, ...Styles.DEFAULTS, ...Letters.DEFAULTS, ...Particles.DEFAULTS, combine: 'none', mblur: false, mbAngle: 180, pinX: '', pinY: '', cpin: false, cp1x: 0, cp1y: 0, cp2x: 0, cp2y: 0, cp3x: 0, cp3y: 0, cp4x: 0, cp4y: 0, along: '', alongAt: 0, alongTurn: false, alongLift: 0, rep: 1, repX: 60, repY: 0, repRot: 0, repScale: 100, repFade: 100, repDelay: 0, gstart: 0, gspeed: 100, gloop: 0, gtime: 0, film: 0, filmGrain: 60, filmHalo: 50, filmWeave: 1.5, filmFade: 40, fillBehind: false, fillBlur: 40, fillDim: 55, smear: 0, smearDir: 0, smearAt: 55, flute: 0, fluteDir: 'down', fluteBend: 40, fluteStreak: 30, fluteLines: 55, fluteShine: 40, fluteChroma: 3, fluteShift: 0, echo: 0, echoGap: .05, echoFade: 80, echoScale: 0, zblur: 0, mosaic: 0, cutout: false, cutEdge: 2, cutGrow: 0,
   count: 90, lineLen: 30, thick: 3, hole: 35, rush: 100, thing: 'ribbon', cover: 60, holeX: 56, holeY: 55, soft: 60, drift: 25, glints: 5, pathd: '', vb: '0 0 100 100', pfill: false, ink: 0, marker: 0, frost: 0, frostTint: 30, frostEdge: 60, boil: 0, vapor: 0, morph: 0, wobble: 40, seed: 1, rotation: 0, scale: 1, sx: 1, sy: 1, opacity: 1, radius: 24, stroke: '#111111', strokeWidth: 0, blur: 0, shadow: 0, rgb: 0,
   words: '', wordGap: 0, wordTimes: '', wordStart: 1, wordEvery: .5, wordMove: .25, wordFill: '', fit: '', fitPad: 30, follow: '', followMix: 100,
   size: 120, tstyle: '', text: 'Hello', weight: 800, fstretch: 'normal', spacing: 0, reveal: 1, erase: 0, retype: '', font: 'Inter', italic: false, align: 'center', tcase: 'none', lineh: 110, wrapW: 0,
@@ -802,6 +802,15 @@ function textOf(o) {
 // its font, asked for from the library the first time (the text redraws when it arrives)
 function setFont(c, o) { Fonts.ensure(o.font, o.weight, o.italic); c.font = Fonts.css(o); if ('letterSpacing' in c) c.letterSpacing = o.spacing + 'px'; }
 const lineH = o => o.size * (o.lineh ?? 110) / 100;
+// Paragraph gap: room after each paragraph (a line typed with its own break) on top of the line height. Where each
+// line of a text sits from the text's middle (ys), and how tall the text is (h)
+function lineYs(o, lines) {
+  const lh = lineH(o), gap = +o.paraGap || 0, n = lines.length;
+  if (!(gap > 0) || n < 2) return { ys: lines.map((_, i) => -(n - 1) * lh / 2 + i * lh), h: lh * n };
+  const soft = softEnds(o), ys = []; let y = 0;
+  lines.forEach((l, i) => { ys.push(y); y += lh + (i < n - 1 && !soft[i] ? gap : 0); });
+  return { ys: ys.map(v => v - (y - lh) / 2), h: y };
+}
 // Justify: lines the box wrapped are spread to its full width by widening the spaces between their words, as in a
 // column of print; a paragraph's last line, and a line typed with its own break, sits on the left
 function softEnds(o) { const a = caseOnly(o), b = caseText(o), out = []; let at = 0;
@@ -1047,9 +1056,9 @@ function drawContent(c, L, o, t) {
     c.globalAlpha = base * (q.i ? Math.min(1, q.e * 1.5) : 1); drawRun(c, o, q.runs[q.i], xw, rise * (1 - q.e)); c.restore(); c.globalAlpha = base;
   } else if (L.type === 'text' && o.wordGap > 0) {
     setFont(c, o); c.textAlign = 'left'; c.textBaseline = 'middle';
-    const full = caseText(o).split('\n'), n = textOf(o).length, lh = lineH(o), y0 = -(full.length - 1) * lh / 2, gap = gapOf(o);
+    const full = caseText(o).split('\n'), n = textOf(o).length, lh = lineH(o), Y = lineYs(o, full), gap = gapOf(o);
     const runs = full.map(l => inkRun(c, l, gap)), widest = Math.max(10, +o.wrapW || 0, ...runs.map(r => r.w));
-    c.fillStyle = fillOf(c, o, widest, lh * full.length);
+    c.fillStyle = fillOf(c, o, widest, Y.h);
     // as below, but by the ink: a typewriter reveal shows the first n letters, line after line
     let at = 0; const soft = o.align === 'justify' ? softEnds(o) : null;
     runs.forEach((r, i) => { const upto = Math.max(0, n - at); at += full[i].length + 1; if (!upto) return;
@@ -1057,29 +1066,30 @@ function drawContent(c, L, o, t) {
       const x = o.align === 'left' || o.align === 'justify' ? -widest / 2 : o.align === 'right' ? widest / 2 - r.w : -shownW / 2;
       // justified, the words' own gaps widen so the ink reaches both edges
       if (soft?.[i] && r.parts.length > 1) { const g = Math.max(0, widest - r.w) / (r.parts.length - 1); r = { ...r, parts: r.parts.map((p, j) => ({ ...p, x: p.x + g * j })) }; }
-      drawRun(c, o, r, x, y0 + i * lh, upto); });
+      drawRun(c, o, r, x, Y.ys[i], upto); });
   } else if (L.type === 'text') {
     setFont(c, o); c.textAlign = 'left'; c.textBaseline = 'middle';
-    const full = caseText(o).split('\n'), shown = textOf(o).split('\n'), lh = lineH(o), y0 = -(full.length - 1) * lh / 2;
+    const full = caseText(o).split('\n'), shown = textOf(o).split('\n'), lh = lineH(o), Y = lineYs(o, full), y0 = Y.ys[0] ?? 0;
     // a list (lists.js): every line in from its mark by the indent, the marks hanging in front of each paragraph
     const LI = Lists.on(o) ? Lists.info(o, full) : null, ind = LI ? LI.indent : 0;
     const fw = lineWidths(c, o, full), widest = Math.max(10, +o.wrapW || 0, ...fw.map(w => w + ind)), mk = Marks.on(o) ? Marks.starts(full) : null;
-    c.fillStyle = fillOf(c, o, widest, lh * full.length);
+    c.fillStyle = fillOf(c, o, widest, Y.h);
     // lines line up on the left, the middle or the right of the block; left and right ones are anchored where their
     // full text sits, so a typewriter reveal does not shift them, while centred ones centre on what is shown so far
     const soft = o.align === 'justify' ? softEnds(o) : null;
     const xs = [];
-    if (Letters.on(o)) Letters.draw(c, o, t, shown, full, widest, y0, lh, LI, xs); else shown.forEach((ln, i) => {
+    if (Letters.on(o)) Letters.draw(c, o, t, shown, full, widest, y0, lh, LI, xs, Y.ys); else shown.forEach((ln, i) => {
       const w = fw[i] ?? 0;
       const x = o.align === 'left' || o.align === 'justify' ? -widest / 2 + ind : o.align === 'right' ? widest / 2 - w : ind / 2 - (mk ? Marks.width(c, o, ln, mk[i]) : c.measureText(ln).width) / 2; xs[i] = x;
       const g = soft ? justGap(c, o, full[i] || '', i, widest - ind, soft, w) : 0;
       // styled words: stretch by stretch, each in its own look
-      if (mk) return Marks.drawLine(c, o, ln, full[i] || '', mk[i], x, y0 + i * lh, g);
-      if (g) return spreadText(c, o, ln, full[i], x, y0 + i * lh, g);
-      if (o.strokeWidth > 0) c.strokeText(ln, x, y0 + i * lh);
-      c.fillText(ln, x, y0 + i * lh);
+      const yy = Y.ys[i];
+      if (mk) return Marks.drawLine(c, o, ln, full[i] || '', mk[i], x, yy, g);
+      if (g) return spreadText(c, o, ln, full[i], x, yy, g);
+      if (o.strokeWidth > 0) c.strokeText(ln, x, yy);
+      c.fillText(ln, x, yy);
     });
-    if (LI) Lists.drawMarks(c, o, LI, xs, y0, lh, shown);
+    if (LI) Lists.drawMarks(c, o, LI, xs, y0, lh, shown, Y.ys);
   } else {
     c.fillStyle = fillOf(c, o, Math.abs(o.w), Math.abs(o.h));
     shapePath(c, L, o);
@@ -1313,9 +1323,9 @@ function bounds(L, t) {
   if (L.type === 'camera') return { o, w: 0, h: 0 };
   if (L.type === 'text' && o.words) { setFont(ctx, o); return { o, w: Math.max(10, wordLine(ctx, o, t).W), h: lineH(o) }; }
   if (L.type === 'text' && o.wordGap > 0) { setFont(ctx, o); const ls = caseText(o).split('\n');
-    return { o, w: Math.max(10, +o.wrapW || 0, ...ls.map(l => inkRun(ctx, l, gapOf(o)).w)), h: lineH(o) * ls.length }; }
+    return { o, w: Math.max(10, +o.wrapW || 0, ...ls.map(l => inkRun(ctx, l, gapOf(o)).w)), h: lineYs(o, ls).h }; }
   if (L.type === 'text') { setFont(ctx, o); const ls = caseText(o).split('\n');
-    const ind = typeof Lists !== 'undefined' ? Lists.indent(o) : 0; return { o, w: Math.max(10, +o.wrapW || 0, ...lineWidths(ctx, o, ls).map(w => w + ind)), h: lineH(o) * ls.length }; }
+    const ind = typeof Lists !== 'undefined' ? Lists.indent(o) : 0; return { o, w: Math.max(10, +o.wrapW || 0, ...lineWidths(ctx, o, ls).map(w => w + ind)), h: lineYs(o, ls).h }; }
   const lined = L.type === 'arc' || L.type === 'wave' || L.type === 'path';
   return { o, w: Math.abs(o.w) + (lined ? o.strokeWidth : 0), h: Math.abs(o.h) + (lined ? o.strokeWidth : 0) };
 }

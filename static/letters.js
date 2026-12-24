@@ -35,7 +35,7 @@ const Letters = (() => {
     PRE.set(key, p); if (PRE.size > 400) PRE.delete(PRE.keys().next().value); return p;
   }
   // the lines (as shown, against the full ones for where they sit), each letter in its own place this frame
-  function draw(c, o, t, shown, full, widest, y0, lh, LI = null, xs = []) {
+  function draw(c, o, t, shown, full, widest, y0, lh, LI = null, xs = [], ys = null) {
     const ind = LI ? LI.indent : 0;
     const all = full.map(l => [...l]), n = all.reduce((a, l) => a + l.filter(ch => ch.trim()).length, 0);
     const at = places(n, o.ltOrder, o.seed), u = Math.max(0, Math.min(100, +o.ltSweep)) / 100, w = Math.max(.01, Math.min(1, (+o.ltSoft || 0) / 100));
@@ -44,7 +44,7 @@ const Letters = (() => {
     // styled words (marks.js): each letter in its stretch's font and colour
     const mk = typeof Marks !== 'undefined' && Marks.on(o) ? Marks.starts(full) : null, font0 = c.font, fill0 = c.fillStyle;
     shown.forEach((ln, i) => {
-      const fw = mk ? Marks.width(c, o, full[i] || '', mk[i]) : c.measureText(full[i] || '').width, x = o.align === 'left' || o.align === 'justify' ? -widest / 2 + ind : o.align === 'right' ? widest / 2 - fw : ind / 2 - (mk ? Marks.width(c, o, ln, mk[i]) : c.measureText(ln).width) / 2, y = y0 + i * lh; xs[i] = x;
+      const fw = mk ? Marks.width(c, o, full[i] || '', mk[i]) : c.measureText(full[i] || '').width, x = o.align === 'left' || o.align === 'justify' ? -widest / 2 + ind : o.align === 'right' ? widest / 2 - fw : ind / 2 - (mk ? Marks.width(c, o, ln, mk[i]) : c.measureText(ln).width) / 2, y = ys ? ys[i] : y0 + i * lh; xs[i] = x;
       const P = mk ? Marks.prefixes(c, o, full[i] || '', mk[i]) : prefixes(c, full[i] || ''), m = [...ln].length, g = soft ? justGap(c, o, full[i] || '', i, widest - ind, soft, fw) : 0;
       // letters of this line that are not shown yet still count, so the order holds while a typewriter reveals them
       let gaps = 0;
@@ -60,7 +60,7 @@ const Letters = (() => {
       }
     });
     // a list's marks stand where they are (lists.js)
-    if (LI) { c.font = font0; c.fillStyle = fill0; c.globalAlpha = base; Lists.drawMarks(c, o, LI, xs, y0, lh, shown); }
+    if (LI) { c.font = font0; c.fillStyle = fill0; c.globalAlpha = base; Lists.drawMarks(c, o, LI, xs, y0, lh, shown, ys); }
   }
   return { KEYS, DEFAULTS, LABEL, ORDERS, on, pad, draw };
 })();

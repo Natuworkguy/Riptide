@@ -32,9 +32,9 @@ const Lists = (() => {
     return out;
   }
   // a paragraph's mark shows once its first letter does (a typewriter reveal)
-  function drawMarks(c, o, LI, xs, y0, lh, shown) {
+  function drawMarks(c, o, LI, xs, y0, lh, shown, ys = null) {
     if (!LI) return; const f0 = c.font, fill0 = c.fillStyle;
-    LI.mark.forEach((m, i) => { if (!m || !(shown[i] && shown[i].length)) return; if (o.strokeWidth > 0) c.strokeText(m, xs[i] - LI.indent, y0 + i * lh); c.fillText(m, xs[i] - LI.indent, y0 + i * lh); });
+    LI.mark.forEach((m, i) => { if (!m || !(shown[i] && shown[i].length)) return; if (o.strokeWidth > 0) c.strokeText(m, xs[i] - LI.indent, ys ? ys[i] : y0 + i * lh); c.fillText(m, xs[i] - LI.indent, ys ? ys[i] : y0 + i * lh); });
     c.font = f0; c.fillStyle = fill0;
   }
   function setStyle(L, a) {

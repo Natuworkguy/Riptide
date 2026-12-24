@@ -2265,7 +2265,9 @@ async def paint_pixels(layer: str, steps: list[dict]) -> dict:
       {"do": "clone", "points", "from": [dx, dy], "size", "hardness", "opacity"} (copies the pixels from [dx, dy] away
         onto the stroke); {"do": "heal", same as clone} (copies, then takes on the light and colour round the stroke, to
         take out a spot, a crease or a mark); {"do": "tone", "mode": "dodge" (lighten) | "burn" (darken), "points",
-        "size", "strength"}; {"do": "focus", "mode": "blur" | "sharpen", "points", "size", "strength"};
+        "size", "strength"}; {"do": "focus", "mode": "blur" | "sharpen" | "smudge"
+        (drags the colour where the stroke starts along it, as a finger through wet paint; strength: how far it
+        carries), "points", "size", "strength"};
       {"do": "bucket", "at": [x, y], "color", "tolerance": 0-100, "all": false (true: every pixel of that colour)};
       {"do": "gradient", "a": [x, y], "b": [x, y], "color", "color2" (leave out to fade to clear), "kind": "linear" |
         "radial" (round, from a out to b), "opacity"} (inside the selection when there is one);

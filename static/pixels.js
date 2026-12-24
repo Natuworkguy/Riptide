@@ -11,10 +11,10 @@
 const Pixels = (() => {
   const clamp = (v, a, b) => v < a ? a : v > b ? b : v, r1 = v => Math.round(v * 10) / 10;
   const TOOLS = [['brush', 'Brush', 'B'], ['erase', 'Eraser', 'E'], ['bucket', 'Bucket', 'G'], ['gradient', 'Gradient', 'G'], ['rect', 'Rectangle', 'M'], ['ellipse', 'Ellipse', 'M'], ['lasso', 'Lasso', 'L'], ['wand', 'Wand', 'W'], ['liquify', 'Liquify', 'Q'],
-    ['clone', 'Clone', 'S'], ['heal', 'Heal', 'J'], ['tone', 'Light and dark', 'O'], ['focus', 'Soften and sharpen', 'R']];
+    ['clone', 'Clone', 'S'], ['heal', 'Heal', 'J'], ['tone', 'Light and dark', 'O'], ['focus', 'Soften, sharpen and smudge', 'R']];
   // brushes that work on what is already there: copy from another spot, mend it to match, lighten or darken, soften or sharpen
   const RETOUCH = new Set(['clone', 'heal', 'tone', 'focus']), STROKING = new Set(['brush', 'erase', 'liquify', ...RETOUCH]);
-  const TONE = [['dodge', 'Lighten'], ['burn', 'Darken']], FOCUS = [['blur', 'Soften'], ['sharpen', 'Sharpen']];
+  const TONE = [['dodge', 'Lighten'], ['burn', 'Darken']], FOCUS = [['blur', 'Soften'], ['sharpen', 'Sharpen'], ['smudge', 'Smudge']];
   const LIQ = [['push', 'Push'], ['pucker', 'Pucker'], ['bloat', 'Bloat'], ['twirl', 'Twirl']];
   const GRAD = [['linear', 'Straight'], ['radial', 'Round']];
   const SELECTING = new Set(['rect', 'ellipse', 'lasso', 'wand']);
@@ -120,6 +120,47 @@ const Pixels = (() => {
     }
     c.putImageData(img, bx, by);
   }
+  // Smudge: the colour under the brush where the stroke starts picked up and dragged along it, as a finger through wet
+  // paint: each stamp lays what the brush carries over what is under it (Strength: how far it carries before it runs
+  // out), then the brush takes on a little of what it passed over. Worked on light-weighted colour, so a clear edge
+  // smears as clear and never as a dark fringe.
+  function smudge(c, op, sel, w, h) {
+    const P = op.points || []; if (P.length < 2) return;
+    const size = Math.max(4, op.size || 40), r = size / 2, sv = Math.max(0, Math.min(100, op.strength ?? 50)) / 100, n = Math.ceil(r) * 2 + 1;
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity; for (const [x, y] of P) { x0 = Math.min(x0, x); y0 = Math.min(y0, y); x1 = Math.max(x1, x); y1 = Math.max(y1, y); }
+    const bx = Math.max(0, Math.floor(x0 - r - 2)), by = Math.max(0, Math.floor(y0 - r - 2)), bw = Math.min(w, Math.ceil(x1 + r + 2)) - bx, bh = Math.min(h, Math.ceil(y1 + r + 2)) - by;
+    if (bw <= 0 || bh <= 0) return;
+    const img = c.getImageData(bx, by, bw, bh), d = img.data, F = new Float32Array(bw * bh * 4);
+    for (let i = 0; i < d.length; i += 4) { const a = d[i + 3] / 255; F[i] = d[i] * a; F[i + 1] = d[i + 1] * a; F[i + 2] = d[i + 2] * a; F[i + 3] = d[i + 3]; }
+    const fall = new Float32Array(n * n); for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) { const q = Math.hypot(i - (n >> 1), j - (n >> 1)) / r; fall[j * n + i] = q >= 1 ? 0 : (1 - q * q) ** 2; }
+    const carry = new Float32Array(n * n * 4); let have = false;
+    // bilinear read of the working colour, held at the box's edge
+    const read = (sx, sy, o) => { sx = Math.max(0, Math.min(bw - 1.001, sx)); sy = Math.max(0, Math.min(bh - 1.001, sy)); const ix = sx | 0, iy = sy | 0, fx = sx - ix, fy = sy - iy, a = (iy * bw + ix) * 4, b = a + 4, c2 = a + bw * 4, e = c2 + 4;
+      for (let q = 0; q < 4; q++) carry[o + q] = (F[a + q] * (1 - fx) + F[b + q] * fx) * (1 - fy) + (F[c2 + q] * (1 - fx) + F[e + q] * fx) * fy; };
+    const step = Math.max(.75, r * .12), stamps = [[P[0][0], P[0][1]]];
+    // how far the brush carries what it picked up before half of it is gone, and how much it lays down for each
+    // stamp, both by distance moved, so a quick stroke and a slow one smear the same
+    const H = size * (.08 + 1.2 * sv * sv), keep = .5 ** (step / H), put = 1 - .5 ** (step / (r * .5));
+    for (let i = 1; i < P.length; i++) { const [ax, ay] = P[i - 1], [qx, qy] = P[i], L = Math.hypot(qx - ax, qy - ay), m = Math.max(1, Math.ceil(L / step)); for (let j = 1; j <= m; j++) stamps.push([ax + (qx - ax) * j / m, ay + (qy - ay) * j / m]); }
+    const half = n >> 1;
+    for (const [px, py] of stamps) {
+      const cx = px - bx, cy = py - by;
+      if (!have) { for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) read(cx + i - half, cy + j - half, (j * n + i) * 4); have = true; continue; }
+      const ox = Math.round(cx) - half, oy = Math.round(cy) - half, fx = cx - Math.round(cx), fy = cy - Math.round(cy);
+      for (let j = 0; j < n; j++) { const y = oy + j; if (y < 0 || y >= bh) continue;
+        for (let i = 0; i < n; i++) { const x = ox + i; if (x < 0 || x >= bw) continue;
+          // the falloff at this pixel's place in the brush (the brush sits between pixels)
+          const q = Math.hypot(i - half - fx, j - half - fy) / r; if (q >= 1) continue; const f = (1 - q * q) ** 2, t = put * f, o = (y * bw + x) * 4, cb = (j * n + i) * 4, kk = 1 - (1 - keep) * f;
+          for (let z = 0; z < 4; z++) { const under = F[o + z]; F[o + z] = under + (carry[cb + z] - under) * t; carry[cb + z] = carry[cb + z] * kk + under * (1 - kk); }
+        } }
+    }
+    for (let i = 0; i < d.length; i += 4) { const a = F[i + 3]; d[i + 3] = a; if (a > .5) { const s = 255 / a; d[i] = F[i] * s; d[i + 1] = F[i + 1] * s; d[i + 2] = F[i + 2] * s; } }
+    if (!sel) { c.putImageData(img, bx, by); return; }
+    // inside a selection: the smear laid on through it
+    const E = canvasOf(w, h); E.getContext('2d').putImageData(img, bx, by);
+    const g = c; g.save(); g.globalCompositeOperation = 'destination-out'; const cut = canvasOf(w, h), cg = cut.getContext('2d'); cg.fillRect(bx, by, bw, bh); cg.globalCompositeOperation = 'destination-in'; cg.drawImage(sel, 0, 0); g.drawImage(cut, 0, 0); g.restore();
+    lay(c, E, sel, 1, 'source-over');
+  }
   // Clone, Heal, Light and dark, Soften and sharpen: what the stroke does, worked out in the box round it and laid on
   // through the stroke itself. Clone copies from FROM away (the source minus where it lands); Heal copies the same and
   // then takes on the colour and light of what is round the stroke, so a spot or a crease goes and the skin stays.
@@ -188,7 +229,7 @@ const Pixels = (() => {
       case 'fill': { const s = canvasOf(w, h), g = s.getContext('2d'); g.fillStyle = op.color || '#000000'; g.fillRect(0, 0, w, h); lay(c, s, sel, a, 'source-over'); return sel; }
       case 'clear': { if (!sel) return sel; const s = canvasOf(w, h); s.getContext('2d').drawImage(sel, 0, 0); lay(c, s, null, 1, 'destination-out'); return sel; }
       case 'liquify': liquify(c, op, w, h); return sel;
-      case 'clone': case 'heal': case 'tone': case 'focus': retouch(c, op, sel, w, h); return sel;
+      case 'clone': case 'heal': case 'tone': case 'focus': if (op.do === 'focus' && op.mode === 'smudge') smudge(c, op, sel, w, h); else retouch(c, op, sel, w, h); return sel;
       case 'fillaround': {
         const im = patchOf(op.px); if (!ready(im)) { WAIT = true; return sel; }
         const s = canvasOf(w, h); s.getContext('2d').drawImage(im, op.at[0], op.at[1]); lay(c, s, sel, 1, 'source-over'); return sel;
@@ -509,7 +550,7 @@ const Pixels = (() => {
     if (tool) end(true);
     tool = { id: L.id, target: 'picture', ...keep, drag: null, hover: null };
     barHTML(); bar.hidden = false; over.hidden = false; place(); paintOver();
-    status('Paint: B brush, E eraser, G bucket, M rectangle or ellipse, L lasso, W wand, Q liquify, S clone, J heal, O light and dark, R soften and sharpen; ⇧ adds to a selection, ⌥ takes away; [ and ] size. Esc when done');
+    status('Paint: B brush, E eraser, G bucket, M rectangle or ellipse, L lasso, W wand, Q liquify, S clone, J heal, O light and dark, R soften, sharpen and smudge; ⇧ adds to a selection, ⌥ takes away; [ and ] size. Esc when done');
   }
   function end(quiet) { if (!tool) return; tool = null; over.hidden = true; bar.hidden = true; paintOver(); if (!quiet) status('Done painting'); }
 

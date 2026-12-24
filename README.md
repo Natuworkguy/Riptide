@@ -80,7 +80,8 @@ Think of Riptide as one app: a free, open source replacement for Figma, Blender,
   or Exclude make rectangles, ellipses, polygons, stars, blobs and filled drawn shapes into one drawn shape with an
   exact outline. Curves stay curves, cut where the outlines cross; holes stay holes; straight sides that run on are
   joined. The new shape takes the top shape's look (the bottom one's for Subtract) and its place, and undo puts the
-  shapes back. A group set to Combine can be made into its one shape the same way.
+  shapes back. A group set to Combine can be made into its one shape the same way. Outline stroke makes a layer's
+  line into a filled drawn shape of the same width, ends and corners, just above it, for icons and logos.
 - Pattern fills (Gradient, Pattern, on any shape or text): dots in rows or staggered, stripes, checks, a grid,
   crosses, zigzags, waves, triangles, a honeycomb, or a picture from Media, repeated across the shape. Fill is the
   marks' colour and Fill 2 the ground (empty for clear). Tile sets the size of one repeat, Mark % the size of each

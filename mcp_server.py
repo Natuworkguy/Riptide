@@ -436,6 +436,15 @@ async def shapes_into_one(layers: list[str | int] | None = None, mode: Literal["
 
 
 @mcp.tool()
+async def outline_stroke(layer: str | int | None = None) -> dict:
+    """Make a layer's line (LAYER, an id or name; the picked layer if left out: a rectangle, ellipse, polygon, star,
+    blob or drawn line with a stroke) into a filled drawn shape of the same width, ends and corners, in the line's
+    colour, just above it. The layer keeps its fill without the line; a line with no fill is replaced. A line whose
+    width, ink or marker changes along it, or that is drawing on, cannot be outlined."""
+    return await acall("outline_stroke", {k: v for k, v in {"layer": layer}.items() if v is not None})
+
+
+@mcp.tool()
 async def add_world(scene: Literal["wave", "bigsun", "afterglow", "goldfield", "alpine", "rig", "studio", "desert", "night", "mountain", "neon", "golden", "oculus", "blocks", "blockisle", "blockgrave", "blocklava", "blockdungeon", "orbits", "livingroom", "presenter", "mist", "cavern", "wintersun", "firesky", "drowned", "aboveclouds", "cartoon", "sketch", "packshot", "luxury", "colorpop", "skincare", ""] = "", name: str | None = None,
                     props: dict | None = None) -> dict:
     """Add a 3D world at the bottom of the layers: a whole place to film, with a sky, a sun that casts shadows,

@@ -438,6 +438,19 @@ async def shapes_into_one(layers: list[str | int] | None = None, mode: Literal["
 
 
 @mcp.tool()
+async def shape_builder(layers: list[str | int] | None = None, join: list[list[list[float]]] | None = None,
+                        remove: list[list[float]] | None = None, list_areas: bool = False) -> dict:
+    """Shape builder on two or more overlapping shapes (LAYERS, ids or names: rectangles, ellipses, polygons, stars,
+    blobs or filled drawn shapes; the picked layers if left out). Their outlines cut the canvas into areas. With
+    LIST_AREAS (or nothing to do) it returns each area with a POINT inside it, the shapes covering it and its size.
+    JOIN is a list of sets, each a list of [x, y] canvas points: the areas under one set's points become one drawn
+    shape in the look of the first point's area (a set of one point makes that area a shape of its own). REMOVE is a
+    list of [x, y] points whose areas are taken out. What is left of each shape stays one shape in its own look, cut
+    where areas were joined or taken out; the shapes it came from are replaced, and undo puts them back."""
+    return await acall("shape_builder", {k: v for k, v in {"layers": layers, "join": join, "remove": remove, "list": list_areas or None}.items() if v is not None})
+
+
+@mcp.tool()
 async def outline_stroke(layer: str | int | None = None) -> dict:
     """Make a layer's line (LAYER, an id or name; the picked layer if left out: a rectangle, ellipse, polygon, star,
     blob or drawn line with a stroke) into a filled drawn shape of the same width, ends and corners, in the line's

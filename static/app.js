@@ -989,6 +989,7 @@ function drawContent(c, L, o, t) {
   if (L.type === 'shape3d' || L.type === 'model') return placeholder3d(c, L, o);
   if (L.type === 'figure') return Figure.draw(c, o);
   if (L.type === 'chart' && typeof Chart !== 'undefined') return Chart.draw(c, o, t - lin(L));
+  if (L.type === 'noise' && typeof Noise !== 'undefined') return Noise.draw(c, o, t - lin(L));
   c.fillStyle = o.fill; c.strokeStyle = o.stroke; c.lineWidth = o.strokeWidth; c.lineJoin = 'round'; c.lineCap = 'round';
   if (+o.frost > 0 && (L.type === 'rect' || L.type === 'ellipse' || L.type === 'blob')) return glassPane(c, L, o);
   if (L.type === 'path') return drawPath(c, o, L);

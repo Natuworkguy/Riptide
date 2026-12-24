@@ -2466,6 +2466,22 @@ async def replace_sky(layer: str | int, sky: str = "blue", lighting: float = 50,
 
 
 @mcp.tool()
+async def fractal_noise(layer: str | int | None = None, kind: str | None = None, scale: float | None = None,
+                        detail: float | None = None, contrast: float | None = None, brightness: float | None = None,
+                        evolve: float | None = None, evolve_speed: float | None = None, drift_x: float | None = None,
+                        drift_y: float | None = None, dark: str | None = None, light: str | None = None,
+                        invert: bool | None = None, see_through: bool | None = None, name: str | None = None) -> dict:
+    """Add a fractal noise layer (no LAYER; it fills the frame) or change one (LAYER, an id or name). KIND: clouds,
+    turbulent or cells; SCALE px of its biggest shapes; DETAIL 1 to 10; CONTRAST % (100 normal); BRIGHTNESS -100 to
+    100; EVOLVE degrees through its flow; EVOLVE_SPEED degrees a second; DRIFT_X, DRIFT_Y px; DARK, LIGHT hex colours;
+    INVERT; SEE_THROUGH (its darks clear, for fog or light over other layers)."""
+    args = {"layer": layer, "kind": kind, "scale": scale, "detail": detail, "contrast": contrast, "brightness": brightness, "evolve": evolve,
+            "evolve_speed": evolve_speed, "drift_x": drift_x, "drift_y": drift_y, "dark": dark, "light": light, "invert": invert,
+            "see_through": see_through, "name": name}
+    return await acall("fractal_noise", {k: v for k, v in args.items() if v is not None})
+
+
+@mcp.tool()
 async def scramble_text(layer: str | int, seconds: float = 1.5, start: float | None = None, set: str | None = None,
                         order: str | None = None, rate: float | None = None, off: bool = False) -> dict:
     """Make a text layer (LAYER, an id or name) decode into place: unsettled letters flicker through random characters

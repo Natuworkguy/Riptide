@@ -102,8 +102,9 @@ const Marks = (() => {
   }
   // one line drawn from x: the letters shown (ln) of the full line F, which starts at `start` in the text as typed;
   // g widens each space (justified text)
-  function drawLine(c, o, ln, F, start, x, y, g = 0) {
-    const f0 = c.font, fill0 = c.fillStyle, ss = segs(o, start, ln.length), M = lineScale(o, F, start), b0 = baseOf(c, f0), lift = ss.map(s => s.st ? rise(c, o, s.st, M) : (M - 1) * b0);
+  // (M: the line's scale when ln is only part of it, as between tabs)
+  function drawLine(c, o, ln, F, start, x, y, g = 0, M0 = null) {
+    const f0 = c.font, fill0 = c.fillStyle, ss = segs(o, start, ln.length), M = M0 ?? lineScale(o, F, start), b0 = baseOf(c, f0), lift = ss.map(s => s.st ? rise(c, o, s.st, M) : (M - 1) * b0);
     // highlights first, so no letter is under the next stretch's
     if (ss.some(s => s.st?.highlight)) { let px = x;
       for (const s of ss) { c.font = s.st ? fontOf(o, s.st) : f0; const text = ln.slice(s.a, s.b), x0 = px;

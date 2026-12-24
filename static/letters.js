@@ -44,8 +44,10 @@ const Letters = (() => {
     // styled words (marks.js): each letter in its stretch's font and colour
     const mk = typeof Marks !== 'undefined' && Marks.on(o) ? Marks.starts(full) : null, font0 = c.font, fill0 = c.fillStyle;
     shown.forEach((ln, i) => {
-      const fw = mk ? Marks.width(c, o, full[i] || '', mk[i]) : c.measureText(full[i] || '').width, x = o.align === 'left' || o.align === 'justify' ? -widest / 2 + ind : o.align === 'right' ? widest / 2 - fw : ind / 2 - (mk ? Marks.width(c, o, ln, mk[i]) : c.measureText(ln).width) / 2, y = ys ? ys[i] : y0 + i * lh; xs[i] = x;
-      const P = mk ? Marks.prefixes(c, o, full[i] || '', mk[i]) : prefixes(c, full[i] || ''), m = [...ln].length, g = soft ? justGap(c, o, full[i] || '', i, widest - ind, soft, fw) : 0;
+      // a line with tabs has its words at its tab stops (tabs.js)
+      const tb = typeof Tabs !== 'undefined' && Tabs.on(o, full[i] || ''), W = s => tb ? Tabs.width(c, o, s, mk ? mk[i] : 0) : mk ? Marks.width(c, o, s, mk[i]) : c.measureText(s).width;
+      const fw = W(full[i] || ''), x = o.align === 'left' || o.align === 'justify' ? -widest / 2 + ind : o.align === 'right' ? widest / 2 - fw : ind / 2 - W(ln) / 2, y = ys ? ys[i] : y0 + i * lh; xs[i] = x;
+      const P = tb ? Tabs.prefixes(c, o, full[i] || '', mk ? mk[i] : 0) : mk ? Marks.prefixes(c, o, full[i] || '', mk[i]) : prefixes(c, full[i] || ''), m = [...ln].length, g = soft ? justGap(c, o, full[i] || '', i, widest - ind, soft, fw) : 0;
       // letters of this line that are not shown yet still count, so the order holds while a typewriter reveals them
       let gaps = 0;
       for (let j = 0; j < P.length; j++) {

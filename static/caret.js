@@ -31,8 +31,9 @@ const TextCaret = (() => {
       const g = soft ? justGap(C, o, ln, i, widest - ind, soft, w) : 0, xs = new Array(ln.length + 1).fill(0), sc = Y.sc ? Y.sc[i] : 1;
       // the caret is as tall as the letter before it, on that letter's own baseline (a big word's, a raised letter's)
       let ck = null;
-      if (mk) { const M = Marks.lineScale(o, ln, mk[i]), b0 = Marks.baseOf(C, C.font), lift = st => st ? Marks.rise(C, o, st, M) : (M - 1) * b0;
-        const sz = st => st ? Marks.sizeOf(o, st) * (Marks.RISE[st.pos] ? Marks.SMALL : 1) : +o.size, P = Marks.prefixes(C, o, ln, mk[i]); ck = new Array(ln.length + 1);
+      const tb = typeof Tabs !== 'undefined' && Tabs.on(o, ln);
+      if (mk || tb) { const M = mk ? Marks.lineScale(o, ln, mk[i]) : 1, b0 = mk ? Marks.baseOf(C, C.font) : 0, lift = st => st ? Marks.rise(C, o, st, M) : (M - 1) * b0;
+        const sz = st => st ? Marks.sizeOf(o, st) * (Marks.RISE[st.pos] ? Marks.SMALL : 1) : +o.size, P = tb ? Tabs.prefixes(C, o, ln, mk ? mk[i] : at) : Marks.prefixes(C, o, ln, mk[i]); ck = new Array(ln.length + 1);
         let u = 0; for (const [ch, px, , , st] of P) { xs[u] = px; ck[u + ch.length] = [lift(st), sz(st)]; if (ch.length > 1) { xs[u + 1] = px; ck[u + 1] = ck[u + 2]; } u += ch.length; }
         xs[ln.length] = w; ck[0] = ck[1] || [(M - 1) * b0, +o.size]; }
       else pens(C, ln).forEach((v, j) => { xs[j] = v; });

@@ -97,6 +97,13 @@ Think of Riptide as one app: a free, open source replacement for Figma, Blender,
   fit them, and they grow and shrink with the layer's Size. While editing a text layer (double-click), select letters
   and press Ctrl or Cmd with B, I or U, or use the bar over the box: bold, italic, underline, strike-through, raised,
   lowered, smaller (A−), bigger (A+), a colour, a highlight, or Plain to take the styles off.
+- Tab stops (text layers): a tab typed in a text layer moves the words after it to the next stop, so names, numbers and
+  prices line up in columns. Tab stops in the Text section lists stops in px from the start of the line, each with an
+  optional letter for how the words after it sit: none for their left edge on it, r for their right edge, c for their
+  middle and . for a number's decimal point, as "200 400r 520c 640."; past them, and with none, a stop comes every Tab
+  width (0 for twice the size). Styled words, letter by letter motion, the edit box's caret, SVG and Copy as CSS keep
+  them, and slide decks and Word documents keep them both ways (the office suite lines the columns up the same).
+  Agents set tabs and tabW with update_layer.
 - Editing text in place: while a text layer is edited (double-click), its caret and the letters selected are drawn
   where its letters are drawn, line by line as it wraps, in each styled word's own font and size, in from a list's
   marks and on justified lines, and turned and sized with the layer and its group; the caret is as tall as the letter

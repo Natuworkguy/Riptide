@@ -321,6 +321,13 @@ file on Riptide (or Import media), and bring its media in with it; the palette h
   a spreadsheet (Add, in the palette) makes a chart of its first column of labels and first column of numbers. A
   deck's charts come in as chart layers the same way, from the numbers the deck keeps with them. Agents use
   `data_merge` with a file, `chart_from_sheet` and `read_sheet`.
+- **Word documents:** Place a Word document (`.docx`, dropped or from the palette) lays it out as pages: a frame for
+  each page at its size, each paragraph a text layer in its style's font, size, weight, slant, colour, alignment and
+  spacing (headings and titles from the document's styles and theme), wrapped to the margins; bulleted and numbered
+  lists with their marks hanging, tables as cells with their borders and shading, pictures at their size, page
+  breaks and full pages starting the next frame. A paragraph keeps the look of most of its words. Write the text as
+  a Word document does the reverse, page by page in reading order, for a writer to edit. One step of undo; agents
+  use place_document and export_document
 - **Pictures:** Export frames or picked layers as pictures (the palette, at 1×, 2× or 3×) saves every frame as a PNG
 - **PDF:** Export frames as PDF (the palette, at 1×, 2× or 3×) puts every frame, or the frames picked, in one PDF, a page each in reading order (left to right, then top to bottom), each page the frame's size with a lossless picture of it inside and a bookmark named after it, so a deck of screens or slides opens with its pages listed. With no frames it is one page of the composition at the playhead. The pages are pictures, so their text cannot be searched. Agents use `export_pdf`.
 - **Print:** Export for print (the palette) writes the same PDF ready for a print shop: a bleed round each page (3 mm unless you say otherwise), where whatever reaches past a frame's edge prints and the frame's fill carries on, crop marks on the trim lines past the bleed in registration colour, trim and bleed boxes, and pictures at 300 dots an inch

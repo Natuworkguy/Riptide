@@ -1,0 +1,240 @@
+// ---------- Word documents: placed as pages of text to lay out, and text written out as one ----------
+// Copy often arrives as a Word document (.docx). Placing one makes a frame for each of its pages, the page's size,
+// and lays its words down the way the document does: each paragraph a text layer in its style's font, size,
+// weight, slant, colour and alignment (justified too), wrapped to the page's margins, with its space before and
+// after and its line spacing; headings and titles from the document's own styles and theme; bulleted and numbered
+// lists with their marks and indents; tables as cells in a grid with their borders and shading; and pictures at
+// their size. Page breaks start a new page, and a page that fills up runs on into the next. A paragraph keeps the
+// look of most of its words (one look a layer). Write text as a Word document does the reverse: every text layer,
+// page by page in reading order, as a paragraph with its look, for a writer to edit. Agents use place_document and
+// export_document.
+const Docx = (() => {
+  const kids = (el, name) => el ? [...el.children].filter(c => c.localName === name) : [];
+  const kid = (el, name) => el ? [...el.children].find(c => c.localName === name) || null : null;
+  const att = (el, name) => el ? el.getAttribute('w:' + name) ?? el.getAttribute(name) : null;
+  const on = el => el ? !['0', 'false', 'off'].includes(String(att(el, 'val') ?? '1')) : undefined;
+  const TW = 1 / 15;                                  // a twip (1/1440 inch) in pixels at 96 to the inch
+  const EMU = 1 / 9525;
+  // ----- a paragraph's and a run's look, from the document's defaults, its styles and their own settings -----
+  function rLook(rPr, T) {
+    if (!rPr) return {};
+    const o = {}, f = kid(rPr, 'rFonts');
+    if (f) { const th = att(f, 'asciiTheme') || att(f, 'hAnsiTheme'); o.font = th ? (/^major/.test(th) ? T.major : T.minor) : att(f, 'ascii') || att(f, 'hAnsi') || undefined; }
+    const sz = kid(rPr, 'sz'); if (sz) o.pt = +att(sz, 'val') / 2;
+    const b = kid(rPr, 'b'); if (b) o.bold = on(b);
+    const i = kid(rPr, 'i'); if (i) o.italic = on(i);
+    const c = kid(rPr, 'color'); if (c) { const v = att(c, 'val'); o.color = v && v !== 'auto' ? '#' + v.toLowerCase() : undefined; }
+    const caps = kid(rPr, 'caps'); if (caps) o.caps = on(caps);
+    const sp = kid(rPr, 'spacing'); if (sp) o.tracking = +att(sp, 'val') * TW;
+    return Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined));
+  }
+  function pLook(pPr) {
+    if (!pPr) return {};
+    const o = {}, jc = att(kid(pPr, 'jc'), 'val');
+    if (jc) o.align = { center: 'center', right: 'right', end: 'right', both: 'justify', distribute: 'justify', left: 'left', start: 'left' }[jc] || 'left';
+    const sp = kid(pPr, 'spacing');
+    if (sp) { if (att(sp, 'before') != null) o.before = +att(sp, 'before') * TW; if (att(sp, 'after') != null) o.after = +att(sp, 'after') * TW;
+      if (att(sp, 'line') != null) { const r = att(sp, 'lineRule') || 'auto'; o.line = r === 'auto' ? { mult: +att(sp, 'line') / 240 } : { px: +att(sp, 'line') * TW, least: r === 'atLeast' }; } }
+    const ind = kid(pPr, 'ind');
+    if (ind) { const l = att(ind, 'left') ?? att(ind, 'start'), r = att(ind, 'right') ?? att(ind, 'end'), h = att(ind, 'hanging'), f = att(ind, 'firstLine');
+      if (l != null) o.left = +l * TW; if (r != null) o.right = +r * TW; if (h != null) o.hanging = +h * TW; if (f != null) o.first = +f * TW; }
+    const np = kid(pPr, 'numPr'); if (np) o.num = { id: att(kid(np, 'numId'), 'val'), lvl: +(att(kid(np, 'ilvl'), 'val') || 0) };
+    if (kid(pPr, 'pageBreakBefore') && on(kid(pPr, 'pageBreakBefore'))) o.breakBefore = true;
+    if (kid(pPr, 'contextualSpacing')) o.ctx = on(kid(pPr, 'contextualSpacing'));
+    const bot = kid(kid(pPr, 'pBdr'), 'bottom'); if (bot && att(bot, 'val') !== 'none' && att(bot, 'val') !== 'nil') { const c = att(bot, 'color'); o.under = { w: Math.max(1, +(att(bot, 'sz') || 4) / 8 * 4 / 3), gap: +(att(bot, 'space') || 1) * 4 / 3, c: c && c !== 'auto' ? '#' + c.toLowerCase() : '#000000' }; }
+    const st = att(kid(pPr, 'pStyle'), 'val'); if (st) o.style = st;
+    return o;
+  }
+  async function context(zip) {
+    const T = { minor: 'Calibri', major: 'Calibri Light' };
+    const th = await zip.xml('word/theme/theme1.xml');
+    if (th) { const font = n => th.getElementsByTagNameNS('*', n)[0]?.getElementsByTagNameNS('*', 'latin')[0]?.getAttribute('typeface'); T.minor = font('minorFont') || T.minor; T.major = font('majorFont') || T.major; }
+    const st = await zip.xml('word/styles.xml'), styles = new Map(); let defR = {}, defP = {}, normal = null, tableGrid = new Set();
+    if (st) {
+      const dd = kid(st, 'docDefaults'); defR = rLook(kid(kid(dd, 'rPrDefault'), 'rPr'), T); defP = pLook(kid(kid(dd, 'pPrDefault'), 'pPr'));
+      for (const s of kids(st, 'style')) { const id = att(s, 'styleId'); styles.set(id, { type: att(s, 'type'), based: att(kid(s, 'basedOn'), 'val'), name: att(kid(s, 'name'), 'val') || id,
+        r: rLook(kid(s, 'rPr'), T), p: pLook(kid(s, 'pPr')), borders: !!kid(kid(s, 'tblPr'), 'tblBorders') });
+        if (att(s, 'type') === 'paragraph' && ['1', 'true', 'on'].includes(s.getAttribute('w:default'))) normal = id; }
+    }
+    const chain = (id, seen = new Set()) => { const s = styles.get(id); if (!s || seen.has(id)) return { r: {}, p: {}, borders: false }; seen.add(id); const b = chain(s.based, seen); return { r: { ...b.r, ...s.r }, p: { ...b.p, ...s.p }, borders: b.borders || s.borders, name: s.name || b.name }; };
+    // lists: each list's levels, with their marks
+    const nb = await zip.xml('word/numbering.xml'), abs = new Map(), nums = new Map();
+    if (nb) { for (const a of kids(nb, 'abstractNum')) { const lv = new Map(); for (const l of kids(a, 'lvl')) lv.set(+att(l, 'ilvl'), { fmt: att(kid(l, 'numFmt'), 'val') || 'decimal', text: att(kid(l, 'lvlText'), 'val') ?? '%1.', start: +(att(kid(l, 'start'), 'val') || 1), p: pLook(kid(l, 'pPr')) }); abs.set(att(a, 'abstractNumId'), lv); }
+      for (const n of kids(nb, 'num')) nums.set(att(n, 'numId'), abs.get(att(kid(n, 'abstractNumId'), 'val'))); }
+    const rels = new Map(); const rx = await zip.xml('word/_rels/document.xml.rels'); if (rx) for (const r of kids(rx, 'Relationship')) rels.set(r.getAttribute('Id'), r.getAttribute('Target'));
+    return { T, defR, defP, chain, normal: normal || 'Normal', nums, rels, zip };
+  }
+  const roman = n => { const v = [[1000, 'm'], [900, 'cm'], [500, 'd'], [400, 'cd'], [100, 'c'], [90, 'xc'], [50, 'l'], [40, 'xl'], [10, 'x'], [9, 'ix'], [5, 'v'], [4, 'iv'], [1, 'i']]; let s = ''; for (const [k, r] of v) while (n >= k) { s += r; n -= k; } return s; };
+  const mark = (fmt, n) => fmt === 'bullet' ? '' : fmt === 'lowerLetter' ? String.fromCharCode(96 + ((n - 1) % 26) + 1) : fmt === 'upperLetter' ? String.fromCharCode(64 + ((n - 1) % 26) + 1) : fmt === 'lowerRoman' ? roman(n) : fmt === 'upperRoman' ? roman(n).toUpperCase() : String(n);
+  // ----- a paragraph as one look and its words -----
+  function paragraph(p, C, counters, tableP = {}) {
+    const pPr = kid(p, 'pPr'), own = pLook(pPr), sty = C.chain(own.style || C.normal), P = { ...C.defP, ...tableP, ...sty.p, ...own };
+    const base = { ...C.defR, ...sty.r }, runs = [], pics = []; let brk = false;
+    const walk = el => { for (const c of el.children) {
+      if (c.localName === 'r') { const rs = att(kid(kid(c, 'rPr'), 'rStyle'), 'val'), R = { ...base, ...(rs ? C.chain(rs).r : {}), ...rLook(kid(c, 'rPr'), C.T) }; let t = '';
+        for (const x of c.children) { if (x.localName === 't') t += x.textContent; else if (x.localName === 'tab') t += '\t'; else if (x.localName === 'br') { if (att(x, 'type') === 'page') brk = true; else t += '\n'; } else if (x.localName === 'drawing') pics.push(x); else if (x.localName === 'sym') t += '•'; }
+        if (t) runs.push({ t: R.caps ? t.toUpperCase() : t, R }); }
+      else if (['hyperlink', 'ins', 'smartTag', 'sdt', 'sdtContent', 'fldSimple', 'customXml'].includes(c.localName)) walk(c);
+    } };
+    walk(p);
+    // its mark, for a list item
+    let prefix = '', lvl = null;
+    if (P.num && P.num.id !== '0' && C.nums.get(P.num.id)) { lvl = C.nums.get(P.num.id).get(P.num.lvl) || { fmt: 'bullet', text: '•', start: 1, p: {} };
+      const key = P.num.id, cs = counters.get(key) || []; cs[P.num.lvl] = (cs[P.num.lvl] ?? lvl.start - 1) + 1; for (let k = P.num.lvl + 1; k < cs.length; k++) cs[k] = undefined; counters.set(key, cs);
+      prefix = lvl.fmt === 'bullet' ? '•  ' : lvl.text.replace(/%(\d)/g, (m, d) => mark((C.nums.get(P.num.id).get(+d - 1) || lvl).fmt, cs[+d - 1] ?? 1)) + '  '; }
+    const LP = { ...P, ...(lvl ? Object.fromEntries(Object.entries(lvl.p).filter(([k]) => ['left', 'hanging', 'first'].includes(k))) : {}), ...own };
+    // the look of most of its letters
+    const tally = new Map(); for (const r of runs) { const k = JSON.stringify(r.R); tally.set(k, (tally.get(k) || 0) + r.t.replace(/\s/g, '').length); }
+    const main = runs.length ? JSON.parse([...tally.entries()].sort((a, b) => b[1] - a[1])[0][0]) : base, mixed = tally.size > 1;
+    return { text: runs.map(r => r.t).join('').replace(/\t/g, '    '), mark: prefix.trim(), R: main, P: LP, style: own.style || C.normal, styleName: sty.name || '', pics, brk, mixed, empty: !runs.length };
+  }
+  async function picture(dr, C, cache) {
+    const blip = dr.getElementsByTagNameNS('*', 'blip')[0], rid = blip?.getAttribute('r:embed'), ext = dr.getElementsByTagNameNS('*', 'extent')[0];
+    const w = +(ext?.getAttribute('cx') || 0) * EMU, h = +(ext?.getAttribute('cy') || 0) * EMU; if (!rid || !(w > 0)) return null;
+    const target = C.rels.get(rid); if (!target) return null; const path = 'word/' + target.replace(/^\.?\//, '').replace(/^\/word\//, '');
+    if (!cache.has(path)) { const b = await C.zip.read(path); const ext2 = (path.split('.').pop() || 'png').toLowerCase(), type = { jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', gif: 'image/gif', webp: 'image/webp', bmp: 'image/bmp' }[ext2];
+      const ids = b && type ? await addAssets([new File([b], path.split('/').pop(), { type })]) : []; cache.set(path, ids[0] ?? null); }
+    return { id: cache.get(path), w, h };
+  }
+  const lineHPct = (P, pt) => { const l = P.line; if (!l) return 117; if (l.mult) return Math.round(117 * l.mult); const px = l.px, sz = pt * 4 / 3; return Math.round(Math.max(l.least ? 117 : 1, px / sz * 100)); };
+  // ----- placing a document -----
+  async function place(bytes, name = 'document.docx') {
+    const zip = await ZipRead.open(bytes), doc = await zip.xml('word/document.xml'); if (!doc) throw new Error('it has no document in it');
+    const C = await context(zip), body = kid(doc, 'body'), sect = kid(body, 'sectPr'), pg = kid(sect, 'pgSz'), mar = kid(sect, 'pgMar');
+    const PW = (+(att(pg, 'w') || 12240)) * TW, PH = (+(att(pg, 'h') || 15840)) * TW, M = { t: +(att(mar, 'top') ?? 1440) * TW, r: +(att(mar, 'right') ?? 1440) * TW, b: +(att(mar, 'bottom') ?? 1440) * TW, l: +(att(mar, 'left') ?? 1440) * TW };
+    commit(); const h0 = hi, empty = !S.layers.length, gap = 80;
+    const top0 = empty ? gap : S.h + gap; let page = null, y = 0, pages = [], mixed = 0, pics = 0, tables = 0;
+    const cache = new Map(), counters = new Map(), made = []; let prev = null;
+    const newPage = () => { const n = pages.length, fx = gap + n * (PW + gap), fy = top0;
+      page = makeLayer('group', { x: fx + PW / 2, y: fy + PH / 2, w: PW, h: PH, ax: fx + PW / 2, ay: fy + PH / 2, w0: PW, h0: PH, frame: true, clip: true, ffill: '#ffffff' }, `Page ${n + 1}`);
+      page._ox = fx; page._oy = fy; pages.push(page); y = M.t; };
+    const put = (type, p, nm) => { const L = makeLayer(type, p, nm); L.parent = page.id; made.push(L); return L; };
+    const fit = h => { if (!page) newPage(); else if (y + h > PH - M.b && y > M.t + 1) newPage(); };
+    // a text layer laid at the cursor: wrapped, measured with its font loaded, moved to the next page if it does not fit
+    const text = async (para, x, w, nm) => {
+      const R = para.R, pt = R.pt || 11, size = Math.round(pt * 4 / 3 * 100) / 100, p = { text: para.text || ' ', size, weight: R.bold ? 700 : 400, italic: !!R.italic, font: R.font || C.T.minor, fill: R.color || '#000000',
+        align: para.P.align || 'left', lineh: lineHPct(para.P, pt), wrapW: Math.max(20, Math.round(w)), spacing: R.tracking || 0, x: 0, y: 0 };
+      await Fonts.ready([{ type: 'text', p, keys: {} }]);
+      const lines = caseText(p).split('\n').length, h = lines * lineH(p);
+      return { p, h, x, w, nm };
+    };
+    const lay = (t, yy) => { const L = put('text', { ...t.p, x: page._ox + t.x + t.w / 2, y: page._oy + yy + t.h / 2 }, t.nm); return L; };
+    for (const el of body.children) {
+      if (el.localName === 'p') {
+        const para = paragraph(el, C, counters); if (para.mixed) mixed++;
+        if (para.P.breakBefore && page) newPage();
+        // contextual spacing: no space between paragraphs of one style that ask for it, as in a list
+        let before = para.P.before ?? 0; const after = para.P.after ?? 0;
+        if (para.P.ctx && prev && prev.style === para.style) { y -= prev.after; before = 0; }
+        // and none at the top of a page
+        if (page && y <= M.t + .5) before = 0;
+        const indent = M.l + (para.P.left || 0), w = PW - M.l - M.r - (para.P.left || 0) - (para.P.right || 0);
+        const first = para.mark ? indent : indent + (para.P.first || 0) - (para.P.hanging || 0);
+        if (!page) newPage();
+        if (!para.empty) { const t = await text(para, first, para.mark ? w : w - (para.P.first || 0) + (para.P.hanging || 0), para.text.split('\n')[0].slice(0, 40) || 'Text'); const pg0 = page; fit(before + t.h); if (page !== pg0) before = 0; y += before;
+          // a list item: its mark hangs out to the left of its words, which keep their own edge as they wrap
+          if (para.mark) { const m = await text({ ...para, text: para.mark, P: { ...para.P, align: 'left' } }, indent - (para.P.hanging || 18), Math.max(12, (para.P.hanging || 18) - 2), 'List mark'); lay({ ...m, p: { ...m.p, wrapW: 0 }, w: m.w }, y); }
+          lay(t, y); y += t.h;
+          if (para.P.under) { const u = para.P.under; y += u.gap; put('path', { x: page._ox + indent + w / 2, y: page._oy + y, w, h: 1, vb: `0 0 ${w} 1`, pathd: `M0 0.5 L${w} 0.5`, pfill: false, stroke: u.c, strokeWidth: u.w, cap: 'butt' }, 'Rule'); y += u.w; }
+          y += after; }
+        else { const R = para.R, pt = R.pt || 11; y += before + (pt * 4 / 3) * lineHPct(para.P, pt) / 100 * (para.pics.length ? 0 : 1) + after; }
+        for (const dr of para.pics) { const q = await picture(dr, C, cache); if (!q) continue; pics++; fit(q.h); const cx = para.P.align === 'center' ? (PW - q.w) / 2 : para.P.align === 'right' ? PW - M.r - q.w : first;
+          if (q.id) put('image', { asset: q.id, x: page._ox + cx + q.w / 2, y: page._oy + y + q.h / 2, w: q.w, h: q.h, radius: 0 }, 'Picture'); else put('rect', { x: page._ox + cx + q.w / 2, y: page._oy + y + q.h / 2, w: q.w, h: q.h, fill: '#d9d9d9', radius: 0 }, 'Picture this browser cannot show');
+          y += q.h + after; }
+        if (para.brk) newPage();
+        prev = { style: para.style, after: para.empty ? 0 : after };
+      } else if (el.localName === 'tbl') {
+        prev = null;
+        tables++; if (!page) newPage();
+        const tblPr = kid(el, 'tblPr'), tsty = C.chain(att(kid(tblPr, 'tblStyle'), 'val')), borders = tsty.borders || !!kid(tblPr, 'tblBorders') || /grid/i.test(tsty.name || '');
+        const cols = kids(kid(el, 'tblGrid'), 'gridCol').map(g => +att(g, 'w') * TW), tw = cols.reduce((a, b) => a + b, 0) || (PW - M.l - M.r);
+        const scale = Math.min(1, (PW - M.l - M.r) / tw), cw = cols.map(c => c * scale);
+        // the space inside each cell, the table's own or Word's usual
+        const mar = kid(tblPr, 'tblCellMar'), side = n => { const e = kid(mar, n) || kid(mar, n === 'left' ? 'start' : n === 'right' ? 'end' : n); return e ? +att(e, 'w') * TW : null; };
+        const pad = side('left') ?? 108 * TW, padR = side('right') ?? pad, padT = side('top') ?? 0, padB = side('bottom') ?? 0;
+        const line = el => { if (!el) return null; const v = att(el, 'val'); if (!v || v === 'none' || v === 'nil') return null; const c = att(el, 'color'); return { c: c && c !== 'auto' ? '#' + c.toLowerCase() : '#000000', w: Math.max(1, +(att(el, 'sz') || 4) / 8 * 4 / 3) }; };
+        for (const tr of kids(el, 'tr')) {
+          const cells = []; let ci = 0;
+          for (const tc of kids(tr, 'tc')) { const tcPr = kid(tc, 'tcPr'), span = +(att(kid(tcPr, 'gridSpan'), 'val') || 1), x = M.l + cw.slice(0, ci).reduce((a, b) => a + b, 0), w = cw.slice(ci, ci + span).reduce((a, b) => a + b, 0); ci += span;
+            const shd = att(kid(tcPr, 'shd'), 'fill'), paras = kids(tc, 'p').map(p => paragraph(p, C, counters, tsty.p)).filter(q => !q.empty);
+            const t = paras.length ? await text({ ...paras[0], text: paras.map(q => q.text).join('\n') }, x + pad, w - pad - padR, (paras[0].text || 'Cell').slice(0, 40)) : null;
+            const tb = kid(tcPr, 'tcBorders'), own = tb ? ['top', 'left', 'bottom', 'right'].map(n => line(kid(tb, n) || kid(tb, n === 'left' ? 'start' : n === 'right' ? 'end' : n))).find(Boolean) : null;
+            const after = paras.length ? paras[paras.length - 1].P.after ?? 0 : 0;
+            cells.push({ x, w, t, after, edge: own || (borders ? { c: '#000000', w: 1 } : null), shd: shd && shd !== 'auto' ? '#' + shd.toLowerCase() : null }); }
+          const rh = Math.max(12, ...cells.map(c => c.t ? padT + c.t.h + c.after + padB + 1 : 0)); fit(rh);
+          for (const c of cells) { if (c.shd || c.edge) put('rect', { x: page._ox + c.x + c.w / 2, y: page._oy + y + rh / 2, w: c.w, h: rh, radius: 0, fill: c.shd || '#ffffff00', stroke: c.edge?.c || '#000000', strokeWidth: c.edge ? c.edge.w : 0 }, 'Cell');
+            if (c.t) lay(c.t, y + padT); }
+          y += rh;
+        }
+        y += 8;
+      }
+    }
+    if (!pages.length) newPage();
+    const W = gap + pages.length * (PW + gap);
+    // the canvas grows to hold the pages where they were laid (never moving what was there)
+    if (empty) { S.w = Math.min(8192, Math.round(W)); S.h = Math.min(8192, Math.round(PH + 2 * gap)); } else { S.w = Math.min(8192, Math.max(S.w, Math.round(W))); S.h = Math.min(8192, Math.round(top0 + PH + gap)); }
+    tidyGroups(); setSelection(pages.map(F => F.id)); refresh(true); commit();
+    if (hi > h0 + 1) { hist.splice(h0 + 1, hi - h0 - 1); hi = h0 + 1; updateHistoryButtons(); }
+    const said = [`Placed ${name}: ${pages.length} page${pages.length === 1 ? '' : 's'} as frames, ${made.filter(L => L.type === 'text').length} text layers`];
+    if (mixed) said.push(`${mixed} paragraph${mixed === 1 ? ' mixes looks; it takes' : 's mix looks; each takes'} the look of most of its words`);
+    status(said.join('; '));
+    return { pages: pages.length, page_size: [Math.round(PW), Math.round(PH)], text_layers: made.filter(L => L.type === 'text').length, pictures: pics, tables, mixed_paragraphs: mixed, frames: pages.map(F => F.name) };
+  }
+
+  // ----- writing text as a Word document -----
+  const X = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  function reading(t) {
+    // pages: frames in reading order, then whatever is on no frame; on each, top to bottom, then left to right
+    const frames = S.layers.filter(L => L.type === 'group' && L.p.frame).map(F => ({ F, b: bounds(F, t), o: state(F, t) })).sort((a, b) => Math.abs(a.o.y - b.o.y) > 40 ? a.o.y - b.o.y : a.o.x - b.o.x);
+    const of = L => { let G = groupOf(L); while (G && !G.p.frame) G = groupOf(G); return G; };
+    const texts = S.layers.filter(L => L.type === 'text' && !L.hidden), out = [];
+    const order = ls => ls.map(L => ({ L, o: state(L, t) })).sort((a, b) => { const ay = a.o.y - bounds(a.L, t).h / 2, by = b.o.y - bounds(b.L, t).h / 2; return Math.abs(ay - by) > 4 ? ay - by : a.o.x - b.o.x; });
+    // what sits on one line together (a list's mark and its words, a table row's cells) is one paragraph
+    const rows = items => { const out2 = []; for (const it of items) { const top = it.o.y - bounds(it.L, t).h / 2, last = out2[out2.length - 1];
+        if (last && Math.abs(last.top - top) <= 3) last.parts.push(it); else out2.push({ top, parts: [it] }); }
+      return out2.map(r => { const main = r.parts.reduce((a, b) => caseOnly(b.o).length > caseOnly(a.o).length ? b : a);
+        return { L: main.L, o: main.o, text: r.parts.map(q => caseOnly(q.o)).join(r.parts.length > 1 && r.parts[0].L.name === 'List mark' ? ' ' : '\t') }; }); };
+    for (const { F } of frames) out.push({ page: F.name, items: rows(order(texts.filter(L => of(L) === F))) });
+    const loose = texts.filter(L => !of(L)); if (loose.length) out.push({ page: null, items: rows(order(loose)) });
+    return out.filter(g => g.items.length);
+  }
+  function documentXml(groups) {
+    const ps = [];
+    groups.forEach((g, gi) => g.items.forEach(({ L, o, text }, i) => {
+      const jc = { center: 'center', right: 'right', justify: 'both' }[o.align] || 'left', sz = Math.max(2, Math.round(o.size * .75 * 2)), col = (resolveColor(o.fill) || '#000000').replace('#', '').slice(0, 6);
+      const rPr = `<w:rPr><w:rFonts w:ascii="${X(o.font || 'Inter')}" w:hAnsi="${X(o.font || 'Inter')}"/>${(+o.weight || 400) >= 600 ? '<w:b/>' : ''}${o.italic ? '<w:i/>' : ''}<w:color w:val="${col}"/><w:sz w:val="${sz}"/></w:rPr>`;
+      const brk = gi > 0 && i === 0 ? '<w:pageBreakBefore/>' : '';
+      const lines = (text ?? caseOnly(o)).split('\n');
+      lines.forEach((line, k) => ps.push(`<w:p><w:pPr>${k === 0 ? brk : ''}<w:spacing w:after="${k === lines.length - 1 ? 160 : 0}" w:line="${Math.round((o.lineh ?? 110) / 117 * 240)}" w:lineRule="auto"/><w:jc w:val="${jc}"/></w:pPr>${line.split('\t').map((seg, j) => `${j ? `<w:r>${rPr}<w:tab/></w:r>` : ''}<w:r>${rPr}<w:t xml:space="preserve">${X(seg)}</w:t></w:r>`).join('')}</w:p>`));
+    }));
+    return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>${ps.join('')}<w:sectPr><w:pgSz w:w="12240" w:h="15840"/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440" w:header="720" w:footer="720" w:gutter="0"/></w:sectPr></w:body></w:document>`;
+  }
+  function write(t = time) {
+    const groups = reading(t); if (!groups.length) throw new Error('there is no text to write');
+    const files = [
+      ['[Content_Types].xml', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>'],
+      ['_rels/.rels', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>'],
+      ['word/document.xml', documentXml(groups)],
+    ];
+    return { bytes: Cad.zip(files), pages: groups.length, paragraphs: groups.reduce((s, g) => s + g.items.length, 0) };
+  }
+  function save() {
+    try { const r = write(); const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(new Blob([r.bytes], { type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document' })), download: `${projectName}.docx` }); a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+      status(`Wrote ${projectName}.docx: ${r.paragraphs} paragraph${r.paragraphs === 1 ? '' : 's'} on ${r.pages} page${r.pages === 1 ? '' : 's'}`); } catch (e) { status('Nothing written: ' + e.message); }
+  }
+  // ----- in and out -----
+  const takes = f => /\.docx$/i.test(f.name);
+  async function open(files) {
+    for (const f of files.filter(takes)) { try { await place(new Uint8Array(await f.arrayBuffer()), f.name); } catch (e) { UI.alert('Could not place ' + f.name, e.message); } }
+    const rest = files.filter(f => !takes(f)); if (rest.length) await importAt(rest);
+  }
+  (window.FILE_OPENERS ||= []).push({ takes, open, accept: '.docx' });
+  COMMANDS.push({ group: 'File', label: 'Place a Word document (.docx) as pages…', keys: [], run: () => { const inp = Object.assign(document.createElement('input'), { type: 'file', accept: '.docx' }); inp.onchange = () => inp.files.length && open([...inp.files]); inp.click(); } });
+  COMMANDS.push({ group: 'File', label: 'Write the text as a Word document (.docx)', keys: [], run: save });
+  if (typeof LIVE !== 'undefined') Object.assign(LIVE.ops, {
+    place_document: async a => { const bytes = a?.url ? new Uint8Array(await (await fetch(a.url)).arrayBuffer()) : Uint8Array.from(atob(a?.docx || ''), c => c.charCodeAt(0)); return { ok: true, ...(await place(bytes, a?.name || 'document.docx')) }; },
+    export_document: async a => { const t = a?.time != null ? Math.max(0, Math.min(S.dur, beatTime(a.time))) : time; const r = write(t); let bin = ''; for (let i = 0; i < r.bytes.length; i += 0x8000) bin += String.fromCharCode.apply(null, r.bytes.subarray(i, i + 0x8000));
+      return { ok: true, pages: r.pages, paragraphs: r.paragraphs, docx: btoa(bin), bytes: r.bytes.length }; },
+  });
+  return { place, write, reading };
+})();

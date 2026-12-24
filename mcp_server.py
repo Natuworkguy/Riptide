@@ -512,6 +512,41 @@ async def text_to_shapes(layer: str | int | None = None) -> dict:
 
 
 @mcp.tool()
+async def place_document(path: str) -> dict:
+    """Place a Word document (.docx) as pages to lay out: a frame for each of its pages, the page's size, with each
+    paragraph a text layer in its style's font, size, weight, slant, colour, alignment and spacing, wrapped to the
+    margins; lists with their marks, tables as bordered cells, pictures at their size; page breaks start a new page.
+    A paragraph keeps the look of most of its words. Returns the pages, how many text layers and pictures came in."""
+    p = os.path.abspath(os.path.expanduser(path))
+    if not p.lower().endswith(".docx") or not os.path.isfile(p):
+        raise RiptideError(f"Not a .docx file here: {p}")
+    if os.path.getsize(p) > 60e6:
+        raise RiptideError("That document is over 60 MB")
+    with open(p, "rb") as f:
+        data = base64.b64encode(f.read()).decode()
+    return await acall("place_document", {"docx": data, "name": os.path.basename(p)}, timeout=300)
+
+
+@mcp.tool()
+async def export_document(path: str, at_time: float | str | None = None) -> dict:
+    """Write the project's text as a Word document (.docx) for a writer to edit: every text layer, page by page (a
+    frame is a page) in reading order, as a paragraph with its font, size, bold, italic, colour and alignment; what
+    sits on one line together (a list mark and its words, a table row) is one paragraph, cells split by tabs. PATH is
+    the file (.docx), or a folder to write text.docx into. AT_TIME is the moment taken (the playhead if left out)."""
+    args = {} if at_time is None else {"time": at_time}
+    out = await acall("export_document", args, timeout=120)
+    target = os.path.expanduser(path)
+    if os.path.isdir(target) or not target.lower().endswith(".docx"):
+        os.makedirs(target, exist_ok=True)
+        target = os.path.join(target, "text.docx")
+    else:
+        os.makedirs(os.path.dirname(os.path.abspath(target)), exist_ok=True)
+    with open(target, "wb") as f:
+        f.write(base64.b64decode(out.pop("docx")))
+    return {**out, "path": target}
+
+
+@mcp.tool()
 async def add_world(scene: Literal["wave", "bigsun", "afterglow", "goldfield", "alpine", "rig", "studio", "desert", "night", "mountain", "neon", "golden", "oculus", "blocks", "blockisle", "blockgrave", "blocklava", "blockdungeon", "orbits", "livingroom", "presenter", "mist", "cavern", "wintersun", "firesky", "drowned", "aboveclouds", "cartoon", "sketch", "packshot", "luxury", "colorpop", "skincare", ""] = "", name: str | None = None,
                     props: dict | None = None) -> dict:
     """Add a 3D world at the bottom of the layers: a whole place to film, with a sky, a sun that casts shadows,

@@ -723,7 +723,7 @@ function shapePath(c, L, o) {
 function plainShape(c, L, o) {
   const w = o.w, h = o.h;
   c.beginPath();
-  if (L.type === 'rect' || L.type === 'image' || L.type === 'video') c.roundRect(-w / 2, -h / 2, w, h, Math.max(0, Math.min(o.radius, Math.abs(w) / 2, Math.abs(h) / 2)));
+  if (L.type === 'rect' || L.type === 'image' || L.type === 'video' || L.type === 'page') c.roundRect(-w / 2, -h / 2, w, h, Math.max(0, Math.min(o.radius, Math.abs(w) / 2, Math.abs(h) / 2)));
   else if (L.type === 'ellipse') c.ellipse(0, 0, Math.abs(w / 2), Math.abs(h / 2), 0, 0, PI * 2);
   else if (L.type === 'star' || L.type === 'polygon') {
     const n = Math.max(3, Math.round(o.points)), star = L.type === 'star', m = star ? n * 2 : n;
@@ -1029,9 +1029,10 @@ function drawContent(c, L, o, t) {
   } else {
     c.fillStyle = fillOf(c, o, Math.abs(o.w), Math.abs(o.h));
     shapePath(c, L, o);
-    if (L.type === 'image' || L.type === 'video') {
-      const img = L.type === 'video' ? videoFrame(L, t) : imageFor(L.p.asset);
-      const have = L.type === 'video' ? img instanceof HTMLCanvasElement || img?.readyState >= 2 : img?.complete && img.naturalWidth;
+    if (L.type === 'image' || L.type === 'video' || L.type === 'page') {
+      // a page placed in this one (nest.js) is drawn like a picture of itself at this moment
+      const img = L.type === 'video' ? videoFrame(L, t) : L.type === 'page' ? (typeof Nest !== 'undefined' ? Nest.frame(L, t) : null) : imageFor(L.p.asset);
+      const have = L.type === 'video' ? img instanceof HTMLCanvasElement || img?.readyState >= 2 : L.type === 'page' ? !!img : img?.complete && img.naturalWidth;
       // cropped, straightened or healed: photo.js draws it
       if (have && Photo.draw(c, L, o, img)) { /* drawn */ } else {
       c.save(); c.clip();
@@ -1264,7 +1265,8 @@ function bounds(L, t) {
 // opt: dx, dy place the scene in a frame of another shape (an export's), clipped to it, with black bars around it
 // unless transparent; transparent leaves out the background, for video with an alpha channel
 function renderScene(c, t, scale = 1, opt = {}) {
-  Physics.prepare(); RFPS = opt.fps || FPS;
+  // a page placed in another (nest.js) is drawn without the physics, which stay worked out for the open page
+  if (!opt.nested) Physics.prepare(); RFPS = opt.fps || FPS;
   if (typeof Cels !== 'undefined') Cels.sync(t);
   const dx = opt.dx || 0, dy = opt.dy || 0;
   c.setTransform(1, 0, 0, 1, 0, 0);
@@ -3860,7 +3862,7 @@ const tracks = () => S.audioTracks || [];
 const allClips = () => tracks().flatMap(T => T.clips.map(c => [T, c]));
 const hasAudio = () => allClips().length > 0;
 // sound to export: audio clips, or a video clip's own sound
-const hasSound = () => hasAudio() || S.layers.some(L => L.type === 'video' && !L.p.mute && !L.hidden);
+const hasSound = () => hasAudio() || S.layers.some(L => (L.type === 'video' || L.type === 'page') && !L.p.mute && !L.hidden);
 const newId = p => p + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
 const soundDur = c => S.sounds?.[c.sound]?.dur ?? c.in + c.len;
 // a clip's loudness `at` seconds into it: linear fade in from its start and fade out into its end, times its level line
@@ -3910,6 +3912,7 @@ function syncAudio(force) {
     if (el.paused) el.play().catch(() => {});
   }
   for (const [id, el] of CLIPEL) if (!live.has(id)) { el.pause(); if (typeof AudioFX !== 'undefined') AudioFX.unbind(el); el.removeAttribute('src'); el.load(); CLIPEL.delete(id); }
+  if (typeof Nest !== 'undefined') Nest.syncSound(on, force);
 }
 // projects saved before multi-track audio had one soundtrack, S.audio, with its bytes inline; sounds keep theirs in .src
 function adoptAudio(P) {
@@ -4039,6 +4042,8 @@ async function mixBuffer(t0, t1, only = null) {
     if (from >= buf.duration || from < 0) continue;
     src.start(a - t0, Math.max(0, from)); src.stop(b - t0); any = true;
   }
+  // pages placed in this one: each one's own mix, where it plays
+  if (!only && typeof Nest !== 'undefined' && await Nest.mixInto(ctx, t0, t1)) any = true;
   return any ? ctx.startRendering() : null;
 }
 // a clip's recording moved against its speed (Keep pitch), from what speed it plays at each moment of the recording
@@ -5511,6 +5516,8 @@ async function seekVideos(t) {
     const done = () => { v.removeEventListener('seeked', done); clearTimeout(to); res(); }, to = setTimeout(done, 3000);
     v.addEventListener('seeked', done); v.currentTime = ct;
   })));
+  // the clips in pages placed in this one, on their own frames for this moment
+  if (typeof Nest !== 'undefined') await Nest.seek(t);
   // slowed clips with Slow motion: the frames between their own are made before this one is filmed
   if (typeof Tween !== 'undefined') await Tween.prepare(t);
   // people cut out of a picture or a video: each frame's cut-out is in before it is filmed

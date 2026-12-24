@@ -18,7 +18,7 @@ const TextCaret = (() => {
   // its last)
   function layout(L, t) {
     if (!L || L.type !== 'text' || L.p.numOn || L.p.scOn || (typeof R3D !== 'undefined' && R3D.wants(L))) return null;
-    let o = state(L, t); if (typeof Columns !== 'undefined') o = Columns.inner(o); o.reveal = 1;
+    let o = textLayout(L, state(L, t), t); o.reveal = 1;
     if (o.words || +o.wordGap > 0 || o.along) return null;
     const typed = String(o.text), full = caseText(o); if (full.length !== typed.length) return null;
     setFont(C, o); C.textAlign = 'left'; C.textBaseline = 'middle';
@@ -28,7 +28,7 @@ const TextCaret = (() => {
     let at = 0;
     const out = lines.map((ln, i) => {
       const w = fw[i] ?? 0, x = (Y.cx?.[i] || 0) + (o.align === 'left' || o.align === 'justify' ? -widest / 2 + ind : o.align === 'right' ? widest / 2 - w : ind / 2 - w / 2);
-      const g = soft ? justGap(C, o, ln, i, widest - ind, soft, w) : 0, xs = new Array(ln.length + 1).fill(0), sc = Y.sc ? Y.sc[i] : 1;
+      const g = soft ? justGap(C, o, ln, i, (Y.lw?.[i] ?? widest) - ind, soft, w) : 0, xs = new Array(ln.length + 1).fill(0), sc = Y.sc ? Y.sc[i] : 1;
       // the caret is as tall as the letter before it, on that letter's own baseline (a big word's, a raised letter's)
       let ck = null;
       const tb = typeof Tabs !== 'undefined' && Tabs.on(o, ln);

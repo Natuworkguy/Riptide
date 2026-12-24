@@ -279,7 +279,9 @@ const SlidesIn = (() => {
     if (ln && kid(ln, 'noFill')) return null;
     const f = fillOf(ln, T), c = f?.kind === 'solid' ? f.c : f?.kind === 'grad' ? f.stops[0].c : refIdx > 0 ? colourOf(ref, T) : null; if (!c) return null;
     const w = ln?.hasAttribute('w') ? num(ln, 'w') / EMU : refIdx > 0 ? T.lines[refIdx - 1] || 1 : 1;
-    return { c, w: Math.max(0.5, w), cap: { flat: 'butt', sq: 'square', rnd: 'round' }[ln?.getAttribute('cap')] || null, look: typeof Dashes !== 'undefined' ? Dashes.fromDeck(ln, Math.max(0.5, w)) : {} };
+    // a line in two colours keeps them, across or from its middle out
+    const two = f?.kind === 'grad' && f.stops.length > 1 ? { sgrad: f.radial ? 'radial' : 'linear', stroke2: f.stops[f.stops.length - 1].c, sgradAngle: Math.round(f.angle * 100) / 100 } : {};
+    return { c, w: Math.max(0.5, w), cap: { flat: 'butt', sq: 'square', rnd: 'round' }[ln?.getAttribute('cap')] || null, look: { ...(typeof Dashes !== 'undefined' ? Dashes.fromDeck(ln, Math.max(0.5, w)) : {}), ...two } };
   }
   // a chart: its first series as a chart layer (columns, bars, a line, an area, a pie or a donut), from the numbers the
   // deck keeps with it, in its colours, with its title above it

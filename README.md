@@ -36,6 +36,11 @@ Think of Riptide as one app: a free, open source replacement for Figma, Blender,
   slide decks (arcs and waves now go to decks as lines, not pictures; squares and bars go without their ends), and a
   deck's dashed lines and arrows come in as these. The palette has Dashed line, Dotted line and Arrow at the end of
   the line; agents use line_style
+- Line gradient (anything with a line, text included): the line in two colours, from Stroke to Stroke 2, Across the
+  layer at Line angle°, Radial from its middle out, or Along the line from its start to its end on drawn lines, arcs
+  and waves (other layers take it across). Along keeps its colours on the line as it is drawn on, dashed or ended,
+  and the ends take the colour where they sit. Across and Radial stay vector in SVG and go to slide decks as gradient
+  lines (and come back); Along goes to both as a picture. Agents use line_style with color2 and gradient
 - Find and replace (Ctrl or Cmd + F): words in every text layer, on the open page or all of them, found and
   changed in one go. The bar over the canvas has Find, Replace with, Match case (Aa), Whole words and All pages;
   Next picks each text layer that has the words in turn, Replace changes the picked one and goes on, and Replace all

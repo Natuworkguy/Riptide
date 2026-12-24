@@ -646,6 +646,8 @@ function drawPath(c, o, L = null) {
   if (o.strokeWidth > 0 && r > e) {
     c.lineWidth = o.strokeWidth / Math.sqrt(Math.abs(kx * ky) || 1);
     c.shadowColor = 'transparent';
+    const SG = typeof StrokeGrad !== 'undefined' && StrokeGrad.on(o), alongIt = SG && StrokeGrad.along(L, o);
+    if (SG && !alongIt) c.strokeStyle = StrokeGrad.style(c, o, vw, vh, vx + vw / 2, vy + vh / 2);
     // the pen goes stroke by stroke: drawn up to R and erased up to E of the whole way, each stroke its own share
     const total = strokes.reduce((n, s) => n + s.len, 0) || 1;
     // dashes and line ends (dashes.js): which strokes carry the ends, and the drawing's units per layer pixel
@@ -661,6 +663,7 @@ function drawPath(c, o, L = null) {
       if (dashy) { if (!Dashes.span(c, o, s, strokes.indexOf(s), se, sr, ku, T)) continue; }
       else if (sr < 1 || se > 0) strokeSpan(c, s.len, se, sr); else { c.setLineDash([]); c.lineDashOffset = 0; }
       if (o.marker > 0) { markerStroke(c, s.P, Math.min(1, o.marker / 100), strokes.indexOf(s) + (+o.seed || 1) * 31); continue; }
+      if (alongIt) { StrokeGrad.strokeAlong(c, o, s.d, s.len, se, sr, from, to, Math.sqrt(Math.abs(kx * ky)) || 1); continue; }
       c.stroke(s.P);
     }
   }
@@ -1020,6 +1023,8 @@ function drawContent(c, L, o, t) {
   // a layer type a module draws itself (window.DRAW_TYPES, keyed by the type)
   if (window.DRAW_TYPES?.[L.type]) return window.DRAW_TYPES[L.type](c, L, o, t - lin(L));
   c.fillStyle = o.fill; c.strokeStyle = o.stroke; c.lineWidth = o.strokeWidth; c.lineJoin = 'round'; c.lineCap = 'round';
+  // a line in two colours (strokegrad.js): across or out from the middle of the layer's box (drawn lines set their own)
+  if (typeof StrokeGrad !== 'undefined' && StrokeGrad.on(o) && L.type !== 'path' && !StrokeGrad.along(L, o)) { const b = L.type === 'text' ? bounds(L, t) : { w: Math.abs(o.w), h: Math.abs(o.h) }; c.strokeStyle = StrokeGrad.style(c, o, b.w, b.h); }
   if (+o.frost > 0 && (L.type === 'rect' || L.type === 'ellipse' || L.type === 'blob')) return glassPane(c, L, o);
   if (L.type === 'path') return drawPath(c, o, L);
   if (L.type === 'speedlines') return drawSpeedLines(c, o, t);
@@ -1085,7 +1090,7 @@ function drawContent(c, L, o, t) {
     if (L.type === 'wave') { const len = Math.abs(o.w) * 1.35 + Math.abs(o.h) * 1.2, r = Math.max(0, Math.min(1, o.reveal)), e = Math.max(0, Math.min(r, +o.erase || 0));
       gone = r <= e; if (r < 1 || e > 0) strokeSpan(c, len, e, r); }
     if (L.type === 'arc') gone = (+o.erase || 0) >= 1;
-    if (o.strokeWidth > 0 && !gone) { c.shadowColor = 'transparent'; if (typeof Dashes !== 'undefined' && Dashes.wants(L, o)) Dashes.strokeShape(c, L, o); else c.stroke(); }
+    if (o.strokeWidth > 0 && !gone) { c.shadowColor = 'transparent'; if (typeof Dashes !== 'undefined' && (Dashes.wants(L, o) || (typeof StrokeGrad !== 'undefined' && StrokeGrad.along(L, o)))) Dashes.strokeShape(c, L, o); else c.stroke(); }
     c.setLineDash([]); c.lineDashOffset = 0;
   }
 }

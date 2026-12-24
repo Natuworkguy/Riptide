@@ -522,15 +522,23 @@ async def line_style(
     start: Literal["none", "arrow", "triangle", "circle", "square", "diamond", "bar"] | None = None,
     end: Literal["none", "arrow", "triangle", "circle", "square", "diamond", "bar"] | None = None,
     end_size: float | None = None,
+    color: str | None = None,
+    color2: str | None = None,
+    gradient: Literal["none", "across", "radial", "along"] | None = None,
+    gradient_angle: float | None = None,
 ) -> dict:
-    """Dash a layer's line, or end it in arrows: LAYER (an id or name; the picked one if left out) is a rectangle,
+    """Dash a layer's line, end it in arrows, or give it two colours: LAYER (an id or name; the picked one if left out) is a rectangle,
     ellipse, polygon, star, blob, arc, wave or drawn line. DASHES: solid, dash, dot, dashdot or long; DASH and GAP are
     their lengths in pixels as seen (0 sets them from the line's width); SHIFT slides the dashes along; MARCH keys the
     shift so the dashes move that many pixels a second over the layer's time (0 stops them). START and END (drawn
     lines, arcs and waves): none, arrow, triangle, circle, square, diamond or bar; END_SIZE in % (100 is the usual
     size). A line drawn on over time carries its end on the pen's tip. Kept in SVG and slide decks (squares and bars
-    go to a deck without their ends). A layer with no line gets a 4 pixel one."""
-    args = {"layer": layer, "dashes": dashes, "dash": dash, "gap": gap, "shift": shift, "march": march, "start": start, "end": end, "end_size": end_size}
+    go to a deck without their ends). COLOR is the line's colour; COLOR2 a second one, and GRADIENT how they meet:
+    across the layer at GRADIENT_ANGLE (0 left to right, 90 top to bottom), radial from its middle out, or along the
+    line from its start to its end (drawn lines, arcs and waves; others go across). Any layer with a line takes
+    colours, text included. A layer with no line gets a 4 pixel one."""
+    args = {"layer": layer, "dashes": dashes, "dash": dash, "gap": gap, "shift": shift, "march": march, "start": start, "end": end, "end_size": end_size,
+            "color": color, "color2": color2, "gradient": gradient, "gradient_angle": gradient_angle}
     return await acall("line_style", {k: v for k, v in args.items() if v is not None})
 
 

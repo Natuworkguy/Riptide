@@ -70,8 +70,11 @@ const Dashes = (() => {
   }
   function drawHeads(c, o, list) {
     if (!list.length) return; c.save(); c.setLineDash([]); c.shadowColor = 'transparent';
-    c.fillStyle = o.stroke; c.strokeStyle = o.stroke; c.lineWidth = sw(o); c.lineJoin = 'round'; c.lineCap = 'round';
-    for (const h of list) { const d = headD(o, h.kind, h.x, h.y, h.ux, h.uy); try { if (d.fill) c.fill(new Path2D(d.fill)); if (d.stroke) c.stroke(new Path2D(d.stroke)); } catch (_) { } }
+    // in the line's colour: where a line in two colours (strokegrad.js) is at that end, or its gradient across the box
+    const G = typeof StrokeGrad !== 'undefined' && StrokeGrad.on(o), across = G && list.some(h => h.at == null) ? StrokeGrad.style(c, o, Math.abs(o.w), Math.abs(o.h)) : null;
+    c.lineWidth = sw(o); c.lineJoin = 'round'; c.lineCap = 'round';
+    for (const h of list) { const col = G ? (h.at != null && o.sgrad === 'along' ? StrokeGrad.at(o, h.at) : across || o.stroke) : o.stroke; c.fillStyle = col; c.strokeStyle = col;
+      const d = headD(o, h.kind, h.x, h.y, h.ux, h.uy); try { if (d.fill) c.fill(new Path2D(d.fill)); if (d.stroke) c.stroke(new Path2D(d.stroke)); } catch (_) { } }
     c.restore();
   }
   // points along a path's text, by length (an SVG path element measures it)
@@ -105,9 +108,9 @@ const Dashes = (() => {
     if (!q) return false; c.setLineDash(q.list); c.lineDashOffset = q.offset; return true;
   }
   function pathHeads(c, o, strokes, T, map) {
-    const out = [];
-    if (o.endStart && T.first && !closed(strokes[T.first.i].d)) { const a = along(strokes[T.first.i].d, T.first.u, map); out.push({ kind: o.endStart, x: a.x, y: a.y, ux: -a.ux, uy: -a.uy }); }
-    if (o.endEnd && T.last && !closed(strokes[T.last.i].d)) { const a = along(strokes[T.last.i].d, T.last.u, map); out.push({ kind: o.endEnd, ...a }); }
+    const out = [], total = strokes.reduce((n, s) => n + s.len, 0) || 1, share = q => (strokes.slice(0, q.i).reduce((n, s) => n + s.len, 0) + strokes[q.i].len * q.u) / total;
+    if (o.endStart && T.first && !closed(strokes[T.first.i].d)) { const a = along(strokes[T.first.i].d, T.first.u, map); out.push({ kind: o.endStart, x: a.x, y: a.y, ux: -a.ux, uy: -a.uy, at: share(T.first) }); }
+    if (o.endEnd && T.last && !closed(strokes[T.last.i].d)) { const a = along(strokes[T.last.i].d, T.last.u, map); out.push({ kind: o.endEnd, ...a, at: share(T.last) }); }
     drawHeads(c, o, out);
   }
   // ----- an arc or a wave, and closed shapes -----
@@ -130,11 +133,11 @@ const Dashes = (() => {
       const open = !fullArc(L, o), tS = open && o.endStart ? trim(o, o.endStart) : 0, tE = open && o.endEnd ? trim(o, o.endEnd) : 0, pat = pattern(o, 'round');
       if (pat) c.lineCap = capOf(o, 'round');
       const q = laid(len, len * e + tS, len * r - tE, pat, +o.dashShift || 0);
-      if (q) { c.setLineDash(q.list); c.lineDashOffset = q.offset; c.stroke(P); }
+      if (q) { c.setLineDash(q.list); c.lineDashOffset = q.offset; if (typeof StrokeGrad !== 'undefined' && StrokeGrad.along(L, o)) StrokeGrad.strokeAlong(c, o, d, len, 0, 1); else c.stroke(P); }
       c.setLineDash([]); c.lineDashOffset = 0;
       if (open && r > e) { const out = [];
-        if (o.endStart) { const a = along(d, e); out.push({ kind: o.endStart, x: a.x, y: a.y, ux: -a.ux, uy: -a.uy }); }
-        if (o.endEnd) { const a = along(d, r); out.push({ kind: o.endEnd, ...a }); }
+        if (o.endStart) { const a = along(d, e); out.push({ kind: o.endStart, x: a.x, y: a.y, ux: -a.ux, uy: -a.uy, at: e }); }
+        if (o.endEnd) { const a = along(d, r); out.push({ kind: o.endEnd, ...a, at: r }); }
         drawHeads(c, o, out); }
       return;
     }
@@ -191,14 +194,16 @@ const Dashes = (() => {
 
   // ----- the palette and agents -----
   function setStyle(L, a) {
-    if (!DASHED.includes(L.type)) throw new Error(`"${L.name}" has no line to dash (rectangles, ellipses, polygons, stars, blobs, arcs, waves and drawn lines do)`);
+    if (!PROPS[L.type]?.includes('stroke')) throw new Error(`"${L.name}" has no line`);
+    if (['dashes', 'dash', 'gap', 'shift', 'march', 'start', 'end', 'end_size'].some(k => a[k] != null) && !DASHED.includes(L.type)) throw new Error(`"${L.name}" has no line to dash (rectangles, ellipses, polygons, stars, blobs, arcs, waves and drawn lines do)`);
     if (a.dashes != null) { const v = a.dashes === 'solid' ? '' : a.dashes; if (!KINDS.some(([k]) => k === v)) throw new Error('dashes: solid, dash, dot, dashdot or long'); L.p.dashKind = v; }
     for (const [k, p] of [['dash', 'dash'], ['gap', 'dashGap'], ['shift', 'dashShift'], ['end_size', 'endSize']]) if (a[k] != null) { const v = +a[k]; if (!Number.isFinite(v) || (k !== 'shift' && v < 0)) throw new Error(`${k} must be a number${k !== 'shift' ? ' 0 or more' : ''}`); L.p[p] = v; }
     for (const [k, p] of [['start', 'endStart'], ['end', 'endEnd']]) if (a[k] != null) { if (!ENDED.has(L.type)) throw new Error(`"${L.name}" is a closed shape: ends go on drawn lines, arcs and waves`);
       const v = a[k] === 'none' ? '' : a[k]; if (!ENDS.some(([e]) => e === v)) throw new Error(`${k}: none, arrow, triangle, circle, square, diamond or bar`); L.p[p] = v; }
     if (a.march != null) { const per = +a.march; if (!Number.isFinite(per)) throw new Error('march is pixels a second'); L.keys.dashShift = []; if (per) { setKey(L, 'dashShift', lin(L), 0, 'linear'); setKey(L, 'dashShift', lout(L), per * (lout(L) - lin(L)), 'linear'); } }
     if (!(+L.p.strokeWidth > 0)) L.p.strokeWidth = 4;
-    return { dashes: L.p.dashKind || 'solid', dash: L.p.dash, gap: L.p.dashGap, start: L.p.endStart || 'none', end: L.p.endEnd || 'none', end_size: L.p.endSize };
+    const g = typeof StrokeGrad !== 'undefined' ? StrokeGrad.setStyle(L, a) : {};
+    return { ...g, dashes: L.p.dashKind || 'solid', dash: L.p.dash, gap: L.p.dashGap, start: L.p.endStart || 'none', end: L.p.endEnd || 'none', end_size: L.p.endSize };
   }
   document.addEventListener('DOMContentLoaded', () => {
     const find = a => { const L = a.layer != null ? S.layers.find(l => l.id === +a.layer) || S.layers.find(l => l.name === a.layer) : selLayers()[0]; if (!L) throw new Error(a.layer != null ? `No layer ${JSON.stringify(a.layer)}` : 'No layer picked'); return L; };

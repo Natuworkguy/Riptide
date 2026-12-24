@@ -75,7 +75,7 @@ const Reactive = (() => {
     for (const [T, c] of allClips()) {
       if (!SND[c.sound] || (source === 'mix' ? T.muted : T.id !== source)) continue;
       const a = Math.max(0, c.start), b = Math.min(c.start + c.len, S.dur); if (b - a < 1e-3) continue;
-      const src = ctx.createBufferSource(), g = ctx.createGain(); src.buffer = await decodeSound(c.sound);
+      const src = ctx.createBufferSource(), g = ctx.createGain(); src.buffer = await soundOfClip(c);
       src.connect(g).connect(ctx.destination);
       const vol = Math.max(0, Math.min(1, T.volume ?? 1)), n = Math.max(2, Math.ceil((b - a) * 100) + 1), curve = new Float32Array(n);
       for (let k = 0; k < n; k++) curve[k] = vol * clipGain(c, a - c.start + (b - a) * k / (n - 1));

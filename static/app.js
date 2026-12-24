@@ -6018,7 +6018,13 @@ addEventListener('contextmenu', e => {
   if (asset) { const id = asset.dataset.asset, a = S.assets[id];
     return ctxOpen(e, [{ head: a.name, note: a.kind === 'video' ? fmtTime(a.dur) : `${a.w}×${a.h}` },
       { label: 'Add to canvas', icon: ICON.plus, act: () => addImageLayer(id) },
+      ...(typeof Bins !== 'undefined' ? Bins.menuFor('a:' + id) : []),
       { label: 'Remove from project', icon: ICON.trash, danger: true, act: () => asset.querySelector('[data-rm]').click() }]); }
+  const sndEl = t.closest('.asset[data-sound]');
+  if (sndEl) { const k = sndEl.dataset.sound, s = S.sounds?.[k]; if (s) return ctxOpen(e, [{ head: s.name, note: fmtTime(s.dur) },
+      { label: 'Add at the playhead', icon: ICON.plus, act: () => addClip(k, time) },
+      ...(typeof Bins !== 'undefined' ? Bins.menuFor('s:' + k) : []),
+      { label: 'Remove from project', icon: ICON.trash, danger: true, act: () => sndEl.querySelector('[data-rm-sound]').click() }]); }
   if (t === cv) {
     const [px, py] = toCanvas(e);
     for (let i = S.layers.length - 1; i >= 0; i--) { const L = S.layers[i]; if (!visibleAt(L, time)) continue;

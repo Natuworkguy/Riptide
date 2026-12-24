@@ -28,7 +28,7 @@ const Bins = (() => {
   const bar = document.createElement('div'); bar.className = 'binbar';
   bar.innerHTML = `<button class="selectbtn" id="binbtn" title="Bins: show one bin, everything, or one kind"><span></span>${ICON.chev}</button><input id="binsearch" type="search" placeholder="Search media" aria-label="Search media">`;
   if (box && grid) box.insertBefore(bar, grid);
-  document.head.append(Object.assign(document.createElement('style'), { textContent: `.binbar{display:flex;gap:6px;align-items:center;margin:0 0 8px}.binbar .selectbtn{flex:0 1 46%;min-width:0}.binbar input{flex:1 1 auto;min-width:0;height:26px;padding:0 8px;border-radius:var(--r);border:1px solid var(--line-2);background:transparent;color:inherit;font:inherit;font-size:11.5px}#assetGrid .asset.binhide{display:none}.binempty{grid-column:1/-1;padding:10px 2px;color:var(--faint);font-size:11.5px}` }));
+  document.head.append(Object.assign(document.createElement('style'), { textContent: `.binbar{display:flex;gap:6px;align-items:center;margin:0 0 8px}.binbar .selectbtn{flex:1 1 56%;min-width:0}.binbar input{flex:1 1 44%;min-width:0;height:26px;padding:0 8px;border-radius:var(--r);border:1px solid var(--line-2);background:transparent;color:inherit;font:inherit;font-size:11.5px}#assetGrid .asset.binhide{display:none}.binempty{grid-column:1/-1;padding:10px 2px;color:var(--faint);font-size:11.5px}` }));
   const btn = bar.querySelector('#binbtn'), search = bar.querySelector('#binsearch');
   function paint() {
     if (view !== 'all' && view !== 'none' && !view.startsWith('kind:') && !find(view)) view = 'all';

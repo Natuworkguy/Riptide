@@ -2461,6 +2461,18 @@ async def replace_sky(layer: str | int, sky: str = "blue", lighting: float = 50,
 
 
 @mcp.tool()
+async def content_aware_scale(layer: str | int, width: int, height: int, protect: str | int | None = None) -> dict:
+    """Make a picture layer's picture a new size (in its own pixels) without squashing what is in it: the plainest
+    lines of pixels are taken out (smaller) or doubled (bigger), so people, faces and buildings keep their shape.
+    protect is a layer (a box or an oval, hidden or not) drawn over what must not change. The result is a new
+    picture layer of the new size; the original is hidden. Between a fifth and three times the original size."""
+    args: dict = {"layer": layer, "width": width, "height": height}
+    if protect is not None:
+        args["protect"] = protect
+    return await acall("content_aware_scale", args, timeout=600)
+
+
+@mcp.tool()
 async def match_colour(layer: str | int, to: str | int, strength: float = 100) -> dict:
     """Make a clip or picture (LAYER, an id or name) look like another (TO), as shots from two cameras should cut
     together: red, green and blue are each mapped from the layer's darkest to brightest values onto the other's, and

@@ -2418,6 +2418,25 @@ async def displace(layer: str | int, map: str | int | None = None, x: float | No
 
 
 @mcp.tool()
+async def track_camera(clip: str | int | None = None, fov: float | str = "auto", start: float | None = None,
+                       end: float | None = None) -> dict:
+    """Work out the real camera's move in a video clip (3D camera tracking), so 3D layers put into the shot stay put
+    in the scene. Makes a Camera layer keyed every frame and a few hidden Track point layers (small 3D balls) at
+    features in the scene; put a 3D layer at a track point's place and it stays stuck there. fov is the lens's
+    vertical field of view in degrees, or "auto" to find it. clip is the video layer (the one at the playhead if left
+    out); start and end limit the stretch tracked, in seconds on the timeline. A camera that only turns on a tripod
+    is found too. Needs texture that stays in view; takes a few seconds for a few seconds of clip."""
+    args: dict = {"fov": fov}
+    if clip is not None:
+        args["clip"] = clip
+    if start is not None:
+        args["from"] = start
+    if end is not None:
+        args["to"] = end
+    return await acall("track_camera", args, timeout=900)
+
+
+@mcp.tool()
 async def match_colour(layer: str | int, to: str | int, strength: float = 100) -> dict:
     """Make a clip or picture (LAYER, an id or name) look like another (TO), as shots from two cameras should cut
     together: red, green and blue are each mapped from the layer's darkest to brightest values onto the other's, and

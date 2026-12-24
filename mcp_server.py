@@ -1738,6 +1738,28 @@ async def add_image(path: str, name: str | None = None, x: float | None = None, 
 
 
 @mcp.tool()
+async def fluid(layer: str | None = None, kind: Literal["smoke", "fire", "ink", "magic"] | None = None,
+                source_from: str | None = None, x_pct: float | None = None, y_pct: float | None = None,
+                angle: float | None = None, speed: float | None = None, size: float | None = None,
+                amount: float | None = None, rise: float | None = None, swirl: float | None = None,
+                fade: float | None = None, wind: float | None = None,
+                detail: Literal["low", "medium", "high"] | None = None, fill: str | None = None,
+                second_ink: str | None = None, x: float | None = None, y: float | None = None,
+                w: float | None = None, h: float | None = None, name: str | None = None) -> dict:
+    """Smoke, fire, ink or magic that flows: a Fluid layer (made if LAYER is left out, the size of the frame unless
+    W and H are given). The source is at X_PCT and Y_PCT of the box (0 to 100, from the top left), or follows the
+    layer named in SOURCE_FROM; it points along ANGLE (degrees, -90 is up), SIZE % wide, pouring AMOUNT (0 to 100)
+    at SPEED. RISE lifts smoke and fire, SWIRL curls the flow, FADE takes it away, WIND blows it sideways. FILL is the
+    smoke's or ink's colour, SECOND_INK the other ink. Frames are worked out from the layer's start, so exports match
+    the preview."""
+    a: dict = {"layer": layer, "kind": kind, "from": source_from, "x_pct": x_pct, "y_pct": y_pct, "angle": angle,
+               "speed": speed, "size": size, "amount": amount, "rise": rise, "swirl": swirl, "fade": fade,
+               "wind": wind, "detail": detail, "fill": fill, "fill2": second_ink, "x": x, "y": y, "w": w, "h": h,
+               "name": name}
+    return await acall("fluid", {k: v for k, v in a.items() if v is not None}, timeout=300)
+
+
+@mcp.tool()
 async def mesh_gradient(layer: str | None = None,
                         kind: Literal["mesh", "angular", "diamond", "linear", "radial", "none"] = "mesh",
                         points: list[list] | None = None, colors: list[str] | None = None, angle: float | None = None,

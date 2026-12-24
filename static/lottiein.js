@@ -232,7 +232,9 @@ const LottieIn = (() => {
         if (X.tm) notes.add('time remapping of nested compositions');
         if (JSON.stringify(X.ks || {}).includes('"x":"')) notes.add('expressions');
         if (ty === 4) {
-          for (const u of units(X.shapes, f0, notes)) {
+          // a Riptide line's ends: written as shapes of their own, with their kinds in the layer's class; read back as ends
+          const em = /^riptide-ends-([a-z]*)-([a-z]*)-([\d.]+)$/.exec(String(X.cl || '')), ends = em ? { endStart: em[1], endEnd: em[2], endSize: +em[3] } : null;
+          for (const u of units(ends ? (X.shapes || []).filter(q => q.mn !== 'riptide.end') : X.shapes, f0, notes)) { if (ends) u.ends = ends;
             // its own space: the innermost group whose transform moves, and the still groups outside and inside it
             let mi = -1; u.chain.forEach((T, i) => { if (trMoves(T)) mi = i; });
             const inner = u.chain.slice(mi + 1).reduce((m, T) => mul(m, trAt(T, f0)), ID);
@@ -401,13 +403,25 @@ const LottieIn = (() => {
     const St = u.stroke;
     if (St) {
       const kx = Math.sqrt(Math.abs(scalesOf(u.inner || ID)[0] * scalesOf(u.inner || ID)[1])) || 1;
-      if (St.ty === 'gs') { notes.add('gradient strokes (their first colour)'); const ks = valAt(St.g?.k, f0) || []; L.p.stroke = hexOf([ks[1], ks[2], ks[3]]); }
+      // a gradient line: a line in two colours (strokegrad.js), across at its angle or out from its middle
+      if (St.ty === 'gs') { const n = +St.g?.p || 2, ks = valAt(St.g?.k, f0) || [], s0 = valAt(St.s, f0) || [0, 0], e0 = valAt(St.e, f0) || [1, 0];
+        Object.assign(L.p, { stroke: hexOf([ks[1], ks[2], ks[3]]), stroke2: hexOf([ks[(n - 1) * 4 + 1], ks[(n - 1) * 4 + 2], ks[(n - 1) * 4 + 3]]), sgrad: St.t === 2 ? 'radial' : 'linear', sgradAngle: r3(Math.atan2(e0[1] - s0[1], e0[0] - s0[0]) * 180 / Math.PI) });
+        if (n > 2) notes.add('line gradients of more than two colours (the first and last kept)'); if (!still(St.g?.k) || !still(St.s) || !still(St.e)) notes.add('gradients that change (kept as they start)'); }
       else put(L, 'stroke', keysOf(St.c) && !still(St.c) ? keysOf(St.c).map(k => ({ f: k.f, v: hexOf(k.v), h: k.h, bz: k.bz })) : [{ f: f0, v: hexOf(valAt(St.c, f0)) }], T);
       put(L, 'strokeWidth', chan(St.w, 0, v => v * kx) || [{ f: f0, v: (valAt(St.w, f0)?.[0] || 0) * kx }], T);
       if (L.type === 'path') { L.p.cap = { 1: 'butt', 2: 'round', 3: 'square' }[St.lc] || 'butt'; L.p.join = { 1: 'miter', 2: 'round', 3: 'bevel' }[St.lj] || 'miter'; }
-      if (St.d?.length) notes.add('dashed strokes (drawn solid)');
+      // dashes (dashes.js): what is seen of each dash and gap, the round or square ends that reach past them put back
+      if (St.d?.length) { const at = q => (valAt(q.v, f0)?.[0] ?? +valAt(q.v, f0) ?? 0) * kx, ds = St.d.filter(q => q.n === 'd' || q.n === 'g').map(at), off = St.d.find(q => q.n === 'o');
+        const w = (valAt(St.w, f0)?.[0] || 0) * kx, cap = L.type === 'path' ? L.p.cap || 'round' : 'round', c = cap !== 'butt' ? w : 0, R = v => Math.max(0, r3(v));
+        if (ds.length >= 4 && ds[2] < .01) Object.assign(L.p, { dashKind: 'dashdot', dash: R(ds[0] + w), dashGap: R(ds[1] - w) });
+        else if (ds.length >= 2 && ds[0] < .01) Object.assign(L.p, { dashKind: 'dot', dashGap: R(ds[1] - w) });
+        else if (ds.length >= 2) Object.assign(L.p, { dashKind: 'dash', dash: R(ds[0] + c), dashGap: R(ds[1] - c) });
+        else if (ds.length === 1) Object.assign(L.p, { dashKind: 'dash', dash: R(ds[0] + c), dashGap: R(ds[0] - c) });
+        if (off) L.p.dashShift = r3(-at(off)); if (ds.length > 4 || (ds.length === 4 && ds[2] >= .01)) notes.add('dash patterns of more than one dash (the first dash kept)');
+        if (St.d.some(q => !still(q.v))) notes.add('dashes that change (kept as they start)'); }
       if (!F) u.op *= (valAt(St.o, f0)?.[0] ?? 100) / 100;
     }
+    if (u.ends && L.type === 'path') Object.assign(L.p, u.ends);
     // a trim: the line drawing itself on and off
     if (u.trim && L.type === 'path') {
       put(L, 'reveal', chan(u.trim.e, 0, v => Math.max(0, Math.min(1, v / 100))) || [{ f: f0, v: (valAt(u.trim.e, f0)?.[0] ?? 100) / 100 }], T);

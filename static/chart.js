@@ -16,6 +16,8 @@ const Chart = (() => {
   FRAME_CHOICES.ckind = [['bar', 'Columns'], ['hbar', 'Bars'], ['line', 'Line'], ['area', 'Area'], ['pie', 'Pie'], ['donut', 'Donut']];
   PROPS.chart = [...FLAT, 'w', 'h', ...KEYS, ...PHYS];
   GROUPS.splice(1, 0, ['Chart', KEYS]);
+  // only a chart has a Chart section (other layers share its Fill, which their Style section shows)
+  (window.GROUP_SHOW ||= {}).Chart = L => L.type === 'chart';
   ANIM.push('cshow'); COLORS.push('ctext');
   for (const k of ['clabels', 'cvalues', 'cgrid']) FLAGS.add(k);
   NEW_LAYER.chart = { w: 640, h: 380, fill: '#4c8dff', name: 'Chart' };

@@ -82,6 +82,12 @@ Think of Riptide as one app: a free, open source replacement for Figma, Blender,
   joined. The new shape takes the top shape's look (the bottom one's for Subtract) and its place, and undo puts the
   shapes back. A group set to Combine can be made into its one shape the same way. Outline stroke makes a layer's
   line into a filled drawn shape of the same width, ends and corners, just above it, for icons and logos.
+- Controls and templates: right-click any setting in the panel and Add to controls (or add it to a control already
+  there, so one control sets the same thing on several layers). The Controls card on the canvas shows only those,
+  named as you like, so anyone can change a title, a colour or a number without finding their way round the layers.
+  Save as a template keeps the project with its controls as a `.riptemplate`; Add a template (or drop one in) puts it
+  in any project, fitted to the canvas and starting at the playhead, its controls on the card. A setting with keys
+  cannot be a control. Agents use `list_controls`, `set_control`, `add_control`, `save_template` and `add_template`.
 - Pattern fills (Gradient, Pattern, on any shape or text): dots in rows or staggered, stripes, checks, a grid,
   crosses, zigzags, waves, triangles, a honeycomb, or a picture from Media, repeated across the shape. Fill is the
   marks' colour and Fill 2 the ground (empty for clear). Tile sets the size of one repeat, Mark % the size of each

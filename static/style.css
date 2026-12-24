@@ -379,6 +379,17 @@ body.cppick .cpdrop{background:var(--accent);color:#fff}body.cppick #c{cursor:cr
 .textbar-menu{position:absolute;top:calc(100% + 8px);left:0;display:flex;flex-direction:column;gap:6px;padding:6px;background:var(--panel);border:1px solid var(--line);border-radius:var(--r);box-shadow:0 6px 18px rgba(0,0,0,.35);z-index:42}
 .textbar-menu[hidden]{display:none}
 .textbar-menu button{text-align:left;white-space:nowrap}
+/* Layer comps: the saved looks, each with its buttons, then a new one */
+.modal.comps{width:min(640px,calc(100vw - 32px))}
+.comps-list{display:flex;flex-direction:column;gap:8px;margin:0 0 16px}
+.comps-row{display:flex;align-items:center;gap:8px;padding:8px 10px;border:1px solid var(--line);border-radius:var(--r)}
+.comps-row.on{border-color:var(--accent)}
+.comps-name{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.comps-what{color:var(--dim);font-size:11px;margin-right:4px}
+.comps-none{color:var(--dim)}
+.comps-new{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;margin:0 0 16px}
+.comps-new .mfield{flex:1 1 200px}
+.comps-new label{display:flex;align-items:center;gap:6px;color:var(--dim)}
 /* Make other sizes: the sizes to tick, then your own */
 .modal.sizes{width:min(480px,calc(100vw - 32px))}
 .sizes-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px 16px;margin:0 0 16px}

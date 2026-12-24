@@ -765,6 +765,21 @@ async def make_other_sizes(sizes: list[str], frame: str | int | None = None) -> 
 
 
 @mcp.tool()
+async def layer_comps(action: str = "list", name: str | list[str] | None = None, to: str | None = None,
+                      shown: bool = True, place: bool = True, look: bool = True) -> dict:
+    """Layer comps: saved looks of the design to switch between in one step (a hero with and without its badge, a
+    layout in two arrangements). action "save" keeps the design as it is now under `name`: which layers show (`shown`),
+    where they sit with their moves (`place`), and their opacity, blend and layer styles (`look`); "apply" puts a comp
+    back (one undo step); "update" keeps the design as it is now in that comp; "rename" (`to`); "delete"; "list"
+    (with the comp the design matches now); "pictures" draws each comp (or the named ones) at the playhead as PNG
+    (base64), leaving the design as it was. Layers added after a comp keep their own look; deleted ones are passed over."""
+    a = {"action": action, "shown": shown, "place": place, "look": look}
+    if name is not None: a["name"] = name
+    if to is not None: a["to"] = to
+    return await acall("layer_comps", a)
+
+
+@mcp.tool()
 async def text_flow(layers: list[str], height: float | None = None, stop: bool = False) -> dict:
     """Let a text's words flow on from box to box, as a magazine carries an article across columns and pages.
     `layers` are text layers in order (names or ids): the first holds the words; what does not fit its box (its wrap

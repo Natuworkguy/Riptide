@@ -2466,6 +2466,15 @@ async def replace_sky(layer: str | int, sky: str = "blue", lighting: float = 50,
 
 
 @mcp.tool()
+async def smooth_skin(layer: str | int, amount: float | None = None, texture: float | None = None,
+                      radius: float | None = None, skin_only: bool | None = None) -> dict:
+    """Even out skin on a picture, clip or adjustment layer (LAYER, an id or name), keeping edges and fine grain.
+    AMOUNT 0 (off) to 100; TEXTURE 0 to 100 (how much of the finest grain comes back); RADIUS 1 to 100 px (how big a
+    blemish it evens out); SKIN_ONLY: only colours like skin (default) or the whole layer. Leave any out to keep it."""
+    return await acall("smooth_skin", {k: v for k, v in {"layer": layer, "amount": amount, "texture": texture, "radius": radius, "skin_only": skin_only}.items() if v is not None})
+
+
+@mcp.tool()
 async def kaleidoscope(layer: str | int, wedges: int | None = None, x: float | None = None, y: float | None = None,
                        turn: float | None = None, look: float | None = None) -> dict:
     """Fold a picture, clip or adjustment layer (LAYER, an id or name) into a kaleidoscope. WEDGES: 0 (off) or 2 to

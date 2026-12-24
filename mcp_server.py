@@ -2461,6 +2461,17 @@ async def replace_sky(layer: str | int, sky: str = "blue", lighting: float = 50,
 
 
 @mcp.tool()
+async def focus_blur(layer: str | int, kind: str | None = None, blur: float | None = None, x: float | None = None,
+                     y: float | None = None, sharp: float | None = None, fade: float | None = None, angle: float | None = None) -> dict:
+    """Keep part of a layer sharp and blur the rest (LAYER, an id or name; an adjustment layer blurs what is under
+    it). KIND "tilt" keeps a band sharp (the miniature look), "iris" an oval, "off" removes it. BLUR px at its most;
+    X and Y the centre as % across and down the layer; SHARP % the band's half height or the oval's size; FADE % how
+    far the blur takes to build; ANGLE the band's tilt in degrees."""
+    args: dict = {k: v for k, v in {"layer": layer, "kind": kind, "blur": blur, "x": x, "y": y, "sharp": sharp, "fade": fade, "angle": angle}.items() if v is not None}
+    return await acall("focus_blur", args)
+
+
+@mcp.tool()
 async def count_up(layer: str | int, to: float, start_value: float = 0, seconds: float = 2, at: float | None = None,
                    text: str | None = None, decimals: int | None = None, thousands: bool | None = None) -> dict:
     """Make a text layer (LAYER, an id or name) count from START_VALUE to TO over SECONDS, easing to a stop, from AT

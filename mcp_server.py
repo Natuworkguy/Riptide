@@ -2461,6 +2461,19 @@ async def replace_sky(layer: str | int, sky: str = "blue", lighting: float = 50,
 
 
 @mcp.tool()
+async def count_up(layer: str | int, to: float, start_value: float = 0, seconds: float = 2, at: float | None = None,
+                   text: str | None = None, decimals: int | None = None, thousands: bool | None = None) -> dict:
+    """Make a text layer (LAYER, an id or name) count from START_VALUE to TO over SECONDS, easing to a stop, from AT
+    (seconds; the playhead if not given). The text's # becomes the number ("# users", "$#m"); with no #, the whole
+    text is the number. TEXT sets the text first; DECIMALS and THOUSANDS (commas) set how the number reads."""
+    args: dict = {"layer": layer, "to": to, "from": start_value, "seconds": seconds}
+    for k, v in {"at": at, "text": text, "decimals": decimals, "thousands": thousands}.items():
+        if v is not None:
+            args[k] = v
+    return await acall("count_up", args)
+
+
+@mcp.tool()
 async def chart(data: list | str | None = None, kind: str | None = None, layer: str | int | None = None, colour: str | None = None,
                 colours: list[str] | None = None, text_colour: str | None = None, grow: float | None = None, before: str | None = None,
                 after: str | None = None, decimals: int | None = None, labels: bool | None = None, values: bool | None = None,

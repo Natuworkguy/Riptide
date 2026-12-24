@@ -29,6 +29,13 @@ Think of Riptide as one app: a free, open source replacement for Figma, Blender,
 - Outline effects (Outline, on shapes, drawn lines, pictures and clips): Rounding rounds sharp corners, Grow moves the outline out (or in below 0) with round corners, Zig-zag adds ridges (Ridges per 100 px), Roughen pushes it about (Bumps per 100 px, Speed to keep them moving), and Smooth turns the points into curves. All keyable; the fill, the stroke, a picture's edge, SVG and Lottie export follow the changed outline
 - Combine shapes (groups, or Union, Subtract, Intersect and Exclude shapes in the palette with two or more selected): the group's layers drawn as one shape, all of them (Union), the bottom one with the rest cut out (Subtract), only where they overlap (Intersect) or where they don't (Exclude). It takes the top layer's fill, or the bottom one's for Subtract; a picture at the bottom keeps its pixels, so it is cut like a cookie cutter. It stays live, so the shapes can still be moved and animated, and layer styles on the group go round the result. Agents set combine on the group with update_layer
 - Wrap at (text layers): set a width and the words flow onto new lines so none is wider, breaking at spaces, with the box that wide so Left, Centre and Right line up inside it, and Justify spreads every wrapped line to both edges like a printed column (a paragraph's last line sits left; SVG, slide decks and per-letter motion keep it); line breaks you type stay, a typewriter reveal still counts the same letters, and agents set it with update_layer (wrapW, 0 for off)
+- Dashes and line ends (shapes and lines): any shape's line Dashed, Dotted, Dash and dot or Long dashes, with Dash and
+  Gap set as seen (0 takes them from the line's width) and Dash shift sliding them along, so keying it makes them
+  march; drawn lines, arcs and waves can end in an Arrow, Triangle, Circle, Square, Diamond or Bar at the Start, the
+  End or both, sized by End size %, and a line drawn on over time carries its end on the pen's tip. Kept in SVG and
+  slide decks (arcs and waves now go to decks as lines, not pictures; squares and bars go without their ends), and a
+  deck's dashed lines and arrows come in as these. The palette has Dashed line, Dotted line and Arrow at the end of
+  the line; agents use line_style
 - Styled words (text layers): some words of one text layer in their own weight, slant, colour or font, underlined or
   struck through, as in a word processor. While editing a text layer (double-click), select letters and press Ctrl
   or Cmd with B, I or U, or use the bar over the box: bold, italic, underline, strike-through, a colour, or Plain to

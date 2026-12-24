@@ -31,8 +31,8 @@ const Slides = (() => {
   // ----- what can go in as itself -----
   // a layer goes in as itself only when nothing but these differs from a new layer's settings; any other setting
   // (an effect, a style, a crop, a reveal, a module's own) and it goes in as a picture of how it looks
-  const SHAPES = new Set(['rect', 'ellipse', 'polygon', 'star', 'blob', 'path', 'text', 'image']);
-  const SAFE = new Set(['marks', 'x', 'y', 'rotation', 'scale', 'sx', 'sy', 'opacity', 'w', 'h', 'radius', 'fill', 'fill2', 'grad', 'gradAngle', 'mid1', 'mid2', 'mid3',
+  const SHAPES = new Set(['rect', 'ellipse', 'polygon', 'star', 'blob', 'path', 'text', 'image', 'arc', 'wave']);
+  const SAFE = new Set(['marks', 'sweep', 'dashKind', 'dash', 'dashGap', 'endStart', 'endEnd', 'endSize', 'x', 'y', 'rotation', 'scale', 'sx', 'sy', 'opacity', 'w', 'h', 'radius', 'fill', 'fill2', 'grad', 'gradAngle', 'mid1', 'mid2', 'mid3',
     'stroke', 'strokeWidth', 'points', 'wobble', 'morph', 'seed', 'form', 'pathd', 'vb', 'pfill', 'text', 'font', 'size', 'weight', 'italic', 'align', 'tcase',
     'lineh', 'wrapW', 'spacing', 'asset', 'fit', 'fitPad', 'meshPts', 'meshFlow', 'meshSpeed', 'cap', 'join',
     'patKind', 'patAsset', 'patSize', 'patMark', 'patAngle', 'patX', 'patY', 'patScrollX', 'patScrollY']);
@@ -60,7 +60,8 @@ const Slides = (() => {
   }
   // an outline, its ends and corners as the editor draws them: round unless a drawing brought in from a file says otherwise
   const CAP = { butt: 'flat', square: 'sq', round: 'rnd' }, JOIN = { miter: '<a:miter lim="800000"/>', bevel: '<a:bevel/>', round: '<a:round/>' };
-  const line = (o, k = 1) => +o.strokeWidth > 0 && isColor(resolveColor(o.stroke)) ? `<a:ln w="${E(+o.strokeWidth * k)}" cap="${CAP[o.cap] || 'rnd'}">${solid(o.stroke)}${JOIN[o.join] || JOIN.round}</a:ln>` : '<a:ln><a:noFill/></a:ln>';
+  // dashes and ends (dashes.js) go in as the deck's own dash list and arrow heads
+  const line = (o, k = 1, L = null) => +o.strokeWidth > 0 && isColor(resolveColor(o.stroke)) ? `<a:ln w="${E(+o.strokeWidth * k)}" cap="${(typeof Dashes !== 'undefined' && Dashes.deckCap(o)) || CAP[o.cap] || 'rnd'}">${solid(o.stroke)}${typeof Dashes !== 'undefined' ? Dashes.deckLine(o, L) : ''}${JOIN[o.join] || JOIN.round}${typeof Dashes !== 'undefined' ? Dashes.deckEnds(o, L) : ''}</a:ln>` : '<a:ln><a:noFill/></a:ln>';
   const dataBytes = url => { const b = atob(String(url).split(',')[1] || ''); return Uint8Array.from(b, c => c.charCodeAt(0)); };
   // a shape's outline, as the editor draws it, written down by a pretend canvas, in the deck's own path terms
   function outline(L, o) {
@@ -77,6 +78,12 @@ const Slides = (() => {
         cmds.push(['M', ...P(n[0][0], n[0][1])]);
         const seg = (a, b) => cmds.push(['C', ...P(a[4], a[5]), ...P(b[2], b[3]), ...P(b[0], b[1])]);
         for (let i = 1; i < n.length; i++) seg(n[i - 1], n[i]); if (sub.closed && n.length > 1) { seg(n[n.length - 1], n[0]); cmds.push(['Z']); } } }
+    else if (L.type === 'arc') {
+      // an arc as curves a quarter turn or less each, from the top round by Sweep
+      const span = Math.max(0, Math.min(360, o.sweep)) * Math.PI / 180, rx = Math.abs(o.w / 2), ry = Math.abs(o.h / 2), n = Math.max(1, Math.ceil(span / (Math.PI / 2)));
+      let a = -Math.PI / 2; const P = t => [rx * Math.cos(t), ry * Math.sin(t)]; cmds.push(['M', ...P(a)]);
+      for (let i = 0; i < n; i++) { const b = a + span / n, q = 4 / 3 * Math.tan((b - a) / 4), [x0, y0] = P(a), [x3, y3] = P(b);
+        cmds.push(['C', x0 - q * rx * Math.sin(a), y0 + q * ry * Math.cos(a), x3 + q * rx * Math.sin(b), y3 - q * ry * Math.cos(b), x3, y3]); a = b; } }
     else plainShape(rec, L, o);
     return cmds;
   }
@@ -125,8 +132,8 @@ const Slides = (() => {
     if (L.type === 'rect') geom = +o.radius > 0 ? `<a:prstGeom prst="roundRect"><a:avLst><a:gd name="adj" fmla="val ${Math.round(Math.min(50000, +o.radius / Math.max(1, Math.min(w, h)) * 1e5))}"/></a:avLst></a:prstGeom>` : '<a:prstGeom prst="rect"><a:avLst/></a:prstGeom>';
     else if (L.type === 'ellipse') geom = '<a:prstGeom prst="ellipse"><a:avLst/></a:prstGeom>';
     else geom = custGeom(outline(L, o), w, h);
-    const filled = L.type !== 'path' || o.pfill;
-    return `<p:sp><p:nvSpPr><p:cNvPr id="${id}" name="${nm}"/><p:cNvSpPr/><p:nvPr/></p:nvSpPr><p:spPr>${xfrm(b)}${geom}${filled ? fill(oo, w, h, ctx.media) : '<a:noFill/>'}${line(oo, b.scale * k)}</p:spPr><p:txBody><a:bodyPr rtlCol="0" anchor="ctr"/><a:lstStyle/><a:p><a:endParaRPr lang="en-US"/></a:p></p:txBody></p:sp>`;
+    const filled = L.type === 'path' ? o.pfill : L.type !== 'arc' && L.type !== 'wave';
+    return `<p:sp><p:nvSpPr><p:cNvPr id="${id}" name="${nm}"/><p:cNvSpPr/><p:nvPr/></p:nvSpPr><p:spPr>${xfrm(b)}${geom}${filled ? fill(oo, w, h, ctx.media) : '<a:noFill/>'}${line(oo, b.scale * k, L)}</p:spPr><p:txBody><a:bodyPr rtlCol="0" anchor="ctr"/><a:lstStyle/><a:p><a:endParaRPr lang="en-US"/></a:p></p:txBody></p:sp>`;
   }
   const withAlpha = (c, op) => { if (!isColor(resolveColor(c))) return c; const a = Math.round(Math.max(0, Math.min(1, alphaOf(c) * op)) * 255).toString(16).padStart(2, '0'); return '#' + hex(c) + a; };
   // a layer the deck cannot hold as itself: a picture of it, drawn alone, in its place

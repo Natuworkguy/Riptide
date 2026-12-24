@@ -2,7 +2,7 @@
 // An .exr file keeps light as numbers that go past white (a lamp at 40, the sky at 3), often with passes beside the
 // picture itself (depth, normals, mattes), and it is how renders and plates move between 3D, compositing and grading
 // programs. Riptide reads scanline and tiled files, in half float, float or whole numbers, stored plain or with RLE,
-// ZIP, PIZ or PXR24 compression (the lossless kinds programs write by default), with a layer's channels picked by
+// ZIP, PIZ, PXR24, B44, B44A, DWAA or DWAB compression (every kind the format has), with a layer's channels picked by
 // name (R, G, B and A, or a pass such as ViewLayer.Combined). A picture's HDR picture section sets its exposure in
 // stops and how its light is shown: Standard (as a screen shows it, clipped at white), Soft highlights (a filmic
 // curve that rolls bright light off instead of clipping it) or Data (the numbers as they are, for depth and mattes).
@@ -122,6 +122,90 @@ const Exr = (() => {
     const n = out.reduce((s, b) => s + b.length, 0), r = new Uint8Array(n); let w = 0; for (const b of out) { r.set(b, w); w += b.length; } return r;
   }
 
+  // B44 and B44A: each 4 by 4 block of a half channel kept in 14 bytes (steps from one value to the next, at a shared
+  // scale), or 3 when the block is all one value; other channels stored as they are
+  function unb44(u8, chans, nx, ny) {
+    let at = 0; const planes = [];
+    for (const ch of chans) {
+      const w = Math.ceil(nx / ch.xs), h = Math.ceil(ny / ch.ys);
+      if (ch.type !== 1) { const n = w * h * 4; planes.push(u8.slice(at, at + n)); at += n; continue; }
+      const P = new Uint16Array(w * h), s = new Uint16Array(16);
+      for (let y = 0; y < h; y += 4) for (let x = 0; x < w; x += 4) {
+        const b = u8.subarray(at);
+        if (b[2] >= 13 << 2) { let v = (b[0] << 8) | b[1]; v = v & 0x8000 ? v & 0x7fff : ~v & 0xffff; s.fill(v); at += 3; }
+        else {
+          s[0] = (b[0] << 8) | b[1]; const sh = b[2] >> 2, bias = 0x20 << sh, d = v => ((v & 0x3f) << sh) - bias;
+          s[4] = s[0] + d((b[2] << 4) | (b[3] >> 4)); s[8] = s[4] + d((b[3] << 2) | (b[4] >> 6)); s[12] = s[8] + d(b[4]);
+          s[1] = s[0] + d(b[5] >> 2); s[5] = s[4] + d((b[5] << 4) | (b[6] >> 4)); s[9] = s[8] + d((b[6] << 2) | (b[7] >> 6)); s[13] = s[12] + d(b[7]);
+          s[2] = s[1] + d(b[8] >> 2); s[6] = s[5] + d((b[8] << 4) | (b[9] >> 4)); s[10] = s[9] + d((b[9] << 2) | (b[10] >> 6)); s[14] = s[13] + d(b[10]);
+          s[3] = s[2] + d(b[11] >> 2); s[7] = s[6] + d((b[11] << 4) | (b[12] >> 4)); s[11] = s[10] + d((b[12] << 2) | (b[13] >> 6)); s[15] = s[14] + d(b[13]);
+          for (let i = 0; i < 16; i++) s[i] = s[i] & 0x8000 ? s[i] & 0x7fff : ~s[i] & 0xffff;
+          at += 14;
+        }
+        for (let r = 0; r < 4 && y + r < h; r++) for (let c = 0; c < 4 && x + c < w; c++) P[(y + r) * w + x + c] = s[r * 4 + c];
+      }
+      planes.push(new Uint8Array(P.buffer));
+    }
+    // back to the order of plain blocks: line by line, each channel's run of that line
+    const total = planes.reduce((n, p) => n + p.length, 0), out = new Uint8Array(total); let w = 0;
+    for (let y = 0; y < ny; y++) chans.forEach((ch, ci) => { if (y % ch.ys) return; const cw = Math.ceil(nx / ch.xs) * (ch.type === 1 ? 2 : 4), row = (y / ch.ys) | 0;
+      out.set(planes[ci].subarray(row * cw, row * cw + cw), w); w += cw; });
+    return out;
+  }
+  // DWAA and DWAB: the colour channels as 8 by 8 blocks of a cosine transform in a perceptual curve (lossy, like a
+  // JPEG of light), with each block's first term and the rest kept apart; alpha run-length coded; anything else zipped
+  const ZZ = (() => { const z = []; for (let s = 0; s < 15; s++) { const r = []; for (let y = 0; y < 8; y++) { const x = s - y; if (x >= 0 && x < 8) r.push(y * 8 + x); } z.push(...(s % 2 ? r : r.reverse())); } return z; })();
+  const IDCT = (() => { const pi = 3.14159, m = new Float64Array(64); for (let n = 0; n < 8; n++) for (let k = 0; k < 8; k++) m[n * 8 + k] = (k ? .5 : .5 * Math.cos(pi / 4)) * Math.cos((2 * n + 1) * k * pi / 16); return m; })();
+  function idct(d) { const t = new Float64Array(64);
+    for (let r = 0; r < 8; r++) for (let n = 0; n < 8; n++) { let v = 0; for (let k = 0; k < 8; k++) v += IDCT[n * 8 + k] * d[r * 8 + k]; t[r * 8 + n] = v; }
+    for (let c = 0; c < 8; c++) for (let n = 0; n < 8; n++) { let v = 0; for (let k = 0; k < 8; k++) v += IDCT[n * 8 + k] * t[k * 8 + c]; d[n * 8 + c] = v; } }
+  const LIN_LUT = (() => { const L = new Uint16Array(65536); for (let h = 0; h < 65536; h++) { if ((h & 0x7c00) === 0x7c00) { L[h] = 0; continue; } const f = HALF[h], a = Math.abs(f), sg = f < 0 ? -1 : 1;
+    L[h] = toHalf(sg * (a <= 1 ? Math.pow(a, 2.2) : Math.exp(2.2 * (a - 1)))); } return L; })();
+  async function undwa(u8, chans, nx, ny) {
+    const dv = new DataView(u8.buffer, u8.byteOffset, u8.byteLength); let at = 0; const q = () => { const v = Number(dv.getBigUint64(at, true)); at += 8; return v; };
+    const H = { version: q(), unkRaw: q(), unkSize: q(), acSize: q(), dcSize: q(), rleSize: q(), rleCoded: q(), rleRaw: q(), acCount: q(), dcCount: q(), acComp: q() };
+    if (H.version < 2) throw new Error('it uses an old kind of DWA compression');
+    const rules = []; let left = dv.getUint16(at, true) - 2; at += 2;
+    while (left > 0) { let nm = ''; while (u8[at]) nm += String.fromCharCode(u8[at++]); at++; const v = u8[at++], type = u8[at++];
+      rules.push({ suffix: nm, csc: ((v >> 4) & 15) - 1, scheme: (v >> 2) & 3, nocase: !!(v & 1), type }); left -= nm.length + 3; }
+    const cd = chans.map((c, i) => { const k = c.name.lastIndexOf('.'), pre = k < 0 ? '' : c.name.slice(0, k), suf = k < 0 ? c.name : c.name.slice(k + 1);
+      const r = rules.find(r => r.type === c.type && (r.nocase ? r.suffix.toLowerCase() === suf.toLowerCase() : r.suffix === suf)); return { i, pre, scheme: r ? r.scheme : 0, csc: r ? r.csc : -1, type: c.type, plin: c.plin }; });
+    const take = n => { const b = u8.subarray(at, at + n); at += n; return b; };
+    const unk = H.unkSize ? await inflate(take(H.unkSize)) : null;
+    let ac = null;
+    if (H.acSize) { if (H.acComp === 0) { ac = new Uint16Array(H.acCount); hufUncompress(u8, at, H.acSize, ac); at += H.acSize; } else { const b = await inflate(take(H.acSize)); ac = new Uint16Array(b.buffer, b.byteOffset, b.byteLength >> 1); } }
+    let dc = null; if (H.dcSize) { const b = unpredict(await inflate(take(H.dcSize))); dc = new Uint16Array(b.buffer, b.byteOffset, b.byteLength >> 1); }
+    const rle = H.rleRaw ? unrle(await inflate(take(H.rleSize)), H.rleRaw) : null;
+    // each channel's values, as half bits (or float for FLOAT channels written plainly)
+    const vals = cd.map(() => null), bpp = c => c.type === 1 ? 2 : 4;
+    const BX = Math.ceil(nx / 8), BY = Math.ceil(ny / 8), nb = BX * BY; let acAt = 0, dcAt = 0;
+    const decodeSet = idx => {
+      const n = idx.length, out = idx.map(() => new Uint16Array(nx * ny)), D = idx.map(() => new Float64Array(64));
+      for (let by = 0; by < BY; by++) for (let bx = 0; bx < BX; bx++) {
+        for (let c = 0; c < n; c++) { const z = new Uint16Array(64); z[0] = dc[dcAt + c * nb + by * BX + bx];
+          for (let k = 1; k < 64;) { const v = ac[acAt++]; if (v === 0xff00) break; if (v >> 8 === 0xff) k += v & 0xff; else z[k++] = v; }
+          const d = D[c]; for (let k = 0; k < 64; k++) d[ZZ[k]] = HALF[z[k]]; idct(d); }
+        if (n === 3) for (let i = 0; i < 64; i++) { const y = D[0][i], cb = D[1][i], cr = D[2][i]; D[0][i] = y + 1.5747 * cr; D[1][i] = y - .1873 * cb - .4682 * cr; D[2][i] = y + 1.8556 * cb; }
+        for (let c = 0; c < n; c++) { const lin = !cd[idx[c]].plin;
+          for (let r = 0; r < 8; r++) { const y = by * 8 + r; if (y >= ny) break; for (let x = 0; x < 8; x++) { const X = bx * 8 + x; if (X >= nx) break; const h = toHalf(D[c][r * 8 + x]); out[c][y * nx + X] = lin ? LIN_LUT[h] : h; } } }
+      }
+      dcAt += n * nb; idx.forEach((ci, c) => { vals[ci] = out[c]; cd[ci].done = true; });
+    };
+    // the colour sets first, in order of their layer names, then each lossy channel alone
+    const sets = new Map(); for (const c of cd) if (c.scheme === 1 && c.csc >= 0) { if (!sets.has(c.pre)) sets.set(c.pre, []); sets.get(c.pre)[c.csc] = c.i; }
+    for (const k of [...sets.keys()].sort()) { const S3 = sets.get(k); if (S3[0] != null && S3[1] != null && S3[2] != null) decodeSet(S3); }
+    for (const c of cd) if (c.scheme === 1 && !c.done) decodeSet([c.i]);
+    // back to plain block order
+    const out = new Uint8Array(chans.reduce((s, c) => s + nx * ny * bpp(c), 0)), ov = new DataView(out.buffer); let w = 0, rAt = 0, uAt = 0;
+    const rleStart = [], unkStart = []; for (const c of cd) { if (c.scheme === 2) { rleStart[c.i] = rAt; rAt += nx * ny * bpp(c); } else if (c.scheme !== 1) { unkStart[c.i] = uAt; uAt += nx * ny * bpp(c); } }
+    for (let y = 0; y < ny; y++) for (const c of cd) { const b = bpp(c);
+      for (let x = 0; x < nx; x++) { const i = y * nx + x;
+        if (c.scheme === 1) { const h = vals[c.i][i]; if (c.type === 1) ov.setUint16(w, h, true); else ov.setFloat32(w, HALF[h], true); }
+        else if (c.scheme === 2) for (let k = 0; k < b; k++) out[w + k] = rle[rleStart[c.i] + k * nx * ny + i];
+        else for (let k = 0; k < b; k++) out[w + k] = unk[unkStart[c.i] + i * b + k];
+        w += b; } }
+    return out;
+  }
   // ----- reading a file -----
   function header(buf) {
     const dv = new DataView(buf), u8 = new Uint8Array(buf);
@@ -132,7 +216,7 @@ const Exr = (() => {
     let at = 8; const str = () => { let s = ''; while (u8[at]) s += String.fromCharCode(u8[at++]); at++; return s; };
     const H = { tiled: !!(flags & 0x200) };
     for (;;) { const name = str(); if (!name) break; const type = str(), size = dv.getInt32(at, true); at += 4; const v = at; at += size;
-      if (type === 'chlist') { const ch = []; let p = v; while (u8[p]) { let s = ''; while (u8[p]) s += String.fromCharCode(u8[p++]); p++; ch.push({ name: s, type: dv.getInt32(p, true), xs: dv.getInt32(p + 8, true), ys: dv.getInt32(p + 12, true) }); p += 16; } H.channels = ch; }
+      if (type === 'chlist') { const ch = []; let p = v; while (u8[p]) { let s = ''; while (u8[p]) s += String.fromCharCode(u8[p++]); p++; ch.push({ name: s, type: dv.getInt32(p, true), plin: u8[p + 4], xs: dv.getInt32(p + 8, true), ys: dv.getInt32(p + 12, true) }); p += 16; } H.channels = ch; }
       else if (type === 'compression') H.compression = u8[v];
       else if (type === 'box2i') H[name] = [dv.getInt32(v, true), dv.getInt32(v + 4, true), dv.getInt32(v + 8, true), dv.getInt32(v + 12, true)];
       else if (type === 'lineOrder') H.lineOrder = u8[v];
@@ -144,7 +228,7 @@ const Exr = (() => {
     const H = header(buf), dv = new DataView(buf), u8 = new Uint8Array(buf);
     const [x0, y0, x1, y1] = H.dataWindow, W = x1 - x0 + 1, Ht = y1 - y0 + 1, comp = H.compression ?? 0;
     if (!(W > 0 && Ht > 0) || W * Ht > 120e6) throw new Error('its picture is empty or too big to open');
-    if (comp > 5) throw new Error(`it uses ${COMP[comp] || 'an unknown'} compression, which Riptide does not read yet; save it with ZIP or PIZ`);
+    if (comp > 9) throw new Error('it uses a kind of compression Riptide does not know; save it with ZIP or PIZ');
     const chans = H.channels || []; if (!chans.length) throw new Error('it has no channels');
     const data = chans.map(c => new Float32Array(W * Ht)), bpp = c => c.type === 1 ? 2 : 4;
     // one block (or tile) of COLS x ROWS pixels at (bx, by) in the data window, as stored
@@ -155,6 +239,8 @@ const Exr = (() => {
       else if (comp === 2 || comp === 3) raw = unpredict(await inflate(src));
       else if (comp === 4) raw = unpiz(src, chans, cols, rows);
       else if (comp === 5) raw = unpxr(await inflate(src), chans, cols, rows);
+      else if (comp === 6 || comp === 7) raw = unb44(src, chans, cols, rows);
+      else if (comp === 8 || comp === 9) raw = await undwa(src, chans, cols, rows);
       else raw = src;
       const rv = new DataView(raw.buffer, raw.byteOffset, raw.byteLength); let at = 0;
       for (let r = 0; r < rows; r++) { const y = by + r; chans.forEach((c, ci) => { if (y % c.ys) return; const w = Math.ceil(cols / c.xs), D = data[ci];

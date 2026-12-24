@@ -114,11 +114,12 @@ Think of Riptide as one app: a free, open source replacement for Figma, Blender,
   and floating point included), grey, RGB, palette, CMYK or YCbCr, with alpha, uncompressed or LZW, ZIP, PackBits
   or JPEG, with the predictors and the file's own orientation. Fax (CCITT) compression is not read
 - OpenEXR pictures (`.exr`), the high dynamic range files 3D renderers and compositors trade: scanline or tiled, half
-  float, float or whole numbers, plain or with RLE, ZIP, ZIPS, PIZ or PXR24 compression, and a render's layers by
+  float, float or whole numbers, plain or with any of the format's compressions (RLE, ZIP, ZIPS, PIZ, PXR24, B44,
+  B44A, and the lossy DWAA and DWAB that plates often come in), and a render's layers by
   name (ViewLayer.Combined, its depth pass and the rest). The picture's HDR picture section sets the Exposure in
   stops, the View (Standard as a screen shows it, Soft highlights that roll bright light off instead of clipping it,
   or Data, the numbers as stored, for depth and mattes) and the Layer; the file stays in the project (up to 80 MB).
-  B44 and DWA compression are not read yet. Export writes EXR too: a still (Image type OpenEXR) or every frame as an
+  Export writes EXR too: a still (Image type OpenEXR) or every frame as an
   EXR sequence in a zip, linear half float with alpha, ZIP compressed, the frame's light as the editor draws it, up
   to white. Agents use add_image, exr_view and export_exr
 - Replace the sky (right-click a photo, or the palette): the sky is found from the top of the picture down, smooth sky-coloured parts stopped by the edges of hills, roofs and trees, with the pockets of sky between branches taken in, and its border worked out pixel by pixel so thin branches keep their shape. Pick Blue day, Golden hour, Dusk, Overcast or Night with stars, or (for agents) any picture in the project. It comes in as layers over the photo: Sky edge colours (the photo's own colours along the border with the old sky taken out, so no pale rim shows), New sky, which you can move, scale or grade on its own, and Sky mask; and the photo takes some of the new sky's light on its Warmth, Tint and Exposure. On a made test photo it found the sky to within half a percent. Agents use replace_sky.

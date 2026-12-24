@@ -2500,11 +2500,12 @@ async def midi_link(layer: str | int | None = None, prop: str | None = None, con
 
 
 @mcp.tool()
-async def perform(open: bool | None = None, blackout: bool | None = None, freeze: bool | None = None) -> dict:
+async def perform(open: bool | None = None, blackout: bool | None = None, freeze: bool | None = None, record: bool | None = None, microphone: bool = False) -> dict:
     """The perform window: the picture alone for a second screen or projector. OPEN true opens it (the browser may
     want the person to open it from the palette), false closes it; BLACKOUT fades it to black or back; FREEZE holds
-    the picture or lets it go."""
-    return await acall("perform", {k: v for k, v in {"open": open, "blackout": blackout, "freeze": freeze}.items() if v is not None})
+    the picture or lets it go. RECORD true records what the canvas shows, live (with the MICROPHONE if asked), and
+    false stops and puts the recording in Media."""
+    return await acall("perform", {k: v for k, v in {"open": open, "blackout": blackout, "freeze": freeze, "record": record, "microphone": microphone or None}.items() if v is not None})
 
 
 @mcp.tool()

@@ -445,6 +445,64 @@ async def outline_stroke(layer: str | int | None = None) -> dict:
 
 
 @mcp.tool()
+async def list_controls() -> dict:
+    """The project's controls: the few settings picked for anyone to change (a title's words, a colour, a number),
+    each with its label, kind (text, colour, number, choice or toggle), value and the layers it sets."""
+    return await acall("list_controls", {})
+
+
+@mcp.tool()
+async def set_control(control: str | int | None = None, value: str | float | bool | None = None, values: dict | None = None) -> dict:
+    """Set a control (CONTROL, its label or id) to VALUE, or several at once with VALUES ({label: value}). A control
+    sets the same thing on every layer it is tied to. Text takes words, colour a colour like #e8553d, number a number,
+    choice one of its choices, toggle true or false."""
+    return await acall("set_control", {k: v for k, v in {"control": control, "value": value, "values": values}.items() if v is not None})
+
+
+@mcp.tool()
+async def add_control(layer: str | int, setting: str, label: str | None = None, into: str | int | None = None) -> dict:
+    """Make a layer's setting (LAYER, an id or name; SETTING, its property name such as text, fill, size or radius) a
+    control named LABEL, or tie it to the control already named INTO, so one control sets both. A setting with keys
+    cannot be a control. remove_control takes one away."""
+    return await acall("add_control", {k: v for k, v in {"layer": layer, "setting": setting, "label": label, "into": into}.items() if v is not None})
+
+
+@mcp.tool()
+async def remove_control(control: str | int) -> dict:
+    """Take a control (its label or id) off the project's controls. The layers keep their settings as they are."""
+    return await acall("remove_control", {"control": control})
+
+
+@mcp.tool()
+async def save_template(path: str) -> dict:
+    """Save the open project with its controls as a template (.riptemplate) at PATH (a file, or a folder to write
+    template.riptemplate into), for add_template to drop into any project."""
+    out = await acall("save_template", {}, timeout=180)
+    target = os.path.expanduser(path)
+    if os.path.isdir(target) or not target.lower().endswith(".riptemplate"):
+        os.makedirs(target, exist_ok=True)
+        target = os.path.join(target, "template.riptemplate")
+    else:
+        os.makedirs(os.path.dirname(os.path.abspath(target)), exist_ok=True)
+    with open(target, "w", encoding="utf-8") as f:
+        f.write(out["template"])
+    return {"file": os.path.abspath(target)}
+
+
+@mcp.tool()
+async def add_template(path: str, at_time: float | str | None = None) -> dict:
+    """Drop a template (.riptemplate) into the open project: its layers fitted to the canvas and starting at AT_TIME
+    (the playhead if left out), its pictures and fonts brought along, and its controls added beside the project's own
+    (a taken label gets a number). An empty project takes the template's canvas size. One step of undo."""
+    p = os.path.abspath(os.path.expanduser(path))
+    if not os.path.isfile(p):
+        raise RiptideError(f"No such file: {p}")
+    with open(p, encoding="utf-8") as f:
+        text = f.read()
+    return await acall("add_template", {k: v for k, v in {"template": text, "at": at_time}.items() if v is not None}, timeout=180)
+
+
+@mcp.tool()
 async def add_world(scene: Literal["wave", "bigsun", "afterglow", "goldfield", "alpine", "rig", "studio", "desert", "night", "mountain", "neon", "golden", "oculus", "blocks", "blockisle", "blockgrave", "blocklava", "blockdungeon", "orbits", "livingroom", "presenter", "mist", "cavern", "wintersun", "firesky", "drowned", "aboveclouds", "cartoon", "sketch", "packshot", "luxury", "colorpop", "skincare", ""] = "", name: str | None = None,
                     props: dict | None = None) -> dict:
     """Add a 3D world at the bottom of the layers: a whole place to film, with a sky, a sun that casts shadows,

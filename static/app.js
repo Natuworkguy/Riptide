@@ -2605,6 +2605,7 @@ function renderProps() {
       if (g === 'Constraints' && !(groupOf(L)?.p.frame && (groupOf(L).p.layout || 'none') === 'none')) continue;
       if (g === 'Blend' && !L.p.blendA) continue;
       if (window.GROUP_SHOW?.[g] && !window.GROUP_SHOW[g](L)) continue;
+      const secAt = h.length;
       h += `<div class="sec"><div class="sech">${g}</div><div class="grid">`;
       if (g === 'Camera' && L.type === 'camera') { const dft = S.defaultCam === L.id, many = S.layers.filter(M => M.type === 'camera').length > 1;
         h += `<div class="btnrow wide"><button class="tb small${dft ? ' on' : ''}" data-cmd="defaultcam" title="${dft ? 'Stop using it as the default camera' : 'Film through it unless a shorter camera clip cuts in'}">${dft ? '★ Default camera' : 'Make it the default camera'}</button></div>
@@ -2738,6 +2739,8 @@ function renderProps() {
       if (g === 'Warp' && typeof Warp !== 'undefined') h += Warp.panel(L);
       if (g === 'Keep one colour') h += `<div class="btnrow wide"><button class="tb small" data-cmd="keephue" title="Pick the colour to keep from anywhere on screen; the rest goes grey">Pick the colour to keep</button></div>`;
       h += '</div></div>';
+      // a section none of whose settings apply here is left out, header and all
+      if (!/<div class="(row|btnrow)/.test(h.slice(secAt))) h = h.slice(0, secAt);
     }
     if (typeof Reactive !== 'undefined' && !still) h += Reactive.panelHTML(L);
     if (typeof Midi !== 'undefined' && !still) h += Midi.panelHTML(L);
@@ -6108,6 +6111,8 @@ function rulerItems(t) {
 addEventListener('contextmenu', e => {
   const t = e.target;
   if (t.closest('input,textarea,.ctx')) return;            // keep the native menu for text fields
+  // a module's own menu for what was right-clicked (window.CONTEXT_MENUS: each gives items, or nothing)
+  for (const f of window.CONTEXT_MENUS || []) { const items = f(e); if (items?.length) return ctxOpen(e, items); }
   const dia = t.closest('.dia'), lrow = t.closest('.layer, .trow.layer-row, .trow.prop-row'), asset = t.closest('.asset[data-asset]');
   if (dia) { const L = S.layers.find(l => l.id === +dia.closest('.trow').dataset.id); if (L) return ctxOpen(e, keyItems(L, +dia.dataset.t, dia.dataset.prop)); }
   if (t.closest('.trow.ruler')) { const ln = t.closest('.trow.ruler').querySelector('.tln'); return ctxOpen(e, rulerItems(frame(x2t(e.clientX - ln.getBoundingClientRect().left)))); }

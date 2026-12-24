@@ -2466,6 +2466,14 @@ async def replace_sky(layer: str | int, sky: str = "blue", lighting: float = 50,
 
 
 @mcp.tool()
+async def perspective_guides(kind: str, points: list[list[float]] | None = None) -> dict:
+    """Set the perspective guides shown while painting: KIND off, one, two or three vanishing points. POINTS: one
+    [x, y] pair for each, as shares of the picture's width and height ([0.5, 0.4] is the middle, a little above);
+    leave out to keep them. Brush and eraser strokes then run toward the points."""
+    return await acall("perspective_guides", {k: v for k, v in {"kind": kind, "points": points}.items() if v is not None})
+
+
+@mcp.tool()
 async def lens_blur(layer: str | int, radius: float | None = None, iris: str | None = None, highlights: float | None = None, turn: float | None = None) -> dict:
     """Blur a layer (LAYER, an id or name) the way an out-of-focus lens does. RADIUS: 0 to 400 px (0 is off); IRIS:
     round or hex (six blades); HIGHLIGHTS: 0 to 100, how bright points of light bloom; TURN: the six-bladed iris's

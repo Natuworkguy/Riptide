@@ -2463,6 +2463,15 @@ async def replace_sky(layer: str | int, sky: str = "blue", lighting: float = 50,
 
 
 @mcp.tool()
+async def find_shot_changes(layer: str | int, then: str = "none", sensitivity: float = 50) -> dict:
+    """Find the hard cuts in a video clip (LAYER, an id or name) that holds a whole edit, as timeline times (the first
+    frame of each new shot). THEN: none (just list them), split (cut the clip into one piece per shot) or markers (a
+    marker at each). SENSITIVITY 0 to 100: how big a jump counts. Fast motion, flashes, dissolves and fades are not
+    cuts."""
+    return await acall("find_shot_changes", {"layer": layer, "then": then, "sensitivity": sensitivity})
+
+
+@mcp.tool()
 async def relight(layer: str | int, kind: str | None = None, x: float | None = None, y: float | None = None,
                   size: float | None = None, angle: float | None = None, power: float | None = None,
                   shadows: float | None = None, color: str | None = None, softness: float | None = None,

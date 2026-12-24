@@ -2466,6 +2466,14 @@ async def replace_sky(layer: str | int, sky: str = "blue", lighting: float = 50,
 
 
 @mcp.tool()
+async def trace_picture(layer: str | int, colours: int | None = None, detail: float | None = None, corners: str | None = None, keep: bool = False) -> dict:
+    """Trace a picture or clip layer (LAYER, an id or name; a clip at the playhead) into flat filled shapes, one per
+    colour, in a group over it. COLOURS: 2 to 16 (6 if left out); DETAIL: 0 to 100 (50), more keeps small bits and
+    tighter outlines; CORNERS: smooth or sharp. KEEP: leave the picture showing (it is hidden otherwise)."""
+    return await acall("trace_picture", {k: v for k, v in {"layer": layer, "colours": colours, "detail": detail, "corners": corners, "keep": keep or None}.items() if v is not None})
+
+
+@mcp.tool()
 async def data_merge(csv: str | None = None, row: int | None = None, export: bool = False, done: bool = False, name: str | None = None) -> dict:
     """Make the design again for each row of a spreadsheet. CSV: its text, a first row of column names (commas, tabs
     or semicolons); text layers with {{Column}} take that column, and a layer named like a column takes it whole

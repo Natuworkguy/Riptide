@@ -1738,6 +1738,28 @@ async def add_image(path: str, name: str | None = None, x: float | None = None, 
 
 
 @mcp.tool()
+async def sound_shape(layer: str | None = None,
+                      kind: Literal["bars", "mirror", "ring", "line", "scope", "voice"] | None = None,
+                      source: str | None = None, bars: int | None = None, gap: float | None = None,
+                      low: float | None = None, high: float | None = None, boost: float | None = None,
+                      fall: float | None = None, least: float | None = None, round: bool | None = None,
+                      seconds: float | None = None, hole: float | None = None, fill: str | None = None,
+                      x: float | None = None, y: float | None = None, w: float | None = None, h: float | None = None,
+                      name: str | None = None) -> dict:
+    """Draw the sound as it plays: a Sound shape layer (made if LAYER is left out). KIND: "bars" (pitches, low on the
+    left), "mirror" (bars up and down from the middle), "ring" (bars round a circle), "line" (a smooth spectrum),
+    "scope" (the wave itself) or "voice" (how loud it has been over the last SECONDS, scrolling, as a voice note
+    shows it). SOURCE is "mix", a track's name or id, or "mic" for the microphone live. BARS (2 to 256), GAP % between
+    them, LOW and HIGH Hz, BOOST dB, FALL ms (how long bars take to drop), LEAST px (the shortest bar), ROUND ends,
+    HOLE % (the ring's middle), FILL colour, and the box: X, Y, W, H. Frames are worked out from the sound itself, so
+    exports match the preview."""
+    a: dict = {"layer": layer, "kind": kind, "source": source, "bars": bars, "gap": gap, "low": low, "high": high,
+               "boost": boost, "fall": fall, "least": least, "round": round, "seconds": seconds, "hole": hole,
+               "fill": fill, "x": x, "y": y, "w": w, "h": h, "name": name}
+    return await acall("sound_shape", {k: v for k, v in a.items() if v is not None}, timeout=300)
+
+
+@mcp.tool()
 async def develop_raw(layer: str | None = None, exposure: float | None = None, temperature: float | None = None,
                       tint: float | None = None, highlights: float | None = None, shadows: float | None = None,
                       whites: float | None = None, blacks: float | None = None, lens_fixes: bool | None = None,

@@ -162,7 +162,8 @@ const Reactive = (() => {
   const MIC_BANDS = { level: null, bass: ['lowpass', 150, .7], mids: ['bandpass', 1000, .7], treble: ['highpass', 4000, .7],
     kick: ['lowpass', 110, .9], snare: ['bandpass', 1800, 1.2], hats: ['highpass', 8000, .7], vocals: ['bandpass', 1200, 1.4] };
   const mic = { state: 'off', stream: null, ac: null, meters: {}, raw: {}, peak: {}, floor: {}, prev: {}, hit: {}, eased: {}, last: 0, why: '' };
-  const micUsed = () => S.layers.some(L => !L.hidden && (L.react || []).some(r => r.source === 'mic'));
+  // a layer that follows it, or anything else that listens (window.MIC_USERS: functions that say whether they do)
+  const micUsed = () => S.layers.some(L => !L.hidden && (L.react || []).some(r => r.source === 'mic')) || (window.MIC_USERS || []).some(f => { try { return f(); } catch { return false; } });
   async function micStart() {
     if (mic.state !== 'off') return; mic.state = 'starting';
     try {
@@ -219,6 +220,8 @@ const Reactive = (() => {
     // and the voices people in 3D worlds lip sync to
     for (const L of S.layers) for (const o of (L.p?.objects || [])) if ((o?.type === 'person' || o?.type === 'toon') && o.voice) sources.add(o.voice === 'mix' || !tracks().some(T => T.id === o.voice) ? 'mix' : o.voice);
     for (const s of sources) { bandsOf(s); const job = cache.get(sourceSig(s)); if (job?.promise) await job.promise; }
+    // and whatever else draws from the sound (window.BEFORE_FRAMES)
+    for (const f of window.BEFORE_FRAMES || []) await f();
   }
 
   // ---------- the Design panel ----------
@@ -273,6 +276,6 @@ const Reactive = (() => {
     });
   }
 
-  return { BANDS, apply, ready, panelHTML, wire, add, bandsOf, forget() { cache.clear(); smoothCache.clear(); }, get mic() { return mic; } };
+  return { BANDS, apply, ready, panelHTML, wire, add, bandsOf, mixdown, sig: sourceSig, micOn: micStart, forget() { cache.clear(); smoothCache.clear(); }, get mic() { return mic; } };
 })();
 Reactive.wire();

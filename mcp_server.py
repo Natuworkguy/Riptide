@@ -2461,6 +2461,20 @@ async def replace_sky(layer: str | int, sky: str = "blue", lighting: float = 50,
 
 
 @mcp.tool()
+async def tune_voice(track: str | None = None, clip: str | None = None, key: str = "C major", speed: float = 40,
+                     amount: float = 100) -> dict:
+    """Pull a sung or played line onto the notes of a key (CLIP, its id, or the first clip on TRACK). KEY is like
+    "C major", "A minor", "F# major" or "chromatic"; "off" takes the tuning off. SPEED 0 to 100: low eases each note
+    onto pitch and keeps vibrato, 100 snaps at once (the robot-voice effect). AMOUNT 0 to 100 is how far to pull."""
+    args: dict = {"key": key, "speed": speed, "amount": amount}
+    if clip is not None:
+        args["clip"] = clip
+    if track is not None:
+        args["track"] = track
+    return await acall("tune_voice", args, timeout=600)
+
+
+@mcp.tool()
 async def room_echo(track: str | None = None, clip: str | None = None, amount: float = 70) -> dict:
     """Take a room's echo out of a sound clip (CLIP, its id, or the first clip on TRACK, an id or name): the room is
     measured from the clip, then what is still ringing from a moment ago is taken out. AMOUNT 40 is a little, 70

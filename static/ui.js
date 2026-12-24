@@ -17,7 +17,21 @@ const UI = (() => {
     open = { node, onClose, anchor };
     return node;
   }
-  addEventListener('pointerdown', e => { if (open && !open.node.contains(e.target) && !open.anchor.contains(e.target)) close(); }, true);
+  // the colour picker's dropper: while it waits for a click, a click on the picture gives its colour there and
+  // anything else (or Escape) stops it; either way the picker stays open
+  let picking = null;
+  addEventListener('pointerdown', e => {
+    if (picking) {
+      const done = picking; picking = null; document.body.classList.remove('cppick'); e.preventDefault(); e.stopPropagation();
+      const c = document.getElementById('c');
+      if (e.target === c) { const r = c.getBoundingClientRect(), x = Math.floor((e.clientX - r.left) * c.width / r.width), y = Math.floor((e.clientY - r.top) * c.height / r.height);
+        const d = c.getContext('2d').getImageData(Math.max(0, Math.min(c.width - 1, x)), Math.max(0, Math.min(c.height - 1, y)), 1, 1).data; done(rgb2hex([d[0], d[1], d[2]])); }
+      else done(null);
+      return;
+    }
+    if (open && !open.node.contains(e.target) && !open.anchor.contains(e.target)) close();
+  }, true);
+  addEventListener('keydown', e => { if (picking && e.key === 'Escape') { const done = picking; picking = null; document.body.classList.remove('cppick'); done(null); e.stopPropagation(); } }, true);
   addEventListener('keydown', e => { if (e.key === 'Escape') { close(); closeModal(null); } });
 
   // ---------- colour ----------
@@ -37,7 +51,7 @@ const UI = (() => {
   function color(anchor, value, onInput, opts = {}) {
     let [h, s, v] = rgb2hsv(hex2rgb(/^#[0-9a-f]{6}$/i.test(value) ? value : '#000000'));
     const n = el('div', 'cp', `<div class="sv"><div class="svk"></div></div><div class="hue"><div class="hk"></div></div>
-      <div class="cprow"><div class="cpprev"></div><input class="cphex" spellcheck="false" maxlength="7"></div>
+      <div class="cprow"><div class="cpprev"></div><input class="cphex" spellcheck="false" maxlength="7"><button class="cpdrop" title="Take a colour from the picture: click here, then click the picture (Esc to stop)" aria-label="Take a colour from the picture"><svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"><path d="M10.5 2.5l3 3-1.6 1.6-3-3zM8.9 4.1l3 3-6.2 6.2H2.7v-3z"/></svg></button></div>
       <div class="sws"></div>${opts.vars ? '<div class="cpvars"><div class="cpvh">Constants</div><div class="cpvl"></div></div>' : ''}`);
     const sv = n.querySelector('.sv'), hue = n.querySelector('.hue'), hexIn = n.querySelector('.cphex');
     const paint = (emit = true) => {
@@ -56,6 +70,10 @@ const UI = (() => {
     });
     dragOn(sv, (x, y) => { s = x; v = 1 - y; });
     dragOn(hue, x => { h = x * 359.9; });
+    n.querySelector('.cpdrop').onclick = e => { e.stopPropagation();
+      if (picking) { picking = null; document.body.classList.remove('cppick'); return; }
+      document.body.classList.add('cppick');
+      picking = c => { if (c) { [h, s, v] = rgb2hsv(hex2rgb(c)); paint(); } }; };
     hexIn.oninput = () => { if (/^#?[0-9a-f]{6}$/i.test(hexIn.value)) { [h, s, v] = rgb2hsv(hex2rgb('#' + hexIn.value.replace('#', ''))); paint(); } };
     const sws = n.querySelector('.sws');
     [...new Set([...recent, ...SWATCHES])].slice(0, 16).forEach(c => {

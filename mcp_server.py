@@ -2463,6 +2463,21 @@ async def replace_sky(layer: str | int, sky: str = "blue", lighting: float = 50,
 
 
 @mcp.tool()
+async def relight(layer: str | int, kind: str | None = None, x: float | None = None, y: float | None = None,
+                  size: float | None = None, angle: float | None = None, power: float | None = None,
+                  shadows: float | None = None, color: str | None = None, softness: float | None = None,
+                  texture: float | None = None) -> dict:
+    """Add a light to a picture, clip or adjustment layer (LAYER, an id or name) after it was shot. KIND: spot (an
+    oval pool), glow (round, soft), side (from one direction) or off. X, Y: its centre, % across and down the layer.
+    SIZE %; ANGLE (the oval's tilt, or where side light comes from: 0 the left, 180 the right); POWER 0 to 300 %;
+    SHADOWS 0 to 100 % (how far the rest goes down); COLOR hex; SOFTNESS 0 to 100 %; TEXTURE 0 to 100 % (the
+    picture's own bumps catch the light). Leave any out to keep it."""
+    return await acall("relight", {k: v for k, v in {"layer": layer, "kind": kind, "x": x, "y": y, "size": size, "angle": angle,
+                                                      "power": power, "shadows": shadows, "color": color, "softness": softness,
+                                                      "texture": texture}.items() if v is not None})
+
+
+@mcp.tool()
 async def record_move(layer: str | int, points: list, smoothing: int = 1) -> dict:
     """Give a layer (LAYER, an id or name) a hand-drawn move: POINTS is a list of [time, x, y] (seconds, canvas
     pixels) as a pointer would trace it. It is smoothed (SMOOTHING 0 to 3) and thinned to the fewest keys that keep

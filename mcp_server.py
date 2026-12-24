@@ -2466,6 +2466,15 @@ async def replace_sky(layer: str | int, sky: str = "blue", lighting: float = 50,
 
 
 @mcp.tool()
+async def retro_screen(layer: str | int, look: str | None = None, amount: float | None = None, noise: float | None = None,
+                       curve: float | None = None, scan_lines: float | None = None) -> dict:
+    """Show a picture, clip or adjustment layer (LAYER, an id or name) as an old tape or tube shows it. LOOK: vhs, crt
+    or off; AMOUNT, NOISE (VHS tape noise and tracking band), CURVE (the tube's bulge) and SCAN_LINES: 0 to 100.
+    Leave any out to keep it."""
+    return await acall("retro_screen", {k: v for k, v in {"layer": layer, "look": look, "amount": amount, "noise": noise, "curve": curve, "scan_lines": scan_lines}.items() if v is not None})
+
+
+@mcp.tool()
 async def fractal_noise(layer: str | int | None = None, kind: str | None = None, scale: float | None = None,
                         detail: float | None = None, contrast: float | None = None, brightness: float | None = None,
                         evolve: float | None = None, evolve_speed: float | None = None, drift_x: float | None = None,

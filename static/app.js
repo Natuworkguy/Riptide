@@ -1483,7 +1483,7 @@ function finishes(L) {
   const p = L.p;
   return L.type === 'adjust' || maskOn(L) || !!L.pmask?.paint?.length || (p.matte || 'none') !== 'none' || p.chroma || (p.lumaKey && p.lumaKey !== 'none') || +p.lensBend || !!L.keys.lensBend?.length || +p.rays > 0 || !!L.keys.rays?.length || +p.zblur > 0 || +p.mosaic > 0 || !!L.keys.mosaic?.length || !!L.keys.zblur?.length || +p.smear > 0 || !!L.keys.smear?.length || +p.flute > 0 || !!L.keys.flute?.length || !!(p.lut && S.luts?.[p.lut]) || (typeof Displace !== 'undefined' && Displace.wants(L))
     || (L.type !== 'group' && Styles.on(L)) || Grade.graded(p, p.curves) || +p.vig > 0 || keyedAny(L, [...Grade.GRADE, ...Grade.WHEELS, ...Grade.TONE, 'qShift', 'qSat', 'qLum', 'keep', 'vig']) || Photo.needs(L)
-    || (typeof Deflicker !== 'undefined' && Deflicker.on(L)) || (typeof Fringe !== 'undefined' && Fringe.wants(L)) || (typeof FocusBlur !== 'undefined' && FocusBlur.wants(L)) || (typeof Relight !== 'undefined' && Relight.wants(L)) || (typeof Halftone !== 'undefined' && Halftone.wants(L)) || (typeof Kaleido !== 'undefined' && Kaleido.wants(L)) || (typeof SkinSmooth !== 'undefined' && SkinSmooth.wants(L));
+    || (typeof Deflicker !== 'undefined' && Deflicker.on(L)) || (typeof Fringe !== 'undefined' && Fringe.wants(L)) || (typeof FocusBlur !== 'undefined' && FocusBlur.wants(L)) || (typeof Relight !== 'undefined' && Relight.wants(L)) || (typeof Halftone !== 'undefined' && Halftone.wants(L)) || (typeof Kaleido !== 'undefined' && Kaleido.wants(L)) || (typeof SkinSmooth !== 'undefined' && SkinSmooth.wants(L)) || (typeof Retro !== 'undefined' && Retro.wants(L));
 }
 // scratch sheets the size of the canvas being drawn, reused frame to frame
 const SHEETS = [];
@@ -1599,6 +1599,9 @@ function finishLayer(c, L, t, i, depth = 0) {
   // printed in dots or lines (halftone.js), the screen fixed to the layer's own box
   if (typeof Halftone !== 'undefined' && Halftone.on(o)) { const cb = canvasBox(L, t), x0 = M.a * (cb.x - cb.ex) + M.e, y0 = M.d * (cb.y - cb.ey) + M.f;
     Halftone.apply(A, rg, o, { x: x0, y: y0, w: 2 * cb.ex * M.a, h: 2 * cb.ey * M.d }, k); }
+  // shown as an old tape or tube shows it (retro.js), over the layer's own box
+  if (typeof Retro !== 'undefined' && Retro.on(o)) { const cb = canvasBox(L, t), x0 = M.a * (cb.x - cb.ex) + M.e, y0 = M.d * (cb.y - cb.ey) + M.f;
+    Retro.apply(A, rg, o, { x: x0, y: y0, w: 2 * cb.ex * M.a, h: 2 * cb.ey * M.d }, k, t); }
   // pushed about by another layer (displace.js)
   if (typeof Displace !== 'undefined' && Displace.on(L, o)) Displace.apply(A, L, o, t, M, W, H);
   if (o.mosaic >= 1) mosaic(A, rg, o.mosaic * k, M);

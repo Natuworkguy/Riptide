@@ -175,6 +175,6 @@ const HDR = (() => {
       const r = await run(Ls, 'focus'); return { ok: true, message: `stacked ${Ls.length} photos into the layer Focus stack`, ...r };
     },
   });
-  const api = { merge, run, align, lastScores: [] };
+  const api = { merge, run, align, lastScores: [], pyramid: { levelsFor, gauss, lap, collapse } };
   return api;
 })();

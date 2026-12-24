@@ -5892,7 +5892,7 @@ function layerItems(L) {
     ...(typeof Look !== 'undefined' ? [{ label: 'Copy look', kbd: '⌥⇧⌘C', act: () => Look.copy(L) }, { label: 'Paste look…', kbd: '⌥⌘V', disabled: !Look.held, act: () => Look.pasteDialog() }] : []),
     ...(L.type === 'image' && typeof Batch !== 'undefined' ? [{ label: 'Process pictures like this one…', act: () => Batch.start(L) }] : []),
     ...(typeof ColourMatch !== 'undefined' ? ColourMatch.items(L) : []),
-    ...(L.type === 'image' && typeof HDR !== 'undefined' && selLayers().filter(x => x.type === 'image').length >= 2 ? [{ label: 'Merge exposures (HDR)', act: () => HDR.run().catch(() => {}) }, { label: 'Focus stack', act: () => HDR.run(undefined, 'focus').catch(() => {}) }] : []),
+    ...(L.type === 'image' && typeof HDR !== 'undefined' && selLayers().filter(x => x.type === 'image').length >= 2 ? [{ label: 'Merge exposures (HDR)', act: () => HDR.run().catch(() => {}) }, { label: 'Focus stack', act: () => HDR.run(undefined, 'focus').catch(() => {}) }, ...(typeof Panorama !== 'undefined' ? [{ label: 'Panorama', act: () => Panorama.run().catch(() => {}) }] : [])] : []),
     { label: 'Group', kbd: '⌘G', disabled: L.type === 'group' || L.parent != null, act: groupSelection },
     ...(L.type === 'group' || L.parent != null ? [{ label: 'Ungroup', kbd: '⇧⌘G', act: ungroup }] : []),
     { label: L.type === 'group' && L.p.frame ? 'Auto layout' : 'Frame selection', kbd: L.type === 'group' && L.p.frame ? '⇧A' : '⌥⌘G', act: () => L.type === 'group' && L.p.frame ? autoLayout() : frameSelection() },

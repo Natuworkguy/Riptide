@@ -4778,7 +4778,8 @@ async function save(as = false) {
 function loadText(text, name, handle = null) {
   const d = JSON.parse(text), p = d.format === 'riptide' || d.format === 'wobble' ? d.project : d;
   if (!p || !Array.isArray(p.layers) || !(p.w > 0) || !(p.h > 0)) throw new Error('This file is not a Riptide project.');
-  p.layers = p.layers.filter(L => L.type !== 'fluid');   // fluid layers were removed: drop any a saved project still has
+  // the old fluid layers were removed: drop any a saved project still has (today's fluid layers carry flKind)
+  p.layers = p.layers.filter(L => L.type !== 'fluid' || L.p?.flKind != null);
   p.layers.forEach(L => { L.p = { ...DEFAULTS, ...L.p }; L.keys ||= {}; }); p.assets ||= {}; p.markers ||= []; p.vars ||= {};
   for (const [id, a] of Object.entries(p.assets)) if (a.kind === 'video' && a.src) {
     const src = a.src; delete a.src;

@@ -1480,7 +1480,8 @@ const maskOn = L => L.p.mask === 'rect' || L.p.mask === 'ellipse' || (L.p.mask =
 function finishes(L) {
   const p = L.p;
   return L.type === 'adjust' || maskOn(L) || !!L.pmask?.paint?.length || (p.matte || 'none') !== 'none' || p.chroma || (p.lumaKey && p.lumaKey !== 'none') || +p.lensBend || !!L.keys.lensBend?.length || +p.rays > 0 || !!L.keys.rays?.length || +p.zblur > 0 || +p.mosaic > 0 || !!L.keys.mosaic?.length || !!L.keys.zblur?.length || +p.smear > 0 || !!L.keys.smear?.length || +p.flute > 0 || !!L.keys.flute?.length || !!(p.lut && S.luts?.[p.lut]) || (typeof Displace !== 'undefined' && Displace.wants(L))
-    || (L.type !== 'group' && Styles.on(L)) || Grade.graded(p, p.curves) || +p.vig > 0 || keyedAny(L, [...Grade.GRADE, ...Grade.WHEELS, ...Grade.TONE, 'qShift', 'qSat', 'qLum', 'keep', 'vig']) || Photo.needs(L);
+    || (L.type !== 'group' && Styles.on(L)) || Grade.graded(p, p.curves) || +p.vig > 0 || keyedAny(L, [...Grade.GRADE, ...Grade.WHEELS, ...Grade.TONE, 'qShift', 'qSat', 'qLum', 'keep', 'vig']) || Photo.needs(L)
+    || (typeof Deflicker !== 'undefined' && Deflicker.on(L));
 }
 // scratch sheets the size of the canvas being drawn, reused frame to frame
 const SHEETS = [];
@@ -1563,7 +1564,7 @@ function pixelRegion(L, t, o, M, W, H) {
 }
 // depth: a matte that is itself finished is drawn with sheets of its own, a level down
 function finishLayer(c, L, t, i, depth = 0) {
-  const o = state(L, t), W = c.canvas.width, H = c.canvas.height, M = c.getTransform(), k = Math.hypot(M.a, M.b);
+  let o = state(L, t); const W = c.canvas.width, H = c.canvas.height, M = c.getTransform(), k = Math.hypot(M.a, M.b);
   const A = sheet(depth * 2, W, H), a = A.c;
   if (L.type === 'adjust') {
     // what is under it, adjusted, cut to its box
@@ -1583,6 +1584,8 @@ function finishLayer(c, L, t, i, depth = 0) {
   // pushed about by another layer (displace.js)
   if (typeof Displace !== 'undefined' && Displace.on(L, o)) Displace.apply(A, L, o, t, M, W, H);
   if (o.mosaic >= 1) mosaic(A, rg, o.mosaic * k, M);
+  // a flickering clip evened out (deflicker.js): this frame's share goes into Exposure
+  if (typeof Deflicker !== 'undefined' && L.type === 'video' && +o.dflk > 0) o = Deflicker.adjust(L, o, t);
   const lut = o.lut && S.luts?.[o.lut];
   // the grade, then developing and local adjustments, then the LUT, which is the last word on colour
   const photo = Photo.active(L, o);
@@ -2664,6 +2667,7 @@ function renderProps() {
       if (g === 'Transform' && typeof Puppet !== 'undefined' && Puppet.can(L)) h += `<div class="btnrow wide"><button class="tb small${Puppet.tool?.id === L.id ? ' on' : ''}" data-puppet title="Stick pins in the layer and drag them to bend it">${Puppet.tool?.id === L.id ? 'Done with pins' : L.pins?.length ? 'Puppet pins (' + L.pins.length + ')' : 'Puppet pins'}</button>${L.pins?.length ? '<button class="tb small" data-puppet-off title="Take every pin out">Take pins out</button>' : ''}</div>`;
       if (g === 'Corner pin' && o.cpin && typeof CornerPin !== 'undefined') h += CornerPin.panel(L);
       if (g === 'Grade' && typeof WhiteBal !== 'undefined') h += WhiteBal.panel(L);
+      if (g === 'Deflicker' && typeof Deflicker !== 'undefined') h += Deflicker.panel(L);
       if (g === 'Mask' && L.type !== 'camera') h += `<div class="btnrow wide"><button class="tb small" data-pmask title="Brush where the layer shows and where it is hidden">${L.pmask?.paint?.length ? 'Paint the mask' : 'Paint a mask'}</button>${L.pmask?.paint?.length ? '<button class="tb small" data-pmask-off title="Take the painted mask off">Remove painted mask</button>' : ''}</div>`;
       if (g === 'Mask' && (o.mask || 'none') !== 'none') h += `<div class="btnrow wide"><button class="tb small${maskEditing === L.id ? ' on' : ''}" data-cmd="maskedit">${maskEditing === L.id ? 'Done editing' : 'Edit on canvas'}</button>${o.mask === 'pen' ? '<button class="tb small" data-cmd="maskclear">Clear points</button>' : ''}${typeof Track !== 'undefined' ? '<button class="tb small" data-cmd="masktrack" data-back="1" title="Make the mask follow what it is drawn round, from the playhead back to the clip\'s start">Track back</button><button class="tb small" data-cmd="masktrack" title="Make the mask follow what it is drawn round, from the playhead to the clip\'s end">Track forward</button>' : ''}</div>`;
       if (g === 'Change one colour' && o.qual) h += `<div class="btnrow wide"><button class="tb small${qualPicking === L.id ? ' on' : ''}" data-cmd="qualpick" title="Click the colour to change on the canvas">${qualPicking === L.id ? 'Click the colour on the canvas' : 'Pick the colour on the canvas'}</button></div>`;
@@ -5914,6 +5918,7 @@ function layerItems(L) {
     ...(typeof SkyReplace !== 'undefined' ? SkyReplace.items(L) : []),
     ...(typeof Carve !== 'undefined' ? Carve.items(L) : []),
     ...(typeof Split !== 'undefined' ? Split.items(L) : []),
+    ...(typeof Deflicker !== 'undefined' ? Deflicker.items(L) : []),
     ...(L.type === 'image' && typeof HDR !== 'undefined' && selLayers().filter(x => x.type === 'image').length >= 2 ? [{ label: 'Merge exposures (HDR)', act: () => HDR.run().catch(() => {}) }, { label: 'Focus stack', act: () => HDR.run(undefined, 'focus').catch(() => {}) }, ...(typeof Panorama !== 'undefined' ? [{ label: 'Panorama', act: () => Panorama.run().catch(() => {}) }] : [])] : []),
     { label: 'Group', kbd: '⌘G', disabled: L.type === 'group' || L.parent != null, act: groupSelection },
     ...(L.type === 'group' || L.parent != null ? [{ label: 'Ungroup', kbd: '⇧⌘G', act: ungroup }] : []),

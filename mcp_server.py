@@ -2461,6 +2461,18 @@ async def replace_sky(layer: str | int, sky: str = "blue", lighting: float = 50,
 
 
 @mcp.tool()
+async def deflicker(layer: str | int, smooth: float | None = None) -> dict:
+    """Even out a clip's flicker (LAYER, an id or name): brightness that jumps from frame to frame, as in a timelapse.
+    Each frame is measured (things moving through the shot do not count) and brightened or darkened to the average
+    of the frames round it, SMOOTH frames each side (6 if not given; more evens out more, 0 turns it off). Slow
+    changes in the light stay. Takes a few seconds for a long clip."""
+    args: dict = {"layer": layer}
+    if smooth is not None:
+        args["smooth"] = smooth
+    return await acall("deflicker", args, timeout=600)
+
+
+@mcp.tool()
 async def white_balance(layer: str | int, x: float | None = None, y: float | None = None) -> dict:
     """Set a layer's Warmth and Tint (LAYER, an id or name: a picture, a clip or an adjustment layer) so the spot at
     x, y on the frame (in the composition's pixels, at the playhead) comes out with no colour, as a white or grey

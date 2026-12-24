@@ -2413,7 +2413,11 @@ async def css_of(layers: list[str]) -> dict:
 # makes the finished file.
 IMAGE_EXTS = {".jpg", ".jpeg", ".png", ".webp", ".gif", ".bmp", ".avif"}
 VIDEO_TYPES = {".mp4": "video/mp4", ".m4v": "video/mp4", ".mov": "video/quicktime", ".webm": "video/webm",
-               ".mkv": "video/x-matroska", ".ogv": "video/ogg"}
+               ".mkv": "video/x-matroska", ".ogv": "video/ogg",
+               # camera and broadcast footage, converted on the way in when the editor cannot play it
+               ".mxf": "application/mxf", ".mts": "video/mp2t", ".m2ts": "video/mp2t", ".avi": "video/x-msvideo",
+               ".dv": "video/dv", ".mpg": "video/mpeg", ".mpeg": "video/mpeg", ".vob": "video/mpeg",
+               ".wmv": "video/x-ms-wmv", ".flv": "video/x-flv", ".3gp": "video/3gpp", ".mod": "video/mpeg"}
 
 
 def upload(path: str, name: str, timeout: float = 600) -> str:
@@ -3700,8 +3704,9 @@ async def import_psd(path: str) -> dict:
 @mcp.tool()
 async def add_video(path: str, at_time: float | str | None = None, name: str | None = None, cover: bool = True,
                     muted: bool = False) -> dict:
-    """Add a video file from this computer (mp4, mov, m4v, webm, mkv; up to 500 MB; H.264 or HEVC in MP4 or MOV
-    play everywhere) as a clip with its own sound. It starts at at_time (the playhead if not given; the timeline grows
+    """Add a video file from this computer (mp4, mov, m4v, webm, mkv, and camera and broadcast footage: mxf, mts,
+    m2ts, avi, dv, mpg, vob, wmv, flv, 3gp; up to 500 MB; H.264 or HEVC in MP4 or MOV play everywhere, and the rest
+    is converted to a copy the editor plays, keeping its sound) as a clip with its own sound. It starts at at_time (the playhead if not given; the timeline grows
     to fit it) and, with cover, fills the frame. muted brings it in silent (b-roll over someone talking). Returns its
     layer id, its asset id, its length and size."""
     p = os.path.abspath(os.path.expanduser(path))

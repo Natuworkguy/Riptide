@@ -99,7 +99,7 @@ const Tune = (() => {
     return out;
   }
 
-  const sigOf = c => c.sound + '|' + JSON.stringify(c.spec || []) + '|' + (+c.derev || 0) + '|' + JSON.stringify(c.tune || null);
+  const sigOf = c => c.sound + '|' + JSON.stringify(c.fix || null) + '|' + JSON.stringify(c.spec || []) + '|' + (+c.derev || 0) + '|' + JSON.stringify(c.tune || null);
   const DONE = new Map(), URLS = new Map();
   // what the clip plays before tuning: quieted frequencies, then room echo out
   const before = async (c, raw) => +c.derev > 0 && typeof Derev !== 'undefined' ? Derev.bufferFor(c, raw) : c.spec?.length && typeof Spectral !== 'undefined' ? Spectral.bufferFor(c, raw) : raw;
@@ -111,7 +111,7 @@ const Tune = (() => {
   function urlFor(c) {
     const k = sigOf(c); if (URLS.has(k)) return URLS.get(k) || null;
     URLS.set(k, '');
-    (async () => { const raw = await decodeSound(c.sound), b = await bufferFor(c, raw); URLS.set(k, URL.createObjectURL(wavBlob(b))); syncAudio(true); })().catch(() => URLS.delete(k));
+    (async () => { const raw = await soundOfClip(c), b = await bufferFor(c, raw); URLS.set(k, URL.createObjectURL(wavBlob(b))); syncAudio(true); })().catch(() => URLS.delete(k));
     return null;
   }
 

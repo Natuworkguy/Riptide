@@ -77,7 +77,7 @@ const Derev = (() => {
     return out;
   }
 
-  const sigOf = c => c.sound + '|' + JSON.stringify(c.spec || []) + '|' + (+c.derev || 0) + '|' + (+c.rt60 || 0);
+  const sigOf = c => c.sound + '|' + JSON.stringify(c.fix || null) + '|' + JSON.stringify(c.spec || []) + '|' + (+c.derev || 0) + '|' + (+c.rt60 || 0);
   const DONE = new Map(), URLS = new Map();
   // the clip's sound with its quieted frequencies first (spectral.js), then the echo taken out
   function bufferFor(c, raw) {
@@ -89,7 +89,7 @@ const Derev = (() => {
   function urlFor(c) {
     const k = sigOf(c); if (URLS.has(k)) return URLS.get(k) || null;
     URLS.set(k, '');
-    (async () => { const raw = await decodeSound(c.sound), b = await bufferFor(c, raw); URLS.set(k, URL.createObjectURL(wavBlob(b))); syncAudio(true); })().catch(() => URLS.delete(k));
+    (async () => { const raw = await soundOfClip(c), b = await bufferFor(c, raw); URLS.set(k, URL.createObjectURL(wavBlob(b))); syncAudio(true); })().catch(() => URLS.delete(k));
     return null;
   }
 
@@ -98,7 +98,7 @@ const Derev = (() => {
   async function set(c, amount) {
     amount = Math.round(+amount); if (!(amount >= 0 && amount <= 100)) throw new Error('amount is 0 (off) to 100');
     if (!amount) { delete c.derev; delete c.rt60; syncAudio(true); refresh(); status('Room echo left as it is'); return { rt60: null, amount: 0 }; }
-    if (!ROOMS.has(c.sound)) ROOMS.set(c.sound, measure(await decodeSound(c.sound)));
+    if (!ROOMS.has(c.sound)) ROOMS.set(c.sound, measure(await soundOfClip(c)));
     const rt = ROOMS.get(c.sound);
     if (!rt) throw new Error('This clip has no clear ends of sounds to measure the room from: it may have no echo to take out');
     c.derev = amount; c.rt60 = +rt.toFixed(2); syncAudio(true); refresh();

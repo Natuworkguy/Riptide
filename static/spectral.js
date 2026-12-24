@@ -54,7 +54,7 @@ const Spectral = (() => {
     }
     return out;
   }
-  const sigOf = c => c.sound + '|' + JSON.stringify(c.spec || []);
+  const sigOf = c => c.sound + '|' + JSON.stringify(c.fix || null) + '|' + JSON.stringify(c.spec || []);
   const DONE = new Map(), URLS = new Map();
   function bufferFor(c, raw) {
     const k = sigOf(c); if (!DONE.has(k)) { DONE.set(k, render(raw, c.spec)); if (DONE.size > 12) DONE.delete(DONE.keys().next().value); }
@@ -64,7 +64,7 @@ const Spectral = (() => {
   function urlFor(c) {
     const k = sigOf(c); if (URLS.has(k)) return URLS.get(k) || null;
     URLS.set(k, '');
-    (async () => { const raw = await decodeSound(c.sound), b = await bufferFor(c, raw); URLS.set(k, URL.createObjectURL(wavBlob(b))); syncAudio(true); })().catch(() => URLS.delete(k));
+    (async () => { const raw = await soundOfClip(c), b = await bufferFor(c, raw); URLS.set(k, URL.createObjectURL(wavBlob(b))); syncAudio(true); })().catch(() => URLS.delete(k));
     return null;
   }
 
@@ -74,7 +74,7 @@ const Spectral = (() => {
   const yOfF = (f, H) => H - (Math.log(f / FMIN) / Math.log(FMAX / FMIN)) * H;
   const fOfY = (y, H) => FMIN * Math.pow(FMAX / FMIN, (H - y) / H);
   async function picture(c, W, H) {
-    const raw = await decodeSound(c.sound), sr = raw.sampleRate, a = Math.floor(c.in * sr), b = Math.min(raw.length, Math.ceil((c.in + c.len) * sr));
+    const raw = await soundOfClip(c), sr = raw.sampleRate, a = Math.floor(c.in * sr), b = Math.min(raw.length, Math.ceil((c.in + c.len) * sr));
     const chs = Array.from({ length: raw.numberOfChannels }, (_, i) => raw.getChannelData(i)), re = new Float64Array(N), im = new Float64Array(N);
     const col = new Float32Array(W * H); let top = -Infinity;
     const rows = Array.from({ length: H }, (_, y) => { const f0 = fOfY(y + 1, H), f1 = fOfY(y, H); return [Math.max(1, Math.floor(f0 * N / sr)), Math.max(1, Math.ceil(f1 * N / sr))]; });

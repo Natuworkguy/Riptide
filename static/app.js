@@ -4098,7 +4098,7 @@ function syncAudio(force) {
   for (const [T, c] of allClips()) {
     const src0 = SND[c.sound]; if (!src0) continue;
     // a clip with quieted frequencies plays the quieted sound once it is worked out
-    const src = (c.tune && typeof Tune !== 'undefined' && Tune.urlFor(c)) || (+c.derev > 0 && typeof Derev !== 'undefined' && Derev.urlFor(c)) || (c.spec?.length && typeof Spectral !== 'undefined' && Spectral.urlFor(c)) || src0;
+    const src = (c.tune && typeof Tune !== 'undefined' && Tune.urlFor(c)) || (+c.derev > 0 && typeof Derev !== 'undefined' && Derev.urlFor(c)) || (c.spec?.length && typeof Spectral !== 'undefined' && Spectral.urlFor(c)) || (typeof Repair !== 'undefined' && Repair.on(c) && Repair.urlFor(c)) || src0;
     live.add(c.id);
     let el = CLIPEL.get(c.id);
     if (!el) { el = new Audio(); el.preload = 'auto'; CLIPEL.set(c.id, el); }
@@ -4174,6 +4174,8 @@ function clampFades(c) { c.fadeIn = Math.max(0, Math.min(c.fadeIn || 0, c.len));
 // export: mix every unmuted clip between t0 and t1 into one 44.1 kHz stereo WAV, fades and track volumes included,
 // each track and video clip through its clean-up (audiofx.js), then the mix brought to its loudness and limited
 const DECODED = new Map();
+// a sound clip's sound as its repairs leave it (repair.js): clipped peaks filled in, clicks taken out
+async function soundOfClip(c) { const raw = await decodeSound(c.sound); return typeof Repair !== 'undefined' && Repair.on(c) ? Repair.bufferFor(c, raw) : raw; }
 function decodeSound(sid) {
   if (!DECODED.has(sid)) DECODED.set(sid, (async () => {
     const buf = await (await fetch(SND[sid])).arrayBuffer(), ac = new (window.AudioContext || window.webkitAudioContext)();
@@ -4205,7 +4207,7 @@ async function mixBuffer(t0, t1, only = null) {
     if (only && only !== 't:' + T.id) continue;
     if ((T.muted && !only) || !SND[c.sound]) continue;
     const a = Math.max(c.start, t0), b = Math.min(c.start + c.len, t1); if (b - a < 1e-3) continue;
-    const src = ctx.createBufferSource(), g = ctx.createGain(), raw0 = await decodeSound(c.sound), raw = c.tune && typeof Tune !== 'undefined' ? await Tune.bufferFor(c, raw0) : +c.derev > 0 && typeof Derev !== 'undefined' ? await Derev.bufferFor(c, raw0) : c.spec?.length && typeof Spectral !== 'undefined' ? await Spectral.bufferFor(c, raw0) : raw0;
+    const src = ctx.createBufferSource(), g = ctx.createGain(), raw0 = await soundOfClip(c), raw = c.tune && typeof Tune !== 'undefined' ? await Tune.bufferFor(c, raw0) : +c.derev > 0 && typeof Derev !== 'undefined' ? await Derev.bufferFor(c, raw0) : c.spec?.length && typeof Spectral !== 'undefined' ? await Spectral.bufferFor(c, raw0) : raw0;
     src.buffer = FX ? await FX.sourceBuffer(T, raw) : raw;
     // left or right: the same balance the preview plays through (none in the middle)
     const dest = FX ? await FX.input(ctx, T, !!only) : ctx.destination;
@@ -6130,6 +6132,7 @@ function soundClipItems(T, c) {
       '-', { label: 'Left to right across the clip', check: now === 'moves' && c.pk[0].v < c.pk.at(-1).v, act: () => sweep(-1, 1) },
       { label: 'Right to left across the clip', check: now === 'moves' && c.pk[0].v > c.pk.at(-1).v, act: () => sweep(1, -1) }]) },
     ...(typeof Spectral !== 'undefined' ? [{ label: c.spec?.length ? `Frequencies… (${c.spec.length} quieted)` : 'Frequencies…', act: () => Spectral.show(T, c) }] : []),
+    ...(typeof Repair !== 'undefined' ? Repair.clipItems(T, c) : []),
     ...(typeof Derev !== 'undefined' ? Derev.clipItems(T, c) : []),
     ...(typeof Tune !== 'undefined' ? Tune.clipItems(T, c) : []),
     ...(typeof Split !== 'undefined' ? Split.clipItems(T, c) : []),

@@ -3406,6 +3406,27 @@ async def tune_voice(track: str | None = None, clip: str | None = None, key: str
 
 
 @mcp.tool()
+async def repair_sound(clip: str | None = None, track: str | None = None, clipped: bool | None = None,
+                       clicks: float | None = None) -> dict:
+    """Repair a sound clip (CLIP, its id, or the first clip on TRACK). CLIPPED true fills in the peaks that were cut
+    flat when the recording went over the top, drawn back in from the sound either side, and brings the clip down
+    just enough for them to fit (false takes it off). CLICKS (0 to 100: 40 a little, 70 some, 100 a lot; 0 leaves
+    them) takes out clicks, pops and crackle, the short bursts the sound around them could not have made, each filled
+    in from both sides. Done before the clip's other repairs, kept in exports. Returns how many peaks were filled in,
+    how many dB quieter the clip was made, and how many clicks were taken out."""
+    a: dict = {}
+    if clip is not None:
+        a["clip"] = clip
+    if track is not None:
+        a["track"] = track
+    if clipped is not None:
+        a["clipped"] = clipped
+    if clicks is not None:
+        a["clicks"] = clicks
+    return await acall("repair_sound", a, timeout=300)
+
+
+@mcp.tool()
 async def room_echo(track: str | None = None, clip: str | None = None, amount: float = 70) -> dict:
     """Take a room's echo out of a sound clip (CLIP, its id, or the first clip on TRACK, an id or name): the room is
     measured from the clip, then what is still ringing from a moment ago is taken out. AMOUNT 40 is a little, 70

@@ -369,6 +369,29 @@ async def export_scene(path: str, layer: str | None = None, at_time: float | str
 
 
 @mcp.tool()
+async def export_slides(path: str, at_time: float | str | None = None) -> dict:
+    """Export the project as a slide deck (.pptx) that presentation apps open and edit: each frame on the canvas is
+    a slide, in reading order (top to bottom, then left to right), or the whole canvas is one slide when there are no
+    frames. Text stays editable text (font, size, bold, italic, colour, alignment, letter and line spacing), rectangles,
+    ellipses, polygons, stars, blobs and drawn lines stay shapes (fills, linear and radial gradients, outlines, see
+    through; an angular, diamond or mesh fill as a picture inside the shape), and pictures stay pictures. Anything a
+    deck cannot hold as such (effects, styles, 3D, video, fluids) goes in as a picture of how it looks, in its place. PATH is the file (.pptx), or a folder to
+    write <project>.pptx into. AT_TIME is the moment taken, for what moves (the playhead if left out)."""
+    args = {} if at_time is None else {"time": at_time}
+    out = await acall("export_slides", args, timeout=180)
+    target = os.path.expanduser(path)
+    if os.path.isdir(target) or not target.lower().endswith(".pptx"):
+        os.makedirs(target, exist_ok=True)
+        target = os.path.join(target, "slides.pptx")
+    else:
+        os.makedirs(os.path.dirname(os.path.abspath(target)), exist_ok=True)
+    with open(target, "wb") as f:
+        f.write(base64.b64decode(out["pptx"]))
+    return {"file": os.path.abspath(target), "bytes": out["bytes"], "slides": out["slides"],
+            "pictures": out["pictures"], "layers_as_pictures": out["as_pictures"], "slide_size": out["size"]}
+
+
+@mcp.tool()
 async def add_world(scene: Literal["wave", "bigsun", "afterglow", "goldfield", "alpine", "rig", "studio", "desert", "night", "mountain", "neon", "golden", "oculus", "blocks", "blockisle", "blockgrave", "blocklava", "blockdungeon", "orbits", "livingroom", "presenter", "mist", "cavern", "wintersun", "firesky", "drowned", "aboveclouds", "cartoon", "sketch", "packshot", "luxury", "colorpop", "skincare", ""] = "", name: str | None = None,
                     props: dict | None = None) -> dict:
     """Add a 3D world at the bottom of the layers: a whole place to film, with a sky, a sun that casts shadows,

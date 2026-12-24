@@ -267,6 +267,12 @@ file on Riptide (or Import media), and bring its media in with it; the palette h
   colours, finishes, glow and pictures, opens as it is in phones' augmented reality view and is read by 3D apps and
   film pipelines: USDZ in the model maker's Export menu, or Export Scene as USDZ… on a world's right-click menu.
   Drawings go out as SVG.
+- **Slides:** Export as slides (the palette) writes a `.pptx` that presentation apps open and edit: every frame, or
+  the frames picked, is a slide in reading order, or the whole canvas is one slide when there are no frames. Text
+  stays editable text with its font, size, bold, italic, colour, alignment and spacing; rectangles, ellipses,
+  polygons, stars, blobs and drawn lines stay shapes with their fills, gradients and outlines; pictures stay pictures.
+  A layer with an effect a deck cannot hold (blur, shadow, a style, 3D, video, fluids) goes in as a picture of how it
+  looks, in its place. Agents use `export_slides`.
 - **Pictures:** Export frames or picked layers as pictures (the palette, at 1×, 2× or 3×) saves every frame as a PNG
 - **PDF:** Export frames as PDF (the palette, at 1×, 2× or 3×) puts every frame, or the frames picked, in one PDF, a page each in reading order (left to right, then top to bottom), each page the frame's size with a lossless picture of it inside and a bookmark named after it, so a deck of screens or slides opens with its pages listed. With no frames it is one page of the composition at the playhead. The pages are pictures, so their text cannot be searched. Agents use `export_pdf`.
 - **Print:** Export for print (the palette) writes the same PDF ready for a print shop: a bleed round each page (3 mm unless you say otherwise), where whatever reaches past a frame's edge prints and the frame's fill carries on, crop marks on the trim lines past the bleed in registration colour, trim and bleed boxes, and pictures at 300 dots an inch

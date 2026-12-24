@@ -2466,6 +2466,16 @@ async def replace_sky(layer: str | int, sky: str = "blue", lighting: float = 50,
 
 
 @mcp.tool()
+async def hue_curves(layer: str | int, curve: str | None = None, points: list[list[float]] | None = None, reset: bool = False) -> dict:
+    """Change a layer's (LAYER, an id or name) colours one colour at a time. CURVE: hue_hue, hue_saturation,
+    hue_brightness or brightness_saturation. POINTS: [x, y] pairs, x the hue in degrees (0 to 360) or, for
+    brightness_saturation, the brightness 0 to 100; y the change there: a turn of -180 to 180 degrees (hue_hue),
+    saturation 0 to 200 % (100 is no change), or -2 to 2 stops (hue_brightness). Put points of no change either side
+    to keep it to nearby colours. RESET: take every hue curve off first."""
+    return await acall("hue_curves", {k: v for k, v in {"layer": layer, "curve": curve, "points": points, "reset": reset or None}.items() if v is not None})
+
+
+@mcp.tool()
 async def channel_mixer(layer: str | int, red: list[float] | None = None, green: list[float] | None = None, blue: list[float] | None = None,
                         monochrome: bool | None = None, keep_brightness: bool | None = None, reset: bool = False) -> dict:
     """Remake a layer's (LAYER, an id or name) red, green and blue from a mix of all three. RED, GREEN, BLUE: each

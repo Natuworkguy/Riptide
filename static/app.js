@@ -1481,7 +1481,7 @@ function finishes(L) {
   const p = L.p;
   return L.type === 'adjust' || maskOn(L) || !!L.pmask?.paint?.length || (p.matte || 'none') !== 'none' || p.chroma || (p.lumaKey && p.lumaKey !== 'none') || +p.lensBend || !!L.keys.lensBend?.length || +p.rays > 0 || !!L.keys.rays?.length || +p.zblur > 0 || +p.mosaic > 0 || !!L.keys.mosaic?.length || !!L.keys.zblur?.length || +p.smear > 0 || !!L.keys.smear?.length || +p.flute > 0 || !!L.keys.flute?.length || !!(p.lut && S.luts?.[p.lut]) || (typeof Displace !== 'undefined' && Displace.wants(L))
     || (L.type !== 'group' && Styles.on(L)) || Grade.graded(p, p.curves) || +p.vig > 0 || keyedAny(L, [...Grade.GRADE, ...Grade.WHEELS, ...Grade.TONE, 'qShift', 'qSat', 'qLum', 'keep', 'vig']) || Photo.needs(L)
-    || (typeof Deflicker !== 'undefined' && Deflicker.on(L));
+    || (typeof Deflicker !== 'undefined' && Deflicker.on(L)) || (typeof Fringe !== 'undefined' && Fringe.wants(L));
 }
 // scratch sheets the size of the canvas being drawn, reused frame to frame
 const SHEETS = [];
@@ -1581,6 +1581,8 @@ function finishLayer(c, L, t, i, depth = 0) {
   const rg = L.type === 'adjust' ? { x: 0, y: 0, w: W, h: H } : pixelRegion(L, t, o, M, W, H);
   if (!rg) return;
   if (+o.lensBend) lensBend(a, rg, o, L.type === 'adjust' ? rg : pixelRegion(L, t, { ...o, lensBend: 0 }, M, W, H) || rg);
+  // red and blue fringes put in or taken out (fringe.js)
+  if (typeof Fringe !== 'undefined' && (+o.fringe || +o.caR || +o.caB)) Fringe.apply(a, rg, o, L.type === 'adjust' ? rg : pixelRegion(L, t, { ...o, lensBend: 0 }, M, W, H) || rg, k);
   // pushed about by another layer (displace.js)
   if (typeof Displace !== 'undefined' && Displace.on(L, o)) Displace.apply(A, L, o, t, M, W, H);
   if (o.mosaic >= 1) mosaic(A, rg, o.mosaic * k, M);
@@ -2669,6 +2671,7 @@ function renderProps() {
       if (g === 'Corner pin' && o.cpin && typeof CornerPin !== 'undefined') h += CornerPin.panel(L);
       if (g === 'Grade' && typeof WhiteBal !== 'undefined') h += WhiteBal.panel(L);
       if (g === 'Deflicker' && typeof Deflicker !== 'undefined') h += Deflicker.panel(L);
+      if (g === 'Lens' && typeof Fringe !== 'undefined') h += Fringe.panel(L);
       if (g === 'Blend' && L.p.blendA) h += `<div class="btnrow wide"><button class="tb small" data-blend="release" title="Make its steps plain pen shapes that no longer follow the ends">Release blend</button></div>`;
       if (g === 'Mask' && L.type !== 'camera') h += `<div class="btnrow wide"><button class="tb small" data-pmask title="Brush where the layer shows and where it is hidden">${L.pmask?.paint?.length ? 'Paint the mask' : 'Paint a mask'}</button>${L.pmask?.paint?.length ? '<button class="tb small" data-pmask-off title="Take the painted mask off">Remove painted mask</button>' : ''}</div>`;
       if (g === 'Mask' && (o.mask || 'none') !== 'none') h += `<div class="btnrow wide"><button class="tb small${maskEditing === L.id ? ' on' : ''}" data-cmd="maskedit">${maskEditing === L.id ? 'Done editing' : 'Edit on canvas'}</button>${o.mask === 'pen' ? '<button class="tb small" data-cmd="maskclear">Clear points</button>' : ''}${typeof Track !== 'undefined' ? '<button class="tb small" data-cmd="masktrack" data-back="1" title="Make the mask follow what it is drawn round, from the playhead back to the clip\'s start">Track back</button><button class="tb small" data-cmd="masktrack" title="Make the mask follow what it is drawn round, from the playhead to the clip\'s end">Track forward</button>' : ''}</div>`;

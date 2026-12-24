@@ -498,6 +498,16 @@ async def knife_shapes(points: list[list[float]], layers: list[str | int] | None
 
 
 @mcp.tool()
+async def layer_css(layers: list[str | int] | None = None, time: float | None = None) -> dict:
+    """The CSS a web page would use for LAYERS (ids or names; the picked layers if left out), a block for each, at
+    TIME (the playhead if left out): place and size from the frame or canvas they are on, turning, see-through, the
+    fill as a colour or gradient, corners, the line as a border, shadows and glows, blurs and colour filters, the
+    blend mode; text with its font, size, weight, line height, spacing, case, alignment and colour; a frame's fill,
+    border, corners, clipping and auto layout as flexbox. What CSS cannot say is left out with a note."""
+    return await acall("layer_css", {k: v for k, v in {"layers": layers, "time": time}.items() if v is not None})
+
+
+@mcp.tool()
 async def outline_stroke(layer: str | int | None = None) -> dict:
     """Make a layer's line (LAYER, an id or name; the picked layer if left out: a rectangle, ellipse, polygon, star,
     blob or drawn line with a stroke) into a filled drawn shape of the same width, ends and corners, in the line's

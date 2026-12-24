@@ -6121,6 +6121,8 @@ function layerItems(L) {
     ...(typeof Scramble !== 'undefined' ? Scramble.items(L) : []),
     ...(typeof Trace !== 'undefined' ? Trace.items(L) : []),
     ...(typeof Pathfinder !== 'undefined' ? Pathfinder.items(L) : []),
+    // a module's own items for a layer (window.LAYER_MENU: each gives items for the layer, or none)
+    ...(window.LAYER_MENU || []).flatMap(f => f(L) || []),
     ...(typeof LiveCam !== 'undefined' ? LiveCam.items(L) : []),
     ...(L.type === 'image' && typeof HDR !== 'undefined' && selLayers().filter(x => x.type === 'image').length >= 2 ? [{ label: 'Merge exposures (HDR)', act: () => HDR.run().catch(() => {}) }, { label: 'Focus stack', act: () => HDR.run(undefined, 'focus').catch(() => {}) }, ...(typeof Panorama !== 'undefined' ? [{ label: 'Panorama', act: () => Panorama.run().catch(() => {}) }] : [])] : []),
     { label: 'Group', kbd: '⌘G', disabled: L.type === 'group' || L.parent != null, act: groupSelection },

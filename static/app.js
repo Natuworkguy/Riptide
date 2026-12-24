@@ -4054,9 +4054,12 @@ function clipPanAt(c, s) {
   let i = 1; while (k[i].s < s) i++; const a = k[i - 1], b = k[i]; return a.v + (b.v - a.v) * (s - a.s) / ((b.s - a.s) || 1);
 }
 const panOf = (T, c, s) => Math.max(-1, Math.min(1, (+T.pan || 0) / 100 + clipPanAt(c, s)));
+// an even-power fade (fiShape or foShape 'power', as a crossfade sets, xfade.js) follows a quarter of a sine, so two
+// sounds crossing keep their loudness through the overlap
+const fadeShape = (x, s) => s === 'power' ? Math.sin(x * Math.PI / 2) : x;
 function clipGain(c, at) {
-  const fi = c.fadeIn > 0 ? Math.min(1, Math.max(0, at / c.fadeIn)) : 1;
-  const fo = c.fadeOut > 0 ? Math.min(1, Math.max(0, (c.len - at) / c.fadeOut)) : 1;
+  const fi = c.fadeIn > 0 ? fadeShape(Math.min(1, Math.max(0, at / c.fadeIn)), c.fiShape) : 1;
+  const fo = c.fadeOut > 0 ? fadeShape(Math.min(1, Math.max(0, (c.len - at) / c.fadeOut)), c.foShape) : 1;
   return fi * fo * levelAt(c, c.in + at);
 }
 // The level line (rubber band) of a clip: points [{s, v}], s seconds into its sound and v its level (1 as recorded, 0
@@ -4511,7 +4514,12 @@ function clipEl(T, c) {
     dl.title = c.fadeIn > 0 ? `Fade in ${c.fadeIn.toFixed(2)}s · drag, or double-click to remove` : 'Fade in: drag right';
     dr.title = c.fadeOut > 0 ? `Fade out ${c.fadeOut.toFixed(2)}s · drag, or double-click to remove` : 'Fade out: drag left';
     svg.setAttribute('viewBox', `0 0 ${w} ${H}`);
-    path.setAttribute('d', (c.fadeIn > 0 ? `M0 ${H} L${fi} 0 ` : '') + (c.fadeOut > 0 ? `M${w - fo} 0 L${w} ${H}` : ''));
+    // an even-power fade draws as its curve
+    const bend = (x0, x1, up, sh) => sh !== 'power' ? `M${x0} ${up ? H : 0} L${x1} ${up ? 0 : H} ` : 'M' + Array.from({ length: 13 }, (_, k) => { const u = k / 12, v = up ? fadeShape(u, sh) : fadeShape(1 - u, sh); return `${x0 + (x1 - x0) * u} ${H - v * H}`; }).join(' L') + ' ';
+    path.setAttribute('d', (c.fadeIn > 0 ? bend(0, fi, true, c.fiShape) : '') + (c.fadeOut > 0 ? bend(w - fo, w, false, c.foShape) : ''));
+    // laid over the end of the clip before it (a crossfade, xfade.js): that part shows through, so both fades show
+    const ov = Math.max(0, ...T.clips.filter(x => x !== c && x.start < c.start - 1e-3 && x.start + x.len > c.start + 1e-3).map(x => Math.min(x.start + x.len, c.start + c.len) - c.start)) * pps();
+    el.style.maskImage = el.style.webkitMaskImage = ov > 1 ? `linear-gradient(to right, rgba(0,0,0,.55) ${ov}px, #000 ${ov}px)` : '';
     levels(w);
   };
   // the level line and its points: full volume along the top, silence at the bottom
@@ -6106,7 +6114,8 @@ function soundClipItems(T, c) {
     ...(typeof Split !== 'undefined' ? Split.clipItems(T, c) : []),
     { label: 'Split at the playhead', kbd: 'S', disabled: time <= c.start || time >= c.start + c.len, act: () => splitAudio(c.id) },
     ...(c.vk?.length ? [{ label: 'Remove level points', act: () => { delete c.vk; syncAudio(true); refresh(); } }] : []),
-    ...(c.fadeIn || c.fadeOut ? [{ label: 'Remove fades', act: () => { c.fadeIn = 0; c.fadeOut = 0; syncAudio(true); refresh(); } }] : []),
+    ...(typeof Crossfade !== 'undefined' ? Crossfade.clipItems(T, c) : []),
+    ...(c.fadeIn || c.fadeOut ? [{ label: 'Remove fades', act: () => { c.fadeIn = 0; c.fadeOut = 0; delete c.fiShape; delete c.foShape; syncAudio(true); refresh(); } }] : []),
     '-',
     { label: 'Delete', icon: ICON.trash, danger: true, act: () => deleteClip(c.id) },
   ];

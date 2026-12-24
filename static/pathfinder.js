@@ -254,6 +254,7 @@ const Pathfinder = (() => {
     if (!OK.has(L.type)) throw new Error('Outline stroke works on rectangles, ellipses, polygons, stars, blobs and drawn lines');
     const o = state(L, time);
     if (!(+o.strokeWidth > 0) || !isColor(resolveColor(o.stroke))) throw new Error(`${L.name} has no line to outline`);
+    if (typeof StrokeAlign !== 'undefined' && StrokeAlign.on(L, o)) throw new Error(`${L.name}'s line sits ${o.salign === 'in' ? 'inside' : 'outside'} it; Outline stroke makes a line on the edge, so set Line sits to On the edge first`);
     if (typeof Dashes !== 'undefined' && (Dashes.on(o) || Dashes.ends(L, o))) throw new Error(`${L.name}'s line has dashes or ends; Outline stroke makes the plain line only, so set Dashes to Solid and the ends to None first`);
     if ((typeof Widths !== 'undefined' && Widths.on(o)) || +o.ink > 0 || +o.marker > 0 || +o.reveal < 1 || +o.erase > 0) throw new Error(`${L.name}'s line changes as it goes (width, ink, marker or drawing on): outline a plain line`);
     const { runs, pen, r } = strokeRuns(L, time), k = Math.sqrt(Math.abs(pen.a * pen.d - pen.b * pen.c)) || 1;

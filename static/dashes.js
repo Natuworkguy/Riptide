@@ -203,7 +203,8 @@ const Dashes = (() => {
     if (a.march != null) { const per = +a.march; if (!Number.isFinite(per)) throw new Error('march is pixels a second'); L.keys.dashShift = []; if (per) { setKey(L, 'dashShift', lin(L), 0, 'linear'); setKey(L, 'dashShift', lout(L), per * (lout(L) - lin(L)), 'linear'); } }
     if (!(+L.p.strokeWidth > 0)) L.p.strokeWidth = 4;
     const g = typeof StrokeGrad !== 'undefined' ? StrokeGrad.setStyle(L, a) : {};
-    return { ...g, dashes: L.p.dashKind || 'solid', dash: L.p.dash, gap: L.p.dashGap, start: L.p.endStart || 'none', end: L.p.endEnd || 'none', end_size: L.p.endSize };
+    const sa = typeof StrokeAlign !== 'undefined' ? StrokeAlign.setStyle(L, a) : {};
+    return { ...g, ...sa, dashes: L.p.dashKind || 'solid', dash: L.p.dash, gap: L.p.dashGap, start: L.p.endStart || 'none', end: L.p.endEnd || 'none', end_size: L.p.endSize };
   }
   document.addEventListener('DOMContentLoaded', () => {
     const find = a => { const L = a.layer != null ? S.layers.find(l => l.id === +a.layer) || S.layers.find(l => l.name === a.layer) : selLayers()[0]; if (!L) throw new Error(a.layer != null ? `No layer ${JSON.stringify(a.layer)}` : 'No layer picked'); return L; };

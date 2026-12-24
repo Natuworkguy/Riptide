@@ -648,6 +648,9 @@ function drawPath(c, o, L = null) {
     c.shadowColor = 'transparent';
     const SG = typeof StrokeGrad !== 'undefined' && StrokeGrad.on(o), alongIt = SG && StrokeGrad.along(L, o);
     if (SG && !alongIt) c.strokeStyle = StrokeGrad.style(c, o, vw, vh, vx + vw / 2, vy + vh / 2);
+    // a closed drawing's line inside or outside it (strokealign.js)
+    const SA = typeof StrokeAlign !== 'undefined' && StrokeAlign.on(L, o);
+    if (SA) { c.save(); let P = null; try { P = new Path2D(o.pathd); } catch (_) { } if (P) StrokeAlign.clipTo(c, o, P, o.prule === 'evenodd' ? 'evenodd' : 'nonzero'); c.lineWidth *= 2; }
     // the pen goes stroke by stroke: drawn up to R and erased up to E of the whole way, each stroke its own share
     const total = strokes.reduce((n, s) => n + s.len, 0) || 1;
     // dashes and line ends (dashes.js): which strokes carry the ends, and the drawing's units per layer pixel
@@ -666,6 +669,7 @@ function drawPath(c, o, L = null) {
       if (alongIt) { StrokeGrad.strokeAlong(c, o, s.d, s.len, se, sr, from, to, Math.sqrt(Math.abs(kx * ky)) || 1); continue; }
       c.stroke(s.P);
     }
+    if (SA) c.restore();
   }
   c.restore();
   // the ends, in the layer's own pixels so a stretched drawing does not squash them
@@ -1090,7 +1094,10 @@ function drawContent(c, L, o, t) {
     if (L.type === 'wave') { const len = Math.abs(o.w) * 1.35 + Math.abs(o.h) * 1.2, r = Math.max(0, Math.min(1, o.reveal)), e = Math.max(0, Math.min(r, +o.erase || 0));
       gone = r <= e; if (r < 1 || e > 0) strokeSpan(c, len, e, r); }
     if (L.type === 'arc') gone = (+o.erase || 0) >= 1;
-    if (o.strokeWidth > 0 && !gone) { c.shadowColor = 'transparent'; if (typeof Dashes !== 'undefined' && (Dashes.wants(L, o) || (typeof StrokeGrad !== 'undefined' && StrokeGrad.along(L, o)))) Dashes.strokeShape(c, L, o); else c.stroke(); }
+    if (o.strokeWidth > 0 && !gone) { c.shadowColor = 'transparent';
+      const go = () => { if (typeof Dashes !== 'undefined' && (Dashes.wants(L, o) || (typeof StrokeGrad !== 'undefined' && StrokeGrad.along(L, o)))) Dashes.strokeShape(c, L, o); else c.stroke(); };
+      // the line inside or outside the outline (strokealign.js)
+      if (typeof StrokeAlign !== 'undefined' && StrokeAlign.on(L, o)) StrokeAlign.stroke(c, L, o, go); else go(); }
     c.setLineDash([]); c.lineDashOffset = 0;
   }
 }

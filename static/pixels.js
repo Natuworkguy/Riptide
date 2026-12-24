@@ -31,6 +31,11 @@ const Pixels = (() => {
       return out; }
     return [P];
   }
+  // Perspective: guide lines running to one, two or three vanishing points over the picture, their rings dragged to move
+  // them; while it is on, a brush or eraser stroke runs straight toward whichever point (or straight up, or across for
+  // one point) its first move heads for, so drawn edges meet where the picture's own lines do. ⇧ draws freely
+  const PERSP = [['off', 'Off'], ['1', 'One point'], ['2', 'Two point'], ['3', 'Three point']];
+  const VP0 = { 1: [[.5, .42]], 2: [[.08, .42], [.92, .42]], 3: [[.08, .35], [.92, .35], [.5, 1.15]] };
   const SELECTING = new Set(['rect', 'ellipse', 'lasso', 'wand', 'subject']);
   const canvasOf = (w, h) => { const c = document.createElement('canvas'); c.width = Math.max(1, w); c.height = Math.max(1, h); return c; };
   const ready = im => !!im && (im.complete !== false) && (im.naturalWidth || im.width) > 0;
@@ -432,7 +437,7 @@ const Pixels = (() => {
   const bar = Object.assign(document.createElement('div'), { id: 'pixbar', hidden: true }); stage.append(bar);
   let tool = null;   // { id, mode, color, size, hard, opacity, tol, drag, hover }
   const layerOf = () => tool && S.layers.find(l => l.id === tool.id) || null;
-  const keep = { mode: 'brush', color: '#e8553d', size: 24, hard: 80, opacity: 100, smooth: 0, press: true, tol: 32, liq: 'push', strength: 50, tone: 'dodge', focus: 'blur', grad: 'linear', gradTo: 'clear', color2: '#ffffff', sym: 'off', symN: 6, tip: 'round' };
+  const keep = { mode: 'brush', color: '#e8553d', size: 24, hard: 80, opacity: 100, smooth: 0, press: true, tol: 32, liq: 'push', strength: 50, tone: 'dodge', focus: 'blur', grad: 'linear', gradTo: 'clear', color2: '#ffffff', sym: 'off', symN: 6, tip: 'round', persp: 'off', vps: {} };
   function place() {
     const r = cv.getBoundingClientRect(), s = stage.getBoundingClientRect(), dpr = devicePixelRatio || 1;
     Object.assign(over.style, { left: r.left - s.left + 'px', top: r.top - s.top + 'px', width: r.width + 'px', height: r.height + 'px' });
@@ -468,6 +473,22 @@ const Pixels = (() => {
         if (tool.sym === 'radial') { const n = Math.round(tool.symN || 6); for (let k = 0; k < n; k++) { const a = k * 2 * Math.PI / n - Math.PI / 2; g.moveTo(cx, cy); g.lineTo(cx + Math.cos(a) * R, cy + Math.sin(a) * R); } }
         g.strokeStyle = 'rgba(0,0,0,.55)'; g.stroke(); g.lineDashOffset = 5.5 * d / z; g.strokeStyle = 'rgba(255,255,255,.85)'; g.stroke(); g.restore(); }
     }
+    // the perspective guides: lines fanning out of each vanishing point over the picture, the horizon, and a ring on
+    // each point to drag
+    if (perspOn()) {
+      const pic = surface(L), [w, h] = pic && ready(pic) ? sizeOf(pic) : [0, 0];
+      if (w && h) { const V = vpsOf(w, h), z = Math.hypot(M[0], M[1]), R = Math.hypot(w, h) * 3, line = (a, b) => { g.moveTo(a[0], a[1]); g.lineTo(b[0], b[1]); };
+        g.save(); g.setTransform(...M); g.beginPath(); g.rect(0, 0, w, h); g.clip(); g.lineWidth = d / z; g.beginPath();
+        // the picture's edge in 32 steps: a line from each point through each step
+        const edge = []; for (let i = 0; i < 32; i++) { const u = i / 32 * 4, s4 = Math.floor(u), f = u - s4; edge.push(s4 === 0 ? [f * w, 0] : s4 === 1 ? [w, f * h] : s4 === 2 ? [w - f * w, h] : [0, h - f * h]); }
+        for (const v of V) for (const q of edge) { const dx = q[0] - v[0], dy = q[1] - v[1], n = Math.hypot(dx, dy) || 1; line(v, [v[0] + dx / n * R, v[1] + dy / n * R]); }
+        g.strokeStyle = 'rgba(80,170,255,.35)'; g.stroke();
+        if (tool.persp !== '3') { g.beginPath(); line([0, V[0][1]], [w, V[tool.persp === '2' ? 1 : 0][1]]); g.setLineDash([6 * d / z, 5 * d / z]); g.strokeStyle = 'rgba(0,0,0,.55)'; g.stroke(); g.lineDashOffset = 5.5 * d / z; g.strokeStyle = 'rgba(255,255,255,.85)'; g.stroke(); }
+        g.restore();
+        g.save(); g.lineWidth = 2 * d;
+        for (const v of V) { const x = M[0] * v[0] + M[2] * v[1] + M[4], y = M[1] * v[0] + M[3] * v[1] + M[5]; g.beginPath(); g.arc(x, y, 7 * d, 0, Math.PI * 2); g.strokeStyle = 'rgba(0,0,0,.6)'; g.lineWidth = 4 * d; g.stroke(); g.strokeStyle = '#ffffff'; g.lineWidth = 2 * d; g.stroke(); }
+        g.restore(); }
+    }
     const dr = tool.drag;
     if (dr && (dr.mode === 'rect' || dr.mode === 'ellipse' || dr.mode === 'lasso' || dr.mode === 'subject')) {
       g.save(); g.setTransform(...M); g.lineWidth = 1.5 * d / Math.hypot(M[0], M[1]); g.setLineDash([5 * d / Math.hypot(M[0], M[1]), 4 * d / Math.hypot(M[0], M[1])]); g.lineDashOffset = -ants;
@@ -502,7 +523,7 @@ const Pixels = (() => {
       <div class="grp" data-show="gradient"><div class="seg">${GRAD.map(([k, l]) => `<button class="tb small" data-grad="${k}">${l}</button>`).join('')}</div></div>
       <div class="grp" data-show="gradient" data-pic><div class="seg"><button class="tb small" data-gradto="clear" title="The colour fading out to nothing">To clear</button><button class="tb small" data-gradto="color" title="The colour blending into a second colour">To colour</button></div><input type="color" data-color2 title="The second colour"></div>
       <div class="grp" data-show="brush bucket gradient sel" data-mask><div class="seg"><button class="tb small" data-paint="#000000" title="Paint black: hides the layer there (X swaps)">Hide</button><button class="tb small" data-paint="#ffffff" title="Paint white: shows the layer there (X swaps)">Show</button></div></div>
-      <div class="grp" data-show="brush erase"><span class="lab">Tip</span><button class="tb small pmenu" data-pmenu="tip"><span></span><em>▾</em></button><span class="lab">Mirror</span><button class="tb small pmenu" data-pmenu="sym"><span></span><em>▾</em></button></div>
+      <div class="grp" data-show="brush erase"><span class="lab">Tip</span><button class="tb small pmenu" data-pmenu="tip"><span></span><em>▾</em></button><span class="lab">Mirror</span><button class="tb small pmenu" data-pmenu="sym"><span></span><em>▾</em></button><span class="lab">Perspective</span><button class="tb small pmenu" data-pmenu="persp"><span></span><em>▾</em></button></div>
       <div class="grp" data-show="brush erase" data-symn><span class="lab">Sides</span><input type="range" min="2" max="16" step="1" data-set="symN"><span class="val" data-val="symN"></span></div>
       <div class="grp" data-show="liquify" data-pic><div class="seg">${LIQ.map(([k, l]) => `<button class="tb small" data-liq="${k}">${l}</button>`).join('')}</div></div>
       <div class="grp" data-show="tone" data-pic><div class="seg">${TONE.map(([k, l]) => `<button class="tb small" data-tone="${k}">${l}</button>`).join('')}</div></div>
@@ -528,7 +549,7 @@ const Pixels = (() => {
     const c2 = bar.querySelector('[data-color2]'); if (c2) { c2.hidden = tool.gradTo !== 'color'; if (document.activeElement !== c2) c2.value = tool.color2; }
     bar.querySelectorAll('[data-tone]').forEach(b => b.classList.toggle('on', b.dataset.tone === tool.tone));
     bar.querySelectorAll('[data-focus]').forEach(b => b.classList.toggle('on', b.dataset.focus === tool.focus));
-    for (const [k, list] of [['tip', TIPS], ['sym', SYM]]) { const b = bar.querySelector(`[data-pmenu="${k}"] span`); if (b) b.textContent = (list.find(([v]) => v === (tool[k] || list[0][0])) || list[0])[1]; }
+    for (const [k, list] of [['tip', TIPS], ['sym', SYM], ['persp', PERSP]]) { const b = bar.querySelector(`[data-pmenu="${k}"] span`); if (b) b.textContent = (list.find(([v]) => v === (tool[k] || list[0][0])) || list[0])[1]; }
     const sl = bar.querySelector('[data-src]'); if (sl) sl.textContent = tool.src ? 'Copying from the spot you ⌥-clicked' : '⌥-click where to copy from';
     bar.querySelector('[data-act="press"]')?.classList.toggle('on', !!tool.press);
     for (const k of ['size', 'hard', 'opacity', 'tol', 'strength', 'smooth', 'symN']) {
@@ -553,8 +574,9 @@ const Pixels = (() => {
     if (b.dataset.tone) { tool.tone = keep.tone = b.dataset.tone; sync(); return paintOver(); }
     if (b.dataset.focus) { tool.focus = keep.focus = b.dataset.focus; sync(); return paintOver(); }
     // Tip and Mirror: a short menu each, so the bar stays small over the picture
-    if (b.dataset.pmenu) { const k = b.dataset.pmenu, list = k === 'tip' ? TIPS : SYM;
-      UI.menu(b, list.map(([value, label]) => ({ value, label })), tool[k] || list[0][0], v => { tool[k] = keep[k] = v; sync(); paintOver(); }); return; }
+    if (b.dataset.pmenu) { const k = b.dataset.pmenu, list = k === 'tip' ? TIPS : k === 'sym' ? SYM : PERSP;
+      UI.menu(b, list.map(([value, label]) => ({ value, label })), tool[k] || list[0][0], v => { tool[k] = keep[k] = v; sync(); paintOver();
+        if (k === 'persp' && v !== 'off') status('Perspective: a stroke runs straight toward the point it heads for. Drag a ring to move its point; hold ⇧ to draw freely'); }); return; }
     act(b.dataset.act);
   });
   bar.addEventListener('input', e => {
@@ -649,6 +671,10 @@ const Pixels = (() => {
     if (onMask()) ensureMask(L);
     const p = srcAt(L, e); if (!p) return;
     const m = tool.mode, sm = e.shiftKey ? 'add' : e.altKey ? 'subtract' : undefined;
+    // a vanishing point's ring, picked up to move
+    if (perspOn()) { const pic = surface(L), [w, h] = pic && ready(pic) ? sizeOf(pic) : [0, 0], r = cv.getBoundingClientRect(), [ex, ey] = toCanvas(e);
+      const i = w ? vpsOf(w, h).findIndex(v => { const [x, y] = toCanvasPt(L, v[0], v[1]); return Math.hypot((x - ex) * r.width / S.w, (y - ey) * r.height / S.h) <= 11; }) : -1;
+      if (i >= 0) { tool.drag = { mode: 'vp', i, w, h }; try { cv.setPointerCapture(e.pointerId); } catch {} return paintOver(); } }
     if ((m === 'brush') && e.altKey) {
       // the colour under the brush, as the brush's colour
       if (onMask()) { tool.color = tool.color === '#000000' ? '#ffffff' : '#000000'; sync(); return; }
@@ -664,7 +690,7 @@ const Pixels = (() => {
     if (m === 'wand' && !onMask()) { add(L, { do: 'select', kind: 'wand', at: [r1(p[0]), r1(p[1])], tolerance: tool.tol, ...(sm ? { mode: sm } : {}) }); refresh(); sync(); return paintOver(); }
     if (onMask() && m === 'brush') {
       const S0 = maskSurface(L), before = canvasOf(S0.cv.width, S0.cv.height); before.getContext('2d').drawImage(S0.cv, 0, 0);
-      tool.drag = { mode: m, points: [ptOf(p, e, m)], before, id: 'm' + L.id, mask: true, lazy: p.slice(), sym: symFor(before.width, before.height) };
+      tool.drag = { mode: m, points: [ptOf(p, e, m)], before, id: 'm' + L.id, mask: true, lazy: p.slice(), sym: symFor(before.width, before.height), persp: perspFor(e, before.width, before.height) };
       try { cv.setPointerCapture(e.pointerId); } catch {}
       drawLive(L); return;
     }
@@ -673,7 +699,7 @@ const Pixels = (() => {
       if ((m === 'clone' || m === 'heal') && !tool.from) tool.from = keep.from = [r1(tool.src[0] - p[0]), r1(tool.src[1] - p[1])];
       const id = paintable(L), im = imageFor(id); if (!ready(im) || !im._sig) { refresh(false, false); }
       const pic = imageFor(id), [w, h] = sizeOf(pic), before = canvasOf(w, h); before.getContext('2d').drawImage(pic, 0, 0);
-      tool.drag = { mode: m, points: [ptOf(p, e, m)], before, id, lazy: p.slice(), ...(m === 'brush' || m === 'erase' ? { sym: symFor(w, h) } : {}) };
+      tool.drag = { mode: m, points: [ptOf(p, e, m)], before, id, lazy: p.slice(), ...(m === 'brush' || m === 'erase' ? { sym: symFor(w, h), persp: perspFor(e, w, h) } : {}) };
       try { cv.setPointerCapture(e.pointerId); } catch {}
       // pucker, bloat and twirl go on while the brush is held still
       if (m === 'liquify' && tool.liq !== 'push') tool.drag.hold = setInterval(() => { const d = tool?.drag; if (!d) return; d.points.push(d.points[d.points.length - 1].slice()); drawLive(L); }, 60);
@@ -682,6 +708,22 @@ const Pixels = (() => {
     tool.drag = { mode: m, from: p, to: p, points: [[r1(p[0]), r1(p[1])]], sm };
     try { cv.setPointerCapture(e.pointerId); } catch {}
   }, true);
+  // the perspective guides: on for the brush and eraser while one is chosen; its points on a W by H picture
+  function perspOn() { return !!tool && tool.persp && tool.persp !== 'off' && (tool.mode === 'brush' || tool.mode === 'erase') && !!VP0[tool.persp]; }
+  function vpsOf(w, h) { const k = tool.persp, f = tool.vps?.[k]?.length === VP0[k].length ? tool.vps[k] : VP0[k]; return f.map(([x, y]) => [x * w, y * h]); }
+  // what a stroke may run along, from the guides as it starts (none with ⇧ held)
+  const perspFor = (e, w, h) => perspOn() && !e.shiftKey ? { vps: vpsOf(w, h), kind: tool.persp } : null;
+  // a stroke held to its line: the line is picked once the pointer has moved far enough to tell which way it heads,
+  // the one closest in angle among the lines to each point (and straight up for one and two points, across for one)
+  function snapTo(d, f) {
+    const P = d.persp, s0 = d.points[0]; if (!P || !f) return f;
+    if (!d.dir) { const dx = f[0] - s0[0], dy = f[1] - s0[1], n = Math.hypot(dx, dy); if (n < Math.max(6, tool.size * .3)) return null;
+      const dirs = P.vps.map(v => [v[0] - s0[0], v[1] - s0[1]]); if (P.kind !== '3') dirs.push([0, 1]); if (P.kind === '1') dirs.push([1, 0]);
+      let best = null, bd = -1; for (const q of dirs) { const m = Math.hypot(q[0], q[1]); if (m < 1e-6) continue; const c = Math.abs((q[0] * dx + q[1] * dy) / (m * n)); if (c > bd) { bd = c; best = [q[0] / m, q[1] / m]; } }
+      if (!best) return f; d.dir = best; }
+    const t = (f[0] - s0[0]) * d.dir[0] + (f[1] - s0[1]) * d.dir[1];
+    return [r1(s0[0] + t * d.dir[0]), r1(s0[1] + t * d.dir[1]), ...f.slice(2)];
+  }
   // the mirror for a stroke on a W by H picture, about its middle
   const symFor = (w, h) => tool.sym && tool.sym !== 'off' ? { kind: tool.sym, at: [r1(w / 2), r1(h / 2)], ...(tool.sym === 'radial' ? { n: Math.round(tool.symN || 6) } : {}) } : null;
   // a point as kept: a pen's pressure goes with it on brush and eraser strokes, when Pen pressure is on
@@ -715,8 +757,10 @@ const Pixels = (() => {
   cv.addEventListener('pointermove', e => {
     if (!tool) return; const L = layerOf(); if (!L) return; e.stopImmediatePropagation();
     tool.hover = toCanvas(e); const d = tool.drag;
+    if (d?.mode === 'vp') { const p = srcAt(L, e); if (p) { const k = tool.persp, cur0 = vpsOf(d.w, d.h).map(([x, y]) => [x / d.w, y / d.h]);
+      cur0[d.i] = [Math.round(p[0] / d.w * 1000) / 1000, Math.round(p[1] / d.h * 1000) / 1000]; tool.vps = keep.vps = { ...tool.vps, [k]: cur0 }; } paintOver(); return; }
     if (d) { const p = srcAt(L, e); if (p) {
-      if (STROKING.has(d.mode) || d.mask) { const f = follow(d, p, e), q = d.points[d.points.length - 1]; if (f && Math.hypot(f[0] - q[0], f[1] - q[1]) >= Math.max(1, tool.size * .1)) { d.points.push(f); drawLive(L); } }
+      if (STROKING.has(d.mode) || d.mask) { const f = snapTo(d, follow(d, p, e)), q = d.points[d.points.length - 1]; if (f && Math.hypot(f[0] - q[0], f[1] - q[1]) >= Math.max(1, tool.size * .1)) { d.points.push(f); drawLive(L); } }
       else if (d.mode === 'lasso') d.points.push([r1(p[0]), r1(p[1])]);
       else d.to = p; } }
     ants = (ants + 1) % 64; paintOver();
@@ -724,7 +768,8 @@ const Pixels = (() => {
   cv.addEventListener('pointerup', e => {
     if (!tool) return; const L = layerOf(); if (!L) return; e.stopImmediatePropagation();
     const d = tool.drag; tool.drag = null; if (!d) return;
-    if ((STROKING.has(d.mode) || d.mask) && tool.smooth > 0) { const p = srcAt(L, e), q = d.points[d.points.length - 1]; if (p && Math.hypot(p[0] - q[0], p[1] - q[1]) >= 1) d.points.push(q.length > 2 ? [r1(p[0]), r1(p[1]), q[2]] : [r1(p[0]), r1(p[1])]); }
+    if (d.mode === 'vp') return paintOver();
+    if ((STROKING.has(d.mode) || d.mask) && tool.smooth > 0) { const p0 = srcAt(L, e), q = d.points[d.points.length - 1], p = p0 && d.persp ? (d.dir ? snapTo(d, p0) : null) : p0; if (p && Math.hypot(p[0] - q[0], p[1] - q[1]) >= 1) d.points.push(q.length > 2 ? [r1(p[0]), r1(p[1]), q[2]] : [r1(p[0]), r1(p[1])]); }
     if (d.mask) {
       const P = L.pmask, op = { do: 'brush', points: d.points, size: Math.round(tool.size), hardness: Math.round(tool.hard), opacity: Math.round(tool.opacity), color: tool.color, ...(d.sym ? { sym: d.sym } : {}), ...(tool.tip && tool.tip !== 'round' ? { tip: tool.tip } : {}) };
       P.paint.push(op); SIG.delete(P.paint); const m = MASKS.get(L.id); if (m) { m.sig = sigOf(P.paint); m.alpha = null; }
@@ -819,6 +864,18 @@ const Pixels = (() => {
   const OPS = new Set(['brush', 'erase', 'bucket', 'gradient', 'select', 'deselect', 'invert', 'fill', 'clear', 'liquify', 'clone', 'heal', 'tone', 'focus']);
   let filled = null;
   Object.assign(LIVE.ops, {
+    // the perspective guides painting shows: KIND off, one, two or three; POINTS the vanishing points as shares of the
+    // picture's width and height ([0.5, 0.4] is the middle, a little above), one for each, or left out to keep them
+    perspective_guides: a => {
+      const kind = { off: 'off', one: '1', two: '2', three: '3', 1: '1', 2: '2', 3: '3' }[String(a.kind ?? '')];
+      if (!kind) throw new Error('kind is off, one, two or three');
+      if (a.points != null) { const n = kind === 'off' ? 0 : +kind;
+        if (!Array.isArray(a.points) || a.points.length !== n || !a.points.every(q => Array.isArray(q) && q.length === 2 && q.every(v => Number.isFinite(+v) && Math.abs(+v) <= 20)))
+          throw new Error(`points is ${n} [x, y] pair${n === 1 ? '' : 's'}, as shares of the picture (0 to 1 inside it)`);
+        if (n) keep.vps = { ...keep.vps, [kind]: a.points.map(q => q.map(Number)) }; }
+      keep.persp = kind; if (tool) { tool.persp = kind; tool.vps = keep.vps; sync(); paintOver(); }
+      return { ok: true, message: kind === 'off' ? 'No perspective guides' : `${PERSP.find(([k]) => k === kind)[1]} perspective guides at ${JSON.stringify((keep.vps[kind] || VP0[kind]))}; brush and eraser strokes follow them` };
+    },
     // steps of paint on a picture layer, in the picture's own pixels (0,0 its top left)
     paint_pixels: async a => {
       const L = findL(a.layer); if (L.type !== 'image') throw new Error(`"${L.name}" is a ${L.type} layer: turn it into a picture first (rasterize_layer)`);

@@ -165,31 +165,52 @@ const SlidesIn = (() => {
     const groups = []; let autonum = 0, cur = null;
     for (const p of paras) {
       const ppr = kid(p, 'pPr'), lvl = num(ppr, 'lvl'), st = [ppr, ...styleOf(lvl)].filter(Boolean);
-      let s = '', r0 = null;
-      for (const c of p.children) { if (c.localName === 'r' || c.localName === 'fld') { s += kid(c, 't')?.textContent || ''; r0 ||= kid(c, 'rPr'); } else if (c.localName === 'br') s += '\n'; }
-      r0 ||= kid(p, 'endParaRPr');
-      // the look, from the paragraph's first run outward
-      const rs = [r0, ...st.map(x => kid(x, 'defRPr'))].filter(Boolean), pick = a => { for (const r of rs) { const v = r.getAttribute(a); if (v != null) return v; } return a === 'b' && defaults.b ? '1' : null; };
-      const pt = (+pick('sz') || defaults.sz || 1800) / 100 * shrink, size = pt / 0.75;
-      let colour = null; for (const r of rs) { const f = fillOf(r, T, defaults.ph); if (f) { colour = f; break; } }
-      const font = fontName(rs.map(r => kid(r, 'latin')?.getAttribute('typeface')).find(Boolean), T) || fontName(defaults.font, T) || T.fonts.mn || 'Inter';
+      let s = '', r0 = null; const rr = [];
+      for (const c of p.children) { if (c.localName === 'r' || c.localName === 'fld') { const t = kid(c, 't')?.textContent || ''; rr.push([s.length, t.length, kid(c, 'rPr')]); s += t; r0 ||= kid(c, 'rPr'); } else if (c.localName === 'br') s += '\n'; }
       const attr = a => st.map(x => x.getAttribute(a)).find(v => v != null), algn = attr('algn') || defaults.algn || 'l';
-      const ls = st.map(x => kid(x, 'lnSpc')).find(Boolean), lineh = ls && kid(ls, 'spcPts') ? num(kid(ls, 'spcPts'), 'val') / 100 / 0.75 / size * 100
-        : (ls && kid(ls, 'spcPct') ? num(kid(ls, 'spcPct'), 'val') / 1e5 : 1) * (1 - spcRed) * 120;
-      const sb = st.map(x => kid(x, 'spcBef')).find(Boolean), before = sb && kid(sb, 'spcPts') ? num(kid(sb, 'spcPts'), 'val') / 100 / 0.75 : sb && kid(sb, 'spcPct') ? num(kid(sb, 'spcPct'), 'val') / 1e5 * size * 1.2 : 0;
       const bu = st.map(x => [...x.children].find(c => ['buNone', 'buChar', 'buAutoNum'].includes(c.localName))).find(Boolean);
+      const s0 = s.length;
       if (s.trim() && bu?.localName === 'buChar') s = (bu.getAttribute('char') || '•') + '  ' + s;
       else if (s.trim() && bu?.localName === 'buAutoNum') s = `${++autonum}.  ` + s; else if (!bu || bu.localName === 'buNone') autonum = 0;
-      const look = { font, size: Math.round(size * 100) / 100, weight: pick('b') === '1' ? 700 : 400, italic: pick('i') === '1', tcase: pick('cap') === 'all' ? 'upper' : 'none',
-        align: algn === 'ctr' ? 'center' : algn === 'r' ? 'right' : algn === 'just' || algn === 'dist' || algn === 'thaiDist' ? 'justify' : 'left', lineh: Math.round(Math.max(60, lineh) * 10) / 10, spacing: (+pick('spc') || 0) / 100 / 0.75,
-        ...fillProps(colour && colour.kind !== 'none' ? colour : { kind: 'solid', c: defaults.hex || colourOf(defaults.colour, T) || '#' + (T.scheme[T.map.tx1] || '000000') }) };
-      const marL = (+attr('marL') || 0) / EMU + (bu && bu.localName !== 'buNone' && s.trim() ? Math.min(0, (+attr('indent') || 0) / EMU) : 0), key = JSON.stringify([look, marL]);
-      if (!s.trim() && cur) { cur.lines.push(''); continue; }          // an empty paragraph is a blank line in what it follows
-      if (cur && cur.key === key) { cur.lines.push(s); cur.gap = Math.max(cur.gap, before); }
-      else { cur = { key, p: look, marL: Math.max(0, marL), before: groups.length ? before : 0, gap: 0, lines: [s] }; groups.push(cur); }
+      const lead = s.length - s0;
+      const marL = (+attr('marL') || 0) / EMU + (bu && bu.localName !== 'buNone' && s.trim() ? Math.min(0, (+attr('indent') || 0) / EMU) : 0);
+      // the look a run gives, from its own settings outward
+      const lookFor = r0 => {
+        const rs = [r0, ...st.map(x => kid(x, 'defRPr'))].filter(Boolean), pick = a => { for (const r of rs) { const v = r.getAttribute(a); if (v != null) return v; } return a === 'b' && defaults.b ? '1' : null; };
+        const pt = (+pick('sz') || defaults.sz || 1800) / 100 * shrink, size = pt / 0.75;
+        let colour = null; for (const r of rs) { const f = fillOf(r, T, defaults.ph); if (f) { colour = f; break; } }
+        const font = fontName(rs.map(r => kid(r, 'latin')?.getAttribute('typeface')).find(Boolean), T) || fontName(defaults.font, T) || T.fonts.mn || 'Inter';
+        const ls = st.map(x => kid(x, 'lnSpc')).find(Boolean), lineh = ls && kid(ls, 'spcPts') ? num(kid(ls, 'spcPts'), 'val') / 100 / 0.75 / size * 100
+          : (ls && kid(ls, 'spcPct') ? num(kid(ls, 'spcPct'), 'val') / 1e5 : 1) * (1 - spcRed) * 120;
+        const sb = st.map(x => kid(x, 'spcBef')).find(Boolean), before = sb && kid(sb, 'spcPts') ? num(kid(sb, 'spcPts'), 'val') / 100 / 0.75 : sb && kid(sb, 'spcPct') ? num(kid(sb, 'spcPct'), 'val') / 1e5 * size * 1.2 : 0;
+        const look = { font, size: Math.round(size * 100) / 100, weight: pick('b') === '1' ? 700 : 400, italic: pick('i') === '1', tcase: pick('cap') === 'all' ? 'upper' : 'none',
+          align: algn === 'ctr' ? 'center' : algn === 'r' ? 'right' : algn === 'just' || algn === 'dist' || algn === 'thaiDist' ? 'justify' : 'left', lineh: Math.round(Math.max(60, lineh) * 10) / 10, spacing: (+pick('spc') || 0) / 100 / 0.75,
+          ...fillProps(colour && colour.kind !== 'none' ? colour : { kind: 'solid', c: defaults.hex || colourOf(defaults.colour, T) || '#' + (T.scheme[T.map.tx1] || '000000') }) };
+        return { look, before, key: JSON.stringify([look, marL]) };
+      };
+      // the paragraph takes the look of most of its letters, or the look of the paragraphs above it when one of its
+      // runs has it, so a styled word at the start of a line keeps its own
+      const sigOf = rp => [...rp.attributes].map(q => q.name + '=' + q.value).sort().join() + rp.innerHTML, cands = new Map();
+      for (const [, n, rp] of rr) if (rp) { const k = sigOf(rp), q = cands.get(k) || { rp, n: 0 }; q.n += n; cands.set(k, q); }
+      let chosen = lookFor([...cands.values()].sort((x, y) => y.n - x.n)[0]?.rp || kid(p, 'endParaRPr') || r0);
+      if (cur && chosen.key !== cur.key) for (const q of cands.values()) { const c2 = lookFor(q.rp); if (c2.key === cur.key) { chosen = c2; break; } }
+      const { look, before, key } = chosen;
+      // styled words (marks.js): a run whose own weight, slant, colour, font or lines differ from the paragraph's look
+      const lm = [];
+      for (const [at, n, rp] of rr) { if (!rp || !n) continue; const m = {}, b = rp.getAttribute('b'), it = rp.getAttribute('i'), u = rp.getAttribute('u'), str = rp.getAttribute('strike');
+        if (b != null && (b === '1' || b === 'true' ? 700 : 400) !== look.weight) m.weight = b === '1' || b === 'true' ? 700 : 400;
+        if (it != null && (it === '1' || it === 'true') !== look.italic) m.italic = it === '1' || it === 'true';
+        if (u && u !== 'none') m.underline = true; if (str && str !== 'noStrike') m.strike = true;
+        const f = fillOf(rp, T, defaults.ph); if (f?.kind === 'solid' && f.c && f.c.toLowerCase() !== String(look.fill).toLowerCase()) m.fill = f.c;
+        const tf = kid(rp, 'latin')?.getAttribute('typeface'), fn = tf && fontName(tf, T); if (fn && fn !== look.font) m.font = fn;
+        if (Object.keys(m).length) lm.push({ a: at + lead, b: at + lead + n, ...m }); }
+      if (!s.trim() && cur) { cur.lines.push(''); cur.lm.push([]); continue; }          // an empty paragraph is a blank line in what it follows
+      if (cur && cur.key === key) { cur.lines.push(s); cur.lm.push(lm); cur.gap = Math.max(cur.gap, before); }
+      else { cur = { key, p: look, marL: Math.max(0, marL), before: groups.length ? before : 0, gap: 0, lines: [s], lm: [lm] }; groups.push(cur); }
     }
     // the space before each paragraph of a run goes into its leading, so one layer keeps the run's rhythm
     for (const g of groups) { while (g.lines.length && !g.lines[g.lines.length - 1].trim()) g.lines.pop(); g.p.text = g.lines.join('\n');
+      { let at = 0; const ms = []; g.lines.forEach((l, i) => { for (const m of g.lm[i] || []) ms.push({ ...m, a: m.a + at, b: m.b + at }); at += l.length + 1; }); if (ms.length) g.p.marks = ms; }
       if (g.gap > 0 && g.lines.length > 1) g.p.lineh = Math.round((g.p.lineh + g.gap / g.p.size * 100) * 10) / 10; }
     const kept = groups.filter(g => g.p.text.trim()); if (!kept.length) return null;
     const ins = { l: num(body, 'lIns', 91440) / EMU, t: num(body, 'tIns', 45720) / EMU, r: num(body, 'rIns', 91440) / EMU, b: num(body, 'bIns', 45720) / EMU };

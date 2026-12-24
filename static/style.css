@@ -361,6 +361,12 @@ body.cppick .cpdrop{background:var(--accent);color:#fff}body.cppick #c{cursor:cr
 .textedit{position:fixed;z-index:40;margin:0;padding:6px 18px;border:1px solid var(--accent);background:transparent;color:transparent;caret-color:#fff;
   text-align:center;resize:none;overflow:hidden;outline:none;white-space:pre;transform-origin:center}
 .textedit::selection{background:rgba(76,141,255,.45);color:transparent}
+/* the bar over a text box being edited: bold, italic, underline, strike-through, colour and plain for the letters selected */
+.textbar{position:fixed;z-index:41;display:flex;gap:6px;align-items:center;padding:6px;background:var(--panel);border:1px solid var(--line);border-radius:var(--r);box-shadow:0 6px 18px rgba(0,0,0,.35)}
+.textbar button{min-width:28px;height:26px;padding:0 8px;border:1px solid var(--line);border-radius:6px;background:var(--panel-2);color:var(--text);font:13px/1 inherit;cursor:pointer}
+.textbar button:hover{border-color:var(--accent)}
+.textbar-col{display:flex;align-items:center}
+.textbar-col input{width:28px;height:26px;padding:0;border:1px solid var(--line);border-radius:6px;background:var(--panel-2);cursor:pointer}
 
 @media (prefers-reduced-motion:reduce){*{transition:none!important}}
 /* calm (the computer asks for less motion, or Settings, Motion, Calm): nothing slides, fades or pulses */

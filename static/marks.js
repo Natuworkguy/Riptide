@@ -1,0 +1,187 @@
+// Styled words: some letters of one text layer in their own weight, slant, colour, font, underline or
+// strike-through, as in a word processor (a word in bold, a name in colour, a price struck through). A text layer's
+// Marks are stretches {a, b, ...look} over the letters a up to b of its Text as typed; the look holds any of weight,
+// italic, fill, font, underline and strike, and what a stretch leaves out comes from the layer. They are kept letter
+// by letter as the text is edited, so a word stays bold when words are typed before it.
+//
+// While editing a text layer (double-click), select letters and press Ctrl or Cmd with B, I or U, or use the bar
+// above the box: bold, italic, underline, strike-through, a colour, or plain to take the styles off. Shown in the
+// editor, in pictures and video, and written to SVG, slide decks and Word documents; decks and Word documents
+// bring their own styled words in. The layer's own Word gap and Changing words draw it in one look.
+const Marks = (() => {
+  const KEYS = ['weight', 'italic', 'fill', 'font', 'underline', 'strike'];
+  const pick = m => { const s = {}; for (const k of KEYS) if (m[k] != null && m[k] !== '') s[k] = m[k]; return s; };
+  const same = (x, y) => JSON.stringify(x || null) === JSON.stringify(y || null);
+  // styled words show only where the letters as shown are the letters as typed (capitals that lengthen a word,
+  // as in German, would move every stretch after it)
+  const on = o => Array.isArray(o.marks) && o.marks.length > 0 && !o.words && !(+o.wordGap > 0) && caseOnly(o).length === String(o.text).length;
+  // the look of each letter, from the stretches (null for the layer's own)
+  function letters(marks, n) {
+    const out = new Array(n).fill(null);
+    for (const m of marks || []) { const st = pick(m); if (!Object.keys(st).length) continue;
+      for (let i = Math.max(0, m.a | 0); i < Math.min(n, m.b | 0); i++) out[i] = { ...(out[i] || {}), ...st }; }
+    return out;
+  }
+  // back to stretches: runs of letters that look the same
+  function stretches(per) {
+    const out = []; let cur = null;
+    per.forEach((st, i) => { const s = st && Object.keys(st).length ? st : null;
+      if (cur && same(cur.st, s)) cur.b = i + 1; else { if (cur?.st) out.push({ a: cur.a, b: cur.b, ...cur.st }); cur = { a: i, b: i + 1, st: s }; } });
+    if (cur?.st) out.push({ a: cur.a, b: cur.b, ...cur.st });
+    return out;
+  }
+  // the stretches of letters start..start+len that share a look, each {a, b, st} counted from start
+  function segs(o, start, len) {
+    const ms = (o.marks || []).filter(m => m.b > start && m.a < start + len), pts = new Set([0, len]);
+    for (const m of ms) for (const v of [m.a - start, m.b - start]) if (v > 0 && v < len) pts.add(v);
+    const xs = [...pts].sort((x, y) => x - y), out = [];
+    for (let i = 0; i + 1 < xs.length; i++) { const a = xs[i], b = xs[i + 1]; let st = null;
+      for (const m of ms) if (m.a - start <= a && m.b - start >= b) { const s = pick(m); if (Object.keys(s).length) st = { ...(st || {}), ...s }; }
+      const last = out[out.length - 1]; if (last && same(last.st, st)) last.b = b; else out.push({ a, b, st }); }
+    return out;
+  }
+  const look = (o, st) => st ? { ...o, ...(st.weight != null ? { weight: st.weight } : {}), ...(st.italic != null ? { italic: !!st.italic } : {}), ...(st.font ? { font: st.font } : {}) } : o;
+  const fontOf = (o, st) => { const L = look(o, st); if (typeof Fonts !== 'undefined') { Fonts.ensure(L.font, L.weight, L.italic); return Fonts.css(L); } return `${L.italic ? 'italic ' : ''}${L.weight || 400} ${L.size}px sans-serif`; };
+  // where each line of the text as shown starts in the text as typed (a wrap takes a space's place)
+  function starts(lines) { const out = []; let at = 0; for (const l of lines) { out.push(at); at += l.length + 1; } return out; }
+  const W = new Map();
+  function measure(c, s) { const k = c.font + '|' + (c.letterSpacing || '') + '|' + s; let w = W.get(k); if (w == null) { w = c.measureText(s).width; W.set(k, w); if (W.size > 4000) W.delete(W.keys().next().value); } return w; }
+  // how wide letters start..start+s.length draw, each stretch in its own font
+  function width(c, o, s, start) {
+    if (!s) return 0; const f0 = c.font; let w = 0;
+    for (const g of segs(o, start, s.length)) { c.font = g.st ? fontOf(o, g.st) : f0; w += measure(c, s.slice(g.a, g.b)); }
+    c.font = f0; return w;
+  }
+  const widths = (c, o, lines) => { const st = starts(lines); return lines.map((l, i) => width(c, o, l, st[i])); };
+  // Wrap at with styled words: each line measured in its own fonts
+  function wrap(c, o, s, Wd) {
+    let at = 0;
+    return s.split('\n').map(par => { const ws = par.split(' '); let out = ws[0], cur = ws[0], curAt = at, pos = at + ws[0].length + 1;
+      for (let i = 1; i < ws.length; i++) { const t = cur + ' ' + ws[i];
+        if (cur && width(c, o, t, curAt) > Wd) { out += '\n' + ws[i]; cur = ws[i]; curAt = pos; } else { out += ' ' + ws[i]; cur = t; }
+        pos += ws[i].length + 1; }
+      at += par.length + 1; return out; }).join('\n');
+  }
+  // the line under and through the letters, from the font's own capital height
+  function rules(c) { const m = c.measureText('H'); return { base: m.actualBoundingBoxDescent, cap: m.actualBoundingBoxAscent + m.actualBoundingBoxDescent }; }
+  function deco(c, o, st, x, y, w) {
+    if (!st || !(st.underline || st.strike) || w <= 0) return; const r = rules(c), th = Math.max(1, o.size * .05);
+    if (st.underline) c.fillRect(x, y + r.base + o.size * .065, w, th);
+    if (st.strike) c.fillRect(x, y + r.base - r.cap * .45 - th / 2, w, th);
+  }
+  // one line drawn from x: the letters shown (ln) of the full line F, which starts at `start` in the text as typed;
+  // g widens each space (justified text)
+  function drawLine(c, o, ln, F, start, x, y, g = 0) {
+    const f0 = c.font, fill0 = c.fillStyle; let px = x;
+    for (const s of segs(o, start, ln.length)) {
+      c.font = s.st ? fontOf(o, s.st) : f0; c.fillStyle = s.st?.fill ? resolveColor(s.st.fill) : fill0;
+      const text = ln.slice(s.a, s.b), x0 = px;
+      for (const piece of g ? text.split(/( )/) : [text]) { if (!piece) continue; const w = measure(c, piece);
+        if (piece !== ' ') { if (o.strokeWidth > 0) c.strokeText(piece, px, y); c.fillText(piece, px, y); }
+        px += w + (piece === ' ' ? g : 0); }
+      deco(c, o, s.st, x0, y, px - x0 - (/ $/.test(text) ? measure(c, ' ') + g : 0));
+    }
+    c.font = f0; c.fillStyle = fill0;
+  }
+  // a line's pen positions letter by letter, each with its font and colour (for letter-by-letter motion)
+  function prefixes(c, o, line, start) {
+    const f0 = c.font, out = []; let px = 0;
+    for (const s of segs(o, start, line.length)) { const font = s.st ? fontOf(o, s.st) : f0; c.font = font; const text = line.slice(s.a, s.b); let pre = '';
+      for (const ch of text) { const x = measure(c, pre); pre += ch; out.push([ch, px + x, measure(c, pre) - x, font, s.st]); }
+      px += measure(c, text); }
+    c.font = f0; return out;
+  }
+  // the stretches after the text changed from was to now: the letters kept keep their looks, and what was typed takes
+  // the look of the letter before it
+  function shift(marks, was, now) {
+    if (!marks?.length || was === now) return marks; was = String(was); now = String(now);
+    let p = 0; while (p < was.length && p < now.length && was[p] === now[p]) p++;
+    let s = 0; while (s < was.length - p && s < now.length - p && was[was.length - 1 - s] === now[now.length - 1 - s]) s++;
+    const per = letters(marks, was.length), ins = now.length - p - s, like = p > 0 ? per[p - 1] : per[was.length - s] ?? null;
+    return stretches([...per.slice(0, p), ...new Array(ins).fill(like), ...per.slice(was.length - s)]);
+  }
+  // set or take off one part of the look over letters a..b; on toggles: every letter already so turns it off
+  function apply(L, a, b, key, value, base) {
+    const n = String(L.p.text).length; a = Math.max(0, Math.min(n, a)); b = Math.max(a, Math.min(n, b)); if (a === b) return false;
+    const per = letters(L.p.marks, n);
+    for (let i = a; i < b; i++) { const st = { ...(per[i] || {}) };
+      if (key === null) { per[i] = null; continue; }
+      if (value == null || same(value, base)) delete st[key]; else st[key] = value;
+      per[i] = Object.keys(st).length ? st : null; }
+    L.p.marks = stretches(per); if (!L.p.marks.length) delete L.p.marks; return true;
+  }
+  const isBold = w => (+w || 400) >= 600;
+  // what each letter of a..b shows, the layer's own where no stretch says
+  function lookAt(L, i) { const st = letters(L.p.marks, String(L.p.text).length)[i] || {}; return { weight: st.weight ?? L.p.weight ?? 400, italic: st.italic ?? !!L.p.italic, underline: !!st.underline, strike: !!st.strike, fill: st.fill ?? null, font: st.font ?? L.p.font }; }
+  function toggle(L, a, b, what) {
+    if (a >= b) return false; const all = [...Array(b - a)].map((_, j) => lookAt(L, a + j)).filter((_, j) => String(L.p.text)[a + j]?.trim());
+    if (!all.length) return false;
+    if (what === 'bold') { const onAll = all.every(q => isBold(q.weight)), base = +L.p.weight || 400;
+      return apply(L, a, b, 'weight', onAll ? (isBold(base) ? 400 : base) : (isBold(base) ? base : 700), base); }
+    if (what === 'italic') { const onAll = all.every(q => q.italic); return apply(L, a, b, 'italic', !onAll, !!L.p.italic); }
+    if (what === 'underline' || what === 'strike') { const onAll = all.every(q => q[what]); return apply(L, a, b, what, onAll ? null : true, null); }
+    return false;
+  }
+  // the fonts styled words ask for, so a render waits for them
+  const fonts = L => (L.p.marks || []).map(m => [m.font || L.p.font || 'Inter', +(m.weight ?? L.p.weight ?? 400), !!(m.italic ?? L.p.italic)]);
+
+  // ----- the bar over the box while a text layer is edited -----
+  function bar(L, ta, changed) {
+    const el = document.createElement('div'); el.className = 'textbar';
+    const btn = (label, title, what, css = '') => `<button type="button" data-m="${what}" title="${title}" style="${css}">${label}</button>`;
+    el.innerHTML = btn('B', 'Bold (Ctrl or Cmd + B)', 'bold', 'font-weight:700') + btn('I', 'Italic (Ctrl or Cmd + I)', 'italic', 'font-style:italic')
+      + btn('U', 'Underline (Ctrl or Cmd + U)', 'underline', 'text-decoration:underline') + btn('S', 'Strike through', 'strike', 'text-decoration:line-through')
+      + `<label class="textbar-col" title="Colour of the selected letters"><input type="color" data-m="fill"></label>` + btn('Plain', 'Take the styles off the selected letters', 'clear');
+    let keep = null; el.picking = false;
+    const sel = () => [Math.min(ta.selectionStart, ta.selectionEnd), Math.max(ta.selectionStart, ta.selectionEnd)];
+    el.addEventListener('mousedown', e => { if (e.target.closest('button')) e.preventDefault(); else if (e.target.closest('input')) { keep = sel(); el.picking = true; } });
+    el.addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; const [a, z] = sel(); if (b.dataset.m === 'clear' ? apply(L, a, z, null) : toggle(L, a, z, b.dataset.m)) changed(); });
+    const col = el.querySelector('input');
+    const back = () => { el.picking = false; if (keep) { ta.focus(); ta.setSelectionRange(keep[0], keep[1]); } };
+    col.addEventListener('input', () => { const [a, z] = keep || sel(); if (apply(L, a, z, 'fill', col.value, null)) changed(); });
+    col.addEventListener('change', back); col.addEventListener('blur', back);
+    return el;
+  }
+  // Ctrl or Cmd with B, I or U in the box
+  function key(L, ta, e, changed) {
+    if (!(e.ctrlKey || e.metaKey) || e.altKey) return false; const what = { b: 'bold', i: 'italic', u: 'underline' }[e.key.toLowerCase()]; if (!what) return false;
+    e.preventDefault(); const a = Math.min(ta.selectionStart, ta.selectionEnd), z = Math.max(ta.selectionStart, ta.selectionEnd);
+    if (toggle(L, a, z, what)) changed(); return true;
+  }
+
+  // ----- for an agent: style some words of a layer, by the words or by where they are -----
+  function styleText(L, a) {
+    if (L.type !== 'text') throw new Error(`"${L.name}" is not a text layer`);
+    const text = String(L.p.text), spans = [];
+    if (a.match != null && a.match !== '') { const m = String(a.match), hay = a.match_case ? text : text.toLowerCase(), nd = a.match_case ? m : m.toLowerCase();
+      let i = hay.indexOf(nd); const hits = []; while (i >= 0) { hits.push([i, i + m.length]); i = hay.indexOf(nd, i + Math.max(1, m.length)); }
+      if (!hits.length) throw new Error(`"${m}" is not in "${L.name}"`);
+      if (a.occurrence == null || a.occurrence === 'all') spans.push(...hits);
+      else { const k = +a.occurrence; if (!(k >= 1 && k <= hits.length)) throw new Error(`"${m}" is in "${L.name}" ${hits.length} time${hits.length === 1 ? '' : 's'}`); spans.push(hits[k - 1]); } }
+    else { const f = a.from ?? 0, t = a.to ?? text.length; if (!(f >= 0 && t <= text.length && f < t)) throw new Error(`from and to must be letters 0 to ${text.length}, from before to`); spans.push([f, t]); }
+    for (const [x, y] of spans) {
+      if (a.clear) { apply(L, x, y, null); }
+      if (a.bold != null) apply(L, x, y, 'weight', a.bold ? Math.max(700, +L.p.weight || 400) : 400, +L.p.weight || 400);
+      if (a.weight != null) apply(L, x, y, 'weight', Math.max(1, Math.min(1000, Math.round(+a.weight))), +L.p.weight || 400);
+      if (a.italic != null) apply(L, x, y, 'italic', !!a.italic, !!L.p.italic);
+      if (a.color != null) apply(L, x, y, 'fill', a.color === '' ? null : a.color, null);
+      if (a.font != null) apply(L, x, y, 'font', a.font === '' ? null : a.font, L.p.font);
+      for (const k of ['underline', 'strike']) if (a[k] != null) apply(L, x, y, k, a[k] ? true : null, null);
+    }
+    return { styled: spans.map(([x, y]) => text.slice(x, y)), marks: (L.p.marks || []).map(m => ({ ...m, text: text.slice(m.a, m.b) })) };
+  }
+
+  // the palette and agents, once the editor is up
+  document.addEventListener('DOMContentLoaded', () => {
+    const find = a => { const L = a.layer != null ? S.layers.find(l => l.id === +a.layer) || S.layers.find(l => l.name === a.layer) : selLayers().find(l => l.type === 'text');
+      if (!L) throw new Error(a.layer != null ? `No layer ${JSON.stringify(a.layer)}` : 'Pick a text layer'); return L; };
+    COMMANDS.push({ group: 'Layer', label: 'Clear styled words (the whole text in its own look)', keys: [], run: () => {
+      const ls = selLayers().filter(L => L.type === 'text' && L.p.marks?.length); if (!ls.length) return status('No picked text has styled words');
+      for (const L of ls) delete L.p.marks; commit(); refresh(); status(`Cleared styled words on ${ls.length} layer${ls.length === 1 ? '' : 's'}`); } });
+    Object.assign(LIVE.ops, {
+      style_text: a => { const L = find(a); if (L.keys?.text?.length) throw new Error(`"${L.name}" has keyed text; styled words go on text that is not keyed`);
+        const r = styleText(L, a); commit(); refresh(); return { ok: true, layer: L.id, ...r }; },
+    });
+  });
+  return { KEYS, on, segs, look, fontOf, starts, width, widths, wrap, drawLine, deco, rules, prefixes, shift, apply, toggle, letters, stretches, fonts, bar, key, styleText };
+})();

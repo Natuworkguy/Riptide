@@ -25,6 +25,8 @@ const Docx = (() => {
     const i = kid(rPr, 'i'); if (i) o.italic = on(i);
     const c = kid(rPr, 'color'); if (c) { const v = att(c, 'val'); o.color = v && v !== 'auto' ? '#' + v.toLowerCase() : undefined; }
     const caps = kid(rPr, 'caps'); if (caps) o.caps = on(caps);
+    const u = kid(rPr, 'u'); if (u) o.underline = !!att(u, 'val') && att(u, 'val') !== 'none';
+    const sk = kid(rPr, 'strike') || kid(rPr, 'dstrike'); if (sk) o.strike = on(sk);
     const sp = kid(rPr, 'spacing'); if (sp) o.tracking = +att(sp, 'val') * TW;
     return Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined));
   }
@@ -85,8 +87,16 @@ const Docx = (() => {
     const LP = { ...P, ...(lvl ? Object.fromEntries(Object.entries(lvl.p).filter(([k]) => ['left', 'hanging', 'first'].includes(k))) : {}), ...own };
     // the look of most of its letters
     const tally = new Map(); for (const r of runs) { const k = JSON.stringify(r.R); tally.set(k, (tally.get(k) || 0) + r.t.replace(/\s/g, '').length); }
-    const main = runs.length ? JSON.parse([...tally.entries()].sort((a, b) => b[1] - a[1])[0][0]) : base, mixed = tally.size > 1;
-    return { text: runs.map(r => r.t).join('').replace(/\t/g, '    '), mark: prefix.trim(), R: main, P: LP, style: own.style || C.normal, styleName: sty.name || '', pics, brk, mixed, empty: !runs.length };
+    const main = runs.length ? JSON.parse([...tally.entries()].sort((a, b) => b[1] - a[1])[0][0]) : base;
+    // words in another weight, slant, colour, font or with lines are styled words (marks.js); other sizes are not kept
+    const marks = []; let text = '';
+    for (const r of runs) { const t = r.t.replace(/\t/g, '    '), m = {};
+      if (!!r.R.bold !== !!main.bold) m.weight = r.R.bold ? 700 : 400; if (!!r.R.italic !== !!main.italic) m.italic = !!r.R.italic;
+      if ((r.R.color || '#000000') !== (main.color || '#000000')) m.fill = r.R.color || '#000000'; if (r.R.font && r.R.font !== main.font) m.font = r.R.font;
+      if (r.R.underline) m.underline = true; if (r.R.strike) m.strike = true;
+      if (Object.keys(m).length && t) marks.push({ a: text.length, b: text.length + t.length, ...m }); text += t; }
+    const sizes = new Set(runs.filter(r => r.t.trim()).map(r => r.R.pt || 0)), mixed = sizes.size > 1;
+    return { text, marks, mark: prefix.trim(), R: main, P: LP, style: own.style || C.normal, styleName: sty.name || '', pics, brk, mixed, empty: !runs.length };
   }
   async function picture(dr, C, cache) {
     const blip = dr.getElementsByTagNameNS('*', 'blip')[0], rid = blip?.getAttribute('r:embed'), ext = dr.getElementsByTagNameNS('*', 'extent')[0];
@@ -113,7 +123,7 @@ const Docx = (() => {
     // a text layer laid at the cursor: wrapped, measured with its font loaded, moved to the next page if it does not fit
     const text = async (para, x, w, nm) => {
       const R = para.R, pt = R.pt || 11, size = Math.round(pt * 4 / 3 * 100) / 100, p = { text: para.text || ' ', size, weight: R.bold ? 700 : 400, italic: !!R.italic, font: R.font || C.T.minor, fill: R.color || '#000000',
-        align: para.P.align || 'left', lineh: lineHPct(para.P, pt), wrapW: Math.max(20, Math.round(w)), spacing: R.tracking || 0, x: 0, y: 0 };
+        align: para.P.align || 'left', lineh: lineHPct(para.P, pt), wrapW: Math.max(20, Math.round(w)), spacing: R.tracking || 0, x: 0, y: 0, ...(para.marks?.length ? { marks: para.marks } : {}) };
       await Fonts.ready([{ type: 'text', p, keys: {} }]);
       const lines = caseText(p).split('\n').length, h = lines * lineH(p);
       return { p, h, x, w, nm };
@@ -157,7 +167,8 @@ const Docx = (() => {
           const cells = []; let ci = 0;
           for (const tc of kids(tr, 'tc')) { const tcPr = kid(tc, 'tcPr'), span = +(att(kid(tcPr, 'gridSpan'), 'val') || 1), x = M.l + cw.slice(0, ci).reduce((a, b) => a + b, 0), w = cw.slice(ci, ci + span).reduce((a, b) => a + b, 0); ci += span;
             const shd = att(kid(tcPr, 'shd'), 'fill'), paras = kids(tc, 'p').map(p => paragraph(p, C, counters, tsty.p)).filter(q => !q.empty);
-            const t = paras.length ? await text({ ...paras[0], text: paras.map(q => q.text).join('\n') }, x + pad, w - pad - padR, (paras[0].text || 'Cell').slice(0, 40)) : null;
+            let at = 0; const cm = paras.flatMap(q => { const ms = (q.marks || []).map(m => ({ ...m, a: m.a + at, b: m.b + at })); at += q.text.length + 1; return ms; });
+            const t = paras.length ? await text({ ...paras[0], text: paras.map(q => q.text).join('\n'), marks: cm }, x + pad, w - pad - padR, (paras[0].text || 'Cell').slice(0, 40)) : null;
             const tb = kid(tcPr, 'tcBorders'), own = tb ? ['top', 'left', 'bottom', 'right'].map(n => line(kid(tb, n) || kid(tb, n === 'left' ? 'start' : n === 'right' ? 'end' : n))).find(Boolean) : null;
             const after = paras.length ? paras[paras.length - 1].P.after ?? 0 : 0;
             cells.push({ x, w, t, after, edge: own || (borders ? { c: '#000000', w: 1 } : null), shd: shd && shd !== 'auto' ? '#' + shd.toLowerCase() : null }); }
@@ -176,7 +187,7 @@ const Docx = (() => {
     tidyGroups(); setSelection(pages.map(F => F.id)); refresh(true); commit();
     if (hi > h0 + 1) { hist.splice(h0 + 1, hi - h0 - 1); hi = h0 + 1; updateHistoryButtons(); }
     const said = [`Placed ${name}: ${pages.length} page${pages.length === 1 ? '' : 's'} as frames, ${made.filter(L => L.type === 'text').length} text layers`];
-    if (mixed) said.push(`${mixed} paragraph${mixed === 1 ? ' mixes looks; it takes' : 's mix looks; each takes'} the look of most of its words`);
+    if (mixed) said.push(`${mixed} paragraph${mixed === 1 ? ' mixes sizes; it takes' : 's mix sizes; each takes'} the size of most of its words`);
     status(said.join('; '));
     return { pages: pages.length, page_size: [Math.round(PW), Math.round(PH)], text_layers: made.filter(L => L.type === 'text').length, pictures: pics, tables, mixed_paragraphs: mixed, frames: pages.map(F => F.name) };
   }
@@ -193,19 +204,34 @@ const Docx = (() => {
     const rows = items => { const out2 = []; for (const it of items) { const top = it.o.y - bounds(it.L, t).h / 2, last = out2[out2.length - 1];
         if (last && Math.abs(last.top - top) <= 3) last.parts.push(it); else out2.push({ top, parts: [it] }); }
       return out2.map(r => { const main = r.parts.reduce((a, b) => caseOnly(b.o).length > caseOnly(a.o).length ? b : a);
-        return { L: main.L, o: main.o, text: r.parts.map(q => caseOnly(q.o)).join(r.parts.length > 1 && r.parts[0].L.name === 'List mark' ? ' ' : '\t') }; }); };
+        const sep = r.parts.length > 1 && r.parts[0].L.name === 'List mark' ? ' ' : '\t', segments = []; let at = 0;
+        // each part's styled words (marks.js), where they fall in the joined line
+        const text = r.parts.map((q, j) => { const tx = caseOnly(q.o); if (j) at += sep.length;
+          if (Marks.on(q.o)) for (const g of Marks.segs(q.o, 0, tx.length)) if (g.st) segments.push({ a: g.a + at, b: g.b + at, st: g.st });
+          at += tx.length; return tx; }).join(sep);
+        return { L: main.L, o: main.o, text, segments }; }); };
     for (const { F } of frames) out.push({ page: F.name, items: rows(order(texts.filter(L => of(L) === F))) });
     const loose = texts.filter(L => !of(L)); if (loose.length) out.push({ page: null, items: rows(order(loose)) });
     return out.filter(g => g.items.length);
   }
   function documentXml(groups) {
     const ps = [];
-    groups.forEach((g, gi) => g.items.forEach(({ L, o, text }, i) => {
+    groups.forEach((g, gi) => g.items.forEach(({ L, o, text, segments }, i) => {
       const jc = { center: 'center', right: 'right', justify: 'both' }[o.align] || 'left', sz = Math.max(2, Math.round(o.size * .75 * 2)), col = (resolveColor(o.fill) || '#000000').replace('#', '').slice(0, 6);
-      const rPr = `<w:rPr><w:rFonts w:ascii="${X(o.font || 'Inter')}" w:hAnsi="${X(o.font || 'Inter')}"/>${(+o.weight || 400) >= 600 ? '<w:b/>' : ''}${o.italic ? '<w:i/>' : ''}<w:color w:val="${col}"/><w:sz w:val="${sz}"/></w:rPr>`;
+      const rOf = st => { const f = st?.font || o.font || 'Inter', w = st?.weight ?? o.weight, it = st?.italic ?? o.italic, c2 = st?.fill ? (resolveColor(st.fill) || '#000000').replace('#', '').slice(0, 6) : col;
+        return `<w:rPr><w:rFonts w:ascii="${X(f)}" w:hAnsi="${X(f)}"/>${(+w || 400) >= 600 ? '<w:b/>' : ''}${it ? '<w:i/>' : ''}${st?.strike ? '<w:strike/>' : ''}<w:color w:val="${c2}"/><w:sz w:val="${sz}"/>${st?.underline ? '<w:u w:val="single"/>' : ''}</w:rPr>`; };
+      const rPr = rOf(null), segsOf = segments || [];
       const brk = gi > 0 && i === 0 ? '<w:pageBreakBefore/>' : '';
       const lines = (text ?? caseOnly(o)).split('\n');
-      lines.forEach((line, k) => ps.push(`<w:p><w:pPr>${k === 0 ? brk : ''}<w:spacing w:after="${k === lines.length - 1 ? 160 : 0}" w:line="${Math.round((o.lineh ?? 110) / 117 * 240)}" w:lineRule="auto"/><w:jc w:val="${jc}"/></w:pPr>${line.split('\t').map((seg, j) => `${j ? `<w:r>${rPr}<w:tab/></w:r>` : ''}<w:r>${rPr}<w:t xml:space="preserve">${X(seg)}</w:t></w:r>`).join('')}</w:p>`));
+      let lineAt = 0;
+      lines.forEach((line, k) => { const start = lineAt; lineAt += line.length + 1;
+        // the line cut at its tabs and where its styled words start and end, a run each
+        const cuts = new Set([0, line.length]); for (const g of segsOf) for (const v of [g.a - start, g.b - start]) if (v > 0 && v < line.length) cuts.add(v);
+        for (let j = 0; j < line.length; j++) if (line[j] === '\t') { cuts.add(j); cuts.add(j + 1); }
+        const xs = [...cuts].sort((a, b) => a - b); let body = '';
+        for (let j = 0; j + 1 < xs.length; j++) { const a = xs[j], b = xs[j + 1], piece = line.slice(a, b), st = segsOf.find(g => g.a - start <= a && g.b - start >= b)?.st, rp = st ? rOf(st) : rPr;
+          body += piece === '\t' ? `<w:r>${rp}<w:tab/></w:r>` : `<w:r>${rp}<w:t xml:space="preserve">${X(piece)}</w:t></w:r>`; }
+        ps.push(`<w:p><w:pPr>${k === 0 ? brk : ''}<w:spacing w:after="${k === lines.length - 1 ? 160 : 0}" w:line="${Math.round((o.lineh ?? 110) / 117 * 240)}" w:lineRule="auto"/><w:jc w:val="${jc}"/></w:pPr>${body}</w:p>`); });
     }));
     return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>${ps.join('')}<w:sectPr><w:pgSz w:w="12240" w:h="15840"/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440" w:header="720" w:footer="720" w:gutter="0"/></w:sectPr></w:body></w:document>`;
   }

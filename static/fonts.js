@@ -86,6 +86,8 @@ const Fonts = (() => {
   // Every font the layers use, loaded: before an export, so no frame goes out in a fallback.
   async function ready(layers) {
     const want = layers.filter(L => L.type === 'text').flatMap(L => [L.p.weight || 400, ...(L.keys?.weight || []).map(q => q.v)].map(w => [L.p.font || 'Inter', weightOf(w), !!L.p.italic]));
+    // and the looks of its styled words (marks.js)
+    for (const L of layers) if (L.type === 'text' && L.p.marks?.length) for (const [n, w, i] of L.p.marks.map(m => [m.font || L.p.font || 'Inter', m.weight ?? L.p.weight ?? 400, !!(m.italic ?? L.p.italic)])) want.push([n, weightOf(w), i]);
     await Promise.all(want.map(([n, w, i]) => sheet(n).then(() => document.fonts.load(`${i ? 'italic ' : ''}${w} 40px ${quote(n)}`)).catch(() => {})));
   }
 

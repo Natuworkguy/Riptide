@@ -40,19 +40,22 @@ const Letters = (() => {
     const at = places(n, o.ltOrder, o.seed), u = Math.max(0, Math.min(100, +o.ltSweep)) / 100, w = Math.max(.01, Math.min(1, (+o.ltSoft || 0) / 100));
     const base = c.globalAlpha, strokeOn = o.strokeWidth > 0, wave = +o.ltWave || 0, wl = Math.max(.5, +o.ltWaveLen || 6), ws = +o.ltWaveSpeed || 0;
     let k = 0; const soft = o.align === 'justify' ? softEnds(o) : null;
+    // styled words (marks.js): each letter in its stretch's font and colour
+    const mk = typeof Marks !== 'undefined' && Marks.on(o) ? Marks.starts(full) : null, font0 = c.font, fill0 = c.fillStyle;
     shown.forEach((ln, i) => {
-      const fw = c.measureText(full[i] || '').width, x = o.align === 'left' || o.align === 'justify' ? -widest / 2 : o.align === 'right' ? widest / 2 - fw : -c.measureText(ln).width / 2, y = y0 + i * lh;
-      const P = prefixes(c, full[i] || ''), m = [...ln].length, g = soft ? justGap(c, o, full[i] || '', i, widest, soft) : 0;
+      const fw = mk ? Marks.width(c, o, full[i] || '', mk[i]) : c.measureText(full[i] || '').width, x = o.align === 'left' || o.align === 'justify' ? -widest / 2 : o.align === 'right' ? widest / 2 - fw : -(mk ? Marks.width(c, o, ln, mk[i]) : c.measureText(ln).width) / 2, y = y0 + i * lh;
+      const P = mk ? Marks.prefixes(c, o, full[i] || '', mk[i]) : prefixes(c, full[i] || ''), m = [...ln].length, g = soft ? justGap(c, o, full[i] || '', i, widest, soft, fw) : 0;
       // letters of this line that are not shown yet still count, so the order holds while a typewriter reveals them
       let gaps = 0;
       for (let j = 0; j < P.length; j++) {
-        const [ch, px0, cw] = P[j], px = px0 + g * gaps; if (ch === ' ') gaps++; if (!ch.trim()) continue;
+        const [ch, px0, cw, font, st] = P[j], px = px0 + g * gaps; if (ch === ' ') gaps++; if (!ch.trim()) continue;
         const idx = k++; if (j >= m) continue;
         const q = Math.max(0, Math.min(1, (u * (1 + w) - at[idx]) / w)), r = moving(o) ? Math.pow(1 - q, 3) : 0;
         const a = Math.max(0, Math.min(1, 1 + ((+o.ltFade ?? 100) / 100 - 1) * r)); if (a <= 0) continue;
         const sc = 1 + ((+o.ltScale ?? 100) / 100 - 1) * r, dy = (+o.ltY || 0) * r + (wave ? wave * Math.sin(2 * Math.PI * (t * ws - idx / wl)) : 0);
         c.save(); c.translate(x + px + cw / 2 + (+o.ltX || 0) * r, y + dy); if (r && +o.ltTurn) c.rotate((+o.ltTurn) * r * Math.PI / 180); if (sc !== 1) c.scale(sc, sc);
-        c.globalAlpha = base * a; if (strokeOn) c.strokeText(ch, -cw / 2, 0); c.fillText(ch, -cw / 2, 0); c.restore();
+        c.globalAlpha = base * a; if (font) { c.font = font; c.fillStyle = st?.fill ? resolveColor(st.fill) : fill0; }
+        if (strokeOn) c.strokeText(ch, -cw / 2, 0); c.fillText(ch, -cw / 2, 0); if (st) Marks.deco(c, o, st, -cw / 2, 0, cw); c.restore();
       }
     });
   }

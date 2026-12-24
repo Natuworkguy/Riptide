@@ -66,7 +66,7 @@ const TextStyles = (() => {
       const vals = {};
       if (a.from_layer != null) { const L = find(a.from_layer); if (!L || L.type !== 'text') throw new Error(`No text layer ${JSON.stringify(a.from_layer)}`); Object.assign(vals, pick(L.p)); }
       for (const [o, k] of Object.entries(NAMES)) if (a[o] != null) vals[k] = a[o];
-      if (vals.align != null && !['left', 'center', 'right'].includes(vals.align)) throw new Error('align: left, center or right');
+      if (vals.align != null && !['left', 'center', 'right', 'justify'].includes(vals.align)) throw new Error('align: left, center, right or justify');
       if (vals.size != null && !(+vals.size > 0)) throw new Error('size: a font size in pixels');
       const fresh = !all()[name], st = define(name, vals);
       if (a.from_layer != null) { const L = find(a.from_layer); if (!L.p.tstyle) L.p.tstyle = name; }

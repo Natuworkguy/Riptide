@@ -39,13 +39,14 @@ const Letters = (() => {
     const all = full.map(l => [...l]), n = all.reduce((a, l) => a + l.filter(ch => ch.trim()).length, 0);
     const at = places(n, o.ltOrder, o.seed), u = Math.max(0, Math.min(100, +o.ltSweep)) / 100, w = Math.max(.01, Math.min(1, (+o.ltSoft || 0) / 100));
     const base = c.globalAlpha, strokeOn = o.strokeWidth > 0, wave = +o.ltWave || 0, wl = Math.max(.5, +o.ltWaveLen || 6), ws = +o.ltWaveSpeed || 0;
-    let k = 0;
+    let k = 0; const soft = o.align === 'justify' ? softEnds(o) : null;
     shown.forEach((ln, i) => {
-      const fw = c.measureText(full[i] || '').width, x = o.align === 'left' ? -widest / 2 : o.align === 'right' ? widest / 2 - fw : -c.measureText(ln).width / 2, y = y0 + i * lh;
-      const P = prefixes(c, full[i] || ''), m = [...ln].length;
+      const fw = c.measureText(full[i] || '').width, x = o.align === 'left' || o.align === 'justify' ? -widest / 2 : o.align === 'right' ? widest / 2 - fw : -c.measureText(ln).width / 2, y = y0 + i * lh;
+      const P = prefixes(c, full[i] || ''), m = [...ln].length, g = soft ? justGap(c, o, full[i] || '', i, widest, soft) : 0;
       // letters of this line that are not shown yet still count, so the order holds while a typewriter reveals them
+      let gaps = 0;
       for (let j = 0; j < P.length; j++) {
-        const [ch, px, cw] = P[j]; if (!ch.trim()) continue;
+        const [ch, px0, cw] = P[j], px = px0 + g * gaps; if (ch === ' ') gaps++; if (!ch.trim()) continue;
         const idx = k++; if (j >= m) continue;
         const q = Math.max(0, Math.min(1, (u * (1 + w) - at[idx]) / w)), r = moving(o) ? Math.pow(1 - q, 3) : 0;
         const a = Math.max(0, Math.min(1, 1 + ((+o.ltFade ?? 100) / 100 - 1) * r)); if (a <= 0) continue;

@@ -106,8 +106,10 @@ const Slides = (() => {
     if (!plain(L, o, t)) return picture(L, t, ox, oy, k, ctx);
     const op = Math.max(0, Math.min(1, o.opacity ?? 1)), oo = op < .999 ? { ...o, fill: withAlpha(o.fill, op), fill2: withAlpha(o.fill2, op), stroke: withAlpha(o.stroke, op), ...Object.fromEntries(MIDS.map(m2 => [m2, withAlpha(o[m2], op)])) } : o;
     if (L.type === 'text') {
-      const bx = bounds(L, t), b = place(M, bx.w, bx.h, ox, oy, k), sz = Math.max(100, Math.round(+o.size * b.scale * k * 0.75 * 100)), lines = caseText(o).split('\n');
-      const algn = o.align === 'left' ? 'l' : o.align === 'right' ? 'r' : 'ctr', bold = Math.round(+o.weight || 400) >= 600 ? ' b="1"' : ' b="0"', ital = o.italic ? ' i="1"' : '';
+      // justified text goes in as its paragraphs, for the deck to wrap and spread; the rest as the lines the editor drew
+      const just = o.align === 'justify' && +o.wrapW > 0;
+      const bx = bounds(L, t), b = place(M, bx.w, bx.h, ox, oy, k), sz = Math.max(100, Math.round(+o.size * b.scale * k * 0.75 * 100)), lines = (just ? caseOnly(o) : caseText(o)).split('\n');
+      const algn = o.align === 'left' || (o.align === 'justify' && !just) ? 'l' : o.align === 'right' ? 'r' : just ? 'just' : 'ctr', bold = Math.round(+o.weight || 400) >= 600 ? ' b="1"' : ' b="0"', ital = o.italic ? ' i="1"' : '';
       const spc = +o.spacing ? ` spc="${Math.round(+o.spacing * b.scale * k * 0.75 * 100)}"` : '', font = X(o.font || 'Inter'), tf = fill(oo, bx.w, bx.h, ctx.media);
       const runs = lines.map(s => `<a:p><a:pPr algn="${algn}"><a:lnSpc><a:spcPts val="${Math.max(100, Math.round(lineH(o) * b.scale * k * 0.75 * 100))}"/></a:lnSpc></a:pPr>${s ? `<a:r><a:rPr lang="en-US" sz="${sz}"${bold}${ital}${spc} dirty="0">${tf}<a:latin typeface="${font}"/><a:cs typeface="${font}"/></a:rPr><a:t>${X(s)}</a:t></a:r>` : ''}<a:endParaRPr lang="en-US" sz="${sz}"/></a:p>`).join('');
       return `<p:sp><p:nvSpPr><p:cNvPr id="${id}" name="${nm}"/><p:cNvSpPr txBox="1"/><p:nvPr/></p:nvSpPr><p:spPr>${xfrm(b)}<a:prstGeom prst="rect"><a:avLst/></a:prstGeom><a:noFill/></p:spPr><p:txBody><a:bodyPr wrap="${+o.wrapW > 0 ? 'square' : 'none'}" lIns="0" tIns="0" rIns="0" bIns="0" anchor="ctr" rtlCol="0"><a:noAutofit/></a:bodyPr><a:lstStyle/>${runs}</p:txBody></p:sp>`;

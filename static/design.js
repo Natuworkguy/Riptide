@@ -398,9 +398,13 @@ const Design = (() => {
         // the canvas sets lines on the middle of the letters' em box: the same line, as an offset from the baseline
         c.textBaseline = 'middle'; const mid = c.measureText('H').actualBoundingBoxAscent; c.textBaseline = 'alphabetic'; const off = c.measureText('H').actualBoundingBoxAscent - mid;
         const full = caseText(o).split('\n'), shown = textOf(o).split('\n'), lh = lineH(o), y0 = -(full.length - 1) * lh / 2;
-        const widest = Math.max(10, ...full.map(s => c.measureText(s).width)), fill = paintOf(o, widest, lh * full.length);
-        const spans = shown.map((ln, i) => { const w = c.measureText(full[i] || '').width, x = o.align === 'left' ? -widest / 2 : o.align === 'right' ? widest / 2 - w : -c.measureText(ln).width / 2;
-          return `<tspan x="${r2(x)}" y="${r2(y0 + i * lh + off)}">${escT(ln)}</tspan>`; }).join('');
+        const widest = Math.max(10, +o.wrapW || 0, ...full.map(s => c.measureText(s).width)), fill = paintOf(o, widest, lh * full.length);
+        const soft = o.align === 'justify' ? softEnds(o) : null;
+        const spans = shown.map((ln, i) => { const F = full[i] || '', w = c.measureText(F).width, x = o.align === 'left' || o.align === 'justify' ? -widest / 2 : o.align === 'right' ? widest / 2 - w : -c.measureText(ln).width / 2;
+          const g = soft ? justGap(c, o, F, i, widest, soft) : 0, yy = r2(y0 + i * lh + off);
+          // a justified line goes word by word, each where the editor puts it, so any reader shows the same spread
+          if (g) { let at = 0; return ln.split(' ').map(wd => { const pre = F.slice(0, at); at += wd.length + 1; return wd ? `<tspan x="${r2(x + c.measureText(pre).width + g * (pre.match(/ /g) || []).length)}" y="${yy}">${escT(wd)}</tspan>` : ''; }).join(''); }
+          return `<tspan x="${r2(x)}" y="${yy}">${escT(ln)}</tspan>`; }).join('');
         const fam = typeof Fonts !== 'undefined' && Fonts.stack ? Fonts.stack(o.font) : o.font;
         return `<text transform="${tr}"${op}${bl} font-family="${escA(fam)}" font-size="${r2(o.size)}" font-weight="${o.weight || 400}"${o.italic ? ' font-style="italic"' : ''}${o.spacing ? ` letter-spacing="${r2(o.spacing)}"` : ''} xml:space="preserve" fill="${escA(fill)}"${strokeA(o.strokeWidth, ' paint-order="stroke"')}>${spans}</text>`;
       }

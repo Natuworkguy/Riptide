@@ -2466,6 +2466,13 @@ async def replace_sky(layer: str | int, sky: str = "blue", lighting: float = 50,
 
 
 @mcp.tool()
+async def slit_scan(layer: str | int, direction: str | None = None, spread: float | None = None, slices: int | None = None) -> dict:
+    """Show each strip of the frame at a different moment of a layer (LAYER, an id or name). DIRECTION: off, down, up,
+    right, left, out or in; SPREAD: seconds back at the far side (-30 to 30); SLICES: 2 to 90. Leave any out to keep it."""
+    return await acall("slit_scan", {k: v for k, v in {"layer": layer, "direction": direction, "spread": spread, "slices": slices}.items() if v is not None})
+
+
+@mcp.tool()
 async def pixel_sort(layer: str | int, direction: str | None = None, by: str | None = None, from_: float | None = None, to: float | None = None, longest: float | None = None) -> dict:
     """Sort a layer's (LAYER, an id or name) pixels in streaks, the glitch look. DIRECTION: off, across, down,
     backwards or up; BY: brightness, hue or saturation; FROM_ and TO: only runs with brightness between these

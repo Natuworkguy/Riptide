@@ -886,6 +886,8 @@ function drawLayer(c, L, t) {
   if (World.worldOf(L, t)) return;
   const o = state(L, t);
   o._t = t;
+  // each strip of it at its own moment (slitscan.js)
+  if (typeof SlitScan !== 'undefined' && !SlitScan.busy && !echoing && !repeating && L.type !== 'world' && L.type !== 'adjust' && SlitScan.on(o)) return SlitScan.draw(c, L, t, o);
   if (o.fillBehind && !filling && !echoing && (L.type === 'video' || L.type === 'image' || L.type === 'world')) return drawFilled(c, L, o, t);
   // its echoes first, the oldest furthest back, then the layer itself over them
   // its repeats, the last one first so the layer itself is on top: each later in its animation by Delay each

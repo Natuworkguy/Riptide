@@ -1483,7 +1483,7 @@ function finishes(L) {
   const p = L.p;
   return L.type === 'adjust' || maskOn(L) || !!L.pmask?.paint?.length || (p.matte || 'none') !== 'none' || p.chroma || (p.lumaKey && p.lumaKey !== 'none') || +p.lensBend || !!L.keys.lensBend?.length || +p.rays > 0 || !!L.keys.rays?.length || +p.zblur > 0 || +p.mosaic > 0 || !!L.keys.mosaic?.length || !!L.keys.zblur?.length || +p.smear > 0 || !!L.keys.smear?.length || +p.flute > 0 || !!L.keys.flute?.length || !!(p.lut && S.luts?.[p.lut]) || (typeof Displace !== 'undefined' && Displace.wants(L))
     || (L.type !== 'group' && Styles.on(L)) || Grade.graded(p, p.curves) || +p.vig > 0 || keyedAny(L, [...Grade.GRADE, ...Grade.WHEELS, ...Grade.TONE, 'qShift', 'qSat', 'qLum', 'keep', 'vig']) || Photo.needs(L)
-    || (typeof Deflicker !== 'undefined' && Deflicker.on(L)) || (typeof Fringe !== 'undefined' && Fringe.wants(L)) || (typeof FocusBlur !== 'undefined' && FocusBlur.wants(L)) || (typeof Relight !== 'undefined' && Relight.wants(L)) || (typeof Halftone !== 'undefined' && Halftone.wants(L)) || (typeof Kaleido !== 'undefined' && Kaleido.wants(L)) || (typeof SkinSmooth !== 'undefined' && SkinSmooth.wants(L)) || (typeof Retro !== 'undefined' && Retro.wants(L)) || (typeof Dither !== 'undefined' && Dither.wants(L));
+    || (typeof Deflicker !== 'undefined' && Deflicker.on(L)) || (typeof Fringe !== 'undefined' && Fringe.wants(L)) || (typeof FocusBlur !== 'undefined' && FocusBlur.wants(L)) || (typeof Relight !== 'undefined' && Relight.wants(L)) || (typeof Halftone !== 'undefined' && Halftone.wants(L)) || (typeof Kaleido !== 'undefined' && Kaleido.wants(L)) || (typeof SkinSmooth !== 'undefined' && SkinSmooth.wants(L)) || (typeof Retro !== 'undefined' && Retro.wants(L)) || (typeof Dither !== 'undefined' && Dither.wants(L)) || (typeof LensBlur !== 'undefined' && LensBlur.wants(L));
 }
 // scratch sheets the size of the canvas being drawn, reused frame to frame
 const SHEETS = [];
@@ -1559,7 +1559,7 @@ function pixelRegion(L, t, o, M, W, H) {
     const cs = [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([u, v]) => toGroup(G, tg, b.x + u * b.ex, b.y + v * b.ey)), xs = cs.map(q => q[0]), ys = cs.map(q => q[1]);
     const l = Math.min(...xs), r = Math.max(...xs), tp = Math.min(...ys), bt = Math.max(...ys);
     b = { x: (l + r) / 2, y: (tp + bt) / 2, ex: (r - l) / 2, ey: (bt - tp) / 2 }; gk = Math.max(Math.abs(g.kx), Math.abs(g.ky), 1e-6); }
-  const k = Math.hypot(M.a, M.b), pad = gk * (Styles.pad(o) + (L.type === 'text' ? Letters.pad(o) : 0) + o.blur * 3 + o.shadow * 2 + o.rgb + 4 + (+o.smear || 0) + (o.flute > 0 ? +o.flute + (+o.fluteStreak || 0) : 0)) * k;
+  const k = Math.hypot(M.a, M.b), pad = gk * (Styles.pad(o) + (L.type === 'text' ? Letters.pad(o) : 0) + o.blur * 3 + (+o.lbRad || 0) + o.shadow * 2 + o.rgb + 4 + (+o.smear || 0) + (o.flute > 0 ? +o.flute + (+o.fluteStreak || 0) : 0)) * k;
   const x0 = Math.max(0, Math.floor((b.x - b.ex) * k + M.e - pad)), y0 = Math.max(0, Math.floor((b.y - b.ey) * k + M.f - pad));
   const x1 = Math.min(W, Math.ceil((b.x + b.ex) * k + M.e + pad)), y1 = Math.min(H, Math.ceil((b.y + b.ey) * k + M.f + pad));
   return x1 > x0 && y1 > y0 ? { x: x0, y: y0, w: x1 - x0, h: y1 - y0 } : null;
@@ -1585,6 +1585,8 @@ function finishLayer(c, L, t, i, depth = 0) {
   if (+o.lensBend) lensBend(a, rg, o, L.type === 'adjust' ? rg : pixelRegion(L, t, { ...o, lensBend: 0 }, M, W, H) || rg);
   // red and blue fringes put in or taken out (fringe.js)
   if (typeof Fringe !== 'undefined' && (+o.fringe || +o.caR || +o.caB)) Fringe.apply(a, rg, o, L.type === 'adjust' ? rg : pixelRegion(L, t, { ...o, lensBend: 0 }, M, W, H) || rg, k);
+  // out of focus the way a lens is, points of light opening into round or six-sided balls (lensblur.js)
+  if (typeof LensBlur !== 'undefined' && LensBlur.on(o)) LensBlur.apply(A, rg, o, k);
   // sharp in one place, blurred away from it (focusblur.js), about the layer's own box on this sheet
   if (typeof FocusBlur !== 'undefined' && FocusBlur.on(o)) { const cb = canvasBox(L, t), x0 = M.a * (cb.x - cb.ex) + M.e, y0 = M.d * (cb.y - cb.ey) + M.f;
     FocusBlur.apply(A, rg, o, { x: x0, y: y0, w: 2 * cb.ex * M.a, h: 2 * cb.ey * M.d }, k); }

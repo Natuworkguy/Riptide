@@ -2466,6 +2466,14 @@ async def replace_sky(layer: str | int, sky: str = "blue", lighting: float = 50,
 
 
 @mcp.tool()
+async def lens_blur(layer: str | int, radius: float | None = None, iris: str | None = None, highlights: float | None = None, turn: float | None = None) -> dict:
+    """Blur a layer (LAYER, an id or name) the way an out-of-focus lens does. RADIUS: 0 to 400 px (0 is off); IRIS:
+    round or hex (six blades); HIGHLIGHTS: 0 to 100, how bright points of light bloom; TURN: the six-bladed iris's
+    angle in degrees. Leave any out to keep it."""
+    return await acall("lens_blur", {k: v for k, v in {"layer": layer, "radius": radius, "iris": iris, "highlights": highlights, "turn": turn}.items() if v is not None})
+
+
+@mcp.tool()
 async def dither(layer: str | int, pattern: str | None = None, colours: str | None = None, pixel: float | None = None) -> dict:
     """Dither a picture, clip or adjustment layer (LAYER, an id or name) to a few colours. PATTERN: bayer (an even
     grid), diffuse or off; COLOURS: bw, green4, pc4, console16, own8 or own16 (picked from the picture); PIXEL: the

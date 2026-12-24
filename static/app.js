@@ -1118,11 +1118,13 @@ function drawContent(c, L, o, t) {
       // a page placed in this one (nest.js) is drawn like a picture of itself at this moment
       const img = L.type === 'video' ? videoFrame(L, t) : L.type === 'page' ? (typeof Nest !== 'undefined' ? Nest.frame(L, t) : null) : imageFor(L.p.asset);
       const have = L.type === 'video' ? img instanceof HTMLCanvasElement || img?.readyState >= 2 : L.type === 'page' ? !!img : img?.complete && img.naturalWidth;
+      // 360 footage (view360.js): the view into it, in place of the whole frame
+      const pic = have && o.v360 && typeof View360 !== 'undefined' ? View360.frame(L, o, img, t) || img : img;
       // cropped, straightened or healed: photo.js draws it
-      if (have && Photo.draw(c, L, o, img)) { /* drawn */ } else {
+      if (have && Photo.draw(c, L, o, pic)) { /* drawn */ } else {
       c.save(); c.clip();
-      if (have && o.cutout) { const cut = Cutout.frame(L, img, o); if (cut) c.drawImage(cut, -o.w / 2, -o.h / 2, o.w, o.h); }
-      else if (have) c.drawImage(img, -o.w / 2, -o.h / 2, o.w, o.h);
+      if (have && o.cutout) { const cut = Cutout.frame(L, pic, o); if (cut) c.drawImage(cut, -o.w / 2, -o.h / 2, o.w, o.h); }
+      else if (have) c.drawImage(pic, -o.w / 2, -o.h / 2, o.w, o.h);
       else { c.fillStyle = '#2a2a2a'; c.fill(); }
       c.restore(); }
     } else if (L.type !== 'arc' && L.type !== 'wave') c.fill();

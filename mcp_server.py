@@ -468,6 +468,18 @@ async def replace_colour(from_colour: str, to_colour: str, layers: list[str | in
 
 
 @mcp.tool()
+async def path_pieces(layer: str | int, cut: list[int] | None = None, join: list[list[int | str]] | None = None,
+                      close: int | None = None, separate: bool = False) -> dict:
+    """The pieces of a drawn shape or line (LAYER, a path layer's id or name), and cutting and joining them, as with
+    scissors and Join. With nothing else it lists each piece: its number from 0, how many points, whether it is
+    closed, and where it starts and ends. CUT is [piece, point]: a closed outline opens at that point, an open line
+    becomes two pieces there. JOIN is [[piece, "start" | "end"], [piece, "start" | "end"]]: those two ends become one
+    line (ends that sit together become one point). CLOSE is a piece to close into an outline. SEPARATE makes every
+    piece its own layer in the same look. One undo step each."""
+    return await acall("path_pieces", {k: v for k, v in {"id": layer, "cut": cut, "join": join, "close": close, "separate": separate or None}.items() if v is not None})
+
+
+@mcp.tool()
 async def outline_stroke(layer: str | int | None = None) -> dict:
     """Make a layer's line (LAYER, an id or name; the picked layer if left out: a rectangle, ellipse, polygon, star,
     blob or drawn line with a stroke) into a filled drawn shape of the same width, ends and corners, in the line's

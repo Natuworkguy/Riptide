@@ -32,7 +32,7 @@ const Slides = (() => {
   // a layer goes in as itself only when nothing but these differs from a new layer's settings; any other setting
   // (an effect, a style, a crop, a reveal, a module's own) and it goes in as a picture of how it looks
   const SHAPES = new Set(['rect', 'ellipse', 'polygon', 'star', 'blob', 'path', 'text', 'image', 'arc', 'wave']);
-  const SAFE = new Set(['marks', 'paraGap', 'tabs', 'tabW', 'list', 'listIndent', 'listStart', 'listMark', 'salign', 'sweep', 'sgrad', 'stroke2', 'sgradAngle', 'dashKind', 'dash', 'dashGap', 'endStart', 'endEnd', 'endSize', 'x', 'y', 'rotation', 'scale', 'sx', 'sy', 'opacity', 'w', 'h', 'radius', 'fill', 'fill2', 'grad', 'gradAngle', 'mid1', 'mid2', 'mid3',
+  const SAFE = new Set(['marks', 'paraGap', 'tabs', 'tabW', 'cols', 'colGap', 'list', 'listIndent', 'listStart', 'listMark', 'salign', 'sweep', 'sgrad', 'stroke2', 'sgradAngle', 'dashKind', 'dash', 'dashGap', 'endStart', 'endEnd', 'endSize', 'x', 'y', 'rotation', 'scale', 'sx', 'sy', 'opacity', 'w', 'h', 'radius', 'fill', 'fill2', 'grad', 'gradAngle', 'mid1', 'mid2', 'mid3',
     'stroke', 'strokeWidth', 'points', 'wobble', 'morph', 'seed', 'form', 'pathd', 'vb', 'pfill', 'text', 'font', 'size', 'weight', 'italic', 'align', 'tcase',
     'lineh', 'wrapW', 'spacing', 'asset', 'fit', 'fitPad', 'meshPts', 'meshFlow', 'meshSpeed', 'cap', 'join',
     'patKind', 'patAsset', 'patSize', 'patMark', 'patAngle', 'patX', 'patY', 'patScrollX', 'patScrollY']);
@@ -115,7 +115,7 @@ const Slides = (() => {
     if (L.type === 'text') {
       // justified text goes in as its paragraphs, for the deck to wrap and spread; the rest as the lines the editor drew
       // a list with a width goes in as its items too, for the deck to wrap each after its mark
-      const just = o.align === 'justify' && +o.wrapW > 0, whole = just || ((typeof Lists !== 'undefined' && Lists.on(o) || +o.paraGap > 0) && +o.wrapW > 0);
+      const just = o.align === 'justify' && +o.wrapW > 0, CO = typeof Columns !== 'undefined' && Columns.on(o) ? Columns.inner(o)._cols : null, whole = just || !!CO || ((typeof Lists !== 'undefined' && Lists.on(o) || +o.paraGap > 0) && +o.wrapW > 0);
       const bx = bounds(L, t), b = place(M, bx.w, bx.h, ox, oy, k), sz = Math.max(100, Math.round(+o.size * b.scale * k * 0.75 * 100)), lines = (whole ? caseOnly(o) : caseText(o)).split('\n');
       const algn = o.align === 'left' || (o.align === 'justify' && !just) ? 'l' : o.align === 'right' ? 'r' : just ? 'just' : 'ctr', bold = Math.round(+o.weight || 400) >= 600 ? ' b="1"' : ' b="0"', ital = o.italic ? ' i="1"' : '';
       const spc = +o.spacing ? ` spc="${Math.round(+o.spacing * b.scale * k * 0.75 * 100)}"` : '', font = X(o.font || 'Inter'), tf = fill(oo, bx.w, bx.h, ctx.media);
@@ -147,7 +147,7 @@ const Slides = (() => {
       // tab stops (tabs.js): the deck's own, and its own every so far past them
       const tabA = typeof Tabs !== 'undefined' && (Tabs.on(o) || Tabs.stops(o).length) ? ` defTabSz="${E(Tabs.every(o) * b.scale * k)}"` : '', tabL = tabA && Tabs.stops(o).length ? `<a:tabLst>${Tabs.stops(o).map(q => `<a:tab pos="${E(q.x * b.scale * k)}" algn="${{ right: 'r', center: 'ctr', decimal: 'dec' }[q.al] || 'l'}"/>`).join('')}</a:tabLst>` : '';
       const runs = lines.map((s, li) => `<a:p><a:pPr algn="${algn}"${LI ? bu(li)[0] : ''}${tabA}><a:lnSpc><a:spcPts val="${Math.max(100, Math.round(lineH(o) * lsc(li) * b.scale * k * 0.75 * 100))}"/></a:lnSpc>${aft(li)}${LI ? bu(li)[1] : ''}${tabL}</a:pPr>${s ? pieces(s, li) : ''}<a:endParaRPr lang="en-US" sz="${sz}"/></a:p>`).join('');
-      return `<p:sp><p:nvSpPr><p:cNvPr id="${id}" name="${nm}"/><p:cNvSpPr txBox="1"/><p:nvPr/></p:nvSpPr><p:spPr>${xfrm(b)}<a:prstGeom prst="rect"><a:avLst/></a:prstGeom><a:noFill/></p:spPr><p:txBody><a:bodyPr wrap="${+o.wrapW > 0 ? 'square' : 'none'}" lIns="0" tIns="0" rIns="0" bIns="0" anchor="ctr" rtlCol="0"><a:noAutofit/></a:bodyPr><a:lstStyle/>${runs}</p:txBody></p:sp>`;
+      return `<p:sp><p:nvSpPr><p:cNvPr id="${id}" name="${nm}"/><p:cNvSpPr txBox="1"/><p:nvPr/></p:nvSpPr><p:spPr>${xfrm(b)}<a:prstGeom prst="rect"><a:avLst/></a:prstGeom><a:noFill/></p:spPr><p:txBody><a:bodyPr wrap="${+o.wrapW > 0 ? 'square' : 'none'}" lIns="0" tIns="0" rIns="0" bIns="0" anchor="${CO ? 't' : 'ctr'}" rtlCol="0"${CO ? ` numCol="${CO.n}" spcCol="${E(CO.gap * b.scale * k)}"` : ''}><a:noAutofit/></a:bodyPr><a:lstStyle/>${runs}</p:txBody></p:sp>`;
     }
     const w = Math.abs(o.w), h = Math.abs(o.h), b = place(M, w, h, ox, oy, k);
     let geom;

@@ -240,6 +240,8 @@ async def add_layer(type: Literal["rect", "ellipse", "polygon", "star", "arc", "
     text ("\t") moves the words after it to the next stop: "tabs" lists stops in px from the line's start, each with an
     optional letter for how the words after it sit (none for their left edge on it, r right edge, c middle, . the decimal
     point of a number), as "200 400r 520c 640."; past them a stop comes every "tabW" px (0 for twice the size).
+    Columns: with a width set ("wrapW"), "cols" (1 to 12) sets the text in that many columns across the width, the
+    lines shared out so they end level, "colGap" px apart (32 by default, keyable).
 Changing words: text "words" ("make it | ask Flash | ship it", split by |) take turns after the layer's own "text"
 ("Just"), one space after it, changing at each time in "wordTimes" (comma separated seconds or "bar:beat", e.g.
 "2:1, 2:3, 3:1"; or "wordStart" then every "wordEvery" seconds). On each change the whole line re-centres on its

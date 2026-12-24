@@ -224,7 +224,9 @@ const SlidesIn = (() => {
       if (g.gap > 0 && g.lines.length > 1) g.p.paraGap = Math.round(g.gap * 100) / 100; }
     const kept = groups.filter(g => g.p.text.trim()); if (!kept.length) return null;
     const ins = { l: num(body, 'lIns', 91440) / EMU, t: num(body, 'tIns', 45720) / EMU, r: num(body, 'rIns', 91440) / EMU, b: num(body, 'bIns', 45720) / EMU };
-    return { groups: kept, box, ins, wrapNone: body?.getAttribute('wrap') === 'none', anchor: body?.getAttribute('anchor') || defaults.anchor || 't' };
+    // the box's own columns (columns.js), when it has them
+    const nCol = Math.max(1, Math.min(12, Math.round(num(body, 'numCol', 1)))), cols = nCol > 1 ? { cols: nCol, colGap: Math.round(num(body, 'spcCol') / EMU * 100) / 100 } : null;
+    return { groups: kept, box, ins, wrapNone: body?.getAttribute('wrap') === 'none', anchor: body?.getAttribute('anchor') || defaults.anchor || 't', cols };
   }
   // ----- one slide's layers -----
   async function slideParts(zip, part, ctx) {
@@ -410,7 +412,7 @@ const SlidesIn = (() => {
       } else if (q.kind === 'text') {
         const inner = Math.max(10, w - q.ins.l - q.ins.r), made = [];
         for (const g of q.groups) {
-          const avail = Math.max(10, inner - g.marL), L = put('text', { ...pos, ...g.p, wrapW: q.wrapNone ? 0 : Math.round(avail) }, q.name + (q.groups.length > 1 ? ` ${made.length + 1}` : ''));
+          const avail = Math.max(10, inner - g.marL), L = put('text', { ...pos, ...g.p, ...(q.cols && !q.wrapNone ? q.cols : {}), wrapW: q.wrapNone ? 0 : Math.round(avail) }, q.name + (q.groups.length > 1 ? ` ${made.length + 1}` : ''));
           await Fonts.ready?.([L]);
           const bx = bounds(L, 0); if (!q.wrapNone || bx.w <= avail) L.p.wrapW = Math.round(Math.max(avail, bx.w)); else L.p.wrapW = 0;
           made.push({ L, g, w: bounds(L, 0).w, h: bounds(L, 0).h, avail });

@@ -2259,7 +2259,8 @@ async def paint_pixels(layer: str, steps: list[dict]) -> dict:
       {"do": "brush", "points": [[x, y], ...], "color": "#rrggbb", "size": px, "hardness": 0-100, "opacity": 0-100}
         (a point may be [x, y, pressure], pressure 0 to 1 as a pen pressed: the line is that much of size there, a
         tenth at the lightest, so a stroke can taper and swell; brush and erase take it; "sym": {"kind": "x" | "y" |
-        "xy" | "radial", "at": [x, y] the middle, "n": sides for radial} paints its mirror copies too);
+        "xy" | "radial", "at": [x, y] the middle, "n": sides for radial} paints its mirror copies too; "tip": "round" |
+        "pencil" | "chalk" (both over a paper grain) | "spray" (a mist of dots) | "marker" (a 45 degree chisel));
       {"do": "erase", "points", "size", "hardness", "opacity"};
       {"do": "liquify", "mode": "push" (along the points) | "pucker" | "bloat" | "twirl", "points", "size", "strength":
         1-100} (the pixels under the brush moved as on wet paint; repeat a point to keep pulling there);

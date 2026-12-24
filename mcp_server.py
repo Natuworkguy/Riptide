@@ -2461,6 +2461,18 @@ async def replace_sky(layer: str | int, sky: str = "blue", lighting: float = 50,
 
 
 @mcp.tool()
+async def white_balance(layer: str | int, x: float | None = None, y: float | None = None) -> dict:
+    """Set a layer's Warmth and Tint (LAYER, an id or name: a picture, a clip or an adjustment layer) so the spot at
+    x, y on the frame (in the composition's pixels, at the playhead) comes out with no colour, as a white or grey
+    thing should. With no spot, Auto: the light's colour is read from the whole layer."""
+    args: dict = {"layer": layer}
+    if x is not None and y is not None:
+        args["x"] = x
+        args["y"] = y
+    return await acall("white_balance", args)
+
+
+@mcp.tool()
 async def stroke_width(layer: str | int, profile: str = "even", points: list[dict] | None = None) -> dict:
     """Make a drawn line or pen shape (LAYER, an id or name) thicker in some places and thinner in others. profile
     gives every stroke one shape: "even", "lens" (thin at both ends), "in" (thin at the start), "out" (thin at the end)

@@ -502,6 +502,9 @@ const Proto = (() => {
       const stops = [o.fill, ...['mid1', 'mid2', 'mid3'].map(k => o[k]).filter(v => cssColor(v)), o.fill2].map(cssColor).join(', ');
       return o.grad === 'radial' ? `radial-gradient(circle, ${stops})` : `linear-gradient(${r2((+o.gradAngle || 0) + 90)}deg, ${stops})`;
     }
+    if (o.grad === 'conic' && cssColor(o.fill2)) return `conic-gradient(from ${r2(+o.gradAngle || 0)}deg, ${[o.fill, ...['mid1', 'mid2', 'mid3'].map(k => o[k]).filter(v => cssColor(v)), o.fill2].map(cssColor).join(', ')})`;
+    // a diamond or mesh fill has no CSS form: a picture of it, stretched over the box
+    if (typeof Gradients !== 'undefined' && (o.grad === 'mesh' || (o.grad === 'diamond' && cssColor(o.fill2)))) return `url(${Gradients.url(o, Math.abs(o.w) || 400, Math.abs(o.h) || 300)}) center / 100% 100% no-repeat`;
     return a;
   }
   function cssOf(L, names) {

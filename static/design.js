@@ -370,6 +370,9 @@ const Design = (() => {
     const layerM = (L, o) => { const G = groupOf(L); return (G ? groupM(G) : new DOMMatrix()).translate(o.x, o.y).rotate(o.rotation).scale(o.scale * o.sx, o.scale * o.sy); };
     const col = v => { const c = resolveColor(v); return isColor(c) ? c : 'none'; };
     function paintOf(o, w, h) {
+      // angular, diamond and mesh fills have no SVG form: a picture of the fill, in a pattern the size of the box
+      if (typeof Gradients !== 'undefined' && (o.grad === 'mesh' || (['conic', 'diamond'].includes(o.grad) && isColor(o.fill2)))) { const id = 'g' + ++n;
+        defs.push(`<pattern id="${id}" patternUnits="userSpaceOnUse" x="${r2(-w / 2)}" y="${r2(-h / 2)}" width="${r2(w)}" height="${r2(h)}"><image href="${Gradients.url(o, w, h, t)}" width="${r2(w)}" height="${r2(h)}" preserveAspectRatio="none"/></pattern>`); return `url(#${id})`; }
       if ((o.grad !== 'linear' && o.grad !== 'radial') || !isColor(o.fill2)) return col(o.fill);
       const m = Math.max(0, Math.min(1, (+o.gradMorph || 0) / 100)), round = o.grad === 'radial' ? 1 - m : m;
       const a = (o.gradAngle || 0) * Math.PI / 180, dx = Math.cos(a), dy = Math.sin(a);

@@ -2615,12 +2615,14 @@ function renderProps() {
         h += `<div class="row wide"><label>Scene</label><button class="selectbtn" data-menu="worldscene"><span>${n ? `${n} prop${n > 1 ? 's' : ''} · start from…` : 'Start from a scene…'}</span>${ICON.chev}</button></div>`;
         h += `<div class="btnrow wide"><button class="tb small" data-cmd="editscene" title="Build the scene: add, move, turn and change props, and fly round it">Edit scene${n ? ` · ${n} prop${n > 1 ? 's' : ''}` : ''}</button></div>`; }
       for (const k of ks) {
-        if ((k === 'fill2' || k === 'gradAngle' || MIDS.includes(k)) && (o.grad || 'none') === 'none') continue;
+        if ((k === 'fill2' || k === 'gradAngle' || MIDS.includes(k)) && ((o.grad || 'none') === 'none' || o.grad === 'mesh')) continue;
+        // a property a module shows only when it applies (window.PROP_SHOW, keyed by the property)
+        if (window.PROP_SHOW?.[k] && !window.PROP_SHOW[k](L, o)) continue;
         if (MIDS.includes(k) && !isColor(o[k]) && !L.keys[k]?.length) continue;
         if (k === 'fill2' && MIDS.some(m => !isColor(o[m]) && !L.keys[m]?.length))
           h += `<div class="btnrow wide"><button class="tb small" data-cmd="addstop" title="Run the gradient through another colour on its way to Fill 2">+ Add a colour stop</button></div>`;
-        if (k === 'gradAngle' && o.grad !== 'linear' && !(o.grad === 'radial' && o.gradMorph > 0)) continue;
-        if (k === 'gradMorph' && (o.grad || 'none') === 'none') continue;
+        if (k === 'gradAngle' && !['linear', 'conic', 'diamond'].includes(o.grad) && !(o.grad === 'radial' && o.gradMorph > 0)) continue;
+        if (k === 'gradMorph' && !['linear', 'radial'].includes(o.grad)) continue;
         // turning and depth only once a flat layer is made 3D; letters only for 3D text, corners only for a cube
         if (DEPTH.includes(k) && !R3D.is3d(L)) continue;
         if (L.type === 'shape3d' && ((k === 'text' && o.shape !== 'text') || (k === 'radius' && o.shape !== 'cube'))) continue;

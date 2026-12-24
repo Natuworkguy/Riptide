@@ -109,6 +109,10 @@ Think of Riptide as one app: a free, open source replacement for Figma, Blender,
   every layer showing the picture follows, and undo takes a change back. The raw file stays in the project (up to
   60 MB) to develop again later. Other raw files (`.cr2`, `.cr3`, `.nef`, `.arw`, `.raf`, `.orf`, `.rw2` and more)
   open as the full-size picture the camera stored inside them.
+- TIFF pictures (`.tif`), as scanners, print work and photo programs save them: where the browser shows a TIFF itself
+  it does, and where it cannot Riptide reads it: strips or tiles, chunky or planar, 1 to 32 bits a sample (16-bit
+  and floating point included), grey, RGB, palette, CMYK or YCbCr, with alpha, uncompressed or LZW, ZIP, PackBits
+  or JPEG, with the predictors and the file's own orientation. Fax (CCITT) compression is not read
 - OpenEXR pictures (`.exr`), the high dynamic range files 3D renderers and compositors trade: scanline or tiled, half
   float, float or whole numbers, plain or with RLE, ZIP, ZIPS, PIZ or PXR24 compression, and a render's layers by
   name (ViewLayer.Combined, its depth pass and the rest). The picture's HDR picture section sets the Exposure in

@@ -5935,6 +5935,7 @@ function layerItems(L) {
     ...(typeof Deflicker !== 'undefined' ? Deflicker.items(L) : []),
     ...(typeof Blend !== 'undefined' ? Blend.items(L) : []),
     ...(typeof Counter !== 'undefined' ? Counter.items(L) : []),
+    ...(typeof SketchMove !== 'undefined' ? SketchMove.items(L) : []),
     ...(L.type === 'image' && typeof HDR !== 'undefined' && selLayers().filter(x => x.type === 'image').length >= 2 ? [{ label: 'Merge exposures (HDR)', act: () => HDR.run().catch(() => {}) }, { label: 'Focus stack', act: () => HDR.run(undefined, 'focus').catch(() => {}) }, ...(typeof Panorama !== 'undefined' ? [{ label: 'Panorama', act: () => Panorama.run().catch(() => {}) }] : [])] : []),
     { label: 'Group', kbd: '⌘G', disabled: L.type === 'group' || L.parent != null, act: groupSelection },
     ...(L.type === 'group' || L.parent != null ? [{ label: 'Ungroup', kbd: '⇧⌘G', act: ungroup }] : []),

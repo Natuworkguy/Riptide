@@ -2461,6 +2461,14 @@ async def replace_sky(layer: str | int, sky: str = "blue", lighting: float = 50,
 
 
 @mcp.tool()
+async def record_move(layer: str | int, points: list, smoothing: int = 1) -> dict:
+    """Give a layer (LAYER, an id or name) a hand-drawn move: POINTS is a list of [time, x, y] (seconds, canvas
+    pixels) as a pointer would trace it. It is smoothed (SMOOTHING 0 to 3) and thinned to the fewest keys that keep
+    its shape; the layer's keys between the first and last time are replaced, the rest kept."""
+    return await acall("record_move", {"layer": layer, "points": points, "smoothing": smoothing})
+
+
+@mcp.tool()
 async def focus_blur(layer: str | int, kind: str | None = None, blur: float | None = None, x: float | None = None,
                      y: float | None = None, sharp: float | None = None, fade: float | None = None, angle: float | None = None) -> dict:
     """Keep part of a layer sharp and blur the rest (LAYER, an id or name; an adjustment layer blurs what is under

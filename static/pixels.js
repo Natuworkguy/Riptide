@@ -81,22 +81,70 @@ const Pixels = (() => {
   // A point may carry a third number, how hard a pen pressed there (0 to 1): the stamps there are that much of the
   // brush's size (a tenth at the lightest touch), the stamps between two points eased from one to the other.
   const PRESS_MIN = .1, wide = p => PRESS_MIN + (1 - PRESS_MIN) * clamp(p, 0, 1);
+  // ----- brush tips: Round (the plain disc), Pencil and Chalk (dragged over a paper grain, Chalk with a broken edge),
+  // Spray (a mist of dots) and Marker (a flat chisel held at 45°, thin one way and wide the other). Everything random
+  // in them is worked out from where the paint lands, so a stroke replays exactly the same.
+  const TIPS = [['round', 'Round'], ['pencil', 'Pencil'], ['chalk', 'Chalk'], ['spray', 'Spray'], ['marker', 'Marker']];
+  const hash3 = (a, b, c) => { let h = (Math.imul(a | 0, 374761393) + Math.imul(b | 0, 668265263) + Math.imul(c | 0, 2246822519)) | 0; h = Math.imul(h ^ (h >>> 13), 1274126177); return ((h ^ (h >>> 16)) >>> 0) / 4294967296; };
+  const rngAt = (x, y, i) => { let s = hash3(Math.round(x * 8), Math.round(y * 8), i) * 4294967296 >>> 0 || 1; return () => (s = Math.imul(s ^ (s >>> 15), 2246822519) ^ (s + 0x9e3779b9), ((s >>> 0) % 1000003) / 1000003); };
+  // the paper: a tile of grain, its see-through-ness how much paint the bumps take (Pencil catches more of it than Chalk)
+  const GRAIN = {};
+  function grainOf(kind) {
+    if (GRAIN[kind]) return GRAIN[kind];
+    const N = 256, c = canvasOf(N, N), g = c.getContext('2d'), img = g.createImageData(N, N), d = img.data;
+    // value noise on a wrapping lattice, two sizes of tooth
+    const lat = (s, period) => { const L = new Float32Array(period * period); for (let i = 0; i < L.length; i++) L[i] = hash3(i, period, s); return L; };
+    const oct = kind === 'chalk' ? [[lat(1, 32), 32, .6], [lat(2, 64), 64, .4]] : [[lat(3, 64), 64, .5], [lat(4, 128), 128, .5]];   // pencil's tooth is finer
+    for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+      let v = 0; for (const [L, P, wgt] of oct) { const fx = x * P / N, fy = y * P / N, ix = Math.floor(fx), iy = Math.floor(fy), tx = fx - ix, ty = fy - iy, sx = tx * tx * (3 - 2 * tx), sy = ty * ty * (3 - 2 * ty);
+        const at = (a, b) => L[((b + P) % P) * P + ((a + P) % P)]; v += wgt * ((at(ix, iy) * (1 - sx) + at(ix + 1, iy) * sx) * (1 - sy) + (at(ix, iy + 1) * (1 - sx) + at(ix + 1, iy + 1) * sx) * sy); }
+      const a = kind === 'chalk' ? clamp((v - .36) / .22, 0, 1) : clamp(.15 + (v - .3) * 1.8, 0, 1);
+      const j = (y * N + x) * 4; d[j] = d[j + 1] = d[j + 2] = 255; d[j + 3] = Math.round(a * 255);
+    }
+    g.putImageData(img, 0, 0); return GRAIN[kind] = c;
+  }
+  // a chisel: an oval three times as wide as it is thick, turned 45°
+  function chisel(size, color) {
+    const r = Math.max(.5, size / 2), n = Math.ceil(r * 2) + 2, t = canvasOf(n, n), g = t.getContext('2d');
+    g.translate(n / 2, n / 2); g.rotate(-Math.PI / 4); g.scale(1, .3); g.fillStyle = color; g.beginPath(); g.arc(0, 0, r, 0, Math.PI * 2); g.fill(); return t;
+  }
+  // a chalk tip: a disc whose edge is broken, one of a few
+  function roughTip(size, color, v) {
+    const r = Math.max(.5, size / 2), n = Math.ceil(r * 2) + 2, t = canvasOf(n, n), g = t.getContext('2d'), K = 28;
+    g.fillStyle = color; g.beginPath();
+    for (let k = 0; k <= K; k++) { const a = k / K * Math.PI * 2, rr = r * (.72 + .28 * hash3(k % K, v, 7)); k ? g.lineTo(n / 2 + Math.cos(a) * rr, n / 2 + Math.sin(a) * rr) : g.moveTo(n / 2 + Math.cos(a) * rr, n / 2 + Math.sin(a) * rr); }
+    g.fill(); return t;
+  }
   function strokeSheet(op, w, h) {
     const s = canvasOf(w, h), g = s.getContext('2d'), size = Math.max(1, op.size || 20), hard = (op.hardness ?? 80) / 100, col = op.do === 'erase' ? '#000000' : op.color || '#000000';
-    let P = op.points || []; const pressed = P.some(q => q.length > 2), tips = new Map();
+    let P = op.points || []; const pressed = P.some(q => q.length > 2), tips = new Map(), kind = TIPS.some(([k]) => k === op.tip) ? op.tip : 'round';
     // a point with no pressure in a pressed stroke takes the one before it
     if (pressed) { let last = P.find(q => q.length > 2)[2]; P = P.map(q => q.length > 2 ? (last = q[2], q) : [q[0], q[1], last]); }
-    const tipOf = sz => { const k = Math.max(1, Math.round(sz * 2) / 2); let t = tips.get(k); if (!t) { t = tip(k, hard, col); tips.set(k, t); } return t; };
-    const put = (x, y, pr) => { const T = tipOf(pressed ? size * wide(pr) : size); g.drawImage(T, x - T.width / 2, y - T.height / 2); };
+    const make = (k, v) => kind === 'marker' ? chisel(k, col) : kind === 'chalk' ? roughTip(k, col, v) : tip(k, kind === 'pencil' ? .92 : hard, col);
+    const tipOf = (sz, v = 0) => { const k = Math.max(1, Math.round(sz * 2) / 2), key = k + ':' + v; let t = tips.get(key); if (!t) { t = make(k, v); tips.set(key, t); } return t; };
+    let stamp = 0;
+    const put = (x, y, pr) => {
+      const sz = pressed ? size * wide(pr) : size; stamp++;
+      if (kind === 'spray') {
+        // a mist: dots spread over the brush, more of them towards its middle
+        const rnd = rngAt(x, y, stamp), R = sz / 2, dots = Math.round(6 + sz * .6), dr = Math.max(.5, sz * .022);
+        g.fillStyle = col; g.beginPath();
+        for (let i = 0; i < dots; i++) { const a = rnd() * Math.PI * 2, rr = R * Math.pow(rnd(), .75), px = x + Math.cos(a) * rr, py = y + Math.sin(a) * rr; g.moveTo(px + dr, py); g.arc(px, py, dr * (.6 + rnd() * .8), 0, Math.PI * 2); }
+        g.fill(); return;
+      }
+      const T = tipOf(sz, kind === 'chalk' ? Math.floor(hash3(Math.round(x), Math.round(y), 3) * 4) : 0); g.drawImage(T, x - T.width / 2, y - T.height / 2);
+    };
     // the stroke, and its mirror copies, on the one sheet (so where they cross is one stroke, not two)
     for (const Q of symSets(P, op.sym)) {
       if (Q.length) put(Q[0][0], Q[0][1], Q[0][2] ?? 1);
       for (let i = 1; i < Q.length; i++) {
         const [ax, ay, ap = 1] = Q[i - 1], [bx, by, bp = 1] = Q[i], L = Math.hypot(bx - ax, by - ay);
-        const step = Math.max(1, (pressed ? size * wide(Math.min(ap, bp)) : size) * .12), n = Math.floor(L / step);
+        const step = Math.max(1, (pressed ? size * wide(Math.min(ap, bp)) : size) * (kind === 'spray' ? .25 : kind === 'chalk' ? .16 : .12)), n = Math.floor(L / step);
         for (let k = 1; k <= n; k++) put(ax + (bx - ax) * k / n, ay + (by - ay) * k / n, ap + (bp - ap) * k / n);
       }
     }
+    // pencil and chalk: only the paper's bumps take the paint
+    if (kind === 'pencil' || kind === 'chalk') { g.globalCompositeOperation = 'destination-in'; g.fillStyle = g.createPattern(grainOf(kind), 'repeat'); g.fillRect(0, 0, w, h); g.globalCompositeOperation = 'source-over'; }
     return s;
   }
   // a sheet laid onto the picture, inside the selection when there is one
@@ -378,12 +426,13 @@ const Pixels = (() => {
 #pixbar .seg button{flex:none;padding:0 8px}
 #pixbar .tb.small.on{background:var(--accent);color:#fff}
 #pixbar .end{margin-left:auto}
+#pixbar .pmenu{display:flex;align-items:center;gap:6px;padding:0 8px}#pixbar .pmenu em{font-style:normal;color:var(--dim);font-size:10px}
 ` }));
   const over = Object.assign(document.createElement('canvas'), { id: 'pixover', hidden: true }); stage.append(over);
   const bar = Object.assign(document.createElement('div'), { id: 'pixbar', hidden: true }); stage.append(bar);
   let tool = null;   // { id, mode, color, size, hard, opacity, tol, drag, hover }
   const layerOf = () => tool && S.layers.find(l => l.id === tool.id) || null;
-  const keep = { mode: 'brush', color: '#e8553d', size: 24, hard: 80, opacity: 100, smooth: 0, press: true, tol: 32, liq: 'push', strength: 50, tone: 'dodge', focus: 'blur', grad: 'linear', gradTo: 'clear', color2: '#ffffff', sym: 'off', symN: 6 };
+  const keep = { mode: 'brush', color: '#e8553d', size: 24, hard: 80, opacity: 100, smooth: 0, press: true, tol: 32, liq: 'push', strength: 50, tone: 'dodge', focus: 'blur', grad: 'linear', gradTo: 'clear', color2: '#ffffff', sym: 'off', symN: 6, tip: 'round' };
   function place() {
     const r = cv.getBoundingClientRect(), s = stage.getBoundingClientRect(), dpr = devicePixelRatio || 1;
     Object.assign(over.style, { left: r.left - s.left + 'px', top: r.top - s.top + 'px', width: r.width + 'px', height: r.height + 'px' });
@@ -453,7 +502,7 @@ const Pixels = (() => {
       <div class="grp" data-show="gradient"><div class="seg">${GRAD.map(([k, l]) => `<button class="tb small" data-grad="${k}">${l}</button>`).join('')}</div></div>
       <div class="grp" data-show="gradient" data-pic><div class="seg"><button class="tb small" data-gradto="clear" title="The colour fading out to nothing">To clear</button><button class="tb small" data-gradto="color" title="The colour blending into a second colour">To colour</button></div><input type="color" data-color2 title="The second colour"></div>
       <div class="grp" data-show="brush bucket gradient sel" data-mask><div class="seg"><button class="tb small" data-paint="#000000" title="Paint black: hides the layer there (X swaps)">Hide</button><button class="tb small" data-paint="#ffffff" title="Paint white: shows the layer there (X swaps)">Show</button></div></div>
-      <div class="grp" data-show="brush erase"><span class="lab">Mirror</span><div class="seg">${SYM.map(([k, l]) => `<button class="tb small" data-sym="${k}">${l}</button>`).join('')}</div></div>
+      <div class="grp" data-show="brush erase"><span class="lab">Tip</span><button class="tb small pmenu" data-pmenu="tip"><span></span><em>▾</em></button><span class="lab">Mirror</span><button class="tb small pmenu" data-pmenu="sym"><span></span><em>▾</em></button></div>
       <div class="grp" data-show="brush erase" data-symn><span class="lab">Sides</span><input type="range" min="2" max="16" step="1" data-set="symN"><span class="val" data-val="symN"></span></div>
       <div class="grp" data-show="liquify" data-pic><div class="seg">${LIQ.map(([k, l]) => `<button class="tb small" data-liq="${k}">${l}</button>`).join('')}</div></div>
       <div class="grp" data-show="tone" data-pic><div class="seg">${TONE.map(([k, l]) => `<button class="tb small" data-tone="${k}">${l}</button>`).join('')}</div></div>
@@ -479,7 +528,7 @@ const Pixels = (() => {
     const c2 = bar.querySelector('[data-color2]'); if (c2) { c2.hidden = tool.gradTo !== 'color'; if (document.activeElement !== c2) c2.value = tool.color2; }
     bar.querySelectorAll('[data-tone]').forEach(b => b.classList.toggle('on', b.dataset.tone === tool.tone));
     bar.querySelectorAll('[data-focus]').forEach(b => b.classList.toggle('on', b.dataset.focus === tool.focus));
-    bar.querySelectorAll('[data-sym]').forEach(b => b.classList.toggle('on', b.dataset.sym === (tool.sym || 'off')));
+    for (const [k, list] of [['tip', TIPS], ['sym', SYM]]) { const b = bar.querySelector(`[data-pmenu="${k}"] span`); if (b) b.textContent = (list.find(([v]) => v === (tool[k] || list[0][0])) || list[0])[1]; }
     const sl = bar.querySelector('[data-src]'); if (sl) sl.textContent = tool.src ? 'Copying from the spot you ⌥-clicked' : '⌥-click where to copy from';
     bar.querySelector('[data-act="press"]')?.classList.toggle('on', !!tool.press);
     for (const k of ['size', 'hard', 'opacity', 'tol', 'strength', 'smooth', 'symN']) {
@@ -503,7 +552,9 @@ const Pixels = (() => {
     if (b.dataset.gradto) { tool.gradTo = keep.gradTo = b.dataset.gradto; sync(); return paintOver(); }
     if (b.dataset.tone) { tool.tone = keep.tone = b.dataset.tone; sync(); return paintOver(); }
     if (b.dataset.focus) { tool.focus = keep.focus = b.dataset.focus; sync(); return paintOver(); }
-    if (b.dataset.sym) { tool.sym = keep.sym = b.dataset.sym; sync(); return paintOver(); }
+    // Tip and Mirror: a short menu each, so the bar stays small over the picture
+    if (b.dataset.pmenu) { const k = b.dataset.pmenu, list = k === 'tip' ? TIPS : SYM;
+      UI.menu(b, list.map(([value, label]) => ({ value, label })), tool[k] || list[0][0], v => { tool[k] = keep[k] = v; sync(); paintOver(); }); return; }
     act(b.dataset.act);
   });
   bar.addEventListener('input', e => {
@@ -651,7 +702,7 @@ const Pixels = (() => {
     if (d.mode === 'clone' || d.mode === 'heal') return { do: d.mode, points: d.points, from: tool.from, size: n(tool.size), hardness: n(tool.hard), opacity: n(tool.opacity) };
     if (d.mode === 'tone') return { do: 'tone', mode: tool.tone, points: d.points, size: n(tool.size), strength: n(tool.strength) };
     if (d.mode === 'focus') return { do: 'focus', mode: tool.focus, points: d.points, size: n(tool.size), strength: n(tool.strength) };
-    return { do: d.mode, points: d.points, size: n(tool.size), hardness: n(tool.hard), opacity: n(tool.opacity), ...(d.mode === 'brush' || !kept ? { color: tool.color } : {}), ...(d.sym ? { sym: d.sym } : {}) };
+    return { do: d.mode, points: d.points, size: n(tool.size), hardness: n(tool.hard), opacity: n(tool.opacity), ...(d.mode === 'brush' || !kept ? { color: tool.color } : {}), ...(d.sym ? { sym: d.sym } : {}), ...(tool.tip && tool.tip !== 'round' ? { tip: tool.tip } : {}) };
   }
   // the stroke as it is drawn: the picture before it, with the stroke so far laid on
   function drawLive(L) {
@@ -675,7 +726,7 @@ const Pixels = (() => {
     const d = tool.drag; tool.drag = null; if (!d) return;
     if ((STROKING.has(d.mode) || d.mask) && tool.smooth > 0) { const p = srcAt(L, e), q = d.points[d.points.length - 1]; if (p && Math.hypot(p[0] - q[0], p[1] - q[1]) >= 1) d.points.push(q.length > 2 ? [r1(p[0]), r1(p[1]), q[2]] : [r1(p[0]), r1(p[1])]); }
     if (d.mask) {
-      const P = L.pmask, op = { do: 'brush', points: d.points, size: Math.round(tool.size), hardness: Math.round(tool.hard), opacity: Math.round(tool.opacity), color: tool.color, ...(d.sym ? { sym: d.sym } : {}) };
+      const P = L.pmask, op = { do: 'brush', points: d.points, size: Math.round(tool.size), hardness: Math.round(tool.hard), opacity: Math.round(tool.opacity), color: tool.color, ...(d.sym ? { sym: d.sym } : {}), ...(tool.tip && tool.tip !== 'round' ? { tip: tool.tip } : {}) };
       P.paint.push(op); SIG.delete(P.paint); const m = MASKS.get(L.id); if (m) { m.sig = sigOf(P.paint); m.alpha = null; }
       refresh(); sync(); return paintOver();
     }
@@ -780,6 +831,7 @@ const Pixels = (() => {
         if (op.do === 'fill_around') { imageFor(L.p.asset); filled = fillAround(L); n++; continue; }
         if (!OPS.has(op.do)) throw new Error(`Unknown step "${op.do}": brush, erase, bucket, gradient, liquify, clone, heal, tone, focus, select, deselect, invert, fill, clear, fill_around or copy_to_layer`);
         if (op.do === 'gradient' && !([op.a, op.b].every(q => Array.isArray(q) && q.length === 2 && q.every(Number.isFinite)))) throw new Error('A gradient step needs a: [x, y] where it starts and b: [x, y] where it ends');
+        if (op.tip != null && !TIPS.some(([k]) => k === op.tip)) throw new Error(`tip is ${TIPS.map(([k]) => k).join(', ')}`);
         if ((op.do === 'clone' || op.do === 'heal') && !(Array.isArray(op.from) && op.from.length === 2 && op.from.every(Number.isFinite)))
           throw new Error(`A ${op.do} step needs from: [dx, dy], how far the spot to copy from is from where the stroke goes`);
         if (op.do === 'select' && !['rect', 'ellipse', 'lasso', 'wand', 'subject'].includes(op.kind)) throw new Error('A select step needs kind: rect, ellipse, lasso, wand or subject');

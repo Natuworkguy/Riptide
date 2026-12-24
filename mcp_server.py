@@ -2461,6 +2461,19 @@ async def replace_sky(layer: str | int, sky: str = "blue", lighting: float = 50,
 
 
 @mcp.tool()
+async def room_echo(track: str | None = None, clip: str | None = None, amount: float = 70) -> dict:
+    """Take a room's echo out of a sound clip (CLIP, its id, or the first clip on TRACK, an id or name): the room is
+    measured from the clip, then what is still ringing from a moment ago is taken out. AMOUNT 40 is a little, 70
+    some, 100 a lot, 0 takes it off. Split a video's sound off first to use it on a video's own sound."""
+    args: dict = {"amount": amount}
+    if clip is not None:
+        args["clip"] = clip
+    if track is not None:
+        args["track"] = track
+    return await acall("room_echo", args, timeout=600)
+
+
+@mcp.tool()
 async def colour_fringe(layer: str | int, remove: bool = False, fringe: float | None = None, red_fix: float | None = None,
                         blue_fix: float | None = None) -> dict:
     """Colour fringes on a picture or clip (LAYER, an id or name; adjustment layers take the fringe too). REMOVE

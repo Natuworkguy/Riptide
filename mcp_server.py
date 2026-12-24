@@ -1896,6 +1896,18 @@ async def roll_edit(id: str, by: float, edge: str = "out") -> dict:
 
 
 @mcp.tool()
+async def slide_clip(id: str, by: float | None = None, start: float | None = None) -> dict:
+    """Slide a clip that sits between two others: it moves `by` seconds (+ later), or to begin at `start`, keeping its
+    own footage and keys, while the clip before it ends later (or sooner) and the clip after it starts to match, both
+    keeping their footage in place, so the edit's length and everything else stay put. Needs a clip that ends where this
+    one starts and one that starts where it ends. Stops where a neighbour would vanish or run out of footage."""
+    a = {"id": id}
+    if by is not None: a["by"] = by
+    if start is not None: a["start"] = start
+    return await acall("slide_clip", a)
+
+
+@mcp.tool()
 async def stabilize(id: str | None = None, start: float | None = None, end: float | None = None, smooth: float = 1,
                     lock: bool = False, rotate: bool = True, fps: float = 24) -> dict:
     """Steady a shaky video clip (id; the selected one if left out), from `start` to `end` seconds (the whole clip if

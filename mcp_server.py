@@ -2466,6 +2466,19 @@ async def replace_sky(layer: str | int, sky: str = "blue", lighting: float = 50,
 
 
 @mcp.tool()
+async def export_sprite_sheet(fps: float = 12, height: int = 256, columns: int = 0, from_s: float = 0,
+                              to_s: float | None = None, clear: bool = False, trim: bool = False) -> dict:
+    """Render the timeline from FROM_S to TO_S seconds (the end if left out) into a sprite sheet: frames at FPS, each
+    HEIGHT px tall, COLUMNS across (0: as square as it can be), CLEAR for a see-through background, TRIM to cut the
+    empty edge from every frame alike. The answer has the sheet as a PNG data URL (when under 8 MB) and where each
+    frame is."""
+    a = {"fps": fps, "height": height, "columns": columns, "from": from_s, "clear": clear, "trim": trim}
+    if to_s is not None:
+        a["to"] = to_s
+    return await acall("export_sprite_sheet", a)
+
+
+@mcp.tool()
 async def retro_screen(layer: str | int, look: str | None = None, amount: float | None = None, noise: float | None = None,
                        curve: float | None = None, scan_lines: float | None = None) -> dict:
     """Show a picture, clip or adjustment layer (LAYER, an id or name) as an old tape or tube shows it. LOOK: vhs, crt

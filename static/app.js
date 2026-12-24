@@ -5449,7 +5449,9 @@ function srcTime(L, t) {
   const v = L.p.vin || 0, e = played(L, t);
   return L.p.reverse ? v + played(L, lout(L)) - e : v + e;
 }
-const clipT = (L, t) => Math.max(0, Math.min((S.assets[L.p.asset]?.dur || 0) - .04, srcTime(L, kidT(L, t))));
+// a millisecond past the moment: a clip's frame times are often rounded up to the millisecond (WebM keeps them so),
+// and a seek to just before a frame's time shows the frame before it
+const clipT = (L, t) => Math.max(0, Math.min((S.assets[L.p.asset]?.dur || 0) - .04, srcTime(L, kidT(L, t)) + .001));
 // a video layer's own sound at t: its volume (keyframed or not) and its fades in and out
 function clipVolume(L, t) {
   const o = state(L, t), u = kidT(L, t), into = u - lin(L), left = lout(L) - u;

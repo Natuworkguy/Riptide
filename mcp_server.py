@@ -519,6 +519,29 @@ async def sharpen(layer: str | int | None = None, amount: float | None = None, r
 
 
 @mcp.tool()
+async def selective_colour(colours: Literal["reds", "yellows", "greens", "cyans", "blues", "magentas", "whites", "neutrals", "blacks"],
+                           layer: str | int | None = None, cyan: float | None = None, magenta: float | None = None,
+                           yellow: float | None = None, black: float | None = None,
+                           method: Literal["relative", "absolute"] | None = None) -> dict:
+    """Selective colour on a layer (LAYER, an id or name; the picked one if left out; an adjustment layer works on
+    everything under it): move one range of COLOURS by its inks, each -100 to 100. More CYAN takes red out of that
+    range, more MAGENTA takes green out, more YELLOW takes blue out, more BLACK darkens it. Each range keeps its own
+    four. METHOD relative (the default) changes each by how much of that ink the colour already has; absolute changes
+    them all by the same. Every amount keys (sc_<range>_C, _M, _Y, _K through update_layer)."""
+    return await acall("selective_colour", {k: v for k, v in {"layer": layer, "colours": colours, "cyan": cyan, "magenta": magenta, "yellow": yellow, "black": black, "method": method}.items() if v is not None})
+
+
+@mcp.tool()
+async def photo_filter(layer: str | int | None = None, color: str | None = None, density: float | None = None,
+                       keep_brightness: bool | None = None) -> dict:
+    """A coloured glass over a layer, as a photo filter (LAYER, an id or name; the picked one if left out; an
+    adjustment layer works on everything under it). COLOR is the filter's colour (warming orange #ec8a00 by
+    default), DENSITY 0 (off) to 100 %, KEEP_BRIGHTNESS (on by default) puts each pixel back to its own brightness so
+    the glass only tints. Density keys (pfDensity through update_layer)."""
+    return await acall("photo_filter", {k: v for k, v in {"layer": layer, "color": color, "density": density, "keep_brightness": keep_brightness}.items() if v is not None})
+
+
+@mcp.tool()
 async def outline_stroke(layer: str | int | None = None) -> dict:
     """Make a layer's line (LAYER, an id or name; the picked layer if left out: a rectangle, ellipse, polygon, star,
     blob or drawn line with a stroke) into a filled drawn shape of the same width, ends and corners, in the line's

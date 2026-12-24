@@ -391,7 +391,7 @@ function state(L, t) {
   try { const o = state0(L, t); for (const k of COLORS) if (typeof o[k] === 'string' && o[k].startsWith('var(')) o[k] = resolveColor(o[k]); return o; }
   finally { VMODE_NOW = was; }
 }
-function state0(L, t) { const t0 = t; t = kidT(L, t); let o = keyState(L, t); if (L.p.blendStep && typeof Blend !== 'undefined') o = Blend.stepState(L, t, o); if (L.mbend && typeof MotionPath !== 'undefined') o = MotionPath.apply(L, t, o); if (+o.bendRough > 0 && +o.bendRoughMove) o._bt = t; if (L.p.phys && L.p.phys !== 'none') o = Physics.apply(L, t, o);
+function state0(L, t) { const t0 = t; t = kidT(L, t); let o = keyState(L, t); if (L.p.blendStep && typeof Blend !== 'undefined') o = Blend.stepState(L, t, o); if (L.p.numOn && L.type === 'text' && typeof Counter !== 'undefined') o = Counter.apply(o); if (L.mbend && typeof MotionPath !== 'undefined') o = MotionPath.apply(L, t, o); if (+o.bendRough > 0 && +o.bendRoughMove) o._bt = t; if (L.p.phys && L.p.phys !== 'none') o = Physics.apply(L, t, o);
   if (L.react?.length && typeof Reactive !== 'undefined') o = Reactive.apply(L, t, o);
   if (o.along && typeof Along !== 'undefined') o = Along.apply(L, t, o);
   if (L.ex && typeof Expr !== 'undefined') o = Expr.apply(L, t, o);
@@ -5931,6 +5931,7 @@ function layerItems(L) {
     ...(typeof Split !== 'undefined' ? Split.items(L) : []),
     ...(typeof Deflicker !== 'undefined' ? Deflicker.items(L) : []),
     ...(typeof Blend !== 'undefined' ? Blend.items(L) : []),
+    ...(typeof Counter !== 'undefined' ? Counter.items(L) : []),
     ...(L.type === 'image' && typeof HDR !== 'undefined' && selLayers().filter(x => x.type === 'image').length >= 2 ? [{ label: 'Merge exposures (HDR)', act: () => HDR.run().catch(() => {}) }, { label: 'Focus stack', act: () => HDR.run(undefined, 'focus').catch(() => {}) }, ...(typeof Panorama !== 'undefined' ? [{ label: 'Panorama', act: () => Panorama.run().catch(() => {}) }] : [])] : []),
     { label: 'Group', kbd: '⌘G', disabled: L.type === 'group' || L.parent != null, act: groupSelection },
     ...(L.type === 'group' || L.parent != null ? [{ label: 'Ungroup', kbd: '⇧⌘G', act: ungroup }] : []),

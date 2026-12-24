@@ -2466,6 +2466,14 @@ async def replace_sky(layer: str | int, sky: str = "blue", lighting: float = 50,
 
 
 @mcp.tool()
+async def pixel_sort(layer: str | int, direction: str | None = None, by: str | None = None, from_: float | None = None, to: float | None = None, longest: float | None = None) -> dict:
+    """Sort a layer's (LAYER, an id or name) pixels in streaks, the glitch look. DIRECTION: off, across, down,
+    backwards or up; BY: brightness, hue or saturation; FROM_ and TO: only runs with brightness between these
+    (0 to 100 %) move; LONGEST: the longest streak in px (0 for no limit). Leave any out to keep it."""
+    return await acall("pixel_sort", {k: v for k, v in {"layer": layer, "direction": direction, "by": by, "from": from_, "to": to, "longest": longest}.items() if v is not None})
+
+
+@mcp.tool()
 async def shader_layer(layer: str | int | None = None, code: str | None = None, under: bool | None = None, knobs: list[float] | None = None, name: str | None = None) -> dict:
     """A layer drawn by a GLSL fragment shader (made if LAYER is left out). CODE: Shadertoy-style
     `void mainImage(out vec4 fragColor, in vec2 fragCoord)` using iResolution, iTime, iFrame, iChannel0 and u1 to u4.

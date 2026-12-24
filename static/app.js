@@ -2624,7 +2624,9 @@ function removeLayer() { const ls = selLayers(); if (!ls.length) return; const g
 
 // ---------- properties panel ----------
 const TEXT_ALIGNS = [['left', 'Left'], ['center', 'Centre'], ['right', 'Right'], ['justify', 'Justify']];
-const TEXT_CASES = [['none', 'As typed'], ['upper', 'UPPERCASE'], ['lower', 'lowercase'], ['title', 'Title Case']];
+// Small capitals: the small letters drawn as capitals a little lower than the big ones, in the font's own small capitals
+// where it has them (fonts.js)
+const TEXT_CASES = [['none', 'As typed'], ['upper', 'UPPERCASE'], ['lower', 'lowercase'], ['title', 'Title Case'], ['small', 'Small Capitals']];
 // A font file the user adds (.ttf, .otf, .woff, .woff2): kept in the project, and given to the selected text.
 const fontPicker = Object.assign(document.createElement('input'), { type: 'file', accept: '.ttf,.otf,.woff,.woff2' });
 fontPicker.onchange = async () => {

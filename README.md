@@ -97,6 +97,10 @@ Think of Riptide as one app: a free, open source replacement for Figma, Blender,
   fit them, and they grow and shrink with the layer's Size. While editing a text layer (double-click), select letters
   and press Ctrl or Cmd with B, I or U, or use the bar over the box: bold, italic, underline, strike-through, raised,
   lowered, smaller (A−), bigger (A+), a colour, a highlight, or Plain to take the styles off.
+- Small capitals (text layers): Case in the Text section has Small Capitals, the small letters drawn as capitals at
+  0.7 of the size beside full-size capitals, as office programs draw them, for names, headings and titles. Styled words,
+  letter by letter motion and the edit box's caret go by them, SVG writes them the same way, Copy as CSS gives
+  font-variant, and slide decks and Word documents keep them both ways.
 - Tab stops (text layers): a tab typed in a text layer moves the words after it to the next stop, so names, numbers and
   prices line up in columns. Tab stops in the Text section lists stops in px from the start of the line, each with an
   optional letter for how the words after it sit: none for their left edge on it, r for their right edge, c for their

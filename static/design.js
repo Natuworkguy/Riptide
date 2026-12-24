@@ -474,6 +474,9 @@ const Design = (() => {
         // styled words: each stretch a tspan in its own look, at the place the editor draws it
         const looks = st => !st ? '' : `${Marks.RISE[st.pos] || +st.size > 0 ? ` font-size="${r2(Marks.sizeOf(o, st) * (Marks.RISE[st.pos] ? Marks.SMALL : 1))}"` : ''}${st.weight != null ? ` font-weight="${Math.round(st.weight)}"` : ''}${st.italic != null ? ` font-style="${st.italic ? 'italic' : 'normal'}"` : ''}${st.fill ? ` fill="${escA(col(st.fill))}"` : ''}`
           + `${st.font ? ` font-family="${escA(typeof Fonts !== 'undefined' && Fonts.stack ? Fonts.stack(st.font) : st.font)}"` : ''}${st.underline || st.strike ? ` text-decoration="${[st.underline && 'underline', st.strike && 'line-through'].filter(Boolean).join(' ')}"` : ''}`;
+        // small capitals: the small letters as capitals at 0.7 of the size, as the canvas and office programs draw them
+        // (a font's own small capitals, which an SVG reader would pick, are another shape)
+        const scT = (t, sz = o.size) => o.tcase !== 'small' ? escT(t) : t.split(/(\p{Ll}+)/u).map((q, j) => !q ? '' : j % 2 ? `<tspan font-size="${r2(sz * .7)}">${escT(q.toUpperCase())}</tspan>` : escT(q)).join('');
         const hls = [];
         const spans = shown.map((ln, i) => { const F = full[i] || '', w = fws[i], x = o.align === 'left' || o.align === 'justify' ? -widest / 2 + ind : o.align === 'right' ? widest / 2 - w : ind / 2 - (typeof Tabs !== 'undefined' && Tabs.on(o, F) ? Tabs.width(c, o, ln, mk ? mk[i] : 0) : mk ? Marks.width(c, o, ln, mk[i]) : c.measureText(ln).width) / 2;
           const g = soft ? justGap(c, o, F, i, widest - ind, soft, w) : 0, yy = r2(YS.ys[i] + off);
@@ -482,17 +485,17 @@ const Design = (() => {
           // styled words from px: each stretch a tspan in its own look (start: where these letters start in the text)
           const styled = (ln, start, px, g) => { const out = Marks.segs(o, start, ln.length).map(sg => { const text = ln.slice(sg.a, sg.b); c.font = f0; const lm = Marks.lineScale(o, F, mk[i]), y2 = r2(yy + Marks.baseShift(c, o, sg.st, lm)), x0 = px; c.font = sg.st ? Marks.fontOf(o, sg.st) : f0;
             const t2 = (g ? text.split(/( )/) : [text]).map(piece => { if (!piece) return ''; const at = px; px += c.measureText(piece).width + (piece === ' ' ? g : 0);
-              return piece === ' ' && g ? '' : `<tspan x="${r2(at)}" y="${y2}"${looks(sg.st)}>${escT(piece)}</tspan>`; }).join('');
+              return piece === ' ' && g ? '' : `<tspan x="${r2(at)}" y="${y2}"${looks(sg.st)}>${scT(piece, sg.st ? Marks.sizeOf(o, sg.st) * (Marks.RISE[sg.st.pos] ? Marks.SMALL : 1) : o.size)}</tspan>`; }).join('');
             // a highlight: a box behind the stretch, as the editor draws it
             if (sg.st?.highlight) { const hw = px - x0 - (/ $/.test(text) ? c.measureText(' ').width + g : 0); if (hw > 0) hls.push(`<rect x="${r2(x0)}" y="${r2(YS.ys[i] - Marks.hlH(o) / 2)}" width="${r2(hw)}" height="${r2(Marks.hlH(o))}" fill="${escA(col(sg.st.highlight))}"/>`); }
             return t2; }).join(''); c.font = f0; return out; };
           // a line with tabs: each piece between them at its tab stop (tabs.js)
           if (typeof Tabs !== 'undefined' && Tabs.on(o, F)) return Tabs.runs(c, o, F, mk ? mk[i] : 0).parts.map(P => { const piece = ln.slice(P.a, Math.min(P.b, ln.length)); if (!piece) return '';
-            return mk ? styled(piece, mk[i] + P.a, x + P.x, 0) : `<tspan x="${r2(x + P.x)}" y="${yy}">${escT(piece)}</tspan>`; }).join('');
+            return mk ? styled(piece, mk[i] + P.a, x + P.x, 0) : `<tspan x="${r2(x + P.x)}" y="${yy}">${scT(piece)}</tspan>`; }).join('');
           if (mk) return styled(ln, mk[i], x, g);
           // a justified line goes word by word, each where the editor puts it, so any reader shows the same spread
-          if (g) { let at = 0; return ln.split(' ').map(wd => { const pre = F.slice(0, at); at += wd.length + 1; return wd ? `<tspan x="${r2(x + c.measureText(pre).width + g * (pre.match(/ /g) || []).length)}" y="${yy}">${escT(wd)}</tspan>` : ''; }).join(''); }
-          return `<tspan x="${r2(x)}" y="${yy}">${escT(ln)}</tspan>`; })(); }).join('');
+          if (g) { let at = 0; return ln.split(' ').map(wd => { const pre = F.slice(0, at); at += wd.length + 1; return wd ? `<tspan x="${r2(x + c.measureText(pre).width + g * (pre.match(/ /g) || []).length)}" y="${yy}">${scT(wd)}</tspan>` : ''; }).join(''); }
+          return `<tspan x="${r2(x)}" y="${yy}">${scT(ln)}</tspan>`; })(); }).join('');
         const fam = typeof Fonts !== 'undefined' && Fonts.stack ? Fonts.stack(o.font) : o.font;
         return `${hls.length ? `<g transform="${tr}"${op}${bl}>${hls.join('')}</g>` : ''}<text transform="${tr}"${op}${bl} font-family="${escA(fam)}" font-size="${r2(o.size)}" font-weight="${o.weight || 400}"${o.italic ? ' font-style="italic"' : ''}${o.spacing ? ` letter-spacing="${r2(o.spacing)}"` : ''} xml:space="preserve" fill="${escA(fill)}"${strokeA(o.strokeWidth, ' paint-order="stroke"', sp(widest, YS.h))}>${spans}</text>`;
       }

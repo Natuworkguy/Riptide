@@ -126,7 +126,7 @@ const Slides = (() => {
         const tf2 = st?.fill ? solid(st.fill, op) : tf, Bl = st?.pos === 'sup' ? ' baseline="30000"' : st?.pos === 'sub' ? ' baseline="-25000"' : '';
         const SZ = +st?.size > 0 ? Math.max(100, Math.round(+st.size * b.scale * k * 0.75 * 100)) : sz;
         const Hl = st?.highlight ? `<a:highlight><a:srgbClr val="${(resolveColor(st.highlight) || '#ffff00').replace('#', '').slice(0, 6).toUpperCase()}"/></a:highlight>` : '';
-        return `<a:r><a:rPr lang="en-US" sz="${SZ}"${B}${I}${U}${St}${Bl}${spc} dirty="0">${tf2}${Hl}<a:latin typeface="${fn}"/><a:cs typeface="${fn}"/></a:rPr><a:t>${X(t2)}</a:t></a:r>`; };
+        return `<a:r><a:rPr lang="en-US" sz="${SZ}"${B}${I}${U}${St}${Bl}${spc}${o.tcase === 'small' ? ' cap="small"' : ''} dirty="0">${tf2}${Hl}<a:latin typeface="${fn}"/><a:cs typeface="${fn}"/></a:rPr><a:t>${X(t2)}</a:t></a:r>`; };
       // a list (lists.js): the deck's own bullets and numbers, the words in by the indent, wrapped lines with no mark
       const LI = typeof Lists !== 'undefined' && Lists.on(o) ? (whole ? (() => { let n = 0; return { indent: Lists.indent(o), first: lines.map(() => true), mark: lines.map(l => l.trim() ? Lists.markOf(o, n++) : null) }; })() : Lists.info(o, lines)) : null;
       const NUM = { number: 'arabicPeriod', letter: 'alphaLcPeriod' };

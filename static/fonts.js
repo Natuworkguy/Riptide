@@ -44,7 +44,7 @@ const Fonts = (() => {
   const weightOf = w => Math.max(1, Math.min(1000, Math.round(+w || 400)));
   const stretchOf = s => STRETCH.includes(s) && s !== 'normal' ? s + ' ' : '';
   function css(o, size = o.size) {
-    return `${o.italic ? 'italic ' : ''}${stretchOf(o.fstretch)}${weightOf(o.weight)} ${size}px ${stack(o.font)}`;
+    return `${o.italic ? 'italic ' : ''}${o.tcase === 'small' ? 'small-caps ' : ''}${stretchOf(o.fstretch)}${weightOf(o.weight)} ${size}px ${stack(o.font)}`;
   }
 
   // A web font's stylesheet: every weight and italic it has, asked for from the widest to the plainest, since the

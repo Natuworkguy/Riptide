@@ -1819,6 +1819,8 @@ IMAGE_TYPES = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg",
 # cameras' raw files: DNG is developed from the sensor data, the others open as the picture the camera stored in them
 RAW_TYPES = {e: "image/x-raw" for e in (".dng", ".cr2", ".cr3", ".nef", ".nrw", ".arw", ".raf", ".orf", ".rw2", ".pef",
                                          ".srw", ".3fr", ".iiq", ".erf", ".x3f")}
+# high dynamic range pictures from 3D and compositing programs, read by the editor itself
+HDR_TYPES = {".exr": "image/x-exr"}
 
 
 @mcp.tool()
@@ -1862,19 +1864,21 @@ async def add_structure(path: str, layer: str | None = None, x: float = 0, y: fl
 
 @mcp.tool()
 async def add_image(path: str, name: str | None = None, x: float | None = None, y: float | None = None) -> dict:
-    """Add a picture from this computer (png, jpg, webp, gif or svg, up to 15 MB; or a camera's raw file, up to 80 MB)
-    as an image layer, sized to fit the canvas, centred unless x and y place its centre. A .dng raw file is developed
-    from its sensor data (develop_raw changes how); other raw files open as the full-size picture the camera stored in
-    them. Returns the new layer id."""
+    """Add a picture from this computer (png, jpg, webp, gif or svg, up to 15 MB; a camera's raw file or an OpenEXR
+    .exr, up to 80 MB) as an image layer, sized to fit the canvas, centred unless x and y place its centre. A .dng raw
+    file is developed from its sensor data (develop_raw changes how); other raw files open as the full-size picture
+    the camera stored in them. An .exr opens with its light at 0 stops, shown as a screen shows it (exr_view changes
+    the exposure, the view and which of its layers is shown). Returns the new layer id."""
     p = os.path.abspath(os.path.expanduser(path))
     ext = os.path.splitext(p)[1].lower()
-    kinds = {**IMAGE_TYPES, **RAW_TYPES}
+    kinds = {**IMAGE_TYPES, **RAW_TYPES, **HDR_TYPES}
     if ext not in kinds:
         raise RiptideError(f"Not an image I can use: {ext or 'no extension'}. Use one of {', '.join(kinds)}")
     if not os.path.isfile(p):
         raise RiptideError(f"No such file: {p}")
-    if os.path.getsize(p) > (80e6 if ext in RAW_TYPES else 15e6):
-        raise RiptideError(f"That file is over {80 if ext in RAW_TYPES else 15} MB")
+    big = ext in RAW_TYPES or ext in HDR_TYPES
+    if os.path.getsize(p) > (80e6 if big else 15e6):
+        raise RiptideError(f"That file is over {80 if big else 15} MB")
     with open(p, "rb") as f:
         src = f"data:{kinds[ext]};base64," + base64.b64encode(f.read()).decode()
     return await acall("add_image", {"src": src, "file": os.path.basename(p), "name": name, "x": x, "y": y}, timeout=120)
@@ -1963,6 +1967,41 @@ async def develop_raw(layer: str | None = None, exposure: float | None = None, t
     if look:
         a["look"] = look
     return await acall("develop_raw", a, timeout=300)
+
+
+@mcp.tool()
+async def exr_view(layer: str | int | None = None, exposure: float | None = None,
+                   view: Literal["standard", "soft", "data"] | None = None, exr_layer: str | None = None) -> dict:
+    """Show an OpenEXR picture (an .exr added with add_image) another way. LAYER is a layer showing it (the selected
+    one if left out). EXPOSURE in stops (-20 to 20) brightens or darkens its light; VIEW is "standard" (as a screen
+    shows it, clipped at white), "soft" (a filmic curve that rolls bright light off instead of clipping it) or "data"
+    (the numbers as stored, stretched from least to most, for depth and mattes). EXR_LAYER picks which of the file's
+    layers is shown, such as "ViewLayer.Combined" or "ViewLayer.Depth" ("Main" for plain R, G, B channels); the
+    answer lists them."""
+    a: dict = {"layer": layer, "exposure": exposure, "view": view, "exr_layer": exr_layer}
+    return await acall("exr_view", {k: v for k, v in a.items() if v is not None}, timeout=120)
+
+
+@mcp.tool()
+async def export_exr(path: str, at_time: float | str | None = None, scale: float = 1, alpha: bool = True) -> dict:
+    """Save the frame at AT_TIME (the playhead if left out) as an OpenEXR file for compositing and grading programs:
+    linear light in half float, ZIP compressed, with its see-through parts in the alpha channel unless ALPHA is False.
+    SCALE sizes it against the canvas (1 is the canvas size). The frame is drawn as the editor draws it, so its
+    light goes up to white. PATH is the file (.exr), or a folder to write frame.exr into. For every frame of the film
+    at once, use the export with the EXR sequence format."""
+    a: dict = {"scale": scale, "alpha": alpha}
+    if at_time is not None:
+        a["time"] = at_time
+    out = await acall("export_exr", a, timeout=180)
+    target = os.path.expanduser(path)
+    if os.path.isdir(target) or not target.lower().endswith(".exr"):
+        os.makedirs(target, exist_ok=True)
+        target = os.path.join(target, "frame.exr")
+    else:
+        os.makedirs(os.path.dirname(os.path.abspath(target)), exist_ok=True)
+    with open(target, "wb") as f:
+        f.write(base64.b64decode(out.pop("exr")))
+    return {**out, "path": target}
 
 
 @mcp.tool()

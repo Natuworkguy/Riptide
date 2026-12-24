@@ -1,7 +1,8 @@
 // ---------- Painting and selecting on a picture's own pixels ----------
-// A brush, an eraser and a paint bucket, and selections (a rectangle, an ellipse, a lasso, and a magic wand that takes
-// colours like the one clicked) that keep paint inside them; a selection can be filled, cleared, turned inside out or
-// copied to a layer of its own. Nothing is painted over the file itself: a painted picture is the file and the list of
+// A brush, an eraser and a paint bucket, and selections (a rectangle, an ellipse, a lasso, a magic wand that takes
+// colours like the one clicked, and a colour range that takes them anywhere, softly) that keep paint inside them; a
+// selection can be refined (fitted to hair, smoothed, moved, hardened or feathered), filled, cleared, turned inside
+// out or copied to a layer of its own. Nothing is painted over the file itself: a painted picture is the file and the list of
 // what was done to it (its "paint"), replayed when it is drawn, so every stroke is one step of undo and the project
 // keeps one copy of the picture. Crops, healing and development stay on top of the paint. Any layer can first be
 // turned into a picture of what it shows, to paint on that.
@@ -10,7 +11,7 @@
 // layer that draws, footage, text and 3D included, and never changes the layer itself.
 const Pixels = (() => {
   const clamp = (v, a, b) => v < a ? a : v > b ? b : v, r1 = v => Math.round(v * 10) / 10;
-  const TOOLS = [['brush', 'Brush', 'B'], ['erase', 'Eraser', 'E'], ['bucket', 'Bucket', 'G'], ['gradient', 'Gradient', 'G'], ['rect', 'Rectangle', 'M'], ['ellipse', 'Ellipse', 'M'], ['lasso', 'Lasso', 'L'], ['wand', 'Wand', 'W'], ['subject', 'Subject', 'K'], ['liquify', 'Liquify', 'Q'],
+  const TOOLS = [['brush', 'Brush', 'B'], ['erase', 'Eraser', 'E'], ['bucket', 'Bucket', 'G'], ['gradient', 'Gradient', 'G'], ['rect', 'Rectangle', 'M'], ['ellipse', 'Ellipse', 'M'], ['lasso', 'Lasso', 'L'], ['wand', 'Wand', 'W'], ['subject', 'Subject', 'K'], ['range', 'Colour range', 'Y'], ['liquify', 'Liquify', 'Q'],
     ['clone', 'Clone', 'S'], ['heal', 'Heal', 'J'], ['tone', 'Light and dark', 'O'], ['focus', 'Soften, sharpen and smudge', 'R']];
   // brushes that work on what is already there: copy from another spot, mend it to match, lighten or darken, soften or sharpen
   const RETOUCH = new Set(['clone', 'heal', 'tone', 'focus']), STROKING = new Set(['brush', 'erase', 'liquify', ...RETOUCH]);
@@ -36,7 +37,7 @@ const Pixels = (() => {
   // one point) its first move heads for, so drawn edges meet where the picture's own lines do. ⇧ draws freely
   const PERSP = [['off', 'Off'], ['1', 'One point'], ['2', 'Two point'], ['3', 'Three point']];
   const VP0 = { 1: [[.5, .42]], 2: [[.08, .42], [.92, .42]], 3: [[.08, .35], [.92, .35], [.5, 1.15]] };
-  const SELECTING = new Set(['rect', 'ellipse', 'lasso', 'wand', 'subject']);
+  const SELECTING = new Set(['rect', 'ellipse', 'lasso', 'wand', 'subject', 'range']);
   const canvasOf = (w, h) => { const c = document.createElement('canvas'); c.width = Math.max(1, w); c.height = Math.max(1, h); return c; };
   const ready = im => !!im && (im.complete !== false) && (im.naturalWidth || im.width) > 0;
   const sizeOf = im => [im.naturalWidth || im.width, im.naturalHeight || im.height];
@@ -54,6 +55,8 @@ const Pixels = (() => {
       const hit = similar(c, w, h, op.at, op.tolerance ?? 32, op.all), img = g.createImageData(w, h);
       for (let i = 0; i < hit.length; i++) if (hit[i]) { img.data[i * 4] = img.data[i * 4 + 1] = img.data[i * 4 + 2] = img.data[i * 4 + 3] = 255; }
       g.putImageData(img, 0, 0);
+    } else if (op.kind === 'range') {
+      const img = g.createImageData(w, h); rangeInto(c.getImageData(0, 0, w, h).data, img.data, op, w, h); g.putImageData(img, 0, 0);
     } else if (op.kind === 'subject') {
       // found when it was made (subject.js) and kept with the step as a picture of its own
       const im = patchOf(op.px); if (ready(im)) g.drawImage(im, 0, 0); else WAIT = true;
@@ -74,6 +77,112 @@ const Pixels = (() => {
         if (n >= 0 && !hit[n] && near(n)) { hit[n] = 1; stack.push(n); }
     }
     return hit;
+  }
+  // ----- Colour range: every pixel of the colours asked for, anywhere in the picture, softly -----
+  // The colours are those clicked (sampled from the picture as it is painted so far, or given as colours), a band of
+  // hues (the reds, the yellows, and so on), the skin tones, or the highlights, midtones or shadows. A pixel is taken
+  // as far as it is like them, so the edge of what is chosen fades as the colour does: a sky with its haze, a dress
+  // with its folds. Fuzziness widens how far "like" reaches. Colours are compared as the eye sees them (CIE Lab).
+  const CRANGES = [['sampled', 'Sampled colours'], ['reds', 'Reds'], ['yellows', 'Yellows'], ['greens', 'Greens'], ['cyans', 'Cyans'], ['blues', 'Blues'], ['magentas', 'Magentas'],
+    ['skin', 'Skin tones'], ['highlights', 'Highlights'], ['midtones', 'Midtones'], ['shadows', 'Shadows']];
+  const HUES = { reds: 0, yellows: 60, greens: 120, cyans: 180, blues: 240, magentas: 300 };
+  const LIN = new Float32Array(256); for (let i = 0; i < 256; i++) { const v = i / 255; LIN[i] = v <= .04045 ? v / 12.92 : Math.pow((v + .055) / 1.055, 2.4); }
+  const fLab = t => t > .008856 ? Math.cbrt(t) : 7.787 * t + 16 / 116;
+  function lab(r, g, b) { const R = LIN[r], G = LIN[g], B = LIN[b];
+    const x = fLab((R * .4124 + G * .3576 + B * .1805) / .95047), y = fLab(R * .2126 + G * .7152 + B * .0722), z = fLab((R * .0193 + G * .1192 + B * .9505) / 1.08883);
+    return [116 * y - 16, 500 * (x - y), 200 * (y - z)]; }
+  const smooth01 = (a, b, x) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
+  // the colours a sampled range is made of: each point's 3 by 3 average, then any given as #rrggbb
+  function rangeColours(d, op, w, h) {
+    const out = [];
+    for (const q of op.at || []) { const x0 = clamp(Math.round(q[0]), 0, w - 1), y0 = clamp(Math.round(q[1]), 0, h - 1); let r = 0, g = 0, b = 0, n = 0;
+      for (let y = Math.max(0, y0 - 1); y <= Math.min(h - 1, y0 + 1); y++) for (let x = Math.max(0, x0 - 1); x <= Math.min(w - 1, x0 + 1); x++) { const j = (y * w + x) * 4; r += d[j]; g += d[j + 1]; b += d[j + 2]; n++; }
+      out.push(lab(Math.round(r / n), Math.round(g / n), Math.round(b / n))); }
+    for (const c of op.colors || []) { const m = /^#?([0-9a-f]{6})$/i.exec(String(c)); if (m) { const v = parseInt(m[1], 16); out.push(lab(v >> 16, (v >> 8) & 255, v & 255)); } }
+    return out;
+  }
+  function rangeInto(d, o, op, w, h) {
+    const kind = op.range || 'sampled', fz = clamp(op.fuzz ?? 40, 0, 100), n = w * h;
+    let weigh;
+    if (kind === 'sampled') {
+      const C = rangeColours(d, op, w, h); if (!C.length) return;
+      const F = 4 + fz * .8, core = F * .4, memo = new Map();
+      weigh = (r, g, b) => { const key = (r << 16) | (g << 8) | b; let v = memo.get(key); if (v != null) return v;
+        const [L, A, B] = lab(r, g, b); let best = 1e9; for (const c of C) { const e = (L - c[0]) ** 2 + (A - c[1]) ** 2 + (B - c[2]) ** 2; if (e < best) best = e; }
+        v = clamp((F - Math.sqrt(best)) / (F - core), 0, 1); if (memo.size < 1 << 20) memo.set(key, v); return v; };
+    } else if (HUES[kind] != null) {
+      const H0 = HUES[kind], wd = 30 + fz * .3;
+      weigh = (r, g, b) => { const mx = Math.max(r, g, b), mn = Math.min(r, g, b), dl = mx - mn; if (!dl) return 0;
+        let hh = mx === r ? ((g - b) / dl) % 6 : mx === g ? (b - r) / dl + 2 : (r - g) / dl + 4; hh *= 60; if (hh < 0) hh += 360;
+        const dh = Math.min(Math.abs(hh - H0), 360 - Math.abs(hh - H0)), sat = dl / mx;
+        return clamp((wd - dh) / (wd * .5), 0, 1) * smooth01(.08, .22, sat) * smooth01(.04, .12, mx / 255); };
+    } else if (kind === 'skin') {
+      const k = 1 + (fz - 40) / 100;
+      weigh = (r, g, b) => { const cb = 128 - .168736 * r - .331264 * g + .5 * b, cr = 128 + .5 * r - .418688 * g - .081312 * b, y = (.299 * r + .587 * g + .114 * b) / 255;
+        const e = Math.hypot((cb - 104) / 22, (cr - 152) / 17) / Math.max(.3, k); return clamp((1 - e) / .35, 0, 1) * smooth01(.08, .2, y); };
+    } else {
+      const sp = .05 + fz * .002;
+      const tone = kind === 'highlights' ? y => smooth01(.5 - sp, .72, y) : kind === 'shadows' ? y => 1 - smooth01(.28, .5 + sp, y) : y => 1 - smooth01(.12, .22 + sp, Math.abs(y - .5));
+      weigh = (r, g, b) => tone((.2126 * r + .7152 * g + .0722 * b) / 255);
+    }
+    for (let i = 0; i < n; i++) { const j = i * 4; if (!d[j + 3]) continue; const v = weigh(d[j], d[j + 1], d[j + 2]); if (v <= 0) continue;
+      o[j] = o[j + 1] = o[j + 2] = 255; o[j + 3] = Math.round(v * d[j + 3]); }
+  }
+  // ----- Refine edge: the selection's edge made smoother, softer, harder, moved in or out, or fitted to the picture -----
+  // Smooth rounds off a jagged edge; Edge follows the picture's own edges within that many pixels, so hair and fur
+  // come out strand by strand (by colour, against what is surely in and surely out nearby); Shift edge moves it out or in by pixels,
+  // measured as true distance; Contrast hardens a soft edge; Feather softens it.
+  const REFINE = ['smooth', 'edge', 'shift', 'contrast', 'feather'];
+  function blurArr(A, w, h, r) {
+    const c = canvasOf(w, h), g = c.getContext('2d', { willReadFrequently: true }), img = g.createImageData(w, h);
+    for (let i = 0; i < A.length; i++) { img.data[i * 4] = img.data[i * 4 + 1] = img.data[i * 4 + 2] = 255; img.data[i * 4 + 3] = Math.round(A[i] * 255); }
+    g.putImageData(img, 0, 0); const o = canvasOf(w, h), og = o.getContext('2d', { willReadFrequently: true }); og.filter = `blur(${r}px)`; og.drawImage(c, 0, 0);
+    const d = og.getImageData(0, 0, w, h).data, B = new Float32Array(A.length); for (let i = 0; i < B.length; i++) B[i] = d[i * 4 + 3] / 255; return B;
+  }
+  // squared distance to the nearest set pixel, exact (Felzenszwalb and Huttenlocher), a row pass then a column pass
+  function edt(on, w, h) {
+    const INF = 1e20, D = new Float32Array(w * h), N = Math.max(w, h), f = new Float32Array(N), z = new Float32Array(N + 1), v = new Int32Array(N), o = new Float32Array(N);
+    const pass = n => { let k = 0; v[0] = 0; z[0] = -INF; z[1] = INF;
+      for (let q = 1; q < n; q++) { let s; do { const p = v[k]; s = ((f[q] + q * q) - (f[p] + p * p)) / (2 * q - 2 * p); if (s <= z[k]) k--; else break; } while (k >= 0); k++; v[k] = q; z[k] = s; z[k + 1] = INF; }
+      k = 0; for (let q = 0; q < n; q++) { while (z[k + 1] < q) k++; const p = v[k]; o[q] = (q - p) * (q - p) + f[p]; } };
+    for (let y = 0; y < h; y++) { for (let x = 0; x < w; x++) f[x] = on[y * w + x] ? 0 : INF; pass(w); for (let x = 0; x < w; x++) D[y * w + x] = o[x]; }
+    for (let x = 0; x < w; x++) { for (let y = 0; y < h; y++) f[y] = D[y * w + x]; pass(h); for (let y = 0; y < h; y++) D[y * w + x] = o[y]; }
+    return D;
+  }
+  // the selection fitted to the picture: within EDGE pixels of its edge, each pixel is taken as far as its colour is
+  // that of what is selected near it rather than of what is not (each found by averaging the sure parts round it), so
+  // strands of hair against a sky come out one by one; where the two colours are alike it keeps the edge it had
+  function matte(A, d, w, h, r) {
+    const n = w * h, inn = new Uint8Array(n), out = new Uint8Array(n); for (let i = 0; i < n; i++) { if (A[i] >= .5) inn[i] = 1; else out[i] = 1; }
+    const dOut = edt(out, w, h), dIn = edt(inn, w, h), side = new Int8Array(n);   // 1 sure, -1 surely not, 0 to work out
+    for (let i = 0; i < n; i++) { const sd = inn[i] ? Math.sqrt(dOut[i]) - .5 : .5 - Math.sqrt(dIn[i]); side[i] = sd > r ? 1 : sd < -r ? -1 : 0; }
+    const near = want => { const c = canvasOf(w, h), g = c.getContext('2d', { willReadFrequently: true }), img = g.createImageData(w, h);
+      for (let i = 0; i < n; i++) if (side[i] === want) { const j = i * 4; img.data[j] = d[j]; img.data[j + 1] = d[j + 1]; img.data[j + 2] = d[j + 2]; img.data[j + 3] = 255; }
+      g.putImageData(img, 0, 0); const o = canvasOf(w, h), og = o.getContext('2d', { willReadFrequently: true }); og.filter = `blur(${r}px)`; og.drawImage(c, 0, 0); return og.getImageData(0, 0, w, h).data; };
+    const F = near(1), B = near(-1), M = new Float32Array(n), lim = 48 * 48;
+    for (let i = 0; i < n; i++) {
+      if (side[i]) { M[i] = side[i] > 0 ? 1 : 0; continue; }
+      const j = i * 4; if (F[j + 3] < 3 || B[j + 3] < 3) { M[i] = A[i]; continue; }
+      const fr = F[j] - B[j], fg = F[j + 1] - B[j + 1], fb = F[j + 2] - B[j + 2], den = fr * fr + fg * fg + fb * fb;
+      const al = clamp(((d[j] - B[j]) * fr + (d[j + 1] - B[j + 1]) * fg + (d[j + 2] - B[j + 2]) * fb) / Math.max(1, den), 0, 1), conf = clamp(den / lim, 0, 1);
+      M[i] = conf * al + (1 - conf) * A[i];
+    }
+    return M;
+  }
+  function refine(c, op, sel, w, h) {
+    if (!sel) return sel;
+    let A = new Float32Array(w * h); { const d = sel.getContext('2d', { willReadFrequently: true }).getImageData(0, 0, w, h).data; for (let i = 0; i < A.length; i++) A[i] = d[i * 4 + 3] / 255; }
+    const sm = clamp(+op.smooth || 0, 0, 100), ed = clamp(+op.edge || 0, 0, 100), sh = clamp(+op.shift || 0, -200, 200), ct = clamp(+op.contrast || 0, 0, 100), fe = clamp(+op.feather || 0, 0, 250);
+    if (sm > 0) { A = blurArr(A, w, h, sm); const k = Math.max(1, sm * 1.2); for (let i = 0; i < A.length; i++) A[i] = clamp((A[i] - .5) * k + .5, 0, 1); }
+    if (sh) { const inn = new Uint8Array(A.length), out = new Uint8Array(A.length); for (let i = 0; i < A.length; i++) { if (A[i] >= .5) inn[i] = 1; else out[i] = 1; }
+      const dOut = edt(out, w, h), dIn = edt(inn, w, h);
+      for (let i = 0; i < A.length; i++) { const sd = inn[i] ? Math.sqrt(dOut[i]) - .5 : .5 - Math.sqrt(dIn[i]); A[i] = clamp(.5 + sd + sh, 0, 1); } }
+    if (ed > 0) A = matte(A, c.getImageData(0, 0, w, h).data, w, h, Math.max(1, Math.round(ed)));
+    if (ct > 0) { const k = 1 + ct / 12.5; for (let i = 0; i < A.length; i++) A[i] = clamp((A[i] - .5) * k + .5, 0, 1); }
+    if (fe > 0) A = blurArr(A, w, h, fe);
+    const o = canvasOf(w, h), g = o.getContext('2d'), img = g.createImageData(w, h);
+    for (let i = 0; i < A.length; i++) { img.data[i * 4] = img.data[i * 4 + 1] = img.data[i * 4 + 2] = 255; img.data[i * 4 + 3] = Math.round(A[i] * 255); }
+    g.putImageData(img, 0, 0); return o;
   }
   const invert = (m, w, h) => { const o = canvasOf(w, h), g = o.getContext('2d'); g.fillStyle = '#fff'; g.fillRect(0, 0, w, h); g.globalCompositeOperation = 'destination-out'; g.drawImage(m, 0, 0); return o; };
   // a brush tip: a disc, hard to HARD (0 to 1) of its radius and fading out past that
@@ -296,6 +405,7 @@ const Pixels = (() => {
         return m;
       }
       case 'deselect': return null;
+      case 'refine': return refine(c, op, sel, w, h);
       case 'invert': return sel ? invert(sel, w, h) : sel;
       case 'brush': lay(c, strokeSheet(op, w, h), sel, a, 'source-over'); return sel;
       case 'erase': lay(c, strokeSheet(op, w, h), sel, a, 'destination-out'); return sel;
@@ -437,7 +547,7 @@ const Pixels = (() => {
   const bar = Object.assign(document.createElement('div'), { id: 'pixbar', hidden: true }); stage.append(bar);
   let tool = null;   // { id, mode, color, size, hard, opacity, tol, drag, hover }
   const layerOf = () => tool && S.layers.find(l => l.id === tool.id) || null;
-  const keep = { mode: 'brush', color: '#e8553d', size: 24, hard: 80, opacity: 100, smooth: 0, press: true, tol: 32, liq: 'push', strength: 50, tone: 'dodge', focus: 'blur', grad: 'linear', gradTo: 'clear', color2: '#ffffff', sym: 'off', symN: 6, tip: 'round', persp: 'off', vps: {} };
+  const keep = { mode: 'brush', color: '#e8553d', size: 24, hard: 80, opacity: 100, smooth: 0, press: true, tol: 32, liq: 'push', strength: 50, tone: 'dodge', focus: 'blur', grad: 'linear', gradTo: 'clear', color2: '#ffffff', sym: 'off', symN: 6, tip: 'round', persp: 'off', vps: {}, fuzz: 40, crange: 'sampled' };
   function place() {
     const r = cv.getBoundingClientRect(), s = stage.getBoundingClientRect(), dpr = devicePixelRatio || 1;
     Object.assign(over.style, { left: r.left - s.left + 'px', top: r.top - s.top + 'px', width: r.width + 'px', height: r.height + 'px' });
@@ -461,6 +571,9 @@ const Pixels = (() => {
     const sel = selection(L);
     if (sel) {
       g.save(); g.setTransform(...M); g.globalAlpha = .28; g.drawImage(tint(sel), 0, 0); g.restore();
+      // and its edge, where it is half selected, dashed light on dark so it shows on any colour (a soft selection's tint alone can vanish into a sky)
+      const E = edgeOf(sel); if (E) { const z = Math.hypot(M[0], M[1]); g.save(); g.setTransform(...M); g.lineWidth = 1.2 * d / z; g.setLineDash([4 * d / z, 4 * d / z]);
+        g.lineDashOffset = -ants * d / z; g.strokeStyle = 'rgba(255,255,255,.95)'; g.stroke(E); g.lineDashOffset = (4 - ants) * d / z; g.strokeStyle = 'rgba(0,0,0,.85)'; g.stroke(E); g.restore(); }
     }
     // the mirror's lines through the picture's middle, while the brush or eraser mirrors
     if (tool.sym && tool.sym !== 'off' && (tool.mode === 'brush' || tool.mode === 'erase')) {
@@ -514,6 +627,16 @@ const Pixels = (() => {
   const TINT = new WeakMap(), HID = new WeakMap();
   // red where a mask hides its layer, to see what is hidden while painting
   function hidden(a) { let t = HID.get(a); if (t) return t; t = canvasOf(a.width, a.height); const g = t.getContext('2d'); g.fillStyle = '#ff2a2a'; g.fillRect(0, 0, t.width, t.height); g.globalCompositeOperation = 'destination-out'; g.drawImage(a, 0, 0); HID.set(a, t); return t; }
+  // a selection's edge as a path, found once for each selection (at most 1024 pixels across, for speed)
+  const EDGES = new WeakMap();
+  function edgeOf(m) {
+    if (EDGES.has(m)) return EDGES.get(m); if (typeof Trace === 'undefined') return null;
+    const q = Math.max(1, Math.max(m.width, m.height) / 1024), w = Math.max(1, Math.round(m.width / q)), h = Math.max(1, Math.round(m.height / q)), c = canvasOf(w, h), g = c.getContext('2d', { willReadFrequently: true });
+    g.drawImage(m, 0, 0, w, h); const a = g.getImageData(0, 0, w, h).data, k = new Float32Array(w * h); for (let i = 0; i < k.length; i++) k[i] = a[i * 4 + 3] / 255;
+    const P = new Path2D(), sx = m.width / w, sy = m.height / h;
+    for (const lp of Trace.contours(k, w, h)) { if (lp.length < 3) continue; lp.forEach(([x, y], i) => i ? P.lineTo((x + .5) * sx, (y + .5) * sy) : P.moveTo((x + .5) * sx, (y + .5) * sy)); P.closePath(); }
+    EDGES.set(m, P); return P;
+  }
   function tint(m) { let t = TINT.get(m); if (t) return t; t = canvasOf(m.width, m.height); const g = t.getContext('2d'); g.drawImage(m, 0, 0); g.globalCompositeOperation = 'source-in'; g.fillStyle = '#4c8dff'; g.fillRect(0, 0, t.width, t.height); TINT.set(m, t); return t; }
 
   function barHTML() {
@@ -530,10 +653,14 @@ const Pixels = (() => {
       <div class="grp" data-show="focus" data-pic><div class="seg">${FOCUS.map(([k, l]) => `<button class="tb small" data-focus="${k}">${l}</button>`).join('')}</div></div>
       <div class="grp" data-show="clone heal" data-pic><span class="lab" data-src></span></div>
       ${range('Size', 'size', 1, 400, 'brush erase liquify clone heal tone focus')}${range('Strength', 'strength', 1, 100, 'liquify tone focus')}${range('Hardness', 'hard', 0, 100, 'brush erase clone heal')}${range('Smoothing', 'smooth', 0, 100, 'brush erase clone heal tone focus liquify')}<div class="grp" data-show="brush erase"><button class="tb small" data-act="press" title="With a pen or a stylus, pressing harder paints a wider line">Pen pressure</button></div>${range('Opacity', 'opacity', 1, 100, 'brush erase bucket gradient clone heal')}${range('Tolerance', 'tol', 0, 100, 'bucket wand')}
+      <div class="grp" data-show="range"><span class="lab">Range</span><button class="tb small pmenu" data-pmenu="crange"><span></span><em>▾</em></button></div>${range('Fuzziness', 'fuzz', 0, 100, 'range')}
       <div class="grp" data-show="sel"><button class="tb small" data-act="invert" title="Select what is not selected (⇧⌘I)">Invert</button><button class="tb small" data-act="deselect" title="Select nothing (⌘D)">Deselect</button>
         <button class="tb small" data-act="fill" title="Fill the selection with the colour">Fill</button><button class="tb small" data-act="clear" title="Clear what is selected (⌫)">Delete</button>
         <button class="tb small" data-act="around" data-pic title="Take out what is selected and rebuild it from what is round it (⇧⌫)">Fill from around</button>
-        <button class="tb small" data-act="copy" data-pic title="Copy what is selected to a layer of its own (⌘J)">To a layer</button></div>
+        <button class="tb small" data-act="copy" data-pic title="Copy what is selected to a layer of its own (⌘J)">To a layer</button>
+        <button class="tb small" data-act="refine" data-pic title="Make the selection's edge smoother, softer or harder, move it, or fit it to the picture's edges (hair, fur)">Refine edge</button></div>
+      ${[['Edge', 'edge', 0, 60], ['Smooth', 'smooth', 0, 50], ['Shift edge', 'shift', -50, 50], ['Contrast', 'contrast', 0, 100], ['Feather', 'feather', 0, 60]].map(([l, k, a, b]) =>
+        `<div class="grp" data-refinebar hidden><span class="lab">${l}</span><input type="range" min="${a}" max="${b}" step="1" data-rf="${k}"><span class="val" data-rfval="${k}"></span></div>`).join('')}<div class="grp" data-refinebar hidden><button class="tb small" data-act="refined" title="Keep the refined edge">Refine done</button></div>
       <div class="grp" data-mask><span class="lab">Mask</span><button class="tb small" data-act="showall" title="Show the whole layer again">Show all</button><button class="tb small" data-act="nomask" title="Take the painted mask off the layer">Remove</button></div>
       <div class="grp end"><button class="tb small on" data-act="done">Done</button></div>`;
     sync();
@@ -549,14 +676,16 @@ const Pixels = (() => {
     const c2 = bar.querySelector('[data-color2]'); if (c2) { c2.hidden = tool.gradTo !== 'color'; if (document.activeElement !== c2) c2.value = tool.color2; }
     bar.querySelectorAll('[data-tone]').forEach(b => b.classList.toggle('on', b.dataset.tone === tool.tone));
     bar.querySelectorAll('[data-focus]').forEach(b => b.classList.toggle('on', b.dataset.focus === tool.focus));
-    for (const [k, list] of [['tip', TIPS], ['sym', SYM], ['persp', PERSP]]) { const b = bar.querySelector(`[data-pmenu="${k}"] span`); if (b) b.textContent = (list.find(([v]) => v === (tool[k] || list[0][0])) || list[0])[1]; }
+    for (const [k, list] of [['tip', TIPS], ['sym', SYM], ['persp', PERSP], ['crange', CRANGES]]) { const b = bar.querySelector(`[data-pmenu="${k}"] span`); if (b) b.textContent = (list.find(([v]) => v === (tool[k] || list[0][0])) || list[0])[1]; }
     const sl = bar.querySelector('[data-src]'); if (sl) sl.textContent = tool.src ? 'Copying from the spot you ⌥-clicked' : '⌥-click where to copy from';
     bar.querySelector('[data-act="press"]')?.classList.toggle('on', !!tool.press);
-    for (const k of ['size', 'hard', 'opacity', 'tol', 'strength', 'smooth', 'symN']) {
+    for (const k of ['size', 'hard', 'opacity', 'tol', 'strength', 'smooth', 'symN', 'fuzz']) {
       const el = bar.querySelector(`[data-set="${k}"]`); if (el && document.activeElement !== el) el.value = tool[k];
       const v = bar.querySelector(`[data-val="${k}"]`); if (v) v.textContent = k === 'size' ? `${Math.round(tool[k])} px` : k === 'symN' ? `${Math.round(tool[k])}` : `${Math.round(tool[k])}%`;
     }
     const has = !!selection(layerOf());
+    const rop = refining(); bar.querySelectorAll('[data-refinebar]').forEach(g => { g.hidden = !rop; });
+    if (rop) for (const k of REFINE) { const el = bar.querySelector(`[data-rf="${k}"]`); if (el && document.activeElement !== el) el.value = +rop[k] || 0; const v = bar.querySelector(`[data-rfval="${k}"]`); if (v) v.textContent = `${Math.round(+rop[k] || 0)}${k === 'contrast' ? '%' : ' px'}`; }
     bar.querySelectorAll('[data-show]').forEach(g => { const w = g.dataset.show.split(' '); g.hidden = !(w.includes(tool.mode) || (w.includes('sel') && (has || SELECTING.has(tool.mode)))); });
     bar.querySelectorAll('[data-pic]').forEach(g => { if (onMask()) g.hidden = true; });
     const sn = bar.querySelector('[data-symn]'); if (sn && tool.sym !== 'radial') sn.hidden = true;
@@ -574,8 +703,9 @@ const Pixels = (() => {
     if (b.dataset.tone) { tool.tone = keep.tone = b.dataset.tone; sync(); return paintOver(); }
     if (b.dataset.focus) { tool.focus = keep.focus = b.dataset.focus; sync(); return paintOver(); }
     // Tip and Mirror: a short menu each, so the bar stays small over the picture
-    if (b.dataset.pmenu) { const k = b.dataset.pmenu, list = k === 'tip' ? TIPS : k === 'sym' ? SYM : PERSP;
+    if (b.dataset.pmenu) { const k = b.dataset.pmenu, list = k === 'tip' ? TIPS : k === 'sym' ? SYM : k === 'crange' ? CRANGES : PERSP;
       UI.menu(b, list.map(([value, label]) => ({ value, label })), tool[k] || list[0][0], v => { tool[k] = keep[k] = v; sync(); paintOver();
+        if (k === 'crange') { if (v === 'sampled') status('Click a colour in the picture to select it everywhere; ⇧-click adds another, ⌥-click takes one away'); else rangeSelect(layerOf(), null); }
         if (k === 'persp' && v !== 'off') status('Perspective: a stroke runs straight toward the point it heads for. Drag a ring to move its point; hold ⇧ to draw freely'); }); return; }
     act(b.dataset.act);
   });
@@ -584,13 +714,44 @@ const Pixels = (() => {
     if (t.dataset.color != null && !onMask()) tool.color = keep.color = t.value;
     if (t.dataset.color2 != null) tool.color2 = keep.color2 = t.value;
     if (t.dataset.set) tool[t.dataset.set] = keep[t.dataset.set] = +t.value;
+    if (t.dataset.rf) { const v = bar.querySelector(`[data-rfval="${t.dataset.rf}"]`); if (v) v.textContent = `${t.value}${t.dataset.rf === 'contrast' ? '%' : ' px'}`; return; }
     sync(); paintOver();
   });
+  // a slider let go: Fuzziness redoes the colour range just made, a Refine edge slider redoes the refine being made
+  bar.addEventListener('change', e => {
+    if (!tool) return; const t = e.target, L = layerOf(); if (!L) return;
+    if (t.dataset.set === 'fuzz') { const P = lastOp(L); if (P?.do === 'select' && P.kind === 'range') { redoLast(L, { ...P, fuzz: tool.fuzz }); } return; }
+    if (t.dataset.rf) { const P = refining(); if (P) redoLast(L, { ...P, [t.dataset.rf]: +t.value }); }
+  });
+  // the picture's last step of paint, and that step done again another way, as one step of undo
+  function lastOp(L) { const A = S.assets[L?.p?.asset]; return A?.paint?.[A.paint.length - 1] || null; }
+  function redoLast(L, op) {
+    const id = paintable(L), A = S.assets[id]; A.paint = [...A.paint.slice(0, -1), op]; SEL.delete(id); const im = IMG[id]; if (im) im._sig = null;
+    refresh(); imageFor(id); sync(); paintOver();
+  }
+  // the Refine edge step being set, while its sliders are out
+  let refineOpen = false;
+  const refining = () => { if (!refineOpen || onMask()) return null; const P = lastOp(layerOf()); return P?.do === 'refine' ? P : null; };
+  // a colour range: the colours clicked, or the band of hues or tones picked in Range
+  function rangeSelect(L, at, sm) {
+    if (!L || onMask()) return;
+    const op = { do: 'select', kind: 'range', range: tool.crange || 'sampled', fuzz: tool.fuzz, ...(at ? { at: [at] } : {}), ...(sm ? { mode: sm } : {}) };
+    if (op.range === 'sampled' && !at) return;
+    add(L, op); refresh(); sync(); paintOver();
+    const lab = (CRANGES.find(c => c[0] === op.range) || CRANGES[0])[1].toLowerCase();
+    status(op.range === 'sampled' ? `Selected that colour everywhere it is${sm === 'add' ? ', with what was selected' : sm === 'subtract' ? ', taken from what was selected' : ''}; Fuzziness widens it` : `Selected the ${lab}; Fuzziness widens it`);
+  }
   function act(what) {
     const L = layerOf(); if (!L) return;
     if (what === 'done') return end();
     if (what === 'press') { tool.press = keep.press = !tool.press; sync(); return status(tool.press ? 'Pen pressure on: pressing harder with a pen paints wider' : 'Pen pressure off: every stroke keeps the brush\'s size'); }
     if (what === 'copy') return onMask() ? null : toLayer(L);
+    if (what === 'refine') { if (onMask()) return; if (!selection(L)) return status('Select something first');
+      if (lastOp(L)?.do !== 'refine') add(L, { do: 'refine', smooth: 0, edge: 0, shift: 0, contrast: 0, feather: 0 });
+      refineOpen = true; refresh(); sync(); return status('Refine edge: Edge fits the selection to hair and fur in the picture; Smooth, Shift edge, Contrast and Feather shape it'); }
+    if (what === 'refined') { refineOpen = false; const P = lastOp(L);
+      if (P?.do === 'refine' && REFINE.every(k => !+P[k])) { const id = paintable(L), A = S.assets[id]; A.paint = A.paint.slice(0, -1); SEL.delete(id); const im = IMG[id]; if (im) im._sig = null; refresh(); imageFor(id); }
+      sync(); return paintOver(); }
     if (what === 'nomask') { delete L.pmask; MASKS.delete(L.id); SEL.delete('m' + L.id); end(true); refresh(); return status(`${L.name} has no painted mask now`); }
     if (what === 'showall') { addMask(L, { do: 'deselect' }); addMask(L, { do: 'fill', color: '#ffffff' }); refresh(); sync(); return paintOver(); }
     const sel = selection(L);
@@ -659,7 +820,7 @@ const Pixels = (() => {
     if (tool) end(true);
     tool = { id: L.id, target: 'picture', ...keep, drag: null, hover: null };
     barHTML(); bar.hidden = false; over.hidden = false; place(); paintOver();
-    status('Paint: B brush, E eraser, G bucket, M rectangle or ellipse, L lasso, W wand, K subject, Q liquify, S clone, J heal, O light and dark, R soften, sharpen and smudge; ⇧ adds to a selection, ⌥ takes away; [ and ] size. Esc when done');
+    status('Paint: B brush, E eraser, G bucket, M rectangle or ellipse, L lasso, W wand, K subject, Y colour range, Q liquify, S clone, J heal, O light and dark, R soften, sharpen and smudge; ⇧ adds to a selection, ⌥ takes away; [ and ] size. Esc when done');
   }
   function end(quiet) { if (!tool) return; tool = null; over.hidden = true; bar.hidden = true; paintOver(); if (!quiet) status('Done painting'); }
 
@@ -687,6 +848,7 @@ const Pixels = (() => {
     }
     if ((m === 'clone' || m === 'heal') && !tool.src) return status('⌥-click the spot to copy from first');
     if (m === 'bucket') { addTo(L, { do: 'bucket', at: [r1(p[0]), r1(p[1])], color: tool.color, tolerance: tool.tol, opacity: tool.opacity }); refresh(); sync(); return paintOver(); }
+    if (m === 'range' && !onMask()) return rangeSelect(L, [r1(p[0]), r1(p[1])], sm);
     if (m === 'wand' && !onMask()) { add(L, { do: 'select', kind: 'wand', at: [r1(p[0]), r1(p[1])], tolerance: tool.tol, ...(sm ? { mode: sm } : {}) }); refresh(); sync(); return paintOver(); }
     if (onMask() && m === 'brush') {
       const S0 = maskSurface(L), before = canvasOf(S0.cv.width, S0.cv.height); before.getContext('2d').drawImage(S0.cv, 0, 0);
@@ -826,7 +988,7 @@ const Pixels = (() => {
     if (k === 'Backspace' || k === 'Delete') { stop(); return act('clear'); }
     if (k === '[' || k === ']') { stop(); tool.size = keep.size = clamp(tool.size * (k === ']' ? 1.2 : 1 / 1.2), 1, 400); sync(); return paintOver(); }
     if (k.toLowerCase() === 'g') { stop(); tool.mode = keep.mode = tool.mode === 'bucket' ? 'gradient' : 'bucket'; sync(); return paintOver(); }
-    const pick = { b: 'brush', e: 'erase', l: 'lasso', w: 'wand', k: 'subject', q: 'liquify', s: 'clone', j: 'heal', o: 'tone', r: 'focus' }[k.toLowerCase()];
+    const pick = { b: 'brush', e: 'erase', l: 'lasso', w: 'wand', k: 'subject', y: 'range', q: 'liquify', s: 'clone', j: 'heal', o: 'tone', r: 'focus' }[k.toLowerCase()];
     if (pick && (!onMask() || MASK_TOOLS.has(pick))) { stop(); tool.mode = keep.mode = pick; sync(); return paintOver(); }
     if (k.toLowerCase() === 'm') { stop(); tool.mode = keep.mode = tool.mode === 'rect' ? 'ellipse' : 'rect'; sync(); return paintOver(); }
   }, true);
@@ -861,7 +1023,7 @@ const Pixels = (() => {
   COMMANDS.push({ group: 'Image', label: 'Turn into a picture (to paint on it)', keys: [], run: async () => {
     const L = cur(); try { const P = await rasterize(L); refresh(); status(`${P.name} is a picture now: paint on it with Paint and select`); } catch (e) { status(e.message); } } });
   const findL = ref => { const L = S.layers.find(l => l.id === +ref) || S.layers.find(l => l.name === String(ref)); if (!L) throw new Error(`No layer ${JSON.stringify(ref)}`); return L; };
-  const OPS = new Set(['brush', 'erase', 'bucket', 'gradient', 'select', 'deselect', 'invert', 'fill', 'clear', 'liquify', 'clone', 'heal', 'tone', 'focus']);
+  const OPS = new Set(['brush', 'erase', 'bucket', 'gradient', 'select', 'deselect', 'invert', 'refine', 'fill', 'clear', 'liquify', 'clone', 'heal', 'tone', 'focus']);
   let filled = null;
   Object.assign(LIVE.ops, {
     // the perspective guides painting shows: KIND off, one, two or three; POINTS the vanishing points as shares of the
@@ -886,12 +1048,14 @@ const Pixels = (() => {
         const op = { ...s, do: s.do };
         if (op.do === 'copy_to_layer') { imageFor(L.p.asset); piece = await toLayer(L, s.name); continue; }
         if (op.do === 'fill_around') { imageFor(L.p.asset); filled = fillAround(L); n++; continue; }
-        if (!OPS.has(op.do)) throw new Error(`Unknown step "${op.do}": brush, erase, bucket, gradient, liquify, clone, heal, tone, focus, select, deselect, invert, fill, clear, fill_around or copy_to_layer`);
+        if (!OPS.has(op.do)) throw new Error(`Unknown step "${op.do}": brush, erase, bucket, gradient, liquify, clone, heal, tone, focus, select, deselect, invert, refine, fill, clear, fill_around or copy_to_layer`);
+        if (op.do === 'select' && op.kind === 'range') { op.range ||= 'sampled'; if (!CRANGES.some(([k]) => k === op.range)) throw new Error(`range is ${CRANGES.map(([k]) => k).join(', ')}`);
+          if (op.range === 'sampled' && !(op.at?.length || op.colors?.length)) throw new Error('A sampled colour range needs at: [[x, y], ...] points to take the colours from, or colors: ["#rrggbb", ...]'); }
         if (op.do === 'gradient' && !([op.a, op.b].every(q => Array.isArray(q) && q.length === 2 && q.every(Number.isFinite)))) throw new Error('A gradient step needs a: [x, y] where it starts and b: [x, y] where it ends');
         if (op.tip != null && !TIPS.some(([k]) => k === op.tip)) throw new Error(`tip is ${TIPS.map(([k]) => k).join(', ')}`);
         if ((op.do === 'clone' || op.do === 'heal') && !(Array.isArray(op.from) && op.from.length === 2 && op.from.every(Number.isFinite)))
           throw new Error(`A ${op.do} step needs from: [dx, dy], how far the spot to copy from is from where the stroke goes`);
-        if (op.do === 'select' && !['rect', 'ellipse', 'lasso', 'wand', 'subject'].includes(op.kind)) throw new Error('A select step needs kind: rect, ellipse, lasso, wand or subject');
+        if (op.do === 'select' && !['rect', 'ellipse', 'lasso', 'wand', 'subject', 'range'].includes(op.kind)) throw new Error('A select step needs kind: rect, ellipse, lasso, wand, subject or range');
         if (op.do === 'select' && op.kind === 'subject') {
           if (!(Array.isArray(op.box) && op.box.length === 4 && op.box.every(Number.isFinite))) throw new Error('A subject step needs box: [x0, y0, x1, y1], a box round the subject');
           imageFor(L.p.asset); Object.assign(op, subjectOp(L, op.box, op.mode));

@@ -1376,3 +1376,7 @@ html:not(.calm) :is(.tb,.btn,.ib,.tool,.seg button,.mitem):active:not(:disabled)
 .wordsnone .wordsnote{color:var(--dim);font-size:12px;margin-top:10px}
 .wordsbar{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 .wordsbar .wordsinfo{flex:1;min-width:140px;color:var(--dim);font-size:12px}
+
+/* a weight typed or keyed, beside the menu of named ones */
+.row [data-p="weight"] { flex: 0 0 auto; width: 64px; margin-right: 8px; }
+.row .weightname { flex: 1 1 auto; min-width: 0; }

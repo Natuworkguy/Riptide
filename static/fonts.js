@@ -24,6 +24,9 @@ const Fonts = (() => {
   const KIND = Object.fromEntries([...SYSTEM, ...WEB]);
   const IS_WEB = new Set(WEB.map(([n]) => n));
   const GROUPS = { sans: 'Sans serif', serif: 'Serif', display: 'Display', script: 'Script', mono: 'Monospace' };
+  // library fonts that also come in widths, with the range they span (for the Width choice)
+  const WIDTHS = { Archivo: '62..125', 'Open Sans': '75..100', Roboto: '75..100' };
+  const VARIABLE = {};               // a font file the user added that spans weights or widths: name -> its axes
   const sheets = new Map();          // web font -> a promise of its stylesheet
   const faces = new Map();           // "name|weight|italic" -> settled?
   const custom = new Map();          // a font file the user added: name -> FontFace[]
@@ -35,8 +38,13 @@ const Fonts = (() => {
     return `${quote(name)}, ${FALLBACK[KIND[name] || 'sans']}`;
   }
   // the font as canvas and CSS want it
+  // Any weight from 1 to 1000 (a variable font draws each one; others take their nearest), and a width for fonts
+  // that have widths (Width: condensed to expanded).
+  const STRETCH = ['ultra-condensed', 'extra-condensed', 'condensed', 'semi-condensed', 'normal', 'semi-expanded', 'expanded', 'extra-expanded', 'ultra-expanded'];
+  const weightOf = w => Math.max(1, Math.min(1000, Math.round(+w || 400)));
+  const stretchOf = s => STRETCH.includes(s) && s !== 'normal' ? s + ' ' : '';
   function css(o, size = o.size) {
-    return `${o.italic ? 'italic ' : ''}${o.weight} ${size}px ${stack(o.font)}`;
+    return `${o.italic ? 'italic ' : ''}${stretchOf(o.fstretch)}${weightOf(o.weight)} ${size}px ${stack(o.font)}`;
   }
 
   // A web font's stylesheet: every weight and italic it has, asked for from the widest to the plainest, since the
@@ -45,7 +53,9 @@ const Fonts = (() => {
     if (!IS_WEB.has(name)) return Promise.resolve();
     if (sheets.has(name)) return sheets.get(name);
     const fam = encodeURIComponent(name).replace(/%20/g, '+');
-    const tries = [`${fam}:ital,wght@0,100..900;1,100..900`, `${fam}:wght@100..900`, `${fam}:ital@0;1`, fam];
+    // fonts in the library that come in widths too, with their range
+    const w = WIDTHS[name], tries = [...(w ? [`${fam}:ital,wdth,wght@0,${w},100..900;1,${w},100..900`, `${fam}:wdth,wght@${w},100..900`] : []),
+      `${fam}:ital,wght@0,100..900;1,100..900`, `${fam}:wght@100..900`, `${fam}:ital@0;1`, fam];
     const p = (async () => {
       for (const t of tries) {
         // A refusal comes back without the headers a page may read, so it fails like a lost connection: either
@@ -63,8 +73,9 @@ const Fonts = (() => {
 
   // Ask for a font to be ready; true when it already is. When it arrives, whatever draws is told to redraw.
   function ensure(name, weight = 400, italic = false) {
-    name = name || 'Inter';
-    const key = `${name}|${weight}|${italic ? 1 : 0}`;
+    name = name || 'Inter'; weight = weightOf(weight);
+    // a weight between the hundreds comes from the same font file as its nearest hundred
+    const key = `${name}|${Math.round(weight / 100) * 100}|${italic ? 1 : 0}`;
     if (faces.get(key)) return true;
     if (faces.has(key)) return false;
     faces.set(key, false);
@@ -74,21 +85,41 @@ const Fonts = (() => {
   }
   // Every font the layers use, loaded: before an export, so no frame goes out in a fallback.
   async function ready(layers) {
-    const want = layers.filter(L => L.type === 'text').map(L => [L.p.font || 'Inter', L.p.weight || 400, !!L.p.italic]);
+    const want = layers.filter(L => L.type === 'text').flatMap(L => [L.p.weight || 400, ...(L.keys?.weight || []).map(q => q.v)].map(w => [L.p.font || 'Inter', weightOf(w), !!L.p.italic]));
     await Promise.all(want.map(([n, w, i]) => sheet(n).then(() => document.fonts.load(`${i ? 'italic ' : ''}${w} 40px ${quote(n)}`)).catch(() => {})));
   }
 
   // A font file the user added: registered under its own name, and kept with the project as data.
   async function addFile(file) {
     const data = await new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(r.result); r.onerror = rej; r.readAsDataURL(file); });
-    const name = file.name.replace(/\.(ttf|otf|woff2?)$/i, '').replace(/[-_]+/g, ' ').trim() || 'My font';
+    // a variable font's file name lists its axes in brackets (Name[wdth,wght]): the name is without them
+    const name = file.name.replace(/\.(ttf|otf|woff2?)$/i, '').replace(/\[[^\]]*\]/g, '').replace(/[-_]+/g, ' ').trim() || 'My font';
     await register(name, data);
     return { name, data };
   }
+  // a variable font file says which weights and widths it spans (its fvar table): it is added with all of them, so
+  // every weight is drawn by the font itself and none is thickened by the browser
+  function axes(data) {
+    try {
+      const b = atob(String(data).split(',')[1] || ''), u8 = Uint8Array.from(b.slice(0, Math.min(b.length, 4 << 20)), c => c.charCodeAt(0)), dv = new DataView(u8.buffer);
+      const tag = dv.getUint32(0); if (tag !== 0x00010000 && tag !== 0x4f54544f && tag !== 0x74727565) return null;   // a plain TrueType or OpenType file
+      const n = dv.getUint16(4); let at = -1;
+      for (let i = 0; i < n; i++) { const e = 12 + 16 * i; if (String.fromCharCode(u8[e], u8[e + 1], u8[e + 2], u8[e + 3]) === 'fvar') at = dv.getUint32(e + 8); }
+      if (at < 0) return null;
+      const off = dv.getUint16(at + 4), count = dv.getUint16(at + 8), size = dv.getUint16(at + 10), out = {};
+      for (let i = 0; i < count; i++) { const e = at + off + i * size, t = String.fromCharCode(u8[e], u8[e + 1], u8[e + 2], u8[e + 3]);
+        out[t] = [dv.getInt32(e + 4) / 65536, dv.getInt32(e + 12) / 65536]; }
+      return out;
+    } catch { return null; }
+  }
   async function register(name, data) {
     if (custom.has(name)) return;
-    const face = new FontFace(name, `url(${data})`);
+    const ax = axes(data), d = {};
+    if (ax?.wght) d.weight = `${Math.round(ax.wght[0])} ${Math.round(ax.wght[1])}`;
+    if (ax?.wdth) d.stretch = `${ax.wdth[0]}% ${ax.wdth[1]}%`;
+    const face = new FontFace(name, `url(${data})`, d);
     await face.load(); document.fonts.add(face); custom.set(name, [face]); KIND[name] = KIND[name] || 'sans';
+    if (ax) VARIABLE[name] = ax;
     onReady();
   }
   // a project's own fonts, as it opens
@@ -123,6 +154,6 @@ const Fonts = (() => {
   // how the menu shows a font's name: the library's in their previews
   const previewStack = n => IS_WEB.has(n) ? `${quote(n + ' preview')}, ${stack(n)}` : stack(n);
 
-  return { SYSTEM, WEB, stack, previewStack, css, ensure, ready, addFile, register, adopt, items, preview, isWeb: n => IS_WEB.has(n),
+  return { SYSTEM, WEB, STRETCH, VARIABLE, WIDTHS, axes, weightOf, stack, previewStack, css, ensure, ready, addFile, register, adopt, items, preview, isWeb: n => IS_WEB.has(n),
     onLoad(fn) { onReady = fn; } };
 })();

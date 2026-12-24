@@ -156,12 +156,36 @@ const Dashes = (() => {
     const len = measurer(d)._len || 0, q = laid(len, tS, len - tE, pat && pat.map(v => v / k), (+o.dashShift || 0) / k);
     return q ? ` stroke-dasharray="${q.list.map(f).join(' ')}" stroke-dashoffset="${f(q.offset)}"` : ' stroke-opacity="0"';
   }
-  function svgHeads(L, o, tr, col, map) {
-    if (!ends(L, o)) return ''; let d = L.type === 'path' ? null : lineD(L, o), list = [];
-    if (L.type === 'path') { const strokes = strokesOf(o.pathd); if (!strokes?.length) return ''; const T = tips(o, strokes, 1, 0);
+  // the ends of the whole line, drawn on all the way, in the layer's own pixels: [{kind, x, y, ux, uy}]
+  function headList(L, o, map) {
+    if (!ends(L, o)) return []; const d = L.type === 'path' ? null : lineD(L, o), list = [];
+    if (L.type === 'path') { const strokes = strokesOf(o.pathd); if (!strokes?.length) return []; const T = tips(o, strokes, 1, 0);
+      map ||= (() => { const [vx, vy, vw, vh] = viewBox(o.vb), kx = o.w / vw, ky = o.h / vh; return (x, y) => [(x - vx) * kx - o.w / 2, (y - vy) * ky - o.h / 2]; })();
       if (o.endStart && T.first && !closed(strokes[T.first.i].d)) { const a = along(strokes[T.first.i].d, 0, map); list.push({ kind: o.endStart, x: a.x, y: a.y, ux: -a.ux, uy: -a.uy }); }
       if (o.endEnd && T.last && !closed(strokes[T.last.i].d)) list.push({ kind: o.endEnd, ...along(strokes[T.last.i].d, 1, map) }); }
     else if (d && !fullArc(L, o)) { if (o.endStart) { const a = along(d, 0); list.push({ kind: o.endStart, x: a.x, y: a.y, ux: -a.ux, uy: -a.uy }); } if (o.endEnd) list.push({ kind: o.endEnd, ...along(d, 1) }); }
+    return list;
+  }
+  // an end as outlines: shapes to fill and lines to stroke, as point lists in the layer's own pixels
+  function headPolys(o, h) {
+    const d = headD(o, h.kind, h.x, h.y, h.ux, h.uy), out = { fill: [], stroke: [] }, w = sw(o), k = Math.max(.1, (+o.endSize || 100) / 100);
+    if (h.kind === 'circle') { const r = Math.max(4, w * 1.7) * k, pts = []; for (let i = 0; i < 48; i++) { const a = i / 48 * Math.PI * 2; pts.push([h.x + Math.cos(a) * r, h.y + Math.sin(a) * r]); } out.fill.push(pts); return out; }
+    const nums = s => (String(s).match(/-?\d*\.?\d+(?:e-?\d+)?/gi) || []).map(Number), pairs = s => { const v = nums(s), q = []; for (let i = 0; i + 1 < v.length; i += 2) q.push([v[i], v[i + 1]]); return q; };
+    if (d.fill) out.fill.push(pairs(d.fill)); if (d.stroke) out.stroke.push(pairs(d.stroke));
+    return out;
+  }
+  // the dashes laid along a line `len` long as the stretches that show, [from, to] each (a dot is a stretch of none)
+  function intervals(len, a, b, pat, shift) {
+    a = Math.max(0, a); b = Math.min(len, b); if (b - a <= 1e-9) return [];
+    if (!pat) return [[a, b]];
+    const P = pat.reduce((s2, v) => s2 + v, 0); if (!(P > 0)) return [[a, b]];
+    let pos = (((a - shift) % P) + P) % P, i = 0; while (pos > pat[i] || (pos === pat[i] && pat[i] > 0)) { pos -= pat[i]; i = (i + 1) % pat.length; }
+    const out = []; let x = a, left = pat[i] - pos;
+    while (x <= b + 1e-9 && out.length < 20000) { const l = Math.min(left, b - x); if (i % 2 === 0) out.push([x, x + l]); x += l; if (x >= b - 1e-9 && i % 2 === 0 && l === left) { } i = (i + 1) % pat.length; left = pat[i]; if (x >= b - 1e-9 && !(left === 0 && i % 2 === 0)) break; }
+    return out.filter(([p, q], j, A) => q >= p && (j === 0 || p > A[j - 1][0] + 1e-9 || q > p));
+  }
+  function svgHeads(L, o, tr, col, map) {
+    const list = headList(L, o, map); if (!list.length) return '';
     return list.map(h => { const q = headD(o, h.kind, h.x, h.y, h.ux, h.uy);
       return (q.fill ? `<path transform="${tr}" d="${q.fill}" fill="${col}"/>` : '') + (q.stroke ? `<path transform="${tr}" d="${q.stroke}" fill="none" stroke="${col}" stroke-width="${f(sw(o))}" stroke-linecap="round" stroke-linejoin="round"/>` : ''); }).join('');
   }
@@ -215,5 +239,5 @@ const Dashes = (() => {
     Object.assign(LIVE.ops, { line_style: a => { const L = find(a), r = setStyle(L, a); commit(); refresh(); return { ok: true, layer: L.id, ...r }; } });
   });
 
-  return { KINDS, ENDS, deckCap, on, ends, wants, pattern, laid, trim, headD, drawHeads, along, tips, span, pathHeads, strokeShape, lineD, svgDash, svgHeads, deckLine, deckEnds, fromDeck, setStyle };
+  return { KINDS, ENDS, deckCap, headList, headPolys, intervals, sizes: o => sizes(o), roundish: o => roundish(o), on, ends, wants, pattern, laid, trim, headD, drawHeads, along, tips, span, pathHeads, strokeShape, lineD, svgDash, svgHeads, deckLine, deckEnds, fromDeck, setStyle };
 })();

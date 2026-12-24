@@ -254,24 +254,60 @@ const Pathfinder = (() => {
     if (!OK.has(L.type)) throw new Error('Outline stroke works on rectangles, ellipses, polygons, stars, blobs and drawn lines');
     const o = state(L, time);
     if (!(+o.strokeWidth > 0) || !isColor(resolveColor(o.stroke))) throw new Error(`${L.name} has no line to outline`);
-    if (typeof StrokeAlign !== 'undefined' && StrokeAlign.on(L, o)) throw new Error(`${L.name}'s line sits ${o.salign === 'in' ? 'inside' : 'outside'} it; Outline stroke makes a line on the edge, so set Line sits to On the edge first`);
-    if (typeof Dashes !== 'undefined' && (Dashes.on(o) || Dashes.ends(L, o))) throw new Error(`${L.name}'s line has dashes or ends; Outline stroke makes the plain line only, so set Dashes to Solid and the ends to None first`);
     if ((typeof Widths !== 'undefined' && Widths.on(o)) || +o.ink > 0 || +o.marker > 0 || +o.reveal < 1 || +o.erase > 0) throw new Error(`${L.name}'s line changes as it goes (width, ink, marker or drawing on): outline a plain line`);
     const { runs, pen, r } = strokeRuns(L, time), k = Math.sqrt(Math.abs(pen.a * pen.d - pen.b * pen.c)) || 1;
     const cap = L.type === 'path' ? (o.cap || 'round') : 'round', join = L.type === 'path' ? (o.join || 'round') : 'round';
     // stroked in the pen's space, then put on the canvas
-    const raw = runs.flatMap(run => strokeLoops(run, r, cap, join)).map(l => l.map(p => { const q = pen.transformPoint({ x: p[0], y: p[1] }); return [q.x, q.y]; }));
+    // dashes, ends and where the line sits (dashes.js, strokealign.js): the dashes cut from each run, the line short of a
+    // triangle's or an arrow's tip, the ends as shapes of their own, and a line inside or outside twice as wide
+    const D = typeof Dashes !== 'undefined', SA = typeof StrokeAlign !== 'undefined' && StrokeAlign.on(L, o), rr = SA ? r * 2 : r, u = r / (+o.strokeWidth / 2 || 1);
+    const pat = D && Dashes.on(o) ? Dashes.pattern(o, cap) : null, dcap = pat && Dashes.roundish(o) ? 'round' : cap, heads = D && Dashes.ends(L, o) ? Dashes.headList(L, o) : [];
+    const tS = heads.some(h => h.kind === o.endStart) && o.endStart ? Dashes.trim(o, o.endStart) * u : 0, tE = heads.some(h => h.kind === o.endEnd) && o.endEnd ? Dashes.trim(o, o.endEnd) * u : 0;
+    const cut = (pts, a, b) => { const out = []; let at = 0;
+      for (let i = 0; i + 1 < pts.length; i++) { const p = pts[i], q = pts[i + 1], l = Math.hypot(q[0] - p[0], q[1] - p[1]), lerp = s2 => [p[0] + (q[0] - p[0]) * (s2 - at) / (l || 1), p[1] + (q[1] - p[1]) * (s2 - at) / (l || 1)];
+        if (at + l >= a && at <= b) { if (!out.length) out.push(lerp(Math.max(a, at))); if (at + l <= b) out.push(q); else { out.push(lerp(b)); break; } }
+        at += l; }
+      // points closer than a thousandth of a pixel make a piece with no direction: drop them
+      for (let i = out.length - 1; i > 0; i--) if (Math.hypot(out[i][0] - out[i - 1][0], out[i][1] - out[i - 1][1]) < 1e-3 * u) out.splice(i, 1);
+      if (out.length === 1) { const p = out[0], i = Math.max(0, Math.min(pts.length - 2, pts.findIndex((_, j) => j > 0) - 1)), dx = pts[i + 1][0] - pts[i][0], dy = pts[i + 1][1] - pts[i][1], n = Math.hypot(dx, dy) || 1; out.push([p[0] + dx / n * 1e-3 * u, p[1] + dy / n * 1e-3 * u]); }
+      return out; };
+    const lenOf = pts => { let t = 0; for (let i = 0; i + 1 < pts.length; i++) t += Math.hypot(pts[i + 1][0] - pts[i][0], pts[i + 1][1] - pts[i][1]); return t; };
+    const pieces = runs.flatMap((run, j) => {
+      const first = j === 0 && !run.closed, last = j === runs.length - 1 && !run.closed; if (!pat && !(first && tS) && !(last && tE)) return strokeLoops(run, rr, cap, join);
+      const pts = run.closed ? [...run.pts, run.pts[0]] : run.pts, Lr = lenOf(pts);
+      const iv = Dashes.intervals(Lr, first ? tS : 0, Lr - (last ? tE : 0), pat && pat.map(v => v * u), (+o.dashShift || 0) * u);
+      return iv.flatMap(([a, b]) => strokeLoops({ pts: cut(pts, a, b), closed: false }, rr, dcap, join)); });
+    const raw = pieces.map(l => l.map(p => { const q = pen.transformPoint({ x: p[0], y: p[1] }); return [q.x, q.y]; }));
+    // a line in two colours along it becomes a fill from its start to its end
+    const ends0 = runs.length ? [pen.transformPoint({ x: runs[0].pts[0][0], y: runs[0].pts[0][1] }), (q => pen.transformPoint({ x: q[0], y: q[1] }))(runs[runs.length - 1].pts[runs[runs.length - 1].pts.length - 1])] : null;
+    const alongAngle = ends0 ? Math.round(Math.atan2(ends0[1].y - ends0[0].y, ends0[1].x - ends0[0].x) * 180 / Math.PI) : 0;
+    if (heads.length) { const M0 = Puppet.mat(L, time), ks = Math.sqrt(Math.abs(M0.a * M0.d - M0.b * M0.c)) || 1, tp = l => l.map(p => { const q = M0.transformPoint({ x: p[0], y: p[1] }); return [q.x, q.y]; });
+      for (const h of heads) { const q = Dashes.headPolys(o, h); for (const f of q.fill) raw.push(tp(f)); for (const st of q.stroke) raw.push(...strokeLoops({ pts: tp(st), closed: false }, +o.strokeWidth / 2 * ks, 'round', 'round')); } }
     // the overlaps cleaned away: the outline of everything the stroke covers
     const asSegs = poly => poly.map((p, i) => { const q = poly[(i + 1) % poly.length]; return [p[0], p[1], p[0] + (q[0] - p[0]) / 3, p[1] + (q[1] - p[1]) / 3, p[0] + (q[0] - p[0]) * 2 / 3, p[1] + (q[1] - p[1]) * 2 / 3, q[0], q[1]]; });
-    const loops = combine([{ loops: raw.filter(l => l.length > 2).map(asSegs), evenodd: false }], 'union');
+    // points on top of each other give pieces of no length, which the joining cannot place: keep one of each
+    const tidy = l => l.filter((p, i) => { const q = l[(i + l.length - 1) % l.length]; return Math.hypot(p[0] - q[0], p[1] - q[1]) > 1e-4; });
+    // A dashed or ended line is many small shapes that do not cross one another, save an end over its line's tip, which
+    // the fill covers just the same: each simple one goes as it is, turned the same way round, and only one that crosses
+    // itself is joined. A plain line is one shape whose overlaps are cleaned away.
+    const crosses = l => { const n = l.length, cr = (o2, p2, q2) => (p2[0] - o2[0]) * (q2[1] - o2[1]) - (p2[1] - o2[1]) * (q2[0] - o2[0]);
+      for (let i = 0; i < n; i++) for (let j = i + 2; j < n; j++) { if (i === 0 && j === n - 1) continue; const A = l[i], B = l[(i + 1) % n], C = l[j], E = l[(j + 1) % n];
+        if (cr(A, B, C) * cr(A, B, E) < 0 && cr(C, E, A) * cr(C, E, B) < 0) return true; } return false; };
+    const signed = l => { let t = 0; for (let i = 0; i < l.length; i++) { const p2 = l[i], q2 = l[(i + 1) % l.length]; t += p2[0] * q2[1] - q2[0] * p2[1]; } return t; };
+    const polys0 = raw.map(tidy).filter(l => l.length > 2);
+    let loops = !pat && !heads.length ? combine([{ loops: polys0.map(asSegs), evenodd: false }], 'union')
+      : polys0.flatMap(l => crosses(l) ? combine([{ loops: [asSegs(l)], evenodd: false }], 'union') : [asSegs(signed(l) < 0 ? [...l].reverse() : l)]);
+    // inside: what of the twice-wide line is in the shape; outside: what is not
+    if (SA && loops.length) loops = combine([{ loops, evenodd: false }, { loops: outline(L, time), evenodd: o.prule === 'evenodd' }], o.salign === 'in' ? 'intersect' : 'subtract');
     if (!loops.length) throw new Error(`${L.name}'s line is too thin to outline`);
     const parent = groupOf(L), Mp = parent ? groupM(parent).inverse() : new DOMMatrix();
-    const polys = loops.map(l => l.map(s => [s[0], s[1]])), all = polys.flat().map(p => Mp.transformPoint({ x: p[0], y: p[1] }));
+    // curves (a shape's own rounded corners, cut against it) as points along them, lines as their start
+    const polys = loops.map(l => l.flatMap(s => isLine(s) ? [[s[0], s[1]]] : flat(s, Math.max(.05, r * k * .01)).slice(0, -1).map(q => [q[1], q[2]]))), all = polys.flat().map(p => Mp.transformPoint({ x: p[0], y: p[1] }));
     const xs = all.map(p => p.x), ys = all.map(p => p.y), x0 = Math.min(...xs), y0 = Math.min(...ys), w = Math.max(1, Math.max(...xs) - x0), h = Math.max(1, Math.max(...ys) - y0);
     const ds = polys.map(pl => smoothD(pl, Mp, Math.max(.02, r * k * .004))).filter(Boolean);
     commit(); const h0 = hi;
     const N = makeLayer('path', { x: x0 + w / 2, y: y0 + h / 2, w, h, vb: `${r3(x0)} ${r3(y0)} ${r3(w)} ${r3(h)}`, pathd: ds.join(' '), pfill: true, prule: 'nonzero',
-      fill: o.stroke, opacity: o.opacity, strokeWidth: 0 }, `${L.name} outline`);
+      fill: o.stroke, opacity: o.opacity, strokeWidth: 0, ...(typeof StrokeGrad !== 'undefined' && StrokeGrad.on(o) ? { grad: o.sgrad === 'radial' ? 'radial' : 'linear', fill2: o.stroke2, gradAngle: o.sgrad === 'along' ? alongAngle : +o.sgradAngle || 0 } : {}) }, `${L.name} outline`);
     if (parent) N.parent = parent.id;
     S.layers.splice(S.layers.indexOf(N), 1); S.layers.splice(S.layers.indexOf(L) + 1, 0, N);
     // the layer keeps its fill without the line; a line with no fill is replaced

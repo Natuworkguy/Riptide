@@ -1483,7 +1483,7 @@ function finishes(L) {
   const p = L.p;
   return L.type === 'adjust' || maskOn(L) || !!L.pmask?.paint?.length || (p.matte || 'none') !== 'none' || p.chroma || (p.lumaKey && p.lumaKey !== 'none') || +p.lensBend || !!L.keys.lensBend?.length || +p.rays > 0 || !!L.keys.rays?.length || +p.zblur > 0 || +p.mosaic > 0 || !!L.keys.mosaic?.length || !!L.keys.zblur?.length || +p.smear > 0 || !!L.keys.smear?.length || +p.flute > 0 || !!L.keys.flute?.length || !!(p.lut && S.luts?.[p.lut]) || (typeof Displace !== 'undefined' && Displace.wants(L))
     || (L.type !== 'group' && Styles.on(L)) || Grade.graded(p, p.curves) || +p.vig > 0 || keyedAny(L, [...Grade.GRADE, ...Grade.WHEELS, ...Grade.TONE, 'qShift', 'qSat', 'qLum', 'keep', 'vig']) || Photo.needs(L)
-    || (typeof Deflicker !== 'undefined' && Deflicker.on(L)) || (typeof Fringe !== 'undefined' && Fringe.wants(L)) || (typeof FocusBlur !== 'undefined' && FocusBlur.wants(L)) || (typeof Relight !== 'undefined' && Relight.wants(L)) || (typeof Halftone !== 'undefined' && Halftone.wants(L)) || (typeof Kaleido !== 'undefined' && Kaleido.wants(L)) || (typeof SkinSmooth !== 'undefined' && SkinSmooth.wants(L)) || (typeof Retro !== 'undefined' && Retro.wants(L)) || (typeof Dither !== 'undefined' && Dither.wants(L)) || (typeof LensBlur !== 'undefined' && LensBlur.wants(L)) || (typeof BlendIf !== 'undefined' && BlendIf.wants(L));
+    || (typeof Deflicker !== 'undefined' && Deflicker.on(L)) || (typeof Fringe !== 'undefined' && Fringe.wants(L)) || (typeof FocusBlur !== 'undefined' && FocusBlur.wants(L)) || (typeof Relight !== 'undefined' && Relight.wants(L)) || (typeof Halftone !== 'undefined' && Halftone.wants(L)) || (typeof Kaleido !== 'undefined' && Kaleido.wants(L)) || (typeof SkinSmooth !== 'undefined' && SkinSmooth.wants(L)) || (typeof Retro !== 'undefined' && Retro.wants(L)) || (typeof Dither !== 'undefined' && Dither.wants(L)) || (typeof LensBlur !== 'undefined' && LensBlur.wants(L)) || (typeof BlendIf !== 'undefined' && BlendIf.wants(L)) || (typeof ChanMix !== 'undefined' && ChanMix.wants(L));
 }
 // scratch sheets the size of the canvas being drawn, reused frame to frame
 const SHEETS = [];
@@ -1585,6 +1585,8 @@ function finishLayer(c, L, t, i, depth = 0) {
   if (+o.lensBend) lensBend(a, rg, o, L.type === 'adjust' ? rg : pixelRegion(L, t, { ...o, lensBend: 0 }, M, W, H) || rg);
   // red and blue fringes put in or taken out (fringe.js)
   if (typeof Fringe !== 'undefined' && (+o.fringe || +o.caR || +o.caB)) Fringe.apply(a, rg, o, L.type === 'adjust' ? rg : pixelRegion(L, t, { ...o, lensBend: 0 }, M, W, H) || rg, k);
+  // each colour made again from a mix of red, green and blue (chanmix.js)
+  if (typeof ChanMix !== 'undefined' && ChanMix.on(o)) ChanMix.apply(a, rg, o);
   // out of focus the way a lens is, points of light opening into round or six-sided balls (lensblur.js)
   if (typeof LensBlur !== 'undefined' && LensBlur.on(o)) LensBlur.apply(A, rg, o, k);
   // sharp in one place, blurred away from it (focusblur.js), about the layer's own box on this sheet

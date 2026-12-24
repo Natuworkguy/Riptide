@@ -187,7 +187,10 @@ const SlidesIn = (() => {
         const ls = st.map(x => kid(x, 'lnSpc')).find(Boolean), lineh = ls && kid(ls, 'spcPts') ? num(kid(ls, 'spcPts'), 'val') / 100 / 0.75 / size * 100
           : (ls && kid(ls, 'spcPct') ? num(kid(ls, 'spcPct'), 'val') / 1e5 : 1) * (1 - spcRed) * 120;
         const sb = st.map(x => kid(x, 'spcBef')).find(Boolean), before = sb && kid(sb, 'spcPts') ? num(kid(sb, 'spcPts'), 'val') / 100 / 0.75 : sb && kid(sb, 'spcPct') ? num(kid(sb, 'spcPct'), 'val') / 1e5 * size * 1.2 : 0;
-        const look = { ...(listLook || {}), font, size: Math.round(size * 100) / 100, weight: pick('b') === '1' ? 700 : 400, italic: pick('i') === '1', tcase: pick('cap') === 'all' ? 'upper' : 'none',
+        // tab stops (tabs.js), for a paragraph with a tab in it: the deck's own, and its every so far (an inch unless set)
+        const tl = st.map(x => kid(x, 'tabLst')).find(Boolean), tabbed = s.includes('\t') && typeof Tabs !== 'undefined';
+        const tabLook = tabbed ? { tabs: Tabs.text((tl ? kids(tl, 'tab') : []).map(q => ({ x: Math.round(num(q, 'pos') / EMU * 100) / 100, al: { r: 'right', ctr: 'center', dec: 'decimal' }[q.getAttribute('algn')] || 'left' })).filter(q => q.x > 0)), tabW: Math.round((+attr('defTabSz') || 914400) / EMU * 100) / 100 } : {};
+        const look = { ...(listLook || {}), ...tabLook, font, size: Math.round(size * 100) / 100, weight: pick('b') === '1' ? 700 : 400, italic: pick('i') === '1', tcase: pick('cap') === 'all' ? 'upper' : 'none',
           align: algn === 'ctr' ? 'center' : algn === 'r' ? 'right' : algn === 'just' || algn === 'dist' || algn === 'thaiDist' ? 'justify' : 'left', lineh: Math.round(Math.max(60, lineh) * 10) / 10, spacing: (+pick('spc') || 0) / 100 / 0.75,
           ...fillProps(colour && colour.kind !== 'none' ? colour : { kind: 'solid', c: defaults.hex || colourOf(defaults.colour, T) || '#' + (T.scheme[T.map.tx1] || '000000') }) };
         return { look, before, key: JSON.stringify([look, marL]) };

@@ -49,6 +49,8 @@ const Docx = (() => {
     if (kid(pPr, 'pageBreakBefore') && on(kid(pPr, 'pageBreakBefore'))) o.breakBefore = true;
     if (kid(pPr, 'contextualSpacing')) o.ctx = on(kid(pPr, 'contextualSpacing'));
     const bot = kid(kid(pPr, 'pBdr'), 'bottom'); if (bot && att(bot, 'val') !== 'none' && att(bot, 'val') !== 'nil') { const c = att(bot, 'color'); o.under = { w: Math.max(1, +(att(bot, 'sz') || 4) / 8 * 4 / 3), gap: +(att(bot, 'space') || 1) * 4 / 3, c: c && c !== 'auto' ? '#' + c.toLowerCase() : '#000000' }; }
+    // tab stops, from the left margin (tabs.js)
+    const tb = kid(pPr, 'tabs'); if (tb) o.tabs = kids(tb, 'tab').filter(q => !['clear', 'bar', 'num'].includes(att(q, 'val'))).map(q => ({ x: +att(q, 'pos') * TW, al: { right: 'right', end: 'right', center: 'center', decimal: 'decimal' }[att(q, 'val')] || 'left' }));
     const st = att(kid(pPr, 'pStyle'), 'val'); if (st) o.style = st;
     return o;
   }
@@ -69,7 +71,9 @@ const Docx = (() => {
     if (nb) { for (const a of kids(nb, 'abstractNum')) { const lv = new Map(); for (const l of kids(a, 'lvl')) lv.set(+att(l, 'ilvl'), { fmt: att(kid(l, 'numFmt'), 'val') || 'decimal', text: att(kid(l, 'lvlText'), 'val') ?? '%1.', start: +(att(kid(l, 'start'), 'val') || 1), p: pLook(kid(l, 'pPr')) }); abs.set(att(a, 'abstractNumId'), lv); }
       for (const n of kids(nb, 'num')) nums.set(att(n, 'numId'), abs.get(att(kid(n, 'abstractNumId'), 'val'))); }
     const rels = new Map(); const rx = await zip.xml('word/_rels/document.xml.rels'); if (rx) for (const r of kids(rx, 'Relationship')) rels.set(r.getAttribute('Id'), r.getAttribute('Target'));
-    return { T, defR, defP, chain, normal: normal || 'Normal', nums, rels, zip };
+    // the document's tab stop every so far (Word's own is half an inch)
+    const sx = await zip.xml('word/settings.xml'), dt = sx?.getElementsByTagNameNS('*', 'defaultTabStop')[0], defTab = dt ? +(dt.getAttribute('w:val') || 720) * TW : 720 * TW;
+    return { T, defR, defP, chain, normal: normal || 'Normal', nums, rels, zip, defTab };
   }
   const roman = n => { const v = [[1000, 'm'], [900, 'cm'], [500, 'd'], [400, 'cd'], [100, 'c'], [90, 'xc'], [50, 'l'], [40, 'xl'], [10, 'x'], [9, 'ix'], [5, 'v'], [4, 'iv'], [1, 'i']]; let s = ''; for (const [k, r] of v) while (n >= k) { s += r; n -= k; } return s; };
   const mark = (fmt, n) => fmt === 'bullet' ? '' : fmt === 'lowerLetter' ? String.fromCharCode(96 + ((n - 1) % 26) + 1) : fmt === 'upperLetter' ? String.fromCharCode(64 + ((n - 1) % 26) + 1) : fmt === 'lowerRoman' ? roman(n) : fmt === 'upperRoman' ? roman(n).toUpperCase() : String(n);
@@ -95,7 +99,7 @@ const Docx = (() => {
     const main = runs.length ? JSON.parse([...tally.entries()].sort((a, b) => b[1] - a[1])[0][0]) : base;
     // words in another weight, slant, colour, font, size or with lines are styled words (marks.js)
     const marks = []; let text = '';
-    for (const r of runs) { const t = r.t.replace(/\t/g, '    '), m = {};
+    for (const r of runs) { const t = typeof Tabs !== 'undefined' ? r.t : r.t.replace(/\t/g, '    '), m = {};
       if (!!r.R.bold !== !!main.bold) m.weight = r.R.bold ? 700 : 400; if (!!r.R.italic !== !!main.italic) m.italic = !!r.R.italic;
       if ((r.R.color || '#000000') !== (main.color || '#000000')) m.fill = r.R.color || '#000000'; if (r.R.font && r.R.font !== main.font) m.font = r.R.font;
       if (r.R.underline) m.underline = true; if (r.R.strike) m.strike = true; if (r.R.pos) m.pos = r.R.pos; if (r.R.highlight) m.highlight = r.R.highlight; if (r.R.pt && Math.abs(r.R.pt - (main.pt || 11)) > .25 && !r.R.pos) m.size = Math.round(r.R.pt * 4 / 3 * 100) / 100;
@@ -130,7 +134,9 @@ const Docx = (() => {
     // a text layer laid at the cursor: wrapped, measured with its font loaded, moved to the next page if it does not fit
     const text = async (para, x, w, nm) => {
       const R = para.R, pt = R.pt || 11, size = Math.round(pt * 4 / 3 * 100) / 100, p = { text: para.text || ' ', size, weight: R.bold ? 700 : 400, italic: !!R.italic, font: R.font || C.T.minor, fill: R.color || '#000000',
-        align: para.P.align || 'left', lineh: lineHPct(para.P, pt), wrapW: Math.max(20, Math.round(w)), spacing: R.tracking || 0, x: 0, y: 0, ...(para.marks?.length ? { marks: para.marks } : {}), ...(para.listProps || {}) };
+        align: para.P.align || 'left', lineh: lineHPct(para.P, pt), wrapW: Math.max(20, Math.round(w)), spacing: R.tracking || 0, x: 0, y: 0, ...(para.marks?.length ? { marks: para.marks } : {}), ...(para.listProps || {}),
+        // tab stops from where its words start, Word's own measured from the margin (tabs.js)
+        ...(String(para.text).includes('\t') && typeof Tabs !== 'undefined' ? { tabs: Tabs.text((para.P.tabs || []).map(q => ({ x: Math.round((q.x - (para.tabOff || 0)) * 100) / 100, al: q.al })).filter(q => q.x > 0)), tabW: Math.round(C.defTab * 100) / 100 } : {}) };
       await Fonts.ready([{ type: 'text', p, keys: {} }]);
       const ls = caseText(p).split('\n'), h = lineYs(p, ls).h;   // a line with bigger words of its own is taller
       return { p, h, x, w, nm };
@@ -149,7 +155,7 @@ const Docx = (() => {
         const first = para.mark ? indent : indent + (para.P.first || 0) - (para.P.hanging || 0);
         if (!page) newPage();
         // a list item (lists.js): its mark hangs out to the left of its words, which keep their own edge as they wrap
-        const hang = para.P.hanging || 18, item = para.mark ? { ...para, listProps: { list: 'custom', listMark: para.mark, listIndent: Math.round(hang * 100) / 100 } } : para;
+        const hang = para.P.hanging || 18, item = para.mark ? { ...para, listProps: { list: 'custom', listMark: para.mark, listIndent: Math.round(hang * 100) / 100 }, tabOff: indent - M.l } : { ...para, tabOff: first - M.l };
         if (!para.empty) { const t = await text(item, para.mark ? indent - hang : first, para.mark ? w + hang : w - (para.P.first || 0) + (para.P.hanging || 0), para.text.split('\n')[0].slice(0, 40) || 'Text'); const pg0 = page; fit(before + t.h); if (page !== pg0) before = 0; y += before;
           lay(t, y); y += t.h;
           if (para.P.under) { const u = para.P.under; y += u.gap; put('path', { x: page._ox + indent + w / 2, y: page._oy + y, w, h: 1, vb: `0 0 ${w} 1`, pathd: `M0 0.5 L${w} 0.5`, pfill: false, stroke: u.c, strokeWidth: u.w, cap: 'butt' }, 'Rule'); y += u.w; }
@@ -225,6 +231,10 @@ const Docx = (() => {
     const loose = texts.filter(L => !of(L)); if (loose.length) out.push({ page: null, items: rows(order(loose)) });
     return out.filter(g => g.items.length);
   }
+  // a layer's tab stops as Word's, from the margin, with its own every so far past them when it is not Word's half inch
+  const tabsXml = o => { if (typeof Tabs === 'undefined') return ''; const st = Tabs.stops(o).map(q => [q.x, q.al]), ev = Tabs.every(o);
+    if (Math.abs(ev - 48) > .5) { const last = st.length ? st[st.length - 1][0] : 0; for (let x = (Math.floor(last / ev) + 1) * ev; x < Math.max(960, last + ev * 8); x += ev) st.push([x, 'left']); }
+    return st.length ? `<w:tabs>${st.map(([x, al]) => `<w:tab w:val="${al}" w:pos="${Math.round(x * 15)}"/>`).join('')}</w:tabs>` : ''; };
   function documentXml(groups) {
     const ps = [];
     groups.forEach((g, gi) => g.items.forEach(({ L, o, text, segments }, i) => {
@@ -242,7 +252,7 @@ const Docx = (() => {
         const xs = [...cuts].sort((a, b) => a - b); let body = '';
         for (let j = 0; j + 1 < xs.length; j++) { const a = xs[j], b = xs[j + 1], piece = line.slice(a, b), st = segsOf.find(g => g.a - start <= a && g.b - start >= b)?.st, rp = st ? rOf(st) : rPr;
           body += piece === '\t' ? `<w:r>${rp}<w:tab/></w:r>` : `<w:r>${rp}<w:t xml:space="preserve">${X(piece)}</w:t></w:r>`; }
-        ps.push(`<w:p><w:pPr>${k === 0 ? brk : ''}<w:spacing w:after="${k === lines.length - 1 ? 160 : Math.round((+o.paraGap || 0) * 15)}" w:line="${Math.round((o.lineh ?? 110) / 117 * 240)}" w:lineRule="auto"/><w:jc w:val="${jc}"/></w:pPr>${body}</w:p>`); });
+        ps.push(`<w:p><w:pPr>${k === 0 ? brk : ''}${line.includes('\t') && caseOnly(o).includes('\t') ? tabsXml(o) : ''}<w:spacing w:after="${k === lines.length - 1 ? 160 : Math.round((+o.paraGap || 0) * 15)}" w:line="${Math.round((o.lineh ?? 110) / 117 * 240)}" w:lineRule="auto"/><w:jc w:val="${jc}"/></w:pPr>${body}</w:p>`); });
     }));
     return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>${ps.join('')}<w:sectPr><w:pgSz w:w="12240" w:h="15840"/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440" w:header="720" w:footer="720" w:gutter="0"/></w:sectPr></w:body></w:document>`;
   }

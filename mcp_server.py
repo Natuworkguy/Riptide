@@ -236,7 +236,10 @@ async def add_layer(type: Literal["rect", "ellipse", "polygon", "star", "arc", "
     Display, Pacifico, JetBrains Mono, fetched when used), "italic" (true/false), "align" ("left" | "center" | "right" | "justify",
     which spreads lines wrapped by "wrapW" to both edges),
     "tcase" ("none" | "upper" | "lower" | "title") and "lineh" (line height, % of the size, 110 by default),
-    "paraGap" (room after each paragraph in px, on top of the line height; 0 by default).
+    "paraGap" (room after each paragraph in px, on top of the line height; 0 by default). Tab stops: a tab typed in the
+    text ("\t") moves the words after it to the next stop: "tabs" lists stops in px from the line's start, each with an
+    optional letter for how the words after it sit (none for their left edge on it, r right edge, c middle, . the decimal
+    point of a number), as "200 400r 520c 640."; past them a stop comes every "tabW" px (0 for twice the size).
 Changing words: text "words" ("make it | ask Flash | ship it", split by |) take turns after the layer's own "text"
 ("Just"), one space after it, changing at each time in "wordTimes" (comma separated seconds or "bar:beat", e.g.
 "2:1, 2:3, 3:1"; or "wordStart" then every "wordEvery" seconds). On each change the whole line re-centres on its

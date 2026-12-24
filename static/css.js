@@ -44,7 +44,7 @@ const LayerCSS = (() => {
       add('font-family', fam); add('font-size', px(+o.size)); add('font-weight', Math.round(+o.weight || 400)); if (o.italic) add('font-style', 'italic');
       if (o.fstretch && o.fstretch !== 'normal') add('font-stretch', o.fstretch);
       add('line-height', `${n2((o.lineh ?? 110) / 100)}`); if (+o.spacing) add('letter-spacing', px(+o.spacing));
-      add('white-space', +o.wrapW > 0 ? 'pre-wrap' : 'pre'); add('text-align', o.align || 'center'); const tc = { upper: 'uppercase', lower: 'lowercase', title: 'capitalize' }[o.tcase]; if (tc) add('text-transform', tc);
+      add('white-space', +o.wrapW > 0 ? 'pre-wrap' : 'pre'); if (typeof Tabs !== 'undefined' && Tabs.on(o)) add('tab-size', Math.round(Tabs.every(o) * 100) / 100 + 'px'); add('text-align', o.align || 'center'); const tc = { upper: 'uppercase', lower: 'lowercase', title: 'capitalize' }[o.tcase]; if (tc) add('text-transform', tc);
       if (+o.paraGap > 0) notes.push(`paragraphs have ${px(+o.paraGap)} between them (margin-bottom on each)`);
       const fill = paint(o, notes); if (fill.includes('gradient')) { add('background', fill); add('-webkit-background-clip', 'text'); add('background-clip', 'text'); add('color', 'transparent'); } else add('color', fill);
       if (+o.strokeWidth > 0) add('-webkit-text-stroke', `${px(+o.strokeWidth)} ${colour(o.stroke)}`);

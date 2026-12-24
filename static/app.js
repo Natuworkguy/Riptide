@@ -777,8 +777,9 @@ function wrapText(s, o) {
   const W = +o.wrapW - (typeof Lists !== 'undefined' ? Lists.indent(o) : 0); if (!(+o.wrapW > 0) || !s.includes(' ')) return s;
   wrapCtx ||= document.createElement('canvas').getContext('2d'); setFont(wrapCtx, o);
   const styled = typeof Marks !== 'undefined' && Marks.on(o) && s.length === String(o.text).length;
-  const key = wrapCtx.font + '|' + (o.spacing || 0) + '|' + W + '|' + s + (styled ? '|' + JSON.stringify(o.marks) : ''); let r = WRAPS.get(key); if (r != null) return r;
-  if (styled) r = Marks.wrap(wrapCtx, o, s, W); else r = s.split('\n').map(par => { const ws = par.split(' '); let out = ws[0], cur = ws[0];
+  const tabbed = typeof Tabs !== 'undefined' && Tabs.on(o, s);
+  const key = wrapCtx.font + '|' + (o.spacing || 0) + '|' + W + '|' + s + (styled ? '|' + JSON.stringify(o.marks) : '') + (tabbed ? '|' + JSON.stringify(o.tabs || '') + '|' + (o.tabW || 0) : ''); let r = WRAPS.get(key); if (r != null) return r;
+  if (tabbed) r = Tabs.wrap(wrapCtx, o, s, W); else if (styled) r = Marks.wrap(wrapCtx, o, s, W); else r = s.split('\n').map(par => { const ws = par.split(' '); let out = ws[0], cur = ws[0];
     for (let i = 1; i < ws.length; i++) { const t = cur + ' ' + ws[i];
       if (cur && wrapCtx.measureText(t).width > W) { out += '\n' + ws[i]; cur = ws[i]; } else { out += ' ' + ws[i]; cur = t; } }
     return out; }).join('\n');
@@ -821,10 +822,11 @@ function softEnds(o) { const a = caseOnly(o), b = caseText(o), out = []; let at 
   for (const l of b.split('\n')) { at += l.length; out.push(a[at] === ' '); at += 1; } return out; }
 // how much wider each space on line i is drawn, 0 when that line is not spread
 function justGap(c, o, line, i, widest, soft, lw) {
-  if (o.align !== 'justify' || !(soft || softEnds(o))[i]) return 0; const n = (line.match(/ /g) || []).length;
+  if (o.align !== 'justify' || !(soft || softEnds(o))[i] || line.includes('\t')) return 0; const n = (line.match(/ /g) || []).length;
   return n ? Math.max(0, (widest - (lw ?? c.measureText(line).width)) / n) : 0; }
 // how wide each line of a text draws, styled words (marks.js) each in their own font
-const lineWidths = (c, o, lines) => typeof Marks !== 'undefined' && Marks.on(o) ? Marks.widths(c, o, lines) : lines.map(s => c.measureText(s).width);
+// (a line with a tab in it reaches its tab stops, tabs.js)
+const lineWidths = (c, o, lines) => typeof Tabs !== 'undefined' && Tabs.on(o) ? Tabs.widths(c, o, lines) : typeof Marks !== 'undefined' && Marks.on(o) ? Marks.widths(c, o, lines) : lines.map(s => c.measureText(s).width);
 // a line's first `ln.length` letters with its spaces widened by g, from x
 function spreadText(c, o, ln, F, x, y, g) {
   let i = 0;
@@ -1084,10 +1086,12 @@ function drawContent(c, L, o, t) {
     const xs = [];
     if (Letters.on(o)) Letters.draw(c, o, t, shown, full, widest, y0, lh, LI, xs, Y.ys); else shown.forEach((ln, i) => {
       const w = fw[i] ?? 0;
-      const x = o.align === 'left' || o.align === 'justify' ? -widest / 2 + ind : o.align === 'right' ? widest / 2 - w : ind / 2 - (mk ? Marks.width(c, o, ln, mk[i]) : c.measureText(ln).width) / 2; xs[i] = x;
+      const tb = typeof Tabs !== 'undefined' && Tabs.on(o, full[i] || '');
+      const x = o.align === 'left' || o.align === 'justify' ? -widest / 2 + ind : o.align === 'right' ? widest / 2 - w : ind / 2 - (tb ? Tabs.width(c, o, ln, mk ? mk[i] : 0) : mk ? Marks.width(c, o, ln, mk[i]) : c.measureText(ln).width) / 2; xs[i] = x;
       const g = soft ? justGap(c, o, full[i] || '', i, widest - ind, soft, w) : 0;
       // styled words: stretch by stretch, each in its own look
       const yy = Y.ys[i];
+      if (tb) return Tabs.drawLine(c, o, ln, full[i] || '', mk ? mk[i] : 0, x, yy);
       if (mk) return Marks.drawLine(c, o, ln, full[i] || '', mk[i], x, yy, g);
       if (g) return spreadText(c, o, ln, full[i], x, yy, g);
       if (o.strokeWidth > 0) c.strokeText(ln, x, yy);

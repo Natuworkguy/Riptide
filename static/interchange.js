@@ -1,6 +1,8 @@
 // ---------- Swapping work with other programs: timelines and layered pictures ----------
 // A cut goes out to another editor, and comes in from one, as an OpenTimelineIO file (.otio, the open timeline format
-// most editors and pipelines read) or as an edit list (.edl, the plain CMX 3600 list every editor takes). A frame goes
+// most editors and pipelines read), as an edit list (.edl, the plain CMX 3600 list every editor takes), or as either
+// of the two XML timelines editors trade in: an .fcpxml file (its clips connected in lanes over one long gap) or an
+// interchange .xml file (xmeml version 4: tracks of clip items, each naming its file). A frame goes
 // out as a layered PSD, each layer a layer of its own with its name, place, opacity and blend, groups as folders; and a
 // layered PSD comes in as image layers the same way. Nothing here needs a server: files are read and written in the
 // page, and the media a timeline names is matched to this project's files by their names.
@@ -8,7 +10,7 @@ const Exchange = (() => {
   const r3 = v => Math.round(v * 1000) / 1000, enc = new TextEncoder(), dec = new TextDecoder();
   const ext = n => String(n || '').toLowerCase().split('.').pop();
   const base = n => decodeURIComponent(String(n || '').replace(/^file:\/\/[^/]*/, '').split(/[\\/]/).pop() || '');
-  const TIMELINE = ['otio', 'edl'], PICTURE_FILE = ['psd'];
+  const TIMELINE = ['otio', 'edl', 'fcpxml', 'xml'], PICTURE_FILE = ['psd'];
   const SUBS = ['srt', 'vtt'];
   const takes = f => TIMELINE.includes(ext(f.name)) || PICTURE_FILE.includes(ext(f.name)) || SUBS.includes(ext(f.name));
   // the layers a cut is made of: what shows on the timeline (never captions word by word, cameras or adjustments)
@@ -101,6 +103,64 @@ const Exchange = (() => {
     });
     const left = S.layers.filter(L => inCut(L) && !fileOf(L)).length;
     return { text: lines.join('\r\n'), events: runs.length, left_out: left };
+  }
+
+  // ---- the two XML timelines ----
+  const xe = v => String(v ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  const fr = v => `${Math.max(0, Math.round(v * FPS))}/${FPS}s`, frames = v => Math.max(0, Math.round(v * FPS));
+  const srcOf = name => 'file:./' + encodeURIComponent(name);
+  // what each picture lane and sound track holds, as plain clips: [{ kind, name, file, at, len, from, off, lane }]
+  function plainCut() {
+    const pics = [], sounds = []; let left = 0, speed = 0;
+    lanes().forEach((row, i) => { for (const P of row) { const L = P.L, file = fileOf(L);
+      if (!file) { left++; continue; }
+      let from = 0; if (L.type === 'video') { const x = srcTime(L, P.a), y = srcTime(L, P.b); from = Math.min(x, y); const k = speedOf(L); if (k == null || Math.abs(k - 1) > 1e-3 || L.p.reverse) speed++; }
+      const A = S.assets[L.p.asset];
+      pics.push({ kind: L.type, name: L.name, file, at: P.a, len: P.b - P.a, from, off: !!L.hidden, lane: i + 1, dur: L.type === 'video' ? A.dur || 0 : 0, w: A.w, h: A.h }); } });
+    tracks().forEach((T, i) => { let at = 0;
+      for (const c of [...T.clips].sort((x, y) => x.start - y.start)) { const snd = S.sounds?.[c.sound]; if (!snd || c.start < at - 1e-6) continue;
+        sounds.push({ kind: 'sound', name: snd.name, file: snd.name, at: c.start, len: c.len, from: c.in, off: !!T.muted, lane: i + 1, dur: snd.dur || c.len }); at = c.start + c.len; } });
+    return { pics, sounds, left, speed };
+  }
+  const NL = '\n';
+  function fcpxml() {
+    const { pics, sounds, left, speed } = plainCut(), ids = new Map(); let n = 1;
+    const res = [`    <format id="r1" name="Riptide ${S.w}x${S.h} ${FPS}" frameDuration="1/${FPS}s" width="${S.w}" height="${S.h}"/>`];
+    const assetId = c => { const key = c.file; if (ids.has(key)) return ids.get(key); const id = `r${++n}`; ids.set(key, id);
+      const vid = c.kind !== 'sound', aud = c.kind !== 'image';
+      res.push(`    <asset id="${id}" name="${xe(c.file)}" start="0s" duration="${c.kind === 'image' ? '0s' : fr(c.dur || c.len)}" hasVideo="${vid ? 1 : 0}" hasAudio="${aud ? 1 : 0}"${vid ? ' format="r1"' : ''}>` + NL
+        + `      <media-rep kind="original-media" src="${xe(srcOf(c.file))}"/>` + NL + '    </asset>'); return id; };
+    const items = [];
+    for (const c of pics) { const id = assetId(c), off = c.off ? ' enabled="0"' : '';
+      items.push(c.kind === 'image' ? `<video ref="${id}" name="${xe(c.name)}" lane="${c.lane}" offset="${fr(c.at)}" start="0s" duration="${fr(c.len)}"${off}/>`
+        : `<asset-clip ref="${id}" name="${xe(c.name)}" lane="${c.lane}" offset="${fr(c.at)}" start="${fr(c.from)}" duration="${fr(c.len)}"${off}/>`); }
+    for (const c of sounds) { const id = assetId(c);
+      items.push(`<asset-clip ref="${id}" name="${xe(c.name)}" lane="-${c.lane}" offset="${fr(c.at)}" start="${fr(c.from)}" duration="${fr(c.len)}" audioRole="dialogue"${c.off ? ' enabled="0"' : ''}/>`); }
+    for (const m of S.markers || []) items.push(`<marker start="${fr(m.t)}" duration="1/${FPS}s" value="${xe(m.label || 'Marker')}"/>`);
+    const name = xe(projectName || 'Riptide'), dur = fr(S.dur);
+    const lines = ['<?xml version="1.0" encoding="UTF-8"?>', '<!DOCTYPE fcpxml>', '<fcpxml version="1.10">', '  <resources>', ...res, '  </resources>', '  <library>',
+      `    <event name="${name}">`, `      <project name="${name}">`, `        <sequence format="r1" duration="${dur}" tcStart="0s" tcFormat="NDF" audioLayout="stereo" audioRate="48k">`,
+      '          <spine>', `            <gap name="Riptide" offset="0s" start="0s" duration="${dur}">`, ...items.map(l => '              ' + l),
+      '            </gap>', '          </spine>', '        </sequence>', '      </project>', '    </event>', '  </library>', '</fcpxml>', ''];
+    return { text: lines.join(NL), clips: pics.length + sounds.length, left_out: left, speed_changes: speed };
+  }
+  function xmeml() {
+    const { pics, sounds, left, speed } = plainCut(), files = new Map(); let n = 0, k = 0;
+    const rate = `<rate><timebase>${FPS}</timebase><ntsc>FALSE</ntsc></rate>`;
+    const vidChars = c => `<video><samplecharacteristics><width>${c.w || S.w}</width><height>${c.h || S.h}</height></samplecharacteristics></video>`, aud = '<audio><channelcount>2</channelcount></audio>';
+    const fileEl = c => { if (files.has(c.file)) return `<file id="${files.get(c.file)}"/>`; const id = `file-${++n}`; files.set(c.file, id);
+      const media = c.kind === 'sound' ? aud : c.kind === 'image' ? vidChars(c) : vidChars(c) + aud;
+      return `<file id="${id}"><name>${xe(c.file)}</name><pathurl>${xe('file://localhost/' + encodeURIComponent(c.file))}</pathurl>${rate}<duration>${frames(c.dur || c.len)}</duration><media>${media}</media></file>`; };
+    const item = c => `<clipitem id="clipitem-${++k}"><name>${xe(c.name)}</name><enabled>${c.off ? 'FALSE' : 'TRUE'}</enabled><duration>${frames(c.dur || c.len)}</duration>${rate}`
+      + `<start>${frames(c.at)}</start><end>${frames(c.at + c.len)}</end><in>${frames(c.from)}</in><out>${frames(c.from + c.len)}</out>${fileEl(c)}</clipitem>`;
+    const vt = [], at = [];
+    for (const c of pics) (vt[c.lane - 1] ||= []).push(c); for (const c of sounds) (at[c.lane - 1] ||= []).push(c);
+    const tracksXml = rows => Array.from(rows, r => `<track>${(r || []).map(item).join('')}</track>`).join('');
+    const markers = (S.markers || []).map(m => `<marker><name>${xe(m.label || 'Marker')}</name><in>${frames(m.t)}</in><out>-1</out></marker>`).join('');
+    const text = '<?xml version="1.0" encoding="UTF-8"?>' + NL + '<!DOCTYPE xmeml>' + NL + `<xmeml version="4"><sequence id="sequence-1"><name>${xe(projectName || 'Riptide')}</name><duration>${frames(S.dur)}</duration>${rate}`
+      + `<timecode>${rate}<string>00:00:00:00</string><frame>0</frame><displayformat>NDF</displayformat></timecode>${markers}<media><video><format><samplecharacteristics>${rate}<width>${S.w}</width><height>${S.h}</height><pixelaspectratio>square</pixelaspectratio></samplecharacteristics></format>`
+      + tracksXml(vt) + `</video><audio>${tracksXml(at)}</audio></media></sequence></xmeml>` + NL;
+    return { text, clips: pics.length + sounds.length, left_out: left, speed_changes: speed };
   }
 
   // ===== timelines in =====
@@ -242,7 +302,62 @@ const Exchange = (() => {
     for (const m of plan.markers || []) (S.markers ||= []).push({ t: frame(m.t), label: m.label });
     return { layers: made.length, sounds, missing: [...missing], stand_ins: stand, skipped: plan.skipped || [], ...(plan.fps ? { read_at_fps: plan.fps } : {}) };
   }
-  function readTimeline(text, name, rate) { return ext(name) === 'edl' || /^\s*TITLE:/i.test(text) && ext(name) !== 'otio' ? readEdl(text, rate) : readOtio(text); }
+  const xml = text => { const d = new DOMParser().parseFromString(String(text), 'application/xml'); if (d.querySelector('parsererror')) throw new Error('That file is not readable XML'); return d; };
+  const kids = (el, ...tags) => [...el.children].filter(c => !tags.length || tags.includes(c.tagName));
+  // an .fcpxml timeline: the clips of its spine one after another, and the clips connected to each in lanes (above it
+  // for pictures, below it for sound), each lane a track; compound clips, titles and generators are named as left out
+  function readFcpxml(text) {
+    const d = xml(text), T = v => { const s = String(v || '0s').trim().replace(/s$/, ''); if (s.includes('/')) { const [a, b] = s.split('/'); return (+a || 0) / (+b || 1); } return +s || 0; };
+    const root = d.documentElement; if (root.tagName !== 'fcpxml') throw new Error('That file is not an .fcpxml timeline');
+    const assets = new Map(), formats = new Map();
+    for (const f of root.querySelectorAll('resources > format')) formats.set(f.getAttribute('id'), { w: +f.getAttribute('width') || 0, h: +f.getAttribute('height') || 0, fd: T(f.getAttribute('frameDuration')) });
+    for (const a of root.querySelectorAll('resources > asset')) { const src = a.querySelector('media-rep')?.getAttribute('src') || a.getAttribute('src') || '';
+      assets.set(a.getAttribute('id'), { file: base(src) || a.getAttribute('name') || '', name: a.getAttribute('name') || base(src), video: a.getAttribute('hasVideo') !== '0', audio: a.getAttribute('hasAudio') === '1' }); }
+    const seq = root.querySelector('sequence'); if (!seq) throw new Error('That .fcpxml file has no sequence in it');
+    const F = formats.get(seq.getAttribute('format')) || {}, clips = [], markers = [], skipped = []; let end = 0;
+    const MEDIA = new Set(['asset-clip', 'video', 'audio']), BOX = new Set(['clip', 'gap']), LEFT = new Set(['title', 'ref-clip', 'mc-clip', 'sync-clip']);
+    // EL's own children, placed in the timeline: ABS is where EL begins, START the time inside EL that ABS stands for
+    function walk(el, abs, start, lane0) {
+      for (const c of kids(el)) {
+        const tag = c.tagName, lane = c.hasAttribute('lane') ? +c.getAttribute('lane') : lane0, at = abs + (T(c.getAttribute('offset')) - start);
+        if (tag === 'marker' || tag === 'chapter-marker') { markers.push({ t: abs + (T(c.getAttribute('start')) - start), label: c.getAttribute('value') || '' }); continue; }
+        if (tag === 'spine') { walk(c, abs, start, lane); continue; }
+        if (MEDIA.has(tag)) { const A = assets.get(c.getAttribute('ref')) || {}, audio = tag === 'audio' || lane < 0 || (A.audio && !A.video);
+          const len = T(c.getAttribute('duration')), cs = T(c.getAttribute('start'));
+          clips.push({ track: audio ? Math.max(1, -lane || 1) : lane + 1, audio, name: c.getAttribute('name') || A.name || 'Clip', file: A.file || '', at, len, from: cs, speed: 1, off: c.getAttribute('enabled') === '0' });
+          end = Math.max(end, at + len); walk(c, at, cs, lane); continue; }
+        if (BOX.has(tag)) { walk(c, at, T(c.getAttribute('start')), lane); continue; }
+        if (LEFT.has(tag)) skipped.push(c.getAttribute('name') || tag);
+      }
+    }
+    walk(seq, 0, 0, 0);
+    return { clips, markers, skipped, end: Math.max(end, T(seq.getAttribute('duration'))), size: F.w && F.h ? [F.w, F.h] : null, fps: F.fd ? Math.round(1 / F.fd) : FPS };
+  }
+  // an interchange .xml (xmeml) timeline: each track's clip items, times in frames at the sequence's own rate
+  function readXmeml(text) {
+    const d = xml(text), root = d.documentElement; if (root.tagName !== 'xmeml') throw new Error('That file is not an interchange .xml timeline');
+    const seq = root.querySelector('sequence'); if (!seq) throw new Error('That .xml file has no sequence in it');
+    const fps = +seq.querySelector(':scope > rate > timebase')?.textContent || FPS, files = new Map(), clips = [], skipped = []; let end = 0;
+    for (const f of root.querySelectorAll('file')) { const id = f.getAttribute('id'); if (!id || !f.children.length) continue; files.set(id, kids(f, 'name')[0]?.textContent || base(kids(f, 'pathurl')[0]?.textContent || '')); }
+    const num = (el, t) => { const v = kids(el, t)[0]?.textContent; return v == null ? null : +v; };
+    for (const [kind, audio] of [['video', false], ['audio', true]]) {
+      seq.querySelectorAll(`:scope > media > ${kind} > track`).forEach((tr, i) => { let prevEnd = 0;
+        for (const it of kids(tr)) {
+          if (it.tagName !== 'clipitem') { if (it.tagName === 'generatoritem') skipped.push(kids(it, 'name')[0]?.textContent || 'a generator'); continue; }
+          let st = num(it, 'start'), en = num(it, 'end'); const inn = num(it, 'in') ?? 0, out = num(it, 'out') ?? 0;
+          if (st == null || st < 0) st = prevEnd; if (en == null || en < 0) en = st + (out - inn);
+          const f = kids(it, 'file')[0], name = kids(it, 'name')[0]?.textContent || 'Clip', file = f ? files.get(f.getAttribute('id')) || base(f.querySelector('pathurl')?.textContent || '') : '';
+          clips.push({ track: i + 1, audio, name, file, at: st / fps, len: Math.max(1, en - st) / fps, from: inn / fps, speed: 1, off: /false/i.test(kids(it, 'enabled')[0]?.textContent || '') });
+          prevEnd = en; end = Math.max(end, en / fps); } }); }
+    const markers = [...seq.querySelectorAll(':scope > marker')].map(m => ({ t: (+kids(m, 'in')[0]?.textContent || 0) / fps, label: kids(m, 'name')[0]?.textContent || '' }));
+    const sc = seq.querySelector(':scope > media > video > format > samplecharacteristics'), w = +sc?.querySelector('width')?.textContent, h = +sc?.querySelector('height')?.textContent;
+    return { clips, markers, skipped, end, size: w && h ? [w, h] : null, fps };
+  }
+  function readTimeline(text, name, rate) {
+    const head = String(text).slice(0, 400);
+    if (ext(name) === 'fcpxml' || /<fcpxml[\s>]/.test(head)) return readFcpxml(text);
+    if (ext(name) === 'xml' || /<xmeml[\s>]/.test(head)) return readXmeml(text);
+    return ext(name) === 'edl' || /^\s*TITLE:/i.test(text) && ext(name) !== 'otio' ? readEdl(text, rate) : readOtio(text); }
 
   // ===== layered pictures: PSD =====
   const BLEND_OUT = { 'source-over': 'norm', multiply: 'mul ', screen: 'scrn', overlay: 'over', darken: 'dark', lighten: 'lite', 'color-dodge': 'div ',
@@ -528,10 +643,13 @@ const Exchange = (() => {
     }
     refresh();
   }
-  const pick = () => { const inp = Object.assign(document.createElement('input'), { type: 'file', multiple: true, accept: '.otio,.edl,.psd,.srt,.vtt,image/*,video/*,audio/*' });
+  const pick = () => { const inp = Object.assign(document.createElement('input'), { type: 'file', multiple: true, accept: '.otio,.edl,.fcpxml,.xml,.psd,.srt,.vtt,image/*,video/*,audio/*' });
     inp.onchange = () => { const fs = [...inp.files]; if (fs.length) open(fs); }; inp.click(); };
   const cmd = (label, run) => COMMANDS.push({ group: 'File', label, keys: [], run });
   cmd('Export the timeline for other editors (OTIO)…', () => { const r = otio(); save(r.text, fileName('otio'), 'application/json'); status(`Exported ${r.clips} clip${r.clips === 1 ? '' : 's'} on ${r.tracks} track${r.tracks === 1 ? '' : 's'}${r.stand_ins ? `; ${r.stand_ins} of Riptide's own layers go as named stand-ins` : ''}`); });
+  const xmlNote = r => `Exported ${r.clips} clip${r.clips === 1 ? '' : 's'}${r.left_out ? `; ${r.left_out} layer${r.left_out === 1 ? '' : 's'} with no file of its own (text, shapes) left out` : ''}${r.speed_changes ? `; ${r.speed_changes} speed change${r.speed_changes === 1 ? '' : 's'} not carried` : ''}. Keep it with the media files, or point the editor at them`;
+  cmd('Export the timeline as an .fcpxml file…', () => { const r = fcpxml(); save(r.text, fileName('fcpxml'), 'application/xml'); status(xmlNote(r)); });
+  cmd('Export the timeline as an interchange .xml file…', () => { const r = xmeml(); save(r.text, fileName('xml'), 'application/xml'); status(xmlNote(r)); });
   cmd('Export the cut as an edit list (EDL)…', () => { const r = edl(); save(r.text, fileName('edl'), 'text/plain'); status(`Exported ${r.events} edit${r.events === 1 ? '' : 's'}: the clip on top at each moment${r.left_out ? `; ${r.left_out} layer${r.left_out === 1 ? '' : 's'} with no file left out` : ''}`); });
   cmd('Export this frame as a layered PSD…', async () => { status('Drawing each layer…'); const r = await psd(time); save(r.bytes, fileName('psd'), 'application/octet-stream'); status(`Exported ${r.layers} layer${r.layers === 1 ? '' : 's'}${r.folders ? ` in ${r.folders} folder${r.folders === 1 ? '' : 's'}` : ''} at ${fmtTime(time)}${r.skipped.length ? `; adjustment layers are drawn into the merged picture only` : ''}`); });
   cmd('Import a timeline, edit list, PSD or subtitles…', pick);
@@ -539,8 +657,9 @@ const Exchange = (() => {
   const b64 = bytes => { let s = ''; for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode(...bytes.subarray(i, i + 0x8000)); return btoa(s); };
   Object.assign(LIVE.ops, {
     export_timeline: a => {
-      const r = (a?.format || 'otio') === 'edl' ? edl() : otio();
-      return { ok: true, ...r, format: a?.format === 'edl' ? 'edl' : 'otio', fps: FPS };
+      const f = a?.format || 'otio'; if (!['otio', 'edl', 'fcpxml', 'xml'].includes(f)) throw new Error('format is otio, edl, fcpxml or xml');
+      const r = f === 'edl' ? edl() : f === 'fcpxml' ? fcpxml() : f === 'xml' ? xmeml() : otio();
+      return { ok: true, ...r, format: f, fps: FPS };
     },
     // a timeline's text, and the files it names (fetched from the Riptide server, where the MCP server put them)
     import_timeline: async a => {
@@ -564,5 +683,5 @@ const Exchange = (() => {
     },
   });
 
-  return { takes, open, otio, edl, psd, readOtio, readEdl, readPsd, place, openPsd };
+  return { takes, open, otio, edl, fcpxml, xmeml, psd, readOtio, readEdl, readFcpxml, readXmeml, readTimeline, place, openPsd };
 })();

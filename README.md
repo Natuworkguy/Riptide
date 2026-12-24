@@ -36,6 +36,11 @@ Think of Riptide as one app: a free, open source replacement for Figma, Blender,
   slide decks (arcs and waves now go to decks as lines, not pictures; squares and bars go without their ends), and a
   deck's dashed lines and arrows come in as these. The palette has Dashed line, Dotted line and Arrow at the end of
   the line; agents use line_style
+- Find and replace (Ctrl or Cmd + F): words in every text layer, on the open page or all of them, found and
+  changed in one go. The bar over the canvas has Find, Replace with, Match case (Aa), Whole words and All pages;
+  Next picks each text layer that has the words in turn, Replace changes the picked one and goes on, and Replace all
+  changes every one at once, one step of undo. It looks in a layer's Text, its keyed texts, its Changing words and
+  its Retype, and styled words keep their looks; agents use find_replace
 - Styled words (text layers): some words of one text layer in their own weight, slant, colour or font, underlined or
   struck through, as in a word processor. While editing a text layer (double-click), select letters and press Ctrl
   or Cmd with B, I or U, or use the bar over the box: bold, italic, underline, strike-through, a colour, or Plain to

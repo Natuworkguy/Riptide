@@ -214,6 +214,7 @@ canvas#c{display:block;max-width:100%;max-height:100%;box-shadow:0 0 0 1px #2e2e
 .clip span{position:absolute;left:8px;right:8px;top:12px;font-size:10px;color:#a9dcbf;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;pointer-events:none}
 .celk{position:absolute;top:3px;bottom:3px;width:2px;margin-left:-1px;border-radius:1px;background:rgba(255,255,255,.55);pointer-events:none}
 .clip .pantag{margin-left:6px;padding:0 4px;border-radius:3px;background:rgba(0,0,0,.35);color:#d7efe1;font-weight:600;font-size:9px}
+.clip .pantag.linktag{margin:0 5px 0 0;padding:1px 3px;display:inline-flex;vertical-align:-1px}.clip .linktag svg{width:9px;height:9px}
 .clip .th{top:12px}
 .fdot{position:absolute;top:0;width:7px;height:7px;margin:-3.5px 0 0 -3.5px;box-sizing:border-box;border-radius:50%;background:#1b2b22;border:1.5px solid #9fd9b8;cursor:ew-resize;z-index:2;touch-action:none}
 .fdot.on{background:#e9fff1;border-color:#e9fff1}

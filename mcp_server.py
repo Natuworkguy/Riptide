@@ -2466,6 +2466,13 @@ async def replace_sky(layer: str | int, sky: str = "blue", lighting: float = 50,
 
 
 @mcp.tool()
+async def live_camera(layer: str | int | None = None, facing: str | None = None, mirror: bool | None = None, fit: str | None = None, still: bool = False, name: str | None = None) -> dict:
+    """A layer showing the computer's camera live (made if LAYER is left out). FACING: front or back; MIRROR; FIT:
+    fill or inside. STILL: keep the camera's frame of the moment as a picture layer over it."""
+    return await acall("live_camera", {k: v for k, v in {"layer": layer, "facing": facing, "mirror": mirror, "fit": fit, "still": still or None, "name": name}.items() if v is not None})
+
+
+@mcp.tool()
 async def trace_picture(layer: str | int, colours: int | None = None, detail: float | None = None, corners: str | None = None, keep: bool = False) -> dict:
     """Trace a picture or clip layer (LAYER, an id or name; a clip at the playhead) into flat filled shapes, one per
     colour, in a group over it. COLOURS: 2 to 16 (6 if left out); DETAIL: 0 to 100 (50), more keeps small bits and

@@ -374,6 +374,11 @@ body.cppick .cpdrop{background:var(--accent);color:#fff}body.cppick #c{cursor:cr
 .textbar button{min-width:28px;height:26px;padding:0 8px;border:1px solid var(--line);border-radius:6px;background:var(--panel-2);color:var(--text);font:13px/1 inherit;cursor:pointer}
 .textbar button:hover{border-color:var(--accent)}
 .textbar-col{display:flex;align-items:center}
+/* the {} button and its list of fields */
+.textbar-fields{position:relative;display:flex;align-items:center}
+.textbar-menu{position:absolute;top:calc(100% + 8px);left:0;display:flex;flex-direction:column;gap:6px;padding:6px;background:var(--panel);border:1px solid var(--line);border-radius:var(--r);box-shadow:0 6px 18px rgba(0,0,0,.35);z-index:42}
+.textbar-menu[hidden]{display:none}
+.textbar-menu button{text-align:left;white-space:nowrap}
 .textbar-col input{width:28px;height:26px;padding:0;border:1px solid var(--line);border-radius:6px;background:var(--panel-2);cursor:pointer}
 .textbar-hl input{border-style:dashed}
 /* the find and replace bar over the canvas */

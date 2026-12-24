@@ -176,6 +176,8 @@ const Marks = (() => {
       + btn('x²', 'Raised, as in x²', 'sup') + btn('x₂', 'Lowered, as in H₂O', 'sub') + btn('A−', 'Smaller', 'smaller') + btn('A+', 'Bigger', 'bigger')
       + `<label class="textbar-col" title="Colour of the selected letters"><input type="color" data-m="fill"></label>`
       + `<label class="textbar-col textbar-hl" title="Highlight behind the selected letters"><input type="color" data-m="highlight" value="#ffe14d"></label>` + btn('Plain', 'Take the styles off the selected letters', 'clear');
+    // more items from other parts (fields.js's {} button): each is made with the layer and the box
+    for (const make of window.TEXT_BAR_ITEMS || []) { const x = make(L, ta, changed); if (x) el.appendChild(x); }
     let keep = null; el.picking = false;
     const sel = () => [Math.min(ta.selectionStart, ta.selectionEnd), Math.max(ta.selectionStart, ta.selectionEnd)];
     el.addEventListener('mousedown', e => { if (e.target.closest('button')) e.preventDefault(); else if (e.target.closest('input')) { keep = sel(); el.picking = true; } });

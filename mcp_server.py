@@ -2466,6 +2466,14 @@ async def replace_sky(layer: str | int, sky: str = "blue", lighting: float = 50,
 
 
 @mcp.tool()
+async def dither(layer: str | int, pattern: str | None = None, colours: str | None = None, pixel: float | None = None) -> dict:
+    """Dither a picture, clip or adjustment layer (LAYER, an id or name) to a few colours. PATTERN: bayer (an even
+    grid), diffuse or off; COLOURS: bw, green4, pc4, console16, own8 or own16 (picked from the picture); PIXEL: the
+    size of each dot, 1 to 64 px. Leave any out to keep it."""
+    return await acall("dither", {k: v for k, v in {"layer": layer, "pattern": pattern, "colours": colours, "pixel": pixel}.items() if v is not None})
+
+
+@mcp.tool()
 async def export_sprite_sheet(fps: float = 12, height: int = 256, columns: int = 0, from_s: float = 0,
                               to_s: float | None = None, clear: bool = False, trim: bool = False) -> dict:
     """Render the timeline from FROM_S to TO_S seconds (the end if left out) into a sprite sheet: frames at FPS, each

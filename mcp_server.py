@@ -2374,6 +2374,18 @@ async def focus_stack(layers: list[str | int]) -> dict:
 
 
 @mcp.tool()
+async def panorama(layers: list[str | int], fov: float = 60, crop: bool = True) -> dict:
+    """Stitch two or more overlapping photos (picture layers) into one wide panorama. fov is the camera's field of view
+    across one photo in degrees (about 60 to 70 for a phone's main camera), used to bend the photos onto a cylinder so
+    a turning camera's views line up; 0 stitches them flat (scans, or a flat thing photographed in parts). The photos
+    are put in order by where they sit on the canvas, matched where their detail overlaps, evened out in brightness and
+    blended with seams down the middle of each overlap. crop trims to the largest rectangle with no empty corners.
+    The result comes in as a new picture layer, Panorama, fitted to the frame, and the photos are hidden. Returns
+    each photo's place, the brightness changes and how well each overlap matched."""
+    return await acall("panorama", {"layers": list(layers), "fov": fov, "crop": crop}, timeout=600)
+
+
+@mcp.tool()
 async def match_colour(layer: str | int, to: str | int, strength: float = 100) -> dict:
     """Make a clip or picture (LAYER, an id or name) look like another (TO), as shots from two cameras should cut
     together: red, green and blue are each mapped from the layer's darkest to brightest values onto the other's, and

@@ -2466,6 +2466,16 @@ async def replace_sky(layer: str | int, sky: str = "blue", lighting: float = 50,
 
 
 @mcp.tool()
+async def halftone(layer: str | int, screen: str | None = None, cell: float | None = None, angle: float | None = None,
+                   ink: str | None = None, paper: str | None = None, softness: float | None = None) -> dict:
+    """Print a picture, clip or adjustment layer (LAYER, an id or name) in a halftone screen. SCREEN: dots, lines,
+    cmyk (colour dots, four inks) or off. CELL: px between dots (1 to 200); ANGLE degrees; INK and PAPER: hex colours
+    for dots and lines; SOFTNESS 0 to 100 % (a hard printed edge to a soft one). Leave any out to keep it."""
+    return await acall("halftone", {k: v for k, v in {"layer": layer, "screen": screen, "cell": cell, "angle": angle, "ink": ink,
+                                                       "paper": paper, "softness": softness}.items() if v is not None})
+
+
+@mcp.tool()
 async def shape_keys(part: str | None = None, add: str | None = None, move: dict | None = None,
                      amounts: dict | None = None, key: dict | None = None, remove: str | None = None) -> dict:
     """Shape keys on a shape in the 3D view (PART, an id or name; the picked one if left out): other shapes of the

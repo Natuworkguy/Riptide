@@ -650,6 +650,8 @@ function drawPath(c, o, L = null) {
       const from = at / total, to = (at + s.len) / total; at += s.len;
       const sr = Math.max(0, Math.min(1, (r - from) / (to - from || 1))), se = Math.max(0, Math.min(1, (e - from) / (to - from || 1)));
       if (sr <= se) continue;
+      // a width that changes along the line (widths.js)
+      if (typeof Widths !== 'undefined' && Widths.on(o)) { Widths.stroke(c, s, se, sr, c.lineWidth, o, strokes.indexOf(s)); continue; }
       if (o.ink > 0) { inkStroke(c, s, se, sr, c.lineWidth, o.ink / 100, strokes.indexOf(s)); continue; }
       if (sr < 1 || se > 0) strokeSpan(c, s.len, se, sr); else { c.setLineDash([]); c.lineDashOffset = 0; }
       if (o.marker > 0) { markerStroke(c, s.P, Math.min(1, o.marker / 100), strokes.indexOf(s) + (+o.seed || 1) * 31); continue; }
@@ -5918,6 +5920,7 @@ function layerItems(L) {
     ...(typeof Comp !== 'undefined' ? Comp.menu(L) : []),
     ...(typeof Proto !== 'undefined' ? Proto.menu(L) : []),
     ...(L.type === 'path' && typeof Design !== 'undefined' ? [{ label: 'Edit points', kbd: '↵', act: () => Design.editPoints(L) }] : []),
+    ...(typeof Widths !== 'undefined' ? Widths.items(L) : []),
     ...(L.type === 'blob' && typeof BlobEdit !== 'undefined' ? [{ label: 'Edit shape', kbd: '↵', act: () => BlobEdit.edit(L) }] : []),
     ...(typeof Design !== 'undefined' ? [{ label: 'Copy as SVG', kbd: '⇧⌘C', act: () => Design.copySVG() }, { label: 'Export selection as SVG', act: () => Design.exportSVG(true) }] : []),
     { label: 'Rename…', act: () => renameLayer(L) },

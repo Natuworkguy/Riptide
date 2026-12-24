@@ -2461,6 +2461,18 @@ async def replace_sky(layer: str | int, sky: str = "blue", lighting: float = 50,
 
 
 @mcp.tool()
+async def stroke_width(layer: str | int, profile: str = "even", points: list[dict] | None = None) -> dict:
+    """Make a drawn line or pen shape (LAYER, an id or name) thicker in some places and thinner in others. profile
+    gives every stroke one shape: "even", "lens" (thin at both ends), "in" (thin at the start), "out" (thin at the end)
+    or "pinch" (thin in the middle). Or give points, each {"stroke": which stroke of the drawing from 0, "at": how far
+    along it from 0 to 1, "width": a share of Stroke width from 0 to 8}; a stroke's ends with no point are full width."""
+    args: dict = {"layer": layer, "profile": profile}
+    if points is not None:
+        args["points"] = points
+    return await acall("stroke_width", args)
+
+
+@mcp.tool()
 async def split_sound(layer: str | int, action: str = "split", early: float = 0, run_on: float = 0) -> dict:
     """A video clip's own sound as a clip of its own, for J and L cuts. action "split" puts the sound of LAYER (an id
     or name) on a new track, linked to it: it moves when the clip moves, and the clip itself goes quiet. early (seconds)

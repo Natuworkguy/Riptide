@@ -382,6 +382,7 @@ const Pathfinder = (() => {
     if (OK.has(L?.type) && +L.p.strokeWidth > 0) out.push({ label: 'Outline stroke', act: () => { try { outlineStroke(L); } catch (e) { status(e.message); } } });
     if (OK.has(L?.type) && ls.filter(x => OK.has(x.type)).length >= 2) out.push({ label: 'Shapes into one', sub: MODES.map(([m, label]) => ({ label, act: () => run(m) })) });
     if (OK.has(L?.type) && ls.filter(x => OK.has(x.type)).length >= 2 && typeof ShapeBuilder !== 'undefined') out.push({ label: 'Shape builder', act: () => ShapeBuilder.start() });
+    if (OK.has(L?.type) && (L.type !== 'path' || L.p.pfill) && typeof VectorCut !== 'undefined') out.push({ label: 'Vector eraser', act: () => VectorCut.start('erase') }, { label: 'Knife', act: () => VectorCut.start('knife') });
     return out; };
   COMMANDS.push({ group: 'Layer', label: 'Text into shapes (the words as one drawn shape)', keys: [], run: () => { const L = cur(); if (!L) return status('Pick a text layer'); try { textToShapes(L); } catch (e) { status(e.message); } } });
   COMMANDS.push({ group: 'Layer', label: 'Outline stroke (the line made into a filled shape)', keys: [], run: () => { const L = cur(); if (!L) return status('Pick a shape or a line'); try { outlineStroke(L); } catch (e) { status(e.message); } } });
@@ -397,5 +398,5 @@ const Pathfinder = (() => {
       return { ok: true, ...make(ls.length ? ls : selLayers(), a.mode || 'union', { name: a.name }) };
     },
   });
-  return { OK, outline, combine, arrange, loopsFor, flat, winding, dOf, groupM, shapeLayer, make, flattenGroup, outlineStroke, textToShapes, items, MODES };
+  return { OK, outline, combine, arrange, loopsFor, flat, winding, dOf, groupM, shapeLayer, strokeLoops, make, flattenGroup, outlineStroke, textToShapes, items, MODES };
 })();

@@ -480,6 +480,24 @@ async def path_pieces(layer: str | int, cut: list[int] | None = None, join: list
 
 
 @mcp.tool()
+async def erase_shapes(points: list[list[float]], size: float = 24, layers: list[str | int] | None = None) -> dict:
+    """Rub out parts of shapes along a stroke, as a vector eraser: POINTS are the stroke's [x, y] canvas points (one
+    point rubs out a round spot), SIZE its width in px with round ends. It cuts into LAYERS (ids or names), or every
+    visible, unlocked shape under the stroke when left out: rectangles, ellipses, polygons, stars, blobs and filled
+    drawn shapes, each becoming a drawn shape with the stroke taken out (curves elsewhere kept). One undo step."""
+    return await acall("erase_shapes", {k: v for k, v in {"points": points, "size": size, "layers": layers}.items() if v is not None})
+
+
+@mcp.tool()
+async def knife_shapes(points: list[list[float]], layers: list[str | int] | None = None) -> dict:
+    """Cut shapes apart along a line, as a knife: POINTS are the line's [x, y] canvas points (two or more). Every shape
+    the line goes right across (LAYERS, ids or names, or every visible, unlocked shape under it when left out) comes
+    apart into separate drawn shapes in its look, named after it with a number; a line that stops inside a shape
+    leaves it whole. One undo step."""
+    return await acall("knife_shapes", {k: v for k, v in {"points": points, "layers": layers}.items() if v is not None})
+
+
+@mcp.tool()
 async def outline_stroke(layer: str | int | None = None) -> dict:
     """Make a layer's line (LAYER, an id or name; the picked layer if left out: a rectangle, ellipse, polygon, star,
     blob or drawn line with a stroke) into a filled drawn shape of the same width, ends and corners, in the line's

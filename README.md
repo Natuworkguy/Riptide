@@ -37,6 +37,12 @@ Think of Riptide as one app: a free, open source replacement for Figma, Blender,
   picked groups and frames too, with how many times each is used. Change a swatch and that colour changes everywhere
   in the pick, keyframes included, as one undo step; see-through colours stay as see-through. Agents use
   selection_colours and replace_colour
+- Vector eraser and knife: Vector eraser (the palette, Alt+Shift+E or a shape's right-click menu) rubs out shapes
+  along a dragged stroke, Size wide with round ends ([ and ] change it); Knife (Alt+Shift+K) cuts the shapes a
+  dragged line goes right across into separate shapes, and a line that stops inside a shape leaves it whole. Both
+  work on the picked shapes, or every shape under the stroke when none is picked, keep curves the stroke does not
+  touch and holes, and make each stroke one undo step; a shape is taken at the playhead, so its keys do not carry
+  over. Agents use erase_shapes and knife_shapes
 - Shape builder: pick two or more overlapping shapes and Shape builder (the palette, Alt+Shift+M or the right-click
   menu). Every area their outlines cut the canvas into lights up under the pointer: drag across areas to join them into
   one shape, click one to make it a shape of its own, and hold Alt (Option) to take areas out. Done (Enter) makes the

@@ -424,6 +424,18 @@ async def pattern_fill(layer: str | int | None = None, kind: Literal["dots", "do
 
 
 @mcp.tool()
+async def shapes_into_one(layers: list[str | int] | None = None, mode: Literal["union", "subtract", "intersect", "exclude"] = "union",
+                          group: str | int | None = None, name: str | None = None) -> dict:
+    """Make two or more shapes (LAYERS, ids or names: rectangles, ellipses, polygons, stars, blobs or filled drawn
+    shapes; the picked layers if left out) into one drawn shape with an exact outline. MODE union is everything any of
+    them covers, subtract the bottom shape with the others cut out of it, intersect only where they all overlap, and
+    exclude where an odd number of them overlap. Curves stay curves and holes stay holes; the new shape takes the top
+    shape's look (the bottom one's for subtract) and its place, and the shapes it came from are taken out (undo puts
+    them back). GROUP instead makes a group set to Combine into its one shape. Taken at the playhead."""
+    return await acall("shapes_into_one", {k: v for k, v in {"layers": layers, "mode": mode, "group": group, "name": name}.items() if v is not None})
+
+
+@mcp.tool()
 async def add_world(scene: Literal["wave", "bigsun", "afterglow", "goldfield", "alpine", "rig", "studio", "desert", "night", "mountain", "neon", "golden", "oculus", "blocks", "blockisle", "blockgrave", "blocklava", "blockdungeon", "orbits", "livingroom", "presenter", "mist", "cavern", "wintersun", "firesky", "drowned", "aboveclouds", "cartoon", "sketch", "packshot", "luxury", "colorpop", "skincare", ""] = "", name: str | None = None,
                     props: dict | None = None) -> dict:
     """Add a 3D world at the bottom of the layers: a whole place to film, with a sky, a sun that casts shadows,

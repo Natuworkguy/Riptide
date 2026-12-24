@@ -2647,6 +2647,7 @@ function renderProps() {
     Pn.innerHTML = `<div class="ph"><span>${SL.length} layers</span><span class="spacer"></span>
       <button class="ib" data-cmd="dup" title="Duplicate all (⌘D)">${ICON.dup}</button><button class="ib" data-cmd="del" title="Delete all (⌫)">${ICON.trash}</button></div>
       ${alignHTML(SL.length)}
+      ${(window.MULTI_PANEL || []).map(f => f(SL) || '').join('')}
       <div class="sec"><div class="sech">Selected</div><div class="sellist">${SL.slice().reverse().map(M => `<button class="selitem" data-only="${M.id}" title="Select only this layer"><span class="lt" style="color:${iconColor(M)}">${ICON[M.type]}</span>${esc(M.name)}</button>`).join('')}</div>
       <p class="note">Shift-click or ⌘-click layers to add or remove them. Drag on empty canvas to box-select. ⌘A selects all.</p></div>`;
     return;

@@ -451,6 +451,23 @@ async def shape_builder(layers: list[str | int] | None = None, join: list[list[l
 
 
 @mcp.tool()
+async def selection_colours(layers: list[str | int] | None = None) -> dict:
+    """The colours LAYERS (ids or names; the picked layers if left out) draw with, what is inside groups and frames
+    among them too: fills, gradient stops, lines, frame fills and borders, styled words and highlights, layer styles
+    and any other colour that was set and shows. Each comes as #rrggbb (#rrggbbaa when see-through) with how many
+    times it is used and by which layers, the most used first."""
+    return await acall("selection_colours", {k: v for k, v in {"layers": layers}.items() if v is not None})
+
+
+@mcp.tool()
+async def replace_colour(from_colour: str, to_colour: str, layers: list[str | int] | None = None, any_alpha: bool = True) -> dict:
+    """Change FROM_COLOUR to TO_COLOUR everywhere LAYERS (ids or names; the picked layers if left out, and what is
+    inside groups and frames among them) use it, keyframes included, as one undo step. See-through uses keep how
+    see-through they were; with ANY_ALPHA (on by default) see-through versions of FROM_COLOUR change too."""
+    return await acall("replace_colour", {k: v for k, v in {"from": from_colour, "to": to_colour, "layers": layers, "any_alpha": any_alpha}.items() if v is not None})
+
+
+@mcp.tool()
 async def outline_stroke(layer: str | int | None = None) -> dict:
     """Make a layer's line (LAYER, an id or name; the picked layer if left out: a rectangle, ellipse, polygon, star,
     blob or drawn line with a stroke) into a filled drawn shape of the same width, ends and corners, in the line's

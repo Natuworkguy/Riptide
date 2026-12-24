@@ -212,9 +212,43 @@ const Cutter = (() => {
     A.out = cut + d; trimIn(Z, cut + d);
     return { moved: Math.round(d * 1000) / 1000, cut: Math.round((cut + d) * 1000) / 1000, first: A.name, second: Z.name };
   }
+  // Slide: a clip between two others moves along the timeline with its footage; the clip before it ends later (or
+  // sooner) and the one after starts to match, both keeping their footage in place, so nothing else moves and no gap opens
+  function slide(L, by) {
+    if (!L) throw new Error('Pick the clip to slide');
+    const A = partner(L, 'in'), Z = partner(L, 'out');
+    if (!A || !Z) throw new Error(`${L.name} needs a clip right before it and right after it to slide between; ${!A && !Z ? 'it has neither' : !A ? 'nothing ends where it starts' : 'nothing starts where it ends'}`);
+    // as far as both neighbours have room: neither may vanish, the first may not run out of footage, the second may not start before its footage
+    let lo = -(lin(L) - lin(A) - 1 / FPS), hi = lout(Z) - lout(L) - 1 / FPS;
+    if (isClip(A) && !A.p.reverse) hi = Math.min(hi, (srcLen(A) - (A.p.vin || 0)) / rate(A) - (lout(A) - lin(A)));
+    if (isClip(Z) && !Z.p.reverse) lo = Math.max(lo, -(Z.p.vin || 0) / rate(Z));
+    // whole frames, never past the room
+    const f = Math.round(by * FPS), d = (f < 0 ? Math.max(f, Math.min(0, Math.ceil(lo * FPS - 1e-6))) : Math.min(f, Math.max(0, Math.floor(hi * FPS + 1e-6)))) / FPS;
+    if (!d) return { moved: 0, start: r3s(lin(L)), before: A.name, after: Z.name };
+    A.out = lout(A) + d; trimIn(Z, lin(Z) + d); if (Z.p.vin != null) Z.p.vin = Math.round(Z.p.vin * 1e6) / 1e6;
+    // the clip and anything inside it move with their keys, as a move does
+    for (const X of [L, ...S.layers.filter(k => k.parent === L.id)]) {
+      const len = lout(X) - lin(X); X.in = lin(X) + d; X.out = X.in + len;
+      for (const ks of Object.values(X.keys)) for (const k of ks) k.t = Math.max(0, k.t + d);
+    }
+    return { moved: r3s(d), start: r3s(lin(L)), before: A.name, after: Z.name };
+  }
+  const r3s = v => Math.round(v * 1000) / 1000;
+  // for a drag: each move slides from where the drag began
+  function slideFrom(L) {
+    const A = partner(L, 'in'), Z = partner(L, 'out'), Xs = [L, ...S.layers.filter(k => k.parent === L.id)];
+    const was = { A: A && [A.out], Z: Z && [Z.in, Z.p.vin], X: Xs.map(X => [X, X.in, X.out, Object.values(X.keys).flat().map(k => [k, k.t])]) };
+    return d => {
+      if (A) A.out = was.A[0]; if (Z) { Z.in = was.Z[0]; Z.p.vin = was.Z[1]; }
+      for (const [X, i, o, ks] of was.X) { X.in = i; X.out = o; for (const [k, t] of ks) k.t = t; }
+      return slide(L, d);
+    };
+  }
   const frames = n => n / FPS;
   const doSlip = n => { const L = cur(); if (!L) return status('Select a video clip first');
     try { const r = slip(L, frames(n)); refresh(); status(r.moved ? `Slipped ${L.name} ${r.moved > 0 ? 'later' : 'earlier'} in its footage, from ${fmtTime(r.source_in)}` : `${L.name} has no more footage that way`); } catch (e) { status(e.message); } };
+  const doSlide = n => { const L = cur(); if (!L) return status('Select the clip to slide');
+    try { const r = slide(L, frames(n)); refresh(); status(r.moved ? `Slid ${L.name} to ${fmtTime(r.start)}: ${r.before} ends and ${r.after} starts with it` : 'No more room to slide that way'); } catch (e) { status(e.message); } };
   const doRoll = n => { try { const r = roll(cur(), frames(n)); refresh(); status(r.moved ? `Rolled the cut to ${fmtTime(r.cut)}` : 'No more room to roll that cut'); } catch (e) { status(e.message); } };
   const addCmd = (group, label, keys, run) => { const c = { group, label, keys: keys ? keys.split('|') : [], run }; COMMANDS.push(c); for (const k of c.keys) BINDINGS.set(k, c); };
   addCmd('Edit', 'Slip clip a frame earlier', 'mod+alt+,', () => doSlip(-1));
@@ -224,6 +258,9 @@ const Cutter = (() => {
   addCmd('Edit', 'Roll the cut a frame earlier', 'mod+alt+[', () => doRoll(-1));
   addCmd('Edit', 'Roll the cut a frame later', 'mod+alt+]', () => doRoll(1));
   addCmd('Edit', 'Roll the cut to the playhead', '', () => { const L = cur(); if (!L) return status('Select a clip next to the cut');
+  addCmd('Edit', 'Slide the clip a frame earlier', 'mod+alt+shift+[', () => doSlide(-1));
+  addCmd('Edit', 'Slide the clip a frame later', 'mod+alt+shift+]', () => doSlide(1));
+  addCmd('Edit', 'Slide the clip to start at the playhead', '', () => { const L = cur(); if (!L) return status('Select the clip to slide'); doSlide(Math.round((time - lin(L)) * FPS)); });
     const edge = Math.abs(lout(L) - time) <= Math.abs(lin(L) - time) ? 'out' : 'in'; try { const r = roll(L, time - (edge === 'out' ? lout(L) : lin(L)), edge); refresh(); status(`Rolled the cut to ${fmtTime(r.cut)}`); } catch (e) { status(e.message); } });
 
   // ----- J K L -----
@@ -265,6 +302,9 @@ const Cutter = (() => {
   Object.assign(LIVE.ops, {
     slip_clip: a => { const L = layerOf(a.id); if (!L) throw new Error(`No layer ${a.id}`);
       const r = slip(L, +a.by || 0); refresh(); return { ok: true, message: `slipped ${L.name} by ${r.moved}s; its footage now starts at ${r.source_in}s`, ...r }; },
+    slide_clip: a => { const L = layerOf(a.id); if (!L) throw new Error(`No layer ${a.id}`);
+      const by = a.start != null ? +a.start - lin(L) : +a.by; if (!isFinite(by)) throw new Error('Give by (seconds, + later) or start (where it should start)');
+      const r = slide(L, by); refresh(); return { ok: true, message: r.moved ? `slid ${L.name} by ${r.moved}s to start at ${r.start}s; ${r.before} and ${r.after} took up the change` : `${L.name} has no room to slide that way`, ...r }; },
     roll_edit: a => { const L = layerOf(a.id); if (!L) throw new Error(`No layer ${a.id}`);
       const r = roll(L, +a.by || 0, a.edge === 'in' || a.edge === 'out' ? a.edge : (a.edge ? null : 'out')); refresh();
       return { ok: true, message: `moved the cut between ${r.first} and ${r.second} by ${r.moved}s, to ${r.cut}s`, ...r }; },
@@ -294,5 +334,5 @@ const Cutter = (() => {
     split_all: a => { if (a.at != null) time = frame(+a.at); const r = splitAll(); return { ok: true, message: `cut ${r.layers} layer(s) and ${r.audio} audio clip(s) at ${time}s`, ...r }; },
   });
 
-  return { loudness, quietSpans, removePauses, findCuts, splitAtCuts, rippleDelete, rippleTrim, splitAll, shiftAfter, slip, slipRoom, roll, trimIn, menu };
+  return { loudness, quietSpans, removePauses, findCuts, splitAtCuts, rippleDelete, rippleTrim, splitAll, shiftAfter, slip, slipRoom, roll, slide, slideFrom, trimIn, menu };
 })();

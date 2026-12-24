@@ -3767,7 +3767,9 @@ function renderTracks() {
     place(); bar.innerHTML = '<div class="th l" title="Trim in  ["></div><div class="th r" title="Trim out  ]"></div>';
     let st = null;
     const begin = e => { st = { i: lin(L), o: lout(L), vin: L.p.vin || 0, keys: Object.values(L.keys).flat().map(k => [k, k.t]),
-      slip: !!e?.altKey && L.type === 'video' && !e.target.closest('.th') }; sel = L.id; };
+      slip: !!e?.altKey && !e.shiftKey && L.type === 'video' && !e.target.closest('.th') }; sel = L.id;
+    // Alt+Shift-drag a clip to slide it between the clips either side of it
+    if (e?.altKey && e.shiftKey && !e.target.closest('.th')) { try { st.slide = Cutter.slideFrom(L); } catch {} } };
     bar.querySelector('.l').addEventListener('pointerdown', begin);
     bar.querySelector('.r').addEventListener('pointerdown', begin);
     bar.addEventListener('pointerdown', e => { if (!e.target.closest('.th')) begin(e); });
@@ -3777,6 +3779,7 @@ function renderTracks() {
     dragOn(bar, (ev, dx) => {
       // Alt-drag a clip to slip it: it stays put and shows another part of its footage (drag right for earlier)
       if (st.slip) { L.p.vin = st.vin; const r = Cutter.slip(L, -frame(dx / span() * S.dur)); render(); status(`Slip: footage from ${fmtTime(r.source_in)}`); return; }
+      if (st.slide) { try { const r = st.slide(frame(dx / span() * S.dur)); place(); render(); status(`Slide: starts at ${fmtTime(r.start)}`); } catch (er) { status(er.message); } return; }
       let d = x2t(t2x(st.i) + dx) - st.i; d = snapT(st.i + d, ev, L) - st.i;
       d = Math.max(-st.i, Math.min(S.dur - st.o, d));
       L.in = st.i + d; L.out = st.o + d; st.keys.forEach(([k, t0]) => k.t = Math.max(0, Math.min(S.dur, t0 + d)));

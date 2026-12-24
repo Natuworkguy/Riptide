@@ -2482,7 +2482,7 @@ async def pixel_sort(layer: str | int, direction: str | None = None, by: str | N
 
 @mcp.tool()
 async def shader_layer(layer: str | int | None = None, code: str | None = None, under: bool | None = None, knobs: list[float] | None = None, name: str | None = None) -> dict:
-    """A layer drawn by a GLSL fragment shader (made if LAYER is left out). CODE: Shadertoy-style
+    """A layer drawn by a GLSL fragment shader (made if LAYER is left out). CODE: in the common mainImage form,
     `void mainImage(out vec4 fragColor, in vec2 fragCoord)` using iResolution, iTime, iFrame, iChannel0 and u1 to u4.
     UNDER: iChannel0 is the picture under the layer. KNOBS: up to four numbers for u1 to u4. A mistake comes back as
     error, with its line."""

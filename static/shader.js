@@ -1,6 +1,6 @@
 // Shader layers: a layer drawn by a fragment shader you write in GLSL, the way creative coders, VJs and motion
 // designers make generative patterns, glitches and their own effects. Add Shader (the palette) and edit its Code in
-// the panel, written as on Shadertoy: mainImage(out vec4 fragColor, in vec2 fragCoord), with iResolution (its size in
+// the panel, written in the common mainImage form: mainImage(out vec4 fragColor, in vec2 fragCoord), with iResolution (its size in
 // pixels), iTime (seconds into the layer), iFrame, and Knob 1 to 4 as u1 to u4, numbers you can key, link to a MIDI
 // knob or make follow the music. Takes what is under on: iChannel0 is the picture under the layer's box, so the code
 // can be an effect (invert it, ripple it, sort its colours). Ctrl or Cmd Enter (or leaving the box) runs it; a mistake
@@ -99,7 +99,7 @@ in vec2 p; void main() { gl_Position = vec4(p, 0.0, 1.0); }`;
   PANEL.shCode = L => { const err = errOf(L);
     return `<div class="shcode" data-shcode><textarea class="mono" rows="14" spellcheck="false" data-shtext>${esc(L.p.shCode ?? START)}</textarea>
       ${err ? `<pre class="sherr">${esc(err)}</pre>` : ''}<div class="btnrow"><button class="tb small" data-shrun title="Ctrl or Cmd Enter">Run the code</button><button class="tb small" data-shreset title="Start again from the example">Start again</button></div>
-      <p class="note">Write mainImage(out vec4 fragColor, in vec2 fragCoord) as on Shadertoy, with iResolution, iTime, iFrame, iChannel0 (what is under, with Takes what is under on) and u1 to u4 for Knob 1 to 4.</p></div>`; };
+      <p class="note">Write mainImage(out vec4 fragColor, in vec2 fragCoord), the form most shader examples use, with iResolution, iTime, iFrame, iChannel0 (what is under, with Takes what is under on) and u1 to u4 for Knob 1 to 4.</p></div>`; };
   document.head.append(Object.assign(document.createElement('style'), { textContent: '.shcode{display:flex;flex-direction:column;gap:8px;grid-column:1/-1}.shcode textarea{width:100%;min-height:220px;font:12px/1.45 ui-monospace,Menlo,monospace;tab-size:2;resize:vertical;white-space:pre;overflow-wrap:normal;overflow-x:auto}.shcode .sherr{margin:0;padding:8px 10px;border-radius:6px;background:rgba(232,85,61,.14);color:#ff8a75;font:11px/1.4 ui-monospace,Menlo,monospace;white-space:pre-wrap}.shcode .btnrow{justify-content:flex-start}.shcode .btnrow .tb{flex:none;padding:0 12px}' }));
   const props = document.getElementById('props');
   function run(L, code) { if (code === L.p.shCode) return; setProp(L, 'shCode', code); commit(); refresh(); const e = errOf(L); status(e ? `${L.name}: ${e.split('\n')[0]}` : `${L.name}: the shader runs`); }
@@ -111,7 +111,7 @@ in vec2 p; void main() { gl_Position = vec4(p, 0.0, 1.0); }`;
   props.addEventListener('click', e => { const L = cur(); if (!L) return;
     if (e.target.closest('[data-shrun]')) { const ta = props.querySelector('[data-shtext]'); if (ta) run(L, ta.value); }
     if (e.target.closest('[data-shreset]')) run(L, START); });
-  COMMANDS.push({ group: 'Add', label: 'Shader (a layer drawn by code you write, as on Shadertoy)', keys: [], run: () => { NEW_LAYER.shader.w = S.w; NEW_LAYER.shader.h = S.h; newLayer('shader'); } });
+  COMMANDS.push({ group: 'Add', label: 'Shader (a layer drawn by GLSL code you write)', keys: [], run: () => { NEW_LAYER.shader.w = S.w; NEW_LAYER.shader.h = S.h; newLayer('shader'); } });
   Object.assign(LIVE.ops, {
     // LAYER: a shader layer (made if left out); CODE: its mainImage; UNDER: iChannel0 is what is under it; KNOBS: up to
     // four numbers for u1 to u4

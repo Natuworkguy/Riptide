@@ -907,7 +907,7 @@ async def follow_music(layer: str, prop: str | None = None,
     "shadow", "blur", "opacity") when the band is at its loudest, so {"prop": "scale", "band": "kick", "amount": 0.15}
     punches it 15% bigger on every kick. Bands: level (loudness), bass, mids, treble, and parts of the song: kick,
     snare and hats as hits, vocals. source is "mix" (everything playing) or one audio track, by id, name or number:
-    import stems (drums, bass, vocals) as their own tracks to follow one exactly. smooth is how many milliseconds it
+    import stems (drums, bass, vocals) as their own tracks to follow one exactly; or "mic", the microphone live. smooth is how many milliseconds it
     takes to fall back (0 for hits, about 80 otherwise). clear removes the link on prop, or all of them."""
     return await acall("follow_music", {"id": layer, "prop": prop, "band": band, "amount": amount, "source": source,
                                         "smooth": smooth, "clear": clear})

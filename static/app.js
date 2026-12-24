@@ -6417,12 +6417,13 @@ const LIVE = (() => {
       checkProp(L, a.prop); if (!ANIM.includes(a.prop) || COLORS.includes(a.prop)) throw new Error(`"${a.prop}" is not a number that can follow the music`);
       if (!Reactive.BANDS.some(b => b[0] === a.band)) throw new Error(`band must be one of ${Reactive.BANDS.map(b => b[0]).join(', ')}`);
       let source = 'mix';
-      if (a.source && a.source !== 'mix') { const T = tracks().find((T, i) => T.id === a.source || T.name === a.source || String(i + 1) === String(a.source));
+      if (a.source === 'mic' || a.source === 'microphone') source = 'mic';
+      else if (a.source && a.source !== 'mix') { const T = tracks().find((T, i) => T.id === a.source || T.name === a.source || String(i + 1) === String(a.source));
         if (!T) throw new Error(`no audio track "${a.source}"`); source = T.id; }
       L.react = (L.react || []).filter(r => r.prop !== a.prop);
       Reactive.add(L, a.prop, a.band, +a.amount || 0, source, a.smooth == null ? undefined : +a.smooth);
       await Reactive.ready();
-      return done(`"${L.name}" ${a.prop} follows the ${a.band}${source !== 'mix' ? ` of ${tracks().find(T => T.id === source).name}` : ''}`);
+      return done(`"${L.name}" ${a.prop} follows the ${a.band}${source === 'mic' ? ' of the microphone, live' : source !== 'mix' ? ` of ${tracks().find(T => T.id === source).name}` : ''}`);
     },
     delete_keyframes: a => {
       const L = findL(a), props = a.prop ? [a.prop] : Object.keys(L.keys); let n = 0;

@@ -4834,7 +4834,11 @@ addEventListener('beforeunload', e => { if (dirty && !leaving) { e.preventDefaul
 async function reloadKept(href) { try { await within(2000, Keep.save()); } catch { /* the last autosave stands */ } leaving = true; if (href) location.href = href; else location.reload(); }
 // drop files anywhere: images, video and audio are imported (placed where you drop them on the viewer), a .rip (or old .wob) opens.
 // Images dragged straight from another web page arrive as a URL and are fetched.
-const isMedia = f => /^(image|audio|video)\//.test(f.type) || !!R3D.modelFormat(f.name) || Swf.isSwf(f) || (typeof Raw !== 'undefined' && Raw.is(f)) || (window.ASSET_READERS || []).some(R => R.is(f));
+// camera and broadcast footage a browser names oddly or not at all (MXF from broadcast cameras, AVCHD's .mts, Matroska,
+// AVI, DV, MPEG programme streams): taken as video by its name, and converted on the way in when it cannot be played
+const VIDEO_EXT = /\.(mxf|mts|m2ts|m2t|ts|mkv|avi|dv|mpg|mpeg|m2v|vob|flv|wmv|asf|3gp|3g2|y4m|mod|tod|m4v|mov|mp4|webm|ogv)$/i;
+const isVideoFile = f => f.type.startsWith('video/') || (VIDEO_EXT.test(f.name || '') && !f.type.startsWith('audio/') && !f.type.startsWith('image/'));
+const isMedia = f => /^(image|audio|video)\//.test(f.type) || isVideoFile(f) || !!R3D.modelFormat(f.name) || Swf.isSwf(f) || (typeof Raw !== 'undefined' && Raw.is(f)) || (window.ASSET_READERS || []).some(R => R.is(f));
 const dragKinds = e => [...e.dataTransfer.types];
 addEventListener('dragover', e => { const t = dragKinds(e); if (t.includes('Files') || t.includes('text/uri-list')) { e.preventDefault(); document.body.classList.add('dropping'); } });
 addEventListener('dragleave', e => { if (!e.relatedTarget) document.body.classList.remove('dropping'); });
@@ -5649,7 +5653,7 @@ async function addAssets(files) {
   for (const f of files) {
     if (f.type.startsWith('audio/')) { if (f.size > 40e6) status(`${f.name} is over 40 MB`); else await addSound(f.name, await readURL(f)); continue; }
     if (Swf.isSwf(f)) { const got = await swfAsset(f); if (got) ids.push(got.id); continue; }
-    if (f.type.startsWith('video/')) { const id = await addVideoAsset(f); if (id) ids.push(id); continue; }
+    if (isVideoFile(f)) { const id = await addVideoAsset(f); if (id) ids.push(id); continue; }
     if (R3D.modelFormat(f.name)) { const id = await addModelAsset(f); if (id) ids.push(id); continue; }
     // a camera's raw file (raw.js): developed from the sensor data, or the picture the camera stored in it
     if (typeof Raw !== 'undefined' && Raw.is(f)) { const id = await Raw.add(f); if (id) ids.push(id); continue; }
@@ -5735,7 +5739,7 @@ function renderAssets() {
       ${a.kind === 'video' ? `<button class="ib srcopen" data-srcview="${id}" title="Open in the viewer: mark in and out, then insert or overwrite at the playhead">${ICON.expand}</button>` : ''}<button class="ib" data-rm="${id}" title="Remove asset">${ICON.trash}</button></div>`; }).join('')
     : `<button class="assetdrop" id="assetEmpty">${ICON.upload}<b>Import media</b><span>Images, video or audio. You can also drop or paste files.</span></button>`;
 }
-const assetInput = Object.assign(document.createElement('input'), { type: 'file', accept: 'image/*,video/*,audio/*,.glb,.gltf,.obj,.swf,.psd,.otio,.edl,.dng,.cr2,.cr3,.nef,.nrw,.arw,.raf,.orf,.rw2,.pef,.srw,.3fr,.iiq,.erf,.x3f', multiple: true });
+const assetInput = Object.assign(document.createElement('input'), { type: 'file', accept: 'image/*,video/*,audio/*,.mxf,.mts,.m2ts,.mkv,.avi,.dv,.mpg,.mpeg,.vob,.wmv,.flv,.3gp,.mod,.tod,.glb,.gltf,.obj,.swf,.psd,.otio,.edl,.dng,.cr2,.cr3,.nef,.nrw,.arw,.raf,.orf,.rw2,.pef,.srw,.3fr,.iiq,.erf,.x3f', multiple: true });
 // the file picker, taking every kind a module opens itself too (window.FILE_OPENERS, each with its accept: '.ext')
 function pickMedia() { const more = [...(window.FILE_OPENERS || []), ...(window.ASSET_READERS || [])].map(O => O.accept).filter(a => a && !assetInput.accept.split(',').includes(a)); if (more.length) assetInput.accept += ',' + more.join(','); assetInput.click(); }
 const modelInput = Object.assign(document.createElement('input'), { type: 'file', accept: '.glb,.gltf,.obj' });

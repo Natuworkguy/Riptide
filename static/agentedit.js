@@ -423,7 +423,7 @@ const AgentEdit = (() => {
     // a video file the MCP server handed to the Riptide server, fetched from there and added as a clip
     add_video: async a => {
       const r = await fetch(a.url); if (!r.ok) throw new Error(`couldn't get that file from the server (${r.status})`);
-      const blob = await r.blob(), type = blob.type.startsWith('video/') ? blob.type : a.type || 'video/mp4';
+      const blob = await r.blob(), type = blob.type.startsWith('video/') ? blob.type : (a.type || '').startsWith('video/') ? a.type : 'video/mp4';
       const ids = await addAssets([new File([blob], a.file || 'clip.mp4', { type })]);
       if (!ids.length) throw new Error('This browser could not open that video (MP4 with H.264, MOV or WebM work best)');
       const A = S.assets[ids[0]];

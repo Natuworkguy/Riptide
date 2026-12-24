@@ -2330,6 +2330,17 @@ async def split_audio(time: float | None = None, clip: str | None = None) -> dic
 
 
 @mcp.tool()
+async def crossfade_sound(clip: str, with_clip: str = "next", length: float | None = None, remove: bool = False) -> dict:
+    """Cross one audio clip into the clip that meets it on its track (ids from get_project's audio_tracks): `with_clip`
+    "next" (the clip after it, the default) or "previous" (the one before). They overlap by `length` seconds (default 1),
+    the first fading out as the second fades in, each with an even-power fade so the sound keeps its loudness. The overlap
+    comes from the sound each clip has past the cut, half from each when both have it; with none, each fades at the cut
+    instead (the answer says so). `remove` takes a crossfade off, back to a plain cut in the middle of the overlap.
+    Edit lists (OTIO) keep it as a transition."""
+    return await acall("crossfade_sound", {"clip": clip, "with": with_clip, "length": length, "remove": remove or None})
+
+
+@mcp.tool()
 async def delete_audio_clip(clip: str) -> dict:
     """Delete one audio clip."""
     return await acall("delete_audio_clip", {"clip": clip})

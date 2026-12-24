@@ -58,15 +58,22 @@ const Exchange = (() => {
       children.push(bare('Track.1', { name: `V${i + 1}`, kind: 'Video', children: items, source_range: null, effects: [], markers: [], enabled: true }));
     });
     tracks().forEach((T, i) => {
-      const items = []; let at = 0;
+      // two clips crossing (xfade.js) are cut in the middle of their overlap with a transition across it, as other
+      // editors keep a crossfade; any other clip laid over another on one track is left out (the one under it plays)
+      const seq = [];
       for (const c of [...T.clips].sort((x, y) => x.start - y.start)) {
-        const snd = S.sounds?.[c.sound]; if (!snd) continue;
-        if (c.start < at - 1e-6) continue;   // a clip laid over another on one track: the one under it plays
-        if (c.start > at + .5 / FPS) items.push(gap(c.start - at));
-        items.push(bare('Clip.1', { name: snd.name, source_range: RANGE(c.in, c.len), effects: [], markers: [], enabled: !T.muted,
-          media_reference: bare('ExternalReference.1', { target_url: snd.name, available_range: RANGE(0, snd.dur || c.len) }), metadata: {} }));
-        at = c.start + c.len; clips++;
+        const snd = S.sounds?.[c.sound]; if (!snd) continue; const P = seq[seq.length - 1];
+        if (P && c.start < P.b - 1e-6) { if (c.start > P.a + 1e-6 && c.start + c.len > P.b + 1e-6) { const cut = (c.start + P.b) / 2; P.out = P.b - cut; P.b = cut; seq.push({ c, snd, a: cut, b: c.start + c.len, from: c.in + (cut - c.start), inn: cut - c.start }); } continue; }
+        seq.push({ c, snd, a: c.start, b: c.start + c.len, from: c.in });
       }
+      const items = []; let at = 0;
+      seq.forEach((Q, k) => {
+        if (Q.inn != null) items.push(bare('Transition.1', { name: 'Crossfade', transition_type: 'SMPTE_Dissolve', in_offset: RT(Q.inn), out_offset: RT(seq[k - 1].out || 0) }));
+        else if (Q.a > at + .5 / FPS) items.push(gap(Q.a - at));
+        items.push(bare('Clip.1', { name: Q.snd.name, source_range: RANGE(Q.from, Q.b - Q.a), effects: [], markers: [], enabled: !T.muted,
+          media_reference: bare('ExternalReference.1', { target_url: Q.snd.name, available_range: RANGE(0, Q.snd.dur || Q.c.len) }), metadata: {} }));
+        at = Q.b; clips++;
+      });
       children.push(bare('Track.1', { name: T.name || `A${i + 1}`, kind: 'Audio', children: items, source_range: null, effects: [], markers: [], enabled: !T.muted }));
     });
     const markers = (S.markers || []).map(m => bare('Marker.2', { name: m.label || '', marked_range: RANGE(m.t, 0), color: 'RED', comment: '' }));
@@ -117,9 +124,12 @@ const Exchange = (() => {
       let from = 0; if (L.type === 'video') { const x = srcTime(L, P.a), y = srcTime(L, P.b); from = Math.min(x, y); const k = speedOf(L); if (k == null || Math.abs(k - 1) > 1e-3 || L.p.reverse) speed++; }
       const A = S.assets[L.p.asset];
       pics.push({ kind: L.type, name: L.name, file, at: P.a, len: P.b - P.a, from, off: !!L.hidden, lane: i + 1, dur: L.type === 'video' ? A.dur || 0 : 0, w: A.w, h: A.h }); } });
+    // a clip laid over another on its track (a crossfade, xfade.js) goes on a lane of its own past the tracks'
+    const N = tracks().length, over = [];
     tracks().forEach((T, i) => { let at = 0;
-      for (const c of [...T.clips].sort((x, y) => x.start - y.start)) { const snd = S.sounds?.[c.sound]; if (!snd || c.start < at - 1e-6) continue;
-        sounds.push({ kind: 'sound', name: snd.name, file: snd.name, at: c.start, len: c.len, from: c.in, off: !!T.muted, lane: i + 1, dur: snd.dur || c.len }); at = c.start + c.len; } });
+      for (const c of [...T.clips].sort((x, y) => x.start - y.start)) { const snd = S.sounds?.[c.sound]; if (!snd) continue;
+        let lane = i + 1; if (c.start < at - 1e-6) { let k = over.findIndex(e => e <= c.start + 1e-6); if (k < 0) { k = over.length; over.push(0); } over[k] = c.start + c.len; lane = N + 1 + k; } else at = c.start + c.len;
+        sounds.push({ kind: 'sound', name: snd.name, file: snd.name, at: c.start, len: c.len, from: c.in, off: !!T.muted, lane, dur: snd.dur || c.len }); } });
     return { pics, sounds, left, speed };
   }
   const NL = '\n';
@@ -297,7 +307,11 @@ const Exchange = (() => {
       if (!sid) { if (c.file) missing.add(c.file); continue; }
       let T = byTrack.get(c.track);
       if (!T) { T = { id: newId('t'), name: `A${c.track}`, muted: false, volume: 1, clips: [] }; (S.audioTracks ||= []).push(T); byTrack.set(c.track, T); }
-      T.clips.push({ id: newId('c'), sound: sid, start: frame(Math.max(0, c.at)), in: Math.max(0, r3(c.from)), len: r3(c.len), fadeIn: 0, fadeOut: 0 }); sounds++;
+      const cl = { id: newId('c'), sound: sid, start: frame(Math.max(0, c.at)), in: Math.max(0, r3(c.from)), len: r3(c.len), fadeIn: 0, fadeOut: 0 };
+      // a transition between sound clips: the two cross, the one before fading out as this one fades in
+      if (c.fade > 0) { const P = T.clips[T.clips.length - 1]; cl.fadeIn = r3(Math.min(c.fade, cl.len)); cl.fiShape = 'power';
+        if (P && P.start + P.len > cl.start + 1e-3) { P.fadeOut = r3(Math.min(c.fade, P.len)); P.foShape = 'power'; clampFades(P); } clampFades(cl); }
+      T.clips.push(cl); sounds++;
     }
     for (const m of plan.markers || []) (S.markers ||= []).push({ t: frame(m.t), label: m.label });
     return { layers: made.length, sounds, missing: [...missing], stand_ins: stand, skipped: plan.skipped || [], ...(plan.fps ? { read_at_fps: plan.fps } : {}) };

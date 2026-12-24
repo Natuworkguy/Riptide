@@ -221,8 +221,12 @@ file on Riptide (or Import media), and bring its media in with it; the palette h
   with every picture and sound track: clips with their files, trims, speed and markers. Riptide's own layers (text,
   shapes, 3D worlds) go in as named stand-ins with no file, so their place is kept. Export the cut as an edit list
   (EDL) writes a CMX 3600 list, which every editor reads: one picture track, the clip on top at each moment, with
-  speed changes and dissolves. Both name media by file name, so keep the files beside them.
-- **A cut from another editor:** an `.otio` or `.edl` dropped with its media becomes layers at their times, trimmed as
+  speed changes and dissolves. Export the timeline as an .fcpxml file, or as an interchange .xml file (xmeml), writes
+  the two XML timelines editors trade in: every picture and sound track, clips with their files, trims and markers
+  (layers with no file of their own, such as text, are left out, and speed changes are not carried). All of them name
+  media by file name, so keep the files beside them.
+- **A cut from another editor:** an `.otio`, `.fcpxml`, interchange `.xml` or `.edl` dropped with its media becomes
+  layers at their times, trimmed as
   they were, with speed, dissolves, sound tracks and markers. A clip whose file did not come along gets a grey
   stand-in named "Missing: <file>" in its place. An edit list does not say its frame rate; Riptide writes it in a note
   under the first edit and reads it back, and otherwise guesses 24, 25 or 30 from the timecodes.
@@ -522,7 +526,7 @@ Design tools: `group_layers` (group, or make a frame with auto layout, padding, 
 `make_short` (a tall narrated short from a script of beats, in the 3D explainer or robot breakdown look) and `short_options`, `make_launch` (a wide product launch film from a script of beats, in the terminal, clean or reveal look) and `launch_options`,
 `make_showcase` (a reel of 3D scenes, clips and pictures cut to music, ending on a grid of four) and `showcase_options`,
 `play_music` (a bed or a score of notes played on real instruments, onto a track) and `music_options`,
-`export_timeline` and `import_timeline` (a cut to or from another editor, as OpenTimelineIO or a CMX 3600 edit list), `export_psd` and `import_psd` (layered pictures), `export_pictures` (frames or layers as PNGs),
+`export_timeline` and `import_timeline` (a cut to or from another editor, as OpenTimelineIO, .fcpxml, interchange .xml or a CMX 3600 edit list), `export_psd` and `import_psd` (layered pictures), `export_pictures` (frames or layers as PNGs),
 `paint_pixels` (brush, eraser, bucket, gradient and selections on a picture's own pixels) and `rasterize_layer` (any layer as a picture of what it shows),
 `set_expression` (drive a layer's number with a formula: wiggle, loops, links to other layers, ranges),
 `paint_mask` (brush, fill and select on a layer's mask to hide and show parts of it),

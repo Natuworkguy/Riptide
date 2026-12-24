@@ -14,6 +14,7 @@ when that Riptide server asks for them.
 import asyncio
 import base64
 import sys
+import html
 import json
 import os
 import re
@@ -2157,9 +2158,14 @@ MEDIA_TYPES = {**VIDEO_TYPES, ".png": "image/png", ".jpg": "image/jpeg", ".jpeg"
 
 
 def _named_media(text: str, kind: str) -> list[str]:
-    """The files a timeline names: an OTIO file's target_url entries, an edit list's clip and file notes."""
+    """The files a timeline names: an OTIO file's target_url entries, an .fcpxml file's media sources, an interchange
+    .xml file's file names and paths, an edit list's clip and file notes."""
     names: list[str] = []
-    if kind == "otio":
+    if kind in ("fcpxml", "xml"):
+        names += re.findall(r'<media-rep[^>]*\bsrc="([^"]+)"', text) + re.findall(r'<asset[^>]*\bsrc="([^"]+)"', text)
+        names += [html.unescape(n) for n in re.findall(r"<pathurl>([^<]+)</pathurl>", text)]
+        names = [html.unescape(n) for n in names]
+    elif kind == "otio":
         def walk(o):
             if isinstance(o, dict):
                 if isinstance(o.get("target_url"), str):
@@ -2204,12 +2210,14 @@ def _find_media(name: str, folders: list[str]) -> str | None:
 
 
 @mcp.tool()
-async def export_timeline(path: str, format: Literal["otio", "edl"] = "otio") -> dict:
+async def export_timeline(path: str, format: Literal["otio", "edl", "fcpxml", "xml"] = "otio") -> dict:
     """Write the cut to a file another editor opens. "otio" (OpenTimelineIO, read by most editors and pipelines):
     every picture and sound track, clips with their files, trims, speed, markers; layers that are Riptide's own (text,
     shapes, 3D worlds) go in as named stand-ins with no file, so their place is kept. "edl" (a CMX 3600 edit list, read
-    by every editor): one picture track, the clip on top at each moment, with speed changes and dissolves. Media is
-    named by file name: keep the files beside the timeline, or point the other editor at their folder."""
+    by every editor): one picture track, the clip on top at each moment, with speed changes and dissolves. "fcpxml"
+    (an .fcpxml file) and "xml" (an interchange .xml, xmeml version 4): every picture and sound track, clips with
+    their files, trims and markers; layers with no file of their own are left out and speed changes are not carried.
+    Media is named by file name: keep the files beside the timeline, or point the other editor at their folder."""
     out = await acall("export_timeline", {"format": format}, timeout=60)
     target = os.path.expanduser(path)
     if os.path.isdir(target) or not target.lower().endswith("." + format):
@@ -2225,7 +2233,8 @@ async def export_timeline(path: str, format: Literal["otio", "edl"] = "otio") ->
 
 @mcp.tool()
 async def import_timeline(path: str, media_folder: str | None = None, fps: float | None = None) -> dict:
-    """Bring another editor's cut into the open project: an .otio (OpenTimelineIO) file or an .edl (CMX 3600). Each
+    """Bring another editor's cut into the open project: an .otio (OpenTimelineIO) file, an .fcpxml file, an
+    interchange .xml (xmeml) file or an .edl (CMX 3600). Each
     clip becomes a layer at its time, trimmed as it was, with its speed and dissolves; sound tracks become audio
     tracks; markers come too. The files it names are found where it says, or by name in its own folder and in
     MEDIA_FOLDER, and brought into the project; a clip whose file is not found gets a grey stand-in named
@@ -2234,7 +2243,8 @@ async def import_timeline(path: str, media_folder: str | None = None, fps: float
     p = os.path.abspath(os.path.expanduser(path))
     if not os.path.isfile(p):
         raise RiptideError(f"No such file: {p}")
-    kind = "edl" if p.lower().endswith(".edl") else "otio"
+    low = p.lower()
+    kind = "edl" if low.endswith(".edl") else "fcpxml" if low.endswith(".fcpxml") else "xml" if low.endswith(".xml") else "otio"
     with open(p, encoding="utf-8", errors="replace") as f:
         text = f.read()
     folders = [os.path.dirname(p)] + ([os.path.abspath(os.path.expanduser(media_folder))] if media_folder else [])

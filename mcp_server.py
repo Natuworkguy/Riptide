@@ -2466,6 +2466,17 @@ async def replace_sky(layer: str | int, sky: str = "blue", lighting: float = 50,
 
 
 @mcp.tool()
+async def channel_mixer(layer: str | int, red: list[float] | None = None, green: list[float] | None = None, blue: list[float] | None = None,
+                        monochrome: bool | None = None, keep_brightness: bool | None = None, reset: bool = False) -> dict:
+    """Remake a layer's (LAYER, an id or name) red, green and blue from a mix of all three. RED, GREEN, BLUE: each
+    [from red, from green, from blue] in percent, -200 to 200 ([100, 0, 0] leaves red as it was). MONOCHROME: a
+    black and white from the red row's mix. KEEP_BRIGHTNESS: each pixel keeps its brightness. RESET: back to no mix
+    first. Leave any out to keep it."""
+    return await acall("channel_mixer", {k: v for k, v in {"layer": layer, "red": red, "green": green, "blue": blue, "monochrome": monochrome,
+                                                            "keep_brightness": keep_brightness, "reset": reset or None}.items() if v is not None})
+
+
+@mcp.tool()
 async def blend_if(layer: str | int, channel: str | None = None, this: list[float] | None = None, under: list[float] | None = None) -> dict:
     """Show a layer (LAYER, an id or name) only where it, and what is under it, are bright or dark enough. CHANNEL:
     off, grey, red, green or blue. THIS and UNDER: four levels 0 to 255 in order (shows from, full from, full to,

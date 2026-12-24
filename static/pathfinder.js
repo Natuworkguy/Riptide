@@ -8,8 +8,9 @@
 // them back. A group set to Combine can be made into its one shape the same way. It is taken at the playhead, so
 // keys on the shapes it was made from do not carry over. Outline stroke (the palette, or the right-click menu) makes a
 // layer's line into a filled drawn shape of the same width, ends and corners, in the line's colour, just above it; the
-// layer keeps its fill without the line, and a line with no fill is replaced. Agents use shapes_into_one and
-// outline_stroke.
+// layer keeps its fill without the line, and a line with no fill is replaced. Text into shapes makes a text layer's
+// words one drawn shape, letter for letter, in its place, for logos and for cutting words out of shapes. Agents use
+// shapes_into_one, outline_stroke and text_to_shapes.
 const Pathfinder = (() => {
   const OK = new Set(['rect', 'ellipse', 'polygon', 'star', 'blob', 'path']);
   const MODES = [['union', 'Union'], ['subtract', 'Subtract'], ['intersect', 'Intersect'], ['exclude', 'Exclude']];
@@ -278,15 +279,62 @@ const Pathfinder = (() => {
     status(`${N.name}: the line made into a filled shape${filled ? `; ${L.name} keeps its fill` : ''}`);
     return { layer: N.id, name: N.name, outlines: ds.length, kept: filled ? L.name : null };
   }
+  // ----- Text into shapes: the words as one filled drawn shape, letter for letter -----
+  // The words are drawn alone, many times their size, and their outline is traced off that drawing: any font the
+  // browser can show works, with its kerning, spacing and lines as they stand; at that size the outline is within a
+  // small part of a pixel of the letters. Curves come out as curves and corners as corners.
+  function textToShapes(L) {
+    if (L?.type !== 'text') throw new Error('Pick a text layer');
+    const o = state(L, time);
+    const b = bounds(L, time), M = Puppet.mat(L, time), pad = Math.max(4, o.size * .3) + (+o.strokeWidth || 0);
+    const cs = [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([u, v]) => M.transformPoint({ x: u * (b.w / 2 + pad), y: v * (b.h / 2 + pad) }));
+    const x0 = Math.floor(Math.min(...cs.map(q => q.x))), y0 = Math.floor(Math.min(...cs.map(q => q.y))), x1 = Math.ceil(Math.max(...cs.map(q => q.x))), y1 = Math.ceil(Math.max(...cs.map(q => q.y)));
+    const bw = Math.max(1, x1 - x0), bh = Math.max(1, y1 - y0), K = Math.max(2, Math.min(16, 4096 / Math.max(bw, bh), Math.sqrt(16e6 / (bw * bh))));
+    const W = Math.ceil(bw * K), H = Math.ceil(bh * K), c = document.createElement('canvas'); c.width = W; c.height = H;
+    const g = c.getContext('2d', { willReadFrequently: true });
+    // only this layer, solid, with nothing round it that would change its edge
+    const was = S.layers.map(X => X.hidden), keep = { ...L.p }, keys = L.keys;
+    try {
+      S.layers.forEach(X => { if (X !== L) X.hidden = true; });
+      Object.assign(L.p, { fill: '#000000', grad: 'none', opacity: 1, strokeWidth: 0, shadow: 0, blur: 0, rgb: 0, boil: 0, echo: 0, rep: 0 });
+      L.keys = Object.fromEntries(Object.entries(keys).filter(([k]) => !['fill', 'opacity', 'strokeWidth', 'shadow', 'blur'].includes(k)));
+      renderScene(g, time, K, { frame: true, transparent: true, dx: -x0 * K, dy: -y0 * K });
+    } finally { S.layers.forEach((X, i) => { if (was[i] === undefined) delete X.hidden; else X.hidden = was[i]; }); L.p = keep; L.keys = keys; }
+    const d = g.getImageData(0, 0, W, H).data, mask = new Float32Array(W * H); let any = 0;
+    for (let i = 0; i < mask.length; i++) { mask[i] = d[i * 4 + 3] / 255; any += mask[i] > .5; }
+    if (!any) throw new Error(`${L.name} draws nothing here to turn into shapes`);
+    const raw = Trace.contours(mask, W, H).map(lp => lp.map(([x, y]) => [x0 + (x + .5) / K, y0 + (y + .5) / K]));
+    const area = P => { let a = 0; for (let i = 0; i < P.length; i++) { const p = P[i], q = P[(i + 1) % P.length]; a += p[0] * q[1] - q[0] * p[1]; } return a / 2; };
+    const loops = raw.filter(P => Math.abs(area(P)) > 4 / (K * K));
+    const parent = groupOf(L), Mp = parent ? groupM(parent).inverse() : new DOMMatrix();
+    const ds = loops.map(P => smoothD(P, Mp, .35 / K)).filter(Boolean); if (!ds.length) throw new Error(`${L.name} is too small to turn into shapes`);
+    const pts = loops.flat().map(p => Mp.transformPoint({ x: p[0], y: p[1] })), xs = pts.map(q => q.x), ys = pts.map(q => q.y);
+    const px0 = Math.min(...xs), py0 = Math.min(...ys), w = Math.max(1, Math.max(...xs) - px0), h = Math.max(1, Math.max(...ys) - py0);
+    commit(); const h0 = hi;
+    const N = makeLayer('path', { x: px0 + w / 2, y: py0 + h / 2, w, h, vb: `${r3(px0)} ${r3(py0)} ${r3(w)} ${r3(h)}`, pathd: ds.join(' '), pfill: true, prule: 'evenodd',
+      fill: o.fill, fill2: L.p.fill2, grad: L.p.grad, gradAngle: L.p.gradAngle, gradMorph: L.p.gradMorph, mid1: L.p.mid1, mid2: L.p.mid2, mid3: L.p.mid3, opacity: o.opacity,
+      stroke: o.stroke, strokeWidth: 0, ...Object.fromEntries(Object.keys(L.p).filter(k => /^pat[A-Z]|^mesh[A-Z]/.test(k)).map(k => [k, L.p[k]])) }, `${L.name} shapes`);
+    if (parent) N.parent = parent.id;
+    N.in = L.in; N.out = L.out;
+    S.layers.splice(S.layers.indexOf(N), 1); S.layers.splice(S.layers.indexOf(L), 1, N);
+    tidyGroups(); setSelection([N.id]); refresh(true); commit();
+    if (hi > h0 + 1) { hist.splice(h0 + 1, hi - h0 - 1); hi = h0 + 1; updateHistoryButtons(); }
+    status(`${N.name}: the words as one drawn shape, ${ds.length} outline${ds.length === 1 ? '' : 's'}`);
+    return { layer: N.id, name: N.name, outlines: ds.length };
+  }
   // the right-click menu: with two or more shapes picked, or a group set to Combine
   const items = L => { const ls = selLayers();
     if (L?.type === 'group' && combineOf(L)) return [{ label: 'Make the combined group one shape', act: () => { try { flattenGroup(L); } catch (e) { status(e.message); } } }];
     const out = [];
+    if (L?.type === 'text') out.push({ label: 'Text into shapes', act: () => { try { textToShapes(L); } catch (e) { status(e.message); } } });
     if (OK.has(L?.type) && +L.p.strokeWidth > 0) out.push({ label: 'Outline stroke', act: () => { try { outlineStroke(L); } catch (e) { status(e.message); } } });
     if (OK.has(L?.type) && ls.filter(x => OK.has(x.type)).length >= 2) out.push({ label: 'Shapes into one', sub: MODES.map(([m, label]) => ({ label, act: () => run(m) })) });
     return out; };
+  COMMANDS.push({ group: 'Layer', label: 'Text into shapes (the words as one drawn shape)', keys: [], run: () => { const L = cur(); if (!L) return status('Pick a text layer'); try { textToShapes(L); } catch (e) { status(e.message); } } });
   COMMANDS.push({ group: 'Layer', label: 'Outline stroke (the line made into a filled shape)', keys: [], run: () => { const L = cur(); if (!L) return status('Pick a shape or a line'); try { outlineStroke(L); } catch (e) { status(e.message); } } });
   Object.assign(LIVE.ops, {
+    text_to_shapes: a => { const L = a.layer != null ? S.layers.find(l => l.id === +a.layer) || S.layers.find(l => l.name === a.layer) : cur(); if (!L) throw new Error(a.layer != null ? `No layer ${JSON.stringify(a.layer)}` : 'No layer picked');
+      return { ok: true, ...textToShapes(L) }; },
     outline_stroke: a => { const L = a.layer != null ? S.layers.find(l => l.id === +a.layer) || S.layers.find(l => l.name === a.layer) : cur(); if (!L) throw new Error(a.layer != null ? `No layer ${JSON.stringify(a.layer)}` : 'No layer picked');
       return { ok: true, ...outlineStroke(L) }; },
     shapes_into_one: a => {
@@ -296,5 +344,5 @@ const Pathfinder = (() => {
       return { ok: true, ...make(ls.length ? ls : selLayers(), a.mode || 'union', { name: a.name }) };
     },
   });
-  return { outline, combine, make, flattenGroup, outlineStroke, items, MODES };
+  return { outline, combine, make, flattenGroup, outlineStroke, textToShapes, items, MODES };
 })();

@@ -81,7 +81,9 @@ Think of Riptide as one app: a free, open source replacement for Figma, Blender,
   exact outline. Curves stay curves, cut where the outlines cross; holes stay holes; straight sides that run on are
   joined. The new shape takes the top shape's look (the bottom one's for Subtract) and its place, and undo puts the
   shapes back. A group set to Combine can be made into its one shape the same way. Outline stroke makes a layer's
-  line into a filled drawn shape of the same width, ends and corners, just above it, for icons and logos.
+  line into a filled drawn shape of the same width, ends and corners, just above it, for icons and logos. Text into
+  shapes makes a text layer's words one drawn shape, letter for letter, in any font the editor can show, so words can
+  be cut out of a shape or joined to one.
 - Controls and templates: right-click any setting in the panel and Add to controls (or add it to a control already
   there, so one control sets the same thing on several layers). The Controls card on the canvas shows only those,
   named as you like, so anyone can change a title, a colour or a number without finding their way round the layers.

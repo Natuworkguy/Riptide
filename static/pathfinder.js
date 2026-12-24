@@ -6,13 +6,16 @@
 // cross, never turned into many little lines), holes stay holes, and the new shape takes the look of the top shape
 // (the bottom one for Subtract), in its place in the stack; the shapes it was made from are taken out, and undo puts
 // them back. A group set to Combine can be made into its one shape the same way. It is taken at the playhead, so
-// keys on the shapes it was made from do not carry over. Agents use shapes_into_one.
+// keys on the shapes it was made from do not carry over. Outline stroke (the palette, or the right-click menu) makes a
+// layer's line into a filled drawn shape of the same width, ends and corners, in the line's colour, just above it; the
+// layer keeps its fill without the line, and a line with no fill is replaced. Agents use shapes_into_one and
+// outline_stroke.
 const Pathfinder = (() => {
   const OK = new Set(['rect', 'ellipse', 'polygon', 'star', 'blob', 'path']);
   const MODES = [['union', 'Union'], ['subtract', 'Subtract'], ['intersect', 'Intersect'], ['exclude', 'Exclude']];
   const KAPPA = 0.5522847498307936;
   // ----- a layer's outline: closed loops of cubic curves, in canvas pixels -----
-  function outline(L, t) {
+  function outline(L, t, local = false) {
     const o = state(L, t), loops = []; let loop = null, cx = 0, cy = 0, sx = 0, sy = 0, fresh = true;
     const seg = (a, b, c, d, e, f) => { if (!loop) { loop = []; loops.push(loop); sx = cx; sy = cy; } loop.push([cx, cy, a, b, c, d, e, f]); cx = e; cy = f; };
     const line = (x, y) => seg(cx + (x - cx) / 3, cy + (y - cy) / 3, cx + (x - cx) * 2 / 3, cy + (y - cy) * 2 / 3, x, y);
@@ -38,7 +41,7 @@ const Pathfinder = (() => {
         for (let i = 1; i < n.length; i++) c(n[i - 1], n[i]); if (sub.closed) c(n[n.length - 1], n[0]); close(); } }
     else plainShape(rec, L, o);
     if (loop?.length) close();
-    const M = Puppet.mat(L, t);
+    const M = local ? new DOMMatrix() : Puppet.mat(L, t);
     return loops.filter(l => l.length).map(l => l.map(s => { const out = []; for (let i = 0; i < 8; i += 2) { const q = M.transformPoint({ x: s[i], y: s[i + 1] }); out.push(q.x, q.y); } return out; }));
   }
   // ----- cubic curves -----
@@ -125,7 +128,10 @@ const Pathfinder = (() => {
         const din = tan(q.s, 1), next = (from.get(q.b) || []).filter(c => !c.used);
         q = next.length <= 1 ? next[0] : next.map(c => { const d = tan(c.s, 0); return [Math.atan2(din[0] * d[1] - din[1] * d[0], din[0] * d[0] + din[1] * d[1]), c]; }).sort((x, y) => y[0] - x[0])[0][1]; }
       if (loop.length) loops.push(merged(loop)); }
-    return loops;
+    // slivers left by rounding (no wider than a hair) are dropped
+    const areaOf = l => { let a = 0; for (const sg of l) for (const [, x0, y0, x1, y1] of flat(sg, Math.max(.05, size * 1e-4)).map((q, i, A) => i ? [0, A[i - 1][1], A[i - 1][2], q[1], q[2]] : null).filter(Boolean)) a += x0 * y1 - x1 * y0; return a / 2; };
+    const per = l => l.reduce((n, sg) => n + Math.hypot(sg[6] - sg[0], sg[7] - sg[1]), 0);
+    return loops.filter(l => Math.abs(areaOf(l)) > eps * per(l) * .5);
   }
   // straight pieces one after another in one line are made one
   function merged(loop) {
@@ -178,12 +184,111 @@ const Pathfinder = (() => {
   const run = mode => { try { const ls = selLayers(); if (ls.length === 1 && ls[0].type === 'group' && combineOf(ls[0])) return flattenGroup(ls[0]); make(ls, mode); } catch (e) { status(e.message); } };
   for (const [m, label] of MODES) COMMANDS.push({ group: 'Layer', label: `Shapes into one: ${label}`, keys: [], run: () => run(m) });
   COMMANDS.push({ group: 'Layer', label: 'Make the combined group one shape', keys: [], run: () => { const G = selLayers().find(L => L.type === 'group'); if (!G) return status('Pick a group set to Combine'); try { flattenGroup(G); } catch (e) { status(e.message); } } });
+  // ----- Outline stroke: a layer's line made into a filled drawn shape of the same width, ends and corners -----
+  // the lines a layer strokes, as runs of points in canvas pixels (open where a drawn line is open)
+  // The pen's own space: where the editor's pen is round. A drawn line's pen is round in its drawing's own units and is
+  // stretched with the drawing; a shape's pen is round in the shape's own units. RUNS are in that space, PEN maps it to
+  // the canvas, and R is half the line's width there.
+  function strokeRuns(L, t) {
+    const o = state(L, t), M = Puppet.mat(L, t), runs = [];
+    let pen = M, r = (+o.strokeWidth || 0) / 2;
+    if (L.type === 'path') { const [vx, vy, vw, vh] = viewBox(o.vb), kx = o.w / vw, ky = o.h / vh; pen = M.translate(-o.w / 2, -o.h / 2).scale(kx, ky).translate(-vx, -vy); r = (+o.strokeWidth || 0) / Math.sqrt(Math.abs(kx * ky) || 1) / 2; }
+    const tol = .05 / (Math.sqrt(Math.abs(pen.a * pen.d - pen.b * pen.c)) || 1);
+    const add = (segs, closed) => { if (!segs.length) return; const pts = [[segs[0][0], segs[0][1]]];
+      for (const sg of segs) for (const q of flat(sg, tol).slice(1)) pts.push([q[1], q[2]]);
+      if (closed && pts.length > 2 && Math.hypot(pts[0][0] - pts[pts.length - 1][0], pts[0][1] - pts[pts.length - 1][1]) < 1e-9) pts.pop();
+      runs.push({ pts, closed }); };
+    if (L.type === 'path') for (const sub of Design.parse(o.pathd)) { const n = sub.nodes; if (n.length < 2) continue; const segs = [];
+      const c = (a, b) => segs.push([a[0], a[1], a[4], a[5], b[2], b[3], b[0], b[1]]);
+      for (let i = 1; i < n.length; i++) c(n[i - 1], n[i]); if (sub.closed) c(n[n.length - 1], n[0]); add(segs, !!sub.closed); }
+    else for (const loop of outline(L, t, true)) add(loop, true);
+    return { runs, pen, r };
+  }
+  // one run's stroke as an outline: along one side and back the other, with round (or the line's own) ends and corners;
+  // the inner side of a corner goes through the corner itself, so the overlaps there keep the same winding
+  function strokeLoops(run, r, cap, join) {
+    const P = run.pts.filter((p, i, a) => i === 0 || Math.hypot(p[0] - a[i - 1][0], p[1] - a[i - 1][1]) > 1e-9), n = P.length; if (n < 2) return [];
+    const arcN = a => Math.max(2, Math.ceil(Math.abs(a) / (Math.PI / 36)));
+    const arc = (out, c, a0, a1) => { let d = a1 - a0; while (d > Math.PI) d -= 2 * Math.PI; while (d < -Math.PI) d += 2 * Math.PI; const m = arcN(d); for (let i = 1; i < m; i++) { const a = a0 + d * i / m; out.push([c[0] + Math.cos(a) * r, c[1] + Math.sin(a) * r]); } };
+    const nrm = (a, b) => { const dx = b[0] - a[0], dy = b[1] - a[1], L = Math.hypot(dx, dy) || 1; return [-dy / L, dx / L]; };
+    // one side of the line: offset by +r along each piece's normal, with the corners joined
+    function side(Q, closed) { const out = [], m = Q.length, segs = closed ? m : m - 1;
+      for (let i = 0; i < segs; i++) { const a = Q[i], b = Q[(i + 1) % m], nv = nrm(a, b);
+        const pa = [a[0] + nv[0] * r, a[1] + nv[1] * r], pb = [b[0] + nv[0] * r, b[1] + nv[1] * r];
+        if (i === 0 && !closed) out.push(pa); else if (i === 0) out.push(pa);
+        out.push(pb);
+        if (i < segs - 1 || closed) { const c = Q[(i + 2) % m], nw = nrm(b, c), turn = (b[0] - a[0]) * (c[1] - b[1]) - (b[1] - a[1]) * (c[0] - b[0]);
+          const qb = [b[0] + nw[0] * r, b[1] + nw[1] * r], bend = Math.atan2(nv[0] * nw[1] - nv[1] * nw[0], nv[0] * nw[0] + nv[1] * nw[1]);
+          // along a curve the pieces bend a little at each point: one point on the bisector, no corner
+          if (Math.abs(bend) < .25) { const bx = nv[0] + nw[0], by = nv[1] + nw[1], bl = Math.hypot(bx, by) || 1, f = r / Math.cos(bend / 2);
+            out[out.length - 1] = [b[0] + bx / bl * f, b[1] + by / bl * f]; continue; }
+          if (turn < 0) { // the outside of this corner on this side
+            if (join === 'miter') { const cosh = Math.max(.1, Math.sqrt(Math.max(0, (1 + nv[0] * nw[0] + nv[1] * nw[1]) / 2))), mx = (nv[0] + nw[0]), my = (nv[1] + nw[1]), ml = Math.hypot(mx, my) || 1;
+              if (1 / cosh < 10) out.push([b[0] + mx / ml * r / cosh, b[1] + my / ml * r / cosh]); }
+            else if (join !== 'bevel') arc(out, b, Math.atan2(nv[1], nv[0]), Math.atan2(nw[1], nw[0])); }
+          else out.push([b[0], b[1]]);
+          out.push(qb); } }
+      return out; }
+    const capAt = (out, c, from, to) => { // from the end of one side round to the start of the other
+      if (cap === 'butt') return; const a0 = Math.atan2(from[1] - c[1], from[0] - c[0]);
+      if (cap === 'square') { const dx = (from[0] - c[0]) / r, dy = (from[1] - c[1]) / r, ex = dy, ey = -dx;
+        out.push([from[0] + ex * r, from[1] + ey * r], [to[0] + ex * r, to[1] + ey * r]); return; }
+      for (let i = 1; i < 18; i++) { const a = a0 - Math.PI * i / 18; out.push([c[0] + Math.cos(a) * r, c[1] + Math.sin(a) * r]); } };
+    if (run.closed) { const back = [...P].reverse(); return [side(P, true), side(back, true)]; }
+    const A = side(P, false), Bk = side([...P].reverse(), false), loop = [...A];
+    capAt(loop, P[n - 1], A[A.length - 1], Bk[0]); loop.push(...Bk); capAt(loop, P[0], Bk[Bk.length - 1], A[0]);
+    return [loop];
+  }
+  // points to a smooth outline: fewer points, curves through the middles of gentle bends, corners kept
+  function smoothD(loop, M, tol) {
+    const pts = Trace.simplify(loop, tol), n = pts.length; if (n < 3) return '';
+    const P = p => { const q = M.transformPoint({ x: p[0], y: p[1] }); return `${r3(q.x)} ${r3(q.y)}`; }, mid = (a, b) => [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
+    let d = `M${P(mid(pts[n - 1], pts[0]))}`;
+    for (let i = 0; i < n; i++) { const a = pts[(i + n - 1) % n], b = pts[i], c = pts[(i + 1) % n], m = mid(b, c);
+      const ux = b[0] - a[0], uy = b[1] - a[1], vx = c[0] - b[0], vy = c[1] - b[1], cos = (ux * vx + uy * vy) / ((Math.hypot(ux, uy) * Math.hypot(vx, vy)) || 1);
+      d += cos < .9 ? ` L${P(b)} L${P(m)}` : ` Q${P(b)} ${P(m)}`; }
+    return d + ' Z';
+  }
+  function outlineStroke(L) {
+    if (!OK.has(L.type)) throw new Error('Outline stroke works on rectangles, ellipses, polygons, stars, blobs and drawn lines');
+    const o = state(L, time);
+    if (!(+o.strokeWidth > 0) || !isColor(resolveColor(o.stroke))) throw new Error(`${L.name} has no line to outline`);
+    if ((typeof Widths !== 'undefined' && Widths.on(o)) || +o.ink > 0 || +o.marker > 0 || +o.reveal < 1 || +o.erase > 0) throw new Error(`${L.name}'s line changes as it goes (width, ink, marker or drawing on): outline a plain line`);
+    const { runs, pen, r } = strokeRuns(L, time), k = Math.sqrt(Math.abs(pen.a * pen.d - pen.b * pen.c)) || 1;
+    const cap = L.type === 'path' ? (o.cap || 'round') : 'round', join = L.type === 'path' ? (o.join || 'round') : 'round';
+    // stroked in the pen's space, then put on the canvas
+    const raw = runs.flatMap(run => strokeLoops(run, r, cap, join)).map(l => l.map(p => { const q = pen.transformPoint({ x: p[0], y: p[1] }); return [q.x, q.y]; }));
+    // the overlaps cleaned away: the outline of everything the stroke covers
+    const asSegs = poly => poly.map((p, i) => { const q = poly[(i + 1) % poly.length]; return [p[0], p[1], p[0] + (q[0] - p[0]) / 3, p[1] + (q[1] - p[1]) / 3, p[0] + (q[0] - p[0]) * 2 / 3, p[1] + (q[1] - p[1]) * 2 / 3, q[0], q[1]]; });
+    const loops = combine([{ loops: raw.filter(l => l.length > 2).map(asSegs), evenodd: false }], 'union');
+    if (!loops.length) throw new Error(`${L.name}'s line is too thin to outline`);
+    const parent = groupOf(L), Mp = parent ? groupM(parent).inverse() : new DOMMatrix();
+    const polys = loops.map(l => l.map(s => [s[0], s[1]])), all = polys.flat().map(p => Mp.transformPoint({ x: p[0], y: p[1] }));
+    const xs = all.map(p => p.x), ys = all.map(p => p.y), x0 = Math.min(...xs), y0 = Math.min(...ys), w = Math.max(1, Math.max(...xs) - x0), h = Math.max(1, Math.max(...ys) - y0);
+    const ds = polys.map(pl => smoothD(pl, Mp, Math.max(.02, r * k * .004))).filter(Boolean);
+    commit(); const h0 = hi;
+    const N = makeLayer('path', { x: x0 + w / 2, y: y0 + h / 2, w, h, vb: `${r3(x0)} ${r3(y0)} ${r3(w)} ${r3(h)}`, pathd: ds.join(' '), pfill: true, prule: 'nonzero',
+      fill: o.stroke, opacity: o.opacity, strokeWidth: 0 }, `${L.name} outline`);
+    if (parent) N.parent = parent.id;
+    S.layers.splice(S.layers.indexOf(N), 1); S.layers.splice(S.layers.indexOf(L) + 1, 0, N);
+    // the layer keeps its fill without the line; a line with no fill is replaced
+    const filled = L.type !== 'path' || L.p.pfill; if (filled) { L.p.strokeWidth = 0; delete L.keys.strokeWidth; } else S.layers = S.layers.filter(x => x !== L);
+    tidyGroups(); setSelection([N.id]); refresh(true); commit();
+    if (hi > h0 + 1) { hist.splice(h0 + 1, hi - h0 - 1); hi = h0 + 1; updateHistoryButtons(); }
+    status(`${N.name}: the line made into a filled shape${filled ? `; ${L.name} keeps its fill` : ''}`);
+    return { layer: N.id, name: N.name, outlines: ds.length, kept: filled ? L.name : null };
+  }
   // the right-click menu: with two or more shapes picked, or a group set to Combine
   const items = L => { const ls = selLayers();
     if (L?.type === 'group' && combineOf(L)) return [{ label: 'Make the combined group one shape', act: () => { try { flattenGroup(L); } catch (e) { status(e.message); } } }];
-    if (!OK.has(L?.type) || ls.filter(x => OK.has(x.type)).length < 2) return [];
-    return [{ label: 'Shapes into one', sub: MODES.map(([m, label]) => ({ label, act: () => run(m) })) }]; };
+    const out = [];
+    if (OK.has(L?.type) && +L.p.strokeWidth > 0) out.push({ label: 'Outline stroke', act: () => { try { outlineStroke(L); } catch (e) { status(e.message); } } });
+    if (OK.has(L?.type) && ls.filter(x => OK.has(x.type)).length >= 2) out.push({ label: 'Shapes into one', sub: MODES.map(([m, label]) => ({ label, act: () => run(m) })) });
+    return out; };
+  COMMANDS.push({ group: 'Layer', label: 'Outline stroke (the line made into a filled shape)', keys: [], run: () => { const L = cur(); if (!L) return status('Pick a shape or a line'); try { outlineStroke(L); } catch (e) { status(e.message); } } });
   Object.assign(LIVE.ops, {
+    outline_stroke: a => { const L = a.layer != null ? S.layers.find(l => l.id === +a.layer) || S.layers.find(l => l.name === a.layer) : cur(); if (!L) throw new Error(a.layer != null ? `No layer ${JSON.stringify(a.layer)}` : 'No layer picked');
+      return { ok: true, ...outlineStroke(L) }; },
     shapes_into_one: a => {
       const find = v => S.layers.find(l => l.id === +v) || S.layers.find(l => l.name === v);
       if (a.group != null) { const G = find(a.group); if (!G) throw new Error(`No layer ${JSON.stringify(a.group)}`); return { ok: true, ...flattenGroup(G) }; }
@@ -191,5 +296,5 @@ const Pathfinder = (() => {
       return { ok: true, ...make(ls.length ? ls : selLayers(), a.mode || 'union', { name: a.name }) };
     },
   });
-  return { outline, combine, make, flattenGroup, items, MODES };
+  return { outline, combine, make, flattenGroup, outlineStroke, items, MODES };
 })();

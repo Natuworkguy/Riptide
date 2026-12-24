@@ -123,8 +123,9 @@ const Slides = (() => {
       const mk = typeof Marks !== 'undefined' && Marks.on(o) ? Marks.starts(lines) : null;
       const run = (t2, st) => { const B = st?.weight != null ? (Math.round(+st.weight) >= 600 ? ' b="1"' : ' b="0"') : bold, I = st?.italic != null ? (st.italic ? ' i="1"' : ' i="0"') : ital;
         const U = st?.underline ? ' u="sng"' : '', St = st?.strike ? ' strike="sngStrike"' : '', fn = st?.font ? X(st.font) : font;
-        const tf2 = st?.fill ? solid(st.fill, op) : tf;
-        return `<a:r><a:rPr lang="en-US" sz="${sz}"${B}${I}${U}${St}${spc} dirty="0">${tf2}<a:latin typeface="${fn}"/><a:cs typeface="${fn}"/></a:rPr><a:t>${X(t2)}</a:t></a:r>`; };
+        const tf2 = st?.fill ? solid(st.fill, op) : tf, Bl = st?.pos === 'sup' ? ' baseline="30000"' : st?.pos === 'sub' ? ' baseline="-25000"' : '';
+        const Hl = st?.highlight ? `<a:highlight><a:srgbClr val="${(resolveColor(st.highlight) || '#ffff00').replace('#', '').slice(0, 6).toUpperCase()}"/></a:highlight>` : '';
+        return `<a:r><a:rPr lang="en-US" sz="${sz}"${B}${I}${U}${St}${Bl}${spc} dirty="0">${tf2}${Hl}<a:latin typeface="${fn}"/><a:cs typeface="${fn}"/></a:rPr><a:t>${X(t2)}</a:t></a:r>`; };
       // a list (lists.js): the deck's own bullets and numbers, the words in by the indent, wrapped lines with no mark
       const LI = typeof Lists !== 'undefined' && Lists.on(o) ? (whole ? (() => { let n = 0; return { indent: Lists.indent(o), first: lines.map(() => true), mark: lines.map(l => l.trim() ? Lists.markOf(o, n++) : null) }; })() : Lists.info(o, lines)) : null;
       const NUM = { number: 'arabicPeriod', letter: 'alphaLcPeriod' };

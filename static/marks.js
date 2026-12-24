@@ -1,15 +1,19 @@
 // Styled words: some letters of one text layer in their own weight, slant, colour, font, underline or
 // strike-through, as in a word processor (a word in bold, a name in colour, a price struck through). A text layer's
 // Marks are stretches {a, b, ...look} over the letters a up to b of its Text as typed; the look holds any of weight,
-// italic, fill, font, underline and strike, and what a stretch leaves out comes from the layer. They are kept letter
-// by letter as the text is edited, so a word stays bold when words are typed before it.
+// italic, fill, font, underline, strike, pos ('sup' raised or 'sub' lowered, smaller, as in x² and H₂O) and highlight
+// (a colour behind the letters, as a marker pen), and what a stretch leaves out comes from the layer. They are kept
+// letter by letter as the text is edited, so a word stays bold when words are typed before it.
 //
 // While editing a text layer (double-click), select letters and press Ctrl or Cmd with B, I or U, or use the bar
-// above the box: bold, italic, underline, strike-through, a colour, or plain to take the styles off. Shown in the
+// above the box: bold, italic, underline, strike-through, raised, lowered, a colour, a highlight, or plain to take the
+// styles off. Shown in the
 // editor, in pictures and video, and written to SVG, slide decks and Word documents; decks and Word documents
 // bring their own styled words in. The layer's own Word gap and Changing words draw it in one look.
 const Marks = (() => {
-  const KEYS = ['weight', 'italic', 'fill', 'font', 'underline', 'strike'];
+  const KEYS = ['weight', 'italic', 'fill', 'font', 'underline', 'strike', 'pos', 'highlight'];
+  // raised and lowered letters: this much of the size, their baseline moved by RISE of the size (as decks do)
+  const SMALL = .6, RISE = { sup: .3, sub: -.25 };
   const pick = m => { const s = {}; for (const k of KEYS) if (m[k] != null && m[k] !== '') s[k] = m[k]; return s; };
   const same = (x, y) => JSON.stringify(x || null) === JSON.stringify(y || null);
   // styled words show only where the letters as shown are the letters as typed (capitals that lengthen a word,
@@ -40,7 +44,7 @@ const Marks = (() => {
       const last = out[out.length - 1]; if (last && same(last.st, st)) last.b = b; else out.push({ a, b, st }); }
     return out;
   }
-  const look = (o, st) => st ? { ...o, ...(st.weight != null ? { weight: st.weight } : {}), ...(st.italic != null ? { italic: !!st.italic } : {}), ...(st.font ? { font: st.font } : {}) } : o;
+  const look = (o, st) => st ? { ...o, ...(st.weight != null ? { weight: st.weight } : {}), ...(st.italic != null ? { italic: !!st.italic } : {}), ...(st.font ? { font: st.font } : {}), ...(RISE[st.pos] ? { size: o.size * SMALL } : {}) } : o;
   const fontOf = (o, st) => { const L = look(o, st); if (typeof Fonts !== 'undefined') { Fonts.ensure(L.font, L.weight, L.italic); return Fonts.css(L); } return `${L.italic ? 'italic ' : ''}${L.weight || 400} ${L.size}px sans-serif`; };
   // where each line of the text as shown starts in the text as typed (a wrap takes a space's place)
   function starts(lines) { const out = []; let at = 0; for (const l of lines) { out.push(at); at += l.length + 1; } return out; }
@@ -62,6 +66,13 @@ const Marks = (() => {
         pos += ws[i].length + 1; }
       at += par.length + 1; return out; }).join('\n');
   }
+  // how far a raised or lowered stretch moves from the line, drawn as the canvas sets lines (on the middle of the em
+  // box): its baseline RISE of the size off the line's, with c in the layer's own font
+  function rise(c, o, st) { if (!st || !RISE[st.pos]) return 0; return rules(c).base * (1 - SMALL) - RISE[st.pos] * o.size; }
+  // a highlight behind letters x..x+w of a line drawn at y
+  // (as tall as a line, so the highlights of lines one under another meet and do not overlap)
+  const hlH = o => Math.min(o.size * 1.16, lineH(o));
+  function hl(c, o, st, x, y, w) { if (!st?.highlight || w <= 0) return; const f = c.fillStyle, h = hlH(o); c.fillStyle = resolveColor(st.highlight); c.fillRect(x, y - h / 2, w, h); c.fillStyle = f; }
   // the line under and through the letters, from the font's own capital height
   function rules(c) { const m = c.measureText('H'); return { base: m.actualBoundingBoxDescent, cap: m.actualBoundingBoxAscent + m.actualBoundingBoxDescent }; }
   function deco(c, o, st, x, y, w) {
@@ -72,15 +83,21 @@ const Marks = (() => {
   // one line drawn from x: the letters shown (ln) of the full line F, which starts at `start` in the text as typed;
   // g widens each space (justified text)
   function drawLine(c, o, ln, F, start, x, y, g = 0) {
-    const f0 = c.font, fill0 = c.fillStyle; let px = x;
-    for (const s of segs(o, start, ln.length)) {
+    const f0 = c.font, fill0 = c.fillStyle, ss = segs(o, start, ln.length), lift = ss.map(s => rise(c, o, s.st));
+    // highlights first, so no letter is under the next stretch's
+    if (ss.some(s => s.st?.highlight)) { let px = x;
+      for (const s of ss) { c.font = s.st ? fontOf(o, s.st) : f0; const text = ln.slice(s.a, s.b), x0 = px;
+        for (const piece of g ? text.split(/( )/) : [text]) if (piece) px += measure(c, piece) + (piece === ' ' ? g : 0);
+        hl(c, o, s.st, x0, y, px - x0 - (/ $/.test(text) ? measure(c, ' ') + g : 0)); } c.font = f0; }
+    let px = x;
+    ss.forEach((s, si) => {
       c.font = s.st ? fontOf(o, s.st) : f0; c.fillStyle = s.st?.fill ? resolveColor(s.st.fill) : fill0;
-      const text = ln.slice(s.a, s.b), x0 = px;
+      const text = ln.slice(s.a, s.b), x0 = px, yy = y + lift[si];
       for (const piece of g ? text.split(/( )/) : [text]) { if (!piece) continue; const w = measure(c, piece);
-        if (piece !== ' ') { if (o.strokeWidth > 0) c.strokeText(piece, px, y); c.fillText(piece, px, y); }
+        if (piece !== ' ') { if (o.strokeWidth > 0) c.strokeText(piece, px, yy); c.fillText(piece, px, yy); }
         px += w + (piece === ' ' ? g : 0); }
-      deco(c, o, s.st, x0, y, px - x0 - (/ $/.test(text) ? measure(c, ' ') + g : 0));
-    }
+      deco(c, o, s.st, x0, yy, px - x0 - (/ $/.test(text) ? measure(c, ' ') + g : 0));
+    });
     c.font = f0; c.fillStyle = fill0;
   }
   // a line's pen positions letter by letter, each with its font and colour (for letter-by-letter motion)
@@ -112,7 +129,7 @@ const Marks = (() => {
   }
   const isBold = w => (+w || 400) >= 600;
   // what each letter of a..b shows, the layer's own where no stretch says
-  function lookAt(L, i) { const st = letters(L.p.marks, String(L.p.text).length)[i] || {}; return { weight: st.weight ?? L.p.weight ?? 400, italic: st.italic ?? !!L.p.italic, underline: !!st.underline, strike: !!st.strike, fill: st.fill ?? null, font: st.font ?? L.p.font }; }
+  function lookAt(L, i) { const st = letters(L.p.marks, String(L.p.text).length)[i] || {}; return { weight: st.weight ?? L.p.weight ?? 400, italic: st.italic ?? !!L.p.italic, underline: !!st.underline, strike: !!st.strike, pos: st.pos || null, fill: st.fill ?? null, font: st.font ?? L.p.font }; }
   function toggle(L, a, b, what) {
     if (a >= b) return false; const all = [...Array(b - a)].map((_, j) => lookAt(L, a + j)).filter((_, j) => String(L.p.text)[a + j]?.trim());
     if (!all.length) return false;
@@ -120,6 +137,7 @@ const Marks = (() => {
       return apply(L, a, b, 'weight', onAll ? (isBold(base) ? 400 : base) : (isBold(base) ? base : 700), base); }
     if (what === 'italic') { const onAll = all.every(q => q.italic); return apply(L, a, b, 'italic', !onAll, !!L.p.italic); }
     if (what === 'underline' || what === 'strike') { const onAll = all.every(q => q[what]); return apply(L, a, b, what, onAll ? null : true, null); }
+    if (what === 'sup' || what === 'sub') { const onAll = all.every(q => q.pos === what); return apply(L, a, b, 'pos', onAll ? null : what, null); }
     return false;
   }
   // the fonts styled words ask for, so a render waits for them
@@ -131,15 +149,17 @@ const Marks = (() => {
     const btn = (label, title, what, css = '') => `<button type="button" data-m="${what}" title="${title}" style="${css}">${label}</button>`;
     el.innerHTML = btn('B', 'Bold (Ctrl or Cmd + B)', 'bold', 'font-weight:700') + btn('I', 'Italic (Ctrl or Cmd + I)', 'italic', 'font-style:italic')
       + btn('U', 'Underline (Ctrl or Cmd + U)', 'underline', 'text-decoration:underline') + btn('S', 'Strike through', 'strike', 'text-decoration:line-through')
-      + `<label class="textbar-col" title="Colour of the selected letters"><input type="color" data-m="fill"></label>` + btn('Plain', 'Take the styles off the selected letters', 'clear');
+      + btn('x²', 'Raised, as in x²', 'sup') + btn('x₂', 'Lowered, as in H₂O', 'sub')
+      + `<label class="textbar-col" title="Colour of the selected letters"><input type="color" data-m="fill"></label>`
+      + `<label class="textbar-col textbar-hl" title="Highlight behind the selected letters"><input type="color" data-m="highlight" value="#ffe14d"></label>` + btn('Plain', 'Take the styles off the selected letters', 'clear');
     let keep = null; el.picking = false;
     const sel = () => [Math.min(ta.selectionStart, ta.selectionEnd), Math.max(ta.selectionStart, ta.selectionEnd)];
     el.addEventListener('mousedown', e => { if (e.target.closest('button')) e.preventDefault(); else if (e.target.closest('input')) { keep = sel(); el.picking = true; } });
     el.addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; const [a, z] = sel(); if (b.dataset.m === 'clear' ? apply(L, a, z, null) : toggle(L, a, z, b.dataset.m)) changed(); });
-    const col = el.querySelector('input');
     const back = () => { el.picking = false; if (keep) { ta.focus(); ta.setSelectionRange(keep[0], keep[1]); } };
-    col.addEventListener('input', () => { const [a, z] = keep || sel(); if (apply(L, a, z, 'fill', col.value, null)) changed(); });
-    col.addEventListener('change', back); col.addEventListener('blur', back);
+    for (const col of el.querySelectorAll('input')) {
+      col.addEventListener('input', () => { const [a, z] = keep || sel(); if (apply(L, a, z, col.dataset.m, col.value, null)) changed(); });
+      col.addEventListener('change', back); col.addEventListener('blur', back); }
     return el;
   }
   // Ctrl or Cmd with B, I or U in the box
@@ -167,6 +187,9 @@ const Marks = (() => {
       if (a.color != null) apply(L, x, y, 'fill', a.color === '' ? null : a.color, null);
       if (a.font != null) apply(L, x, y, 'font', a.font === '' ? null : a.font, L.p.font);
       for (const k of ['underline', 'strike']) if (a[k] != null) apply(L, x, y, k, a[k] ? true : null, null);
+      if (a.superscript != null) apply(L, x, y, 'pos', a.superscript ? 'sup' : null, null);
+      if (a.subscript != null) apply(L, x, y, 'pos', a.subscript ? 'sub' : null, null);
+      if (a.highlight != null) apply(L, x, y, 'highlight', a.highlight === '' ? null : a.highlight, null);
     }
     return { styled: spans.map(([x, y]) => text.slice(x, y)), marks: (L.p.marks || []).map(m => ({ ...m, text: text.slice(m.a, m.b) })) };
   }
@@ -183,5 +206,5 @@ const Marks = (() => {
         const r = styleText(L, a); commit(); refresh(); return { ok: true, layer: L.id, ...r }; },
     });
   });
-  return { KEYS, on, segs, look, fontOf, starts, width, widths, wrap, drawLine, deco, rules, prefixes, shift, apply, toggle, letters, stretches, fonts, bar, key, styleText };
+  return { KEYS, SMALL, RISE, rise, hl, hlH, on, segs, look, fontOf, starts, width, widths, wrap, drawLine, deco, rules, prefixes, shift, apply, toggle, letters, stretches, fonts, bar, key, styleText };
 })();

@@ -205,6 +205,8 @@ const SlidesIn = (() => {
         if (b != null && (b === '1' || b === 'true' ? 700 : 400) !== look.weight) m.weight = b === '1' || b === 'true' ? 700 : 400;
         if (it != null && (it === '1' || it === 'true') !== look.italic) m.italic = it === '1' || it === 'true';
         if (u && u !== 'none') m.underline = true; if (str && str !== 'noStrike') m.strike = true;
+        const bl = +(rp.getAttribute('baseline') || 0); if (bl > 0) m.pos = 'sup'; else if (bl < 0) m.pos = 'sub';
+        const hl = kid(rp, 'highlight'), hc = hl && kid(hl, 'srgbClr')?.getAttribute('val'); if (hc && /^[0-9a-f]{6}$/i.test(hc)) m.highlight = '#' + hc.toLowerCase();
         const f = fillOf(rp, T, defaults.ph); if (f?.kind === 'solid' && f.c && f.c.toLowerCase() !== String(look.fill).toLowerCase()) m.fill = f.c;
         const tf = kid(rp, 'latin')?.getAttribute('typeface'), fn = tf && fontName(tf, T); if (fn && fn !== look.font) m.font = fn;
         if (Object.keys(m).length) lm.push({ a: at + lead, b: at + lead + n, ...m }); }

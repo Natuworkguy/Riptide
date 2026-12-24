@@ -596,19 +596,24 @@ async def style_words(
     font: str | None = None,
     underline: bool | None = None,
     strike: bool | None = None,
+    superscript: bool | None = None,
+    subscript: bool | None = None,
+    highlight: str | None = None,
     clear: bool = False,
 ) -> dict:
     """Style some words of one text layer, as in a word processor: a word in bold, a name in colour, a price struck
     through. LAYER is the text layer (an id or name; the picked one if left out). Say which words by MATCH (the words
     themselves; every time they appear, or only the OCCURRENCE-th from 1; case ignored unless MATCH_CASE), or by START
     and END, letters of the Text as typed counted from 0 (END not included). Then any of: BOLD, WEIGHT (1 to 1000),
-    ITALIC, COLOR (a colour; "" for the layer's own), FONT ("" for the layer's own), UNDERLINE, STRIKE (through). CLEAR
+    ITALIC, COLOR (a colour; "" for the layer's own), FONT ("" for the layer's own), UNDERLINE, STRIKE (through),
+    SUPERSCRIPT (raised and smaller, as in x²), SUBSCRIPT (lowered and smaller, as in H₂O), HIGHLIGHT (a colour behind
+    the letters, as a marker pen; "" for none). CLEAR
     takes every style off those letters first. The styled words stay on their letters as the text is edited, and are
     kept in pictures, video, SVG, slide decks and Word documents. They show in the layer's plain and letter-by-letter
     drawing; Word gap and Changing words draw the text in one look. Returns the styled stretches and their words."""
     args = {"layer": layer, "match": match, "occurrence": occurrence, "match_case": match_case or None, "from": start, "to": end,
             "bold": bold, "weight": weight, "italic": italic, "color": color, "font": font, "underline": underline,
-            "strike": strike, "clear": clear or None}
+            "strike": strike, "superscript": superscript, "subscript": subscript, "highlight": highlight, "clear": clear or None}
     if match is None and start is None and end is None:
         raise RiptideError("Say which words: match, or start and end")
     return await acall("style_text", {k: v for k, v in args.items() if v is not None})

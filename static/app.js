@@ -1477,7 +1477,7 @@ const keyedAny = (L, ks) => ks.some(k => L.keys[k]?.length);
 const maskOn = L => L.p.mask === 'rect' || L.p.mask === 'ellipse' || (L.p.mask === 'pen' && (L.p.mpts?.length || 0) >= 3);
 function finishes(L) {
   const p = L.p;
-  return L.type === 'adjust' || maskOn(L) || !!L.pmask?.paint?.length || (p.matte || 'none') !== 'none' || p.chroma || (p.lumaKey && p.lumaKey !== 'none') || +p.lensBend || !!L.keys.lensBend?.length || +p.rays > 0 || !!L.keys.rays?.length || +p.zblur > 0 || +p.mosaic > 0 || !!L.keys.mosaic?.length || !!L.keys.zblur?.length || +p.smear > 0 || !!L.keys.smear?.length || +p.flute > 0 || !!L.keys.flute?.length || !!(p.lut && S.luts?.[p.lut])
+  return L.type === 'adjust' || maskOn(L) || !!L.pmask?.paint?.length || (p.matte || 'none') !== 'none' || p.chroma || (p.lumaKey && p.lumaKey !== 'none') || +p.lensBend || !!L.keys.lensBend?.length || +p.rays > 0 || !!L.keys.rays?.length || +p.zblur > 0 || +p.mosaic > 0 || !!L.keys.mosaic?.length || !!L.keys.zblur?.length || +p.smear > 0 || !!L.keys.smear?.length || +p.flute > 0 || !!L.keys.flute?.length || !!(p.lut && S.luts?.[p.lut]) || (typeof Displace !== 'undefined' && Displace.wants(L))
     || (L.type !== 'group' && Styles.on(L)) || Grade.graded(p, p.curves) || +p.vig > 0 || keyedAny(L, [...Grade.GRADE, ...Grade.WHEELS, ...Grade.TONE, 'qShift', 'qSat', 'qLum', 'keep', 'vig']) || Photo.needs(L);
 }
 // scratch sheets the size of the canvas being drawn, reused frame to frame
@@ -1547,7 +1547,7 @@ function maskPath(c, L, o) {
 // where on the canvas (in its pixels) the layer can have drawn anything: its box with room for blur and shadow;
 // the whole canvas while a transition might have pushed it further
 function pixelRegion(L, t, o, M, W, H) {
-  if (transitionAt(L, t) || o.zblur > 0 || o.rays > 0 || o.echo >= 1 || o.rep >= 2 || Photo.wide === L.id || L.type === 'particles' || o.cpin && typeof CornerPin !== 'undefined' && CornerPin.on(L, o) || typeof Warp !== 'undefined' && Warp.on(L, o) || +o.lensBend) return { x: 0, y: 0, w: W, h: H };
+  if (transitionAt(L, t) || o.zblur > 0 || o.rays > 0 || o.echo >= 1 || o.rep >= 2 || Photo.wide === L.id || L.type === 'particles' || o.cpin && typeof CornerPin !== 'undefined' && CornerPin.on(L, o) || typeof Warp !== 'undefined' && Warp.on(L, o) || +o.lensBend || typeof Displace !== 'undefined' && Displace.on(L, o)) return { x: 0, y: 0, w: W, h: H };
   let b = box(L, t), gk = 1; const G = groupOf(L);
   // a layer in a group shows where the group's move, turn and size put it
   if (G && !hull3d(L, t)) { const tg = INNER === G.id && OUTER != null ? OUTER : t, g = groupScale(G, tg);
@@ -1578,6 +1578,8 @@ function finishLayer(c, L, t, i, depth = 0) {
   const rg = L.type === 'adjust' ? { x: 0, y: 0, w: W, h: H } : pixelRegion(L, t, o, M, W, H);
   if (!rg) return;
   if (+o.lensBend) lensBend(a, rg, o, L.type === 'adjust' ? rg : pixelRegion(L, t, { ...o, lensBend: 0 }, M, W, H) || rg);
+  // pushed about by another layer (displace.js)
+  if (typeof Displace !== 'undefined' && Displace.on(L, o)) Displace.apply(A, L, o, t, M, W, H);
   if (o.mosaic >= 1) mosaic(A, rg, o.mosaic * k, M);
   const lut = o.lut && S.luts?.[o.lut];
   // the grade, then developing and local adjustments, then the LUT, which is the last word on colour

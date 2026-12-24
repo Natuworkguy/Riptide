@@ -772,7 +772,11 @@ function plainShape(c, L, o) {
 // wide; a word longer than the width stays whole. Its own line breaks stay. 0 is one line per line typed.
 const WRAPS = new Map(); let wrapCtx = null;
 if (document.fonts) document.fonts.addEventListener?.('loadingdone', () => WRAPS.clear());
+// a text as it is laid out: in columns (columns.js), and round what it wraps around (runaround.js)
+function textLayout(L, o, t) { if (typeof Columns !== 'undefined') o = Columns.inner(o); if (typeof Runaround !== 'undefined') o = Runaround.inner(L, o, t); return o; }
 function wrapText(s, o) {
+  // set round what it wraps around (runaround.js): its own lines
+  if (o._run && s === o._run.src) return o._run.text;
   // a list's words wrap short of its marks (lists.js)
   const W = +o.wrapW - (typeof Lists !== 'undefined' ? Lists.indent(o) : 0); if (!(+o.wrapW > 0) || !s.includes(' ')) return s;
   wrapCtx ||= document.createElement('canvas').getContext('2d'); setFont(wrapCtx, o);
@@ -811,6 +815,7 @@ const lineH = o => o.size * (o.lineh ?? 110) / 100;
 function lineYs(o, lines) {
   // in columns (columns.js): shared out across them, each column from the top
   if (o._cols && typeof Columns !== 'undefined') return Columns.ys(o, lines);
+  if (o._run && lines.length === o._run.Y.ys.length) return o._run.Y;
   const lh = lineH(o), gap = +o.paraGap || 0, n = lines.length;
   const sc = typeof Marks !== 'undefined' && Marks.on(o) && (o.marks || []).some(m => +m.size > 0) ? (() => { const st = Marks.starts(lines); return lines.map((l, i) => Marks.lineScale(o, l, st[i])); })() : null;
   if (!(gap > 0) && !sc || n < 2 && !sc) return { ys: lines.map((_, i) => -(n - 1) * lh / 2 + i * lh), h: lh * n };
@@ -935,7 +940,7 @@ function drawLayer(c, L, t) {
   if (World.worldOf(L, t)) return;
   let o = state(L, t);
   // text in columns is laid out as one column's width (columns.js)
-  if (L.type === 'text' && typeof Columns !== 'undefined') o = Columns.inner(o);
+  if (L.type === 'text') o = textLayout(L, o, t);
   o._t = t;
   // each strip of it at its own moment (slitscan.js)
   if (typeof SlitScan !== 'undefined' && !SlitScan.busy && !echoing && !repeating && L.type !== 'world' && L.type !== 'adjust' && SlitScan.on(o)) return SlitScan.draw(c, L, t, o);
@@ -1092,7 +1097,7 @@ function drawContent(c, L, o, t) {
       const w = fw[i] ?? 0;
       const tb = typeof Tabs !== 'undefined' && Tabs.on(o, full[i] || '');
       const x = (Y.cx?.[i] || 0) + (o.align === 'left' || o.align === 'justify' ? -widest / 2 + ind : o.align === 'right' ? widest / 2 - w : ind / 2 - (tb ? Tabs.width(c, o, ln, mk ? mk[i] : 0) : mk ? Marks.width(c, o, ln, mk[i]) : c.measureText(ln).width) / 2); xs[i] = x;
-      const g = soft ? justGap(c, o, full[i] || '', i, widest - ind, soft, w) : 0;
+      const g = soft ? justGap(c, o, full[i] || '', i, (Y.lw?.[i] ?? widest) - ind, soft, w) : 0;
       // styled words: stretch by stretch, each in its own look
       const yy = Y.ys[i];
       if (tb) return Tabs.drawLine(c, o, ln, full[i] || '', mk ? mk[i] : 0, x, yy);
@@ -1335,7 +1340,7 @@ function bounds(L, t) {
   if (L.type === 'camera') return { o, w: 0, h: 0 };
   if (L.type === 'text' && o.words) { setFont(ctx, o); return { o, w: Math.max(10, wordLine(ctx, o, t).W), h: lineH(o) }; }
   // in columns (columns.js): as wide as all of them, as tall as the tallest
-  if (L.type === 'text' && !o.words && typeof Columns !== 'undefined' && Columns.on(o)) { const oc = Columns.inner(o); setFont(ctx, oc); const ls = caseText(oc).split('\n'), Y = lineYs(oc, ls); return { o, w: Math.max(10, Y.w), h: Y.h }; }
+  if (L.type === 'text' && !o.words) { const oc = textLayout(L, o, t); if (oc._cols || oc._run) { setFont(ctx, oc); const ls = caseText(oc).split('\n'), Y = lineYs(oc, ls); return { o, w: Math.max(10, Y.w), h: Y.h }; } }
   if (L.type === 'text' && o.wordGap > 0) { setFont(ctx, o); const ls = caseText(o).split('\n');
     return { o, w: Math.max(10, +o.wrapW || 0, ...ls.map(l => inkRun(ctx, l, gapOf(o)).w)), h: lineYs(o, ls).h }; }
   if (L.type === 'text') { setFont(ctx, o); const ls = caseText(o).split('\n');

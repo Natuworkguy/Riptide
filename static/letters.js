@@ -47,7 +47,7 @@ const Letters = (() => {
       // a line with tabs has its words at its tab stops (tabs.js)
       const tb = typeof Tabs !== 'undefined' && Tabs.on(o, full[i] || ''), W = s => tb ? Tabs.width(c, o, s, mk ? mk[i] : 0) : mk ? Marks.width(c, o, s, mk[i]) : c.measureText(s).width;
       const fw = W(full[i] || ''), x = (ys?.cx?.[i] || 0) + (o.align === 'left' || o.align === 'justify' ? -widest / 2 + ind : o.align === 'right' ? widest / 2 - fw : ind / 2 - W(ln) / 2), y = ys ? ys[i] : y0 + i * lh; xs[i] = x;
-      const P = tb ? Tabs.prefixes(c, o, full[i] || '', mk ? mk[i] : 0) : mk ? Marks.prefixes(c, o, full[i] || '', mk[i]) : prefixes(c, full[i] || ''), m = [...ln].length, g = soft ? justGap(c, o, full[i] || '', i, widest - ind, soft, fw) : 0;
+      const P = tb ? Tabs.prefixes(c, o, full[i] || '', mk ? mk[i] : 0) : mk ? Marks.prefixes(c, o, full[i] || '', mk[i]) : prefixes(c, full[i] || ''), m = [...ln].length, g = soft ? justGap(c, o, full[i] || '', i, (ys?.lw?.[i] ?? widest) - ind, soft, fw) : 0;
       // letters of this line that are not shown yet still count, so the order holds while a typewriter reveals them
       let gaps = 0;
       for (let j = 0; j < P.length; j++) {

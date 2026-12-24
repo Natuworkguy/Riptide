@@ -462,7 +462,7 @@ const Design = (() => {
       const SG = typeof StrokeGrad !== 'undefined' && StrokeGrad.on(o), sp = (w2, h2, cx = 0, cy = 0) => SG ? StrokeGrad.svgPaint(o, w2, h2, defs, cx, cy) : null;
       const strokeA = (w, extra = '', paint = null) => o.strokeWidth > 0 ? ` stroke="${paint || escA(col(o.stroke))}" stroke-width="${r2(w)}" stroke-linejoin="round" stroke-linecap="round"${extra}` : '';
       if (L.type === 'text') {
-        if (typeof Columns !== 'undefined') o = Columns.inner(o);
+        o = textLayout(L, o, t);
         const c = document.createElement('canvas').getContext('2d'); setFont(c, o);
         // the canvas sets lines on the middle of the letters' em box: the same line, as an offset from the baseline
         c.textBaseline = 'middle'; const mid = c.measureText('H').actualBoundingBoxAscent; c.textBaseline = 'alphabetic'; const off = c.measureText('H').actualBoundingBoxAscent - mid;
@@ -480,7 +480,7 @@ const Design = (() => {
         const scT = (t, sz = o.size) => o.tcase !== 'small' ? escT(t) : t.split(/(\p{Ll}+)/u).map((q, j) => !q ? '' : j % 2 ? `<tspan font-size="${r2(sz * .7)}">${escT(q.toUpperCase())}</tspan>` : escT(q)).join('');
         const hls = [];
         const spans = shown.map((ln, i) => { const F = full[i] || '', w = fws[i], x = (YS.cx?.[i] || 0) + (o.align === 'left' || o.align === 'justify' ? -widest / 2 + ind : o.align === 'right' ? widest / 2 - w : ind / 2 - (typeof Tabs !== 'undefined' && Tabs.on(o, F) ? Tabs.width(c, o, ln, mk ? mk[i] : 0) : mk ? Marks.width(c, o, ln, mk[i]) : c.measureText(ln).width) / 2);
-          const g = soft ? justGap(c, o, F, i, widest - ind, soft, w) : 0, yy = r2(YS.ys[i] + off);
+          const g = soft ? justGap(c, o, F, i, (YS.lw?.[i] ?? widest) - ind, soft, w) : 0, yy = r2(YS.ys[i] + off);
           const bullet = LI?.mark[i] && ln.length ? `<tspan x="${r2(x - ind)}" y="${yy}">${escT(LI.mark[i])}</tspan>` : '';
           return bullet + (() => {
           // styled words from px: each stretch a tspan in its own look (start: where these letters start in the text)

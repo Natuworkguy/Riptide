@@ -242,6 +242,9 @@ async def add_layer(type: Literal["rect", "ellipse", "polygon", "star", "arc", "
     point of a number), as "200 400r 520c 640."; past them a stop comes every "tabW" px (0 for twice the size).
     Columns: with a width set ("wrapW"), "cols" (1 to 12) sets the text in that many columns across the width, the
     lines shared out so they end level, "colGap" px apart (32 by default, keyable).
+    Text wrap: on a picture, shape or group, "runaround" true makes the lines of any text with a width that it covers on
+    the same page go round it, "runGap" px off its edge (12 by default, keyable); an oval's lines follow its curve, and
+    with it in the middle the words go on past it on the same line.
 Changing words: text "words" ("make it | ask Flash | ship it", split by |) take turns after the layer's own "text"
 ("Just"), one space after it, changing at each time in "wordTimes" (comma separated seconds or "bar:beat", e.g.
 "2:1, 2:3, 3:1"; or "wordStart" then every "wordEvery" seconds). On each change the whole line re-centres on its

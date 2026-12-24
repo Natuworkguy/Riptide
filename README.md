@@ -76,6 +76,11 @@ Think of Riptide as one app: a free, open source replacement for Figma, Blender,
   colour in the panel, Delete takes it out, Esc ends; undo takes each change back. Flow % and Flow speed set the
   points drifting, each on its own path, for a living background, and key like any number. SVG export and Copy as
   CSS carry angular fills as such and diamond and mesh fills as a picture of the fill.
+- Shapes into one (the palette, or the right-click menu with two or more shapes picked): Union, Subtract, Intersect
+  or Exclude make rectangles, ellipses, polygons, stars, blobs and filled drawn shapes into one drawn shape with an
+  exact outline. Curves stay curves, cut where the outlines cross; holes stay holes; straight sides that run on are
+  joined. The new shape takes the top shape's look (the bottom one's for Subtract) and its place, and undo puts the
+  shapes back. A group set to Combine can be made into its one shape the same way.
 - Pattern fills (Gradient, Pattern, on any shape or text): dots in rows or staggered, stripes, checks, a grid,
   crosses, zigzags, waves, triangles, a honeycomb, or a picture from Media, repeated across the shape. Fill is the
   marks' colour and Fill 2 the ground (empty for clear). Tile sets the size of one repeat, Mark % the size of each

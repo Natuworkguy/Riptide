@@ -1821,6 +1821,8 @@ RAW_TYPES = {e: "image/x-raw" for e in (".dng", ".cr2", ".cr3", ".nef", ".nrw", 
                                          ".srw", ".3fr", ".iiq", ".erf", ".x3f")}
 # high dynamic range pictures from 3D and compositing programs, read by the editor itself
 HDR_TYPES = {".exr": "image/x-exr"}
+# scans and print work: 8 or 16 bits, CMYK, LZW and the rest, read by the editor where the browser cannot
+TIFF_TYPES = {".tif": "image/tiff", ".tiff": "image/tiff"}
 
 
 @mcp.tool()
@@ -1864,19 +1866,19 @@ async def add_structure(path: str, layer: str | None = None, x: float = 0, y: fl
 
 @mcp.tool()
 async def add_image(path: str, name: str | None = None, x: float | None = None, y: float | None = None) -> dict:
-    """Add a picture from this computer (png, jpg, webp, gif or svg, up to 15 MB; a camera's raw file or an OpenEXR
-    .exr, up to 80 MB) as an image layer, sized to fit the canvas, centred unless x and y place its centre. A .dng raw
+    """Add a picture from this computer (png, jpg, webp, gif or svg, up to 15 MB; a camera's raw file, an OpenEXR
+    .exr or a TIFF, up to 80 MB) as an image layer, sized to fit the canvas, centred unless x and y place its centre. A .dng raw
     file is developed from its sensor data (develop_raw changes how); other raw files open as the full-size picture
     the camera stored in them. An .exr opens with its light at 0 stops, shown as a screen shows it (exr_view changes
     the exposure, the view and which of its layers is shown). Returns the new layer id."""
     p = os.path.abspath(os.path.expanduser(path))
     ext = os.path.splitext(p)[1].lower()
-    kinds = {**IMAGE_TYPES, **RAW_TYPES, **HDR_TYPES}
+    kinds = {**IMAGE_TYPES, **RAW_TYPES, **HDR_TYPES, **TIFF_TYPES}
     if ext not in kinds:
         raise RiptideError(f"Not an image I can use: {ext or 'no extension'}. Use one of {', '.join(kinds)}")
     if not os.path.isfile(p):
         raise RiptideError(f"No such file: {p}")
-    big = ext in RAW_TYPES or ext in HDR_TYPES
+    big = ext in RAW_TYPES or ext in HDR_TYPES or ext in TIFF_TYPES
     if os.path.getsize(p) > (80e6 if big else 15e6):
         raise RiptideError(f"That file is over {80 if big else 15} MB")
     with open(p, "rb") as f:

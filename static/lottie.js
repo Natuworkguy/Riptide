@@ -50,6 +50,22 @@ const Lottie = (() => {
     return { a: 1, k: keep.map(([f, v], i) => i < keep.length - 1 ? { t: f, s: v, o: { x: [0], y: [0] }, i: { x: [1], y: [1] } } : { t: f, s: v }) };
   }
   const plain = v => ({ a: 0, k: v });
+  // A dashed rectangle or oval goes in as the outline the editor traces, from the same starting point and the same way
+  // round, so its dashes fall where they do in the editor (the format's own rectangle and oval start elsewhere). One
+  // whose size changes keeps the format's own shape.
+  const dashedAsDrawn = (L, o) => typeof Dashes !== 'undefined' && Dashes.on(o) && !['w', 'h', 'radius'].some(k => keyed(L, k));
+  const K = .5522847498;
+  function rectSh(o) {
+    const w = Math.abs(o.w), h = Math.abs(o.h), r = Math.max(0, Math.min(+o.radius || 0, w / 2, h / 2)), x = w / 2, y = h / 2, k = K * r, z = [0, 0];
+    if (r < EPS) return { c: true, v: [[-x, -y], [x, -y], [x, y], [-x, y]].map(p => p.map(r3)), i: [z, z, z, z], o: [z, z, z, z] };
+    const v = [[-x + r, -y], [x - r, -y], [x, -y + r], [x, y - r], [x - r, y], [-x + r, y], [-x, y - r], [-x, -y + r]];
+    const i = [[-k, 0], z, [0, -k], z, [k, 0], z, [0, k], z], out = [z, [k, 0], z, [0, k], z, [-k, 0], z, [0, -k]];
+    return { c: true, v: v.map(p => p.map(r3)), i: i.map(p => p.map(r3)), o: out.map(p => p.map(r3)) };
+  }
+  function ovalSh(o) {
+    const a = Math.abs(o.w) / 2, b = Math.abs(o.h) / 2, ka = K * a, kb = K * b;
+    return { c: true, v: [[a, 0], [0, b], [-a, 0], [0, -b]].map(p => p.map(r3)), i: [[0, -kb], [ka, 0], [0, kb], [-ka, 0]].map(p => p.map(r3)), o: [[0, kb], [-ka, 0], [0, -kb], [ka, 0]].map(p => p.map(r3)) };
+  }
 
   // ----- a drawn line's path, as the format's points with their handles -----
   function svgShapes(d, map) {
@@ -184,6 +200,7 @@ const Lottie = (() => {
         // outline effects (bend.js): the changed outline itself, as it is at the layer's start
         if (bent && (Bend.moving(L) || ['w', 'h', 'points', 'radius', 'pathd'].some(k => keyed(L, k)))) notes.add('outline effects that change over time (written as they are at the start)');
         if (bent && L.type !== 'path') { for (const sh of svgShapes(Bend.shapeD(L, o0), p => p)) it.push({ ty: 'sh', ks: plain(sh) }); }
+        else if (dashedAsDrawn(L, o0) && (L.type === 'rect' || L.type === 'ellipse')) it.push({ ty: 'sh', ks: plain(L.type === 'rect' ? rectSh(o0) : ovalSh(o0)) });
         else if (L.type === 'rect') it.push({ ty: 'rc', d: 1, p: plain([0, 0]), s: value(L, o => [r3(o.w), r3(o.h)], ['w', 'h'], ctx), r: value(L, o => r3(Math.max(0, Math.min(o.radius || 0, Math.abs(o.w) / 2, Math.abs(o.h) / 2))), ['radius', 'w', 'h'], ctx) });
         else if (L.type === 'ellipse') it.push({ ty: 'el', d: 1, p: plain([0, 0]), s: value(L, o => [r3(o.w), r3(o.h)], ['w', 'h'], ctx) });
         else if (L.type === 'star' || L.type === 'polygon') it.push({ ty: 'sh', ks: value(L, o => polyShape(L, o), ['w', 'h', 'points'], ctx) });
@@ -217,18 +234,53 @@ const Lottie = (() => {
           if (o0.ink > 0 || o0.marker > 0) notes.add('ink and marker strokes (drawn as plain lines)');
           L._lot = { vx, vy, vw, vh };
         }
-        const filled = L.type !== 'path' || o0.pfill;
-        if (filled) it.push({ ty: 'fl', c: value(L, o => colorOf(o.fill), ['fill'], ctx, v => colorOf(v)), o: plain(100), r: o0.prule === 'evenodd' ? 2 : 1 });
-        const vb = L._lot; delete L._lot;
-        if (o0.strokeWidth > 0 || keyed(L, 'strokeWidth')) it.push({ ty: 'st', c: value(L, o => colorOf(o.stroke), ['stroke'], ctx, v => colorOf(v)), o: plain(100),
-          w: vb ? value(L, o => r3(o.strokeWidth / Math.sqrt(Math.abs(o.w / vb.vw * o.h / vb.vh)) || 0), ['strokeWidth', 'w', 'h'], ctx) : value(L, o => r3(o.strokeWidth), ['strokeWidth'], ctx, v => r3(v)), lc: 2, lj: 2, ml: 4 });
+        const filled = L.type !== 'path' || o0.pfill, vb = L._lot; delete L._lot;
+        // gradients are laid in the group's own units: a drawn line's drawing about its middle, any other shape's box
+        // about its middle, as Riptide lays them
+        const box = o => vb ? { cx: vb.vx + vb.vw / 2, cy: vb.vy + vb.vh / 2, w: vb.vw, h: vb.vh } : { cx: 0, cy: 0, w: Math.abs(o.w), h: Math.abs(o.h) };
+        const fillGrad = (o0.grad === 'linear' || o0.grad === 'radial') && isColor(resolveColor(o0.fill2));
+        if (filled && fillGrad) {
+          const n = [o0.fill, ...MIDS.map(k => o0[k]).filter(isColor), o0.fill2].length, cols = o => { const c = [o.fill, ...MIDS.map(k => o[k]).filter(isColor), o.fill2]; while (c.length < n) c.splice(c.length - 1, 0, c[c.length - 2]); return c.slice(0, n); };
+          const ends2 = o => { const B = box(o); if (o0.grad === 'radial') return [[r3(B.cx), r3(B.cy)], [r3(B.cx + Math.max(1, Math.hypot(B.w, B.h) / 2)), r3(B.cy)]];
+            const a = (+o.gradAngle || 0) * Math.PI / 180, dx = Math.cos(a), dy = Math.sin(a), hf = Math.max(1, Math.abs(dx) * B.w / 2 + Math.abs(dy) * B.h / 2); return [[r3(B.cx - dx * hf), r3(B.cy - dy * hf)], [r3(B.cx + dx * hf), r3(B.cy + dy * hf)]]; };
+          it.push({ ty: 'gf', o: plain(100), r: o0.prule === 'evenodd' ? 2 : 1, t: o0.grad === 'radial' ? 2 : 1, s: value(L, o => ends2(o)[0], ['gradAngle', 'w', 'h'], ctx), e: value(L, o => ends2(o)[1], ['gradAngle', 'w', 'h'], ctx),
+            g: { p: n, k: value(L, o => cols(o).flatMap((c, i) => [r3(i / (n - 1)), ...colorOf(c).slice(0, 3)]), ['fill', 'fill2', ...MIDS], ctx) }, h: plain(0), a: plain(0) });
+          if (+o0.gradMorph > 0) notes.add('gradients part way between across and round (written as one or the other)');
+        } else if (filled) it.push({ ty: 'fl', c: value(L, o => colorOf(o.fill), ['fill'], ctx, v => colorOf(v)), o: plain(100), r: o0.prule === 'evenodd' ? 2 : 1 });
+        if (o0.strokeWidth > 0 || keyed(L, 'strokeWidth')) {
+          // the line: its width in the group's units, its caps and corners, its dashes, and two colours when it has them
+          const ku = o => vb ? Math.sqrt(Math.abs(o.w / vb.vw * o.h / vb.vh)) || 1 : 1;
+          const w = vb ? value(L, o => r3(o.strokeWidth / ku(o) || 0), ['strokeWidth', 'w', 'h'], ctx) : value(L, o => r3(o.strokeWidth), ['strokeWidth'], ctx, v => r3(v));
+          const DS = typeof Dashes !== 'undefined', capName = L.type === 'path' ? o0.cap || 'round' : 'round', pat = DS ? Dashes.pattern(o0, capName) : null;
+          const cap = pat && Dashes.roundish(o0) ? 'round' : capName, CAP = { butt: 1, round: 2, square: 3 }, JOIN = { miter: 1, round: 2, bevel: 3 };
+          const d = pat ? [...pat.map((v, i) => ({ n: i % 2 ? 'g' : 'd', nm: i % 2 ? 'gap' : 'dash', v: value(L, o => { const q = Dashes.pattern(o, capName) || pat; return r3((q[i] ?? 0) / ku(o)); }, ['dash', 'dashGap', 'strokeWidth', 'w', 'h'], ctx) })),
+            { n: 'o', nm: 'offset', v: value(L, o => r3(-(+o.dashShift || 0) / ku(o)), ['dashShift', 'w', 'h'], ctx) }] : null;
+          const SG = typeof StrokeGrad !== 'undefined' && StrokeGrad.on(o0) && o0.sgrad !== 'along';
+          const common = { o: plain(100), w, lc: CAP[cap] || 2, lj: L.type === 'path' ? JOIN[o0.join || 'round'] || 2 : 2, ml: 4, ...(d ? { d } : {}) };
+          if (SG) { const ends2 = o => { const B = box(o); if (o0.sgrad === 'radial') return [[r3(B.cx), r3(B.cy)], [r3(B.cx + Math.max(1, Math.hypot(B.w, B.h) / 2)), r3(B.cy)]];
+              const a = (+o.sgradAngle || 0) * Math.PI / 180, Lh = Math.max(1, Math.abs(B.w / 2 * Math.cos(a)) + Math.abs(B.h / 2 * Math.sin(a))); return [[r3(B.cx - Math.cos(a) * Lh), r3(B.cy - Math.sin(a) * Lh)], [r3(B.cx + Math.cos(a) * Lh), r3(B.cy + Math.sin(a) * Lh)]]; };
+            it.push({ ty: 'gs', ...common, t: o0.sgrad === 'radial' ? 2 : 1, s: value(L, o => ends2(o)[0], ['sgradAngle', 'w', 'h'], ctx), e: value(L, o => ends2(o)[1], ['sgradAngle', 'w', 'h'], ctx),
+              g: { p: 2, k: value(L, o => [0, ...colorOf(o.stroke).slice(0, 3), 1, ...colorOf(o.stroke2).slice(0, 3)], ['stroke', 'stroke2'], ctx) }, h: plain(0), a: plain(0) }); }
+          else it.push({ ty: 'st', c: value(L, o => colorOf(o.stroke), ['stroke'], ctx, v => colorOf(v)), ...common });
+          // the format draws a group's first paint on top: the line goes before the fill, so it is over it as in the editor
+          const fi = it.findIndex(q => q.ty === 'fl' || q.ty === 'gf'); if (fi >= 0) { const [ln] = it.splice(it.length - 1, 1); it.splice(fi, 0, ln); }
+          if (typeof StrokeGrad !== 'undefined' && StrokeGrad.on(o0) && o0.sgrad === 'along') notes.add('lines whose colour runs along them (their first colour)');
+        }
         if (L.type === 'path' && (keyed(L, 'reveal') || keyed(L, 'erase') || (o0.reveal ?? 1) < 1 || (+o0.erase || 0) > 0))
           it.push({ ty: 'tm', s: value(L, o => r3(Math.max(0, Math.min(o.reveal ?? 1, +o.erase || 0)) * 100), ['erase'], ctx, v => r3(Math.max(0, +v || 0) * 100)),
             e: value(L, o => r3(Math.max(0, Math.min(1, o.reveal ?? 1)) * 100), ['reveal'], ctx, v => r3(Math.max(0, Math.min(1, v)) * 100)), o: plain(0), m: 2 });
-        if (o0.grad && o0.grad !== 'none') notes.add('gradient fills (their first colour)');
+        if (o0.grad && o0.grad !== 'none' && !fillGrad && filled) notes.add('pattern and mesh fills (their first colour)');
         it.push(vb ? { ty: 'tr', p: value(L, o => [r3(-o.w / 2), r3(-o.h / 2)], ['w', 'h'], ctx), a: plain([vb.vx, vb.vy]), s: value(L, o => [r3(o.w / vb.vw * 100), r3(o.h / vb.vh * 100)], ['w', 'h'], ctx), r: plain(0), o: plain(100), sk: plain(0), sa: plain(0) }
           : { ty: 'tr', p: plain([0, 0]), a: plain([0, 0]), s: plain([100, 100]), r: plain(0), o: plain(100), sk: plain(0), sa: plain(0) });
-        layers.push({ ...base, ty: 4, ks, shapes: [{ ty: 'gr', nm: L.name, it }] });
+        // line ends (dashes.js): each a shape of its own, filled or stroked in the line's colour, in the layer's pixels
+        const heads = [];
+        if (typeof Dashes !== 'undefined' && Dashes.ends(L, o0)) { for (const h of Dashes.headList(L, o0)) { const q = Dashes.headD(o0, h.kind, h.x, h.y, h.ux, h.uy), col = plain(colorOf(o0.stroke));
+            if (q.fill) heads.push({ ty: 'gr', nm: 'Line end', mn: 'riptide.end', it: [...svgShapes(q.fill, p => p).map(sh => ({ ty: 'sh', ks: plain(sh) })), { ty: 'fl', c: col, o: plain(100), r: 1 }, { ty: 'tr', p: plain([0, 0]), a: plain([0, 0]), s: plain([100, 100]), r: plain(0), o: plain(100), sk: plain(0), sa: plain(0) }] });
+            if (q.stroke) heads.push({ ty: 'gr', nm: 'Line end', mn: 'riptide.end', it: [...svgShapes(q.stroke, p => p).map(sh => ({ ty: 'sh', ks: plain(sh) })), { ty: 'st', c: col, o: plain(100), w: plain(r3(Math.max(.5, +o0.strokeWidth || 0))), lc: 2, lj: 2, ml: 4 }, { ty: 'tr', p: plain([0, 0]), a: plain([0, 0]), s: plain([100, 100]), r: plain(0), o: plain(100), sk: plain(0), sa: plain(0) }] }); }
+          if (['strokeWidth', 'endSize', 'w', 'h', 'pathd', 'reveal', 'erase'].some(k => keyed(L, k))) notes.add('line ends that move (kept where they first are)'); }
+        // the ends' kinds ride along in the layer's class, so Riptide brings them back as ends (players ignore it)
+        const endsCl = heads.length ? { cl: `riptide-ends-${o0.endStart || ''}-${o0.endEnd || ''}-${r3(+o0.endSize || 100)}` } : {};
+        layers.push({ ...base, ty: 4, ks, ...endsCl, shapes: [...heads, { ty: 'gr', nm: L.name, it }] });
         continue;
       }
       if (PICTURES.has(L.type) || FILLED?.has?.(L.type)) {

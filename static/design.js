@@ -400,19 +400,23 @@ const Design = (() => {
         // the canvas sets lines on the middle of the letters' em box: the same line, as an offset from the baseline
         c.textBaseline = 'middle'; const mid = c.measureText('H').actualBoundingBoxAscent; c.textBaseline = 'alphabetic'; const off = c.measureText('H').actualBoundingBoxAscent - mid;
         const full = caseText(o).split('\n'), shown = textOf(o).split('\n'), lh = lineH(o), y0 = -(full.length - 1) * lh / 2;
-        const fws = lineWidths(c, o, full), widest = Math.max(10, +o.wrapW || 0, ...fws), fill = paintOf(o, widest, lh * full.length);
+        // a list (lists.js): the words in by the indent, each paragraph's mark hanging in front of it
+        const LI = typeof Lists !== 'undefined' && Lists.on(o) ? Lists.info(o, full) : null, ind = LI ? LI.indent : 0;
+        const fws = lineWidths(c, o, full), widest = Math.max(10, +o.wrapW || 0, ...fws.map(w => w + ind)), fill = paintOf(o, widest, lh * full.length);
         const soft = o.align === 'justify' ? softEnds(o) : null, mk = typeof Marks !== 'undefined' && Marks.on(o) ? Marks.starts(full) : null, f0 = c.font;
         // styled words: each stretch a tspan in its own look, at the place the editor draws it
         const looks = st => !st ? '' : `${st.weight != null ? ` font-weight="${Math.round(st.weight)}"` : ''}${st.italic != null ? ` font-style="${st.italic ? 'italic' : 'normal'}"` : ''}${st.fill ? ` fill="${escA(col(st.fill))}"` : ''}`
           + `${st.font ? ` font-family="${escA(typeof Fonts !== 'undefined' && Fonts.stack ? Fonts.stack(st.font) : st.font)}"` : ''}${st.underline || st.strike ? ` text-decoration="${[st.underline && 'underline', st.strike && 'line-through'].filter(Boolean).join(' ')}"` : ''}`;
-        const spans = shown.map((ln, i) => { const F = full[i] || '', w = fws[i], x = o.align === 'left' || o.align === 'justify' ? -widest / 2 : o.align === 'right' ? widest / 2 - w : -(mk ? Marks.width(c, o, ln, mk[i]) : c.measureText(ln).width) / 2;
-          const g = soft ? justGap(c, o, F, i, widest, soft, w) : 0, yy = r2(y0 + i * lh + off);
+        const spans = shown.map((ln, i) => { const F = full[i] || '', w = fws[i], x = o.align === 'left' || o.align === 'justify' ? -widest / 2 + ind : o.align === 'right' ? widest / 2 - w : ind / 2 - (mk ? Marks.width(c, o, ln, mk[i]) : c.measureText(ln).width) / 2;
+          const g = soft ? justGap(c, o, F, i, widest - ind, soft, w) : 0, yy = r2(y0 + i * lh + off);
+          const bullet = LI?.mark[i] && ln.length ? `<tspan x="${r2(x - ind)}" y="${yy}">${escT(LI.mark[i])}</tspan>` : '';
+          return bullet + (() => {
           if (mk) { let px = x; const out = Marks.segs(o, mk[i], ln.length).map(sg => { const text = ln.slice(sg.a, sg.b); c.font = sg.st ? Marks.fontOf(o, sg.st) : f0;
             return (g ? text.split(/( )/) : [text]).map(piece => { if (!piece) return ''; const at = px; px += c.measureText(piece).width + (piece === ' ' ? g : 0);
               return piece === ' ' && g ? '' : `<tspan x="${r2(at)}" y="${yy}"${looks(sg.st)}>${escT(piece)}</tspan>`; }).join(''); }).join(''); c.font = f0; return out; }
           // a justified line goes word by word, each where the editor puts it, so any reader shows the same spread
           if (g) { let at = 0; return ln.split(' ').map(wd => { const pre = F.slice(0, at); at += wd.length + 1; return wd ? `<tspan x="${r2(x + c.measureText(pre).width + g * (pre.match(/ /g) || []).length)}" y="${yy}">${escT(wd)}</tspan>` : ''; }).join(''); }
-          return `<tspan x="${r2(x)}" y="${yy}">${escT(ln)}</tspan>`; }).join('');
+          return `<tspan x="${r2(x)}" y="${yy}">${escT(ln)}</tspan>`; })(); }).join('');
         const fam = typeof Fonts !== 'undefined' && Fonts.stack ? Fonts.stack(o.font) : o.font;
         return `<text transform="${tr}"${op}${bl} font-family="${escA(fam)}" font-size="${r2(o.size)}" font-weight="${o.weight || 400}"${o.italic ? ' font-style="italic"' : ''}${o.spacing ? ` letter-spacing="${r2(o.spacing)}"` : ''} xml:space="preserve" fill="${escA(fill)}"${strokeA(o.strokeWidth, ' paint-order="stroke"', sp(widest, lh * full.length))}>${spans}</text>`;
       }

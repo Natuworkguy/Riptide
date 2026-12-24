@@ -169,9 +169,13 @@ const SlidesIn = (() => {
       for (const c of p.children) { if (c.localName === 'r' || c.localName === 'fld') { const t = kid(c, 't')?.textContent || ''; rr.push([s.length, t.length, kid(c, 'rPr')]); s += t; r0 ||= kid(c, 'rPr'); } else if (c.localName === 'br') s += '\n'; }
       const attr = a => st.map(x => x.getAttribute(a)).find(v => v != null), algn = attr('algn') || defaults.algn || 'l';
       const bu = st.map(x => [...x.children].find(c => ['buNone', 'buChar', 'buAutoNum'].includes(c.localName))).find(Boolean);
-      const s0 = s.length;
-      if (s.trim() && bu?.localName === 'buChar') s = (bu.getAttribute('char') || '•') + '  ' + s;
-      else if (s.trim() && bu?.localName === 'buAutoNum') s = `${++autonum}.  ` + s; else if (!bu || bu.localName === 'buNone') autonum = 0;
+      // bullets and numbers as a list (lists.js): the mark hangs in front, the words in by the deck's indent
+      const s0 = s.length; let listLook = null, startAt = null;
+      if (s.trim() && bu?.localName === 'buChar') { const ch = bu.getAttribute('char') || '•', kind = ch === '•' ? 'bullet' : ch === '◦' || ch === 'o' ? 'circle' : /[▪■§]/.test(ch) ? 'square' : 'custom';
+        listLook = { list: kind, ...(kind === 'custom' ? { listMark: ch } : {}) }; }
+      else if (s.trim() && bu?.localName === 'buAutoNum') { startAt = +(bu.getAttribute('startAt') || 0) || ++autonum; autonum = startAt; listLook = { list: /^alpha/.test(bu.getAttribute('type') || '') ? 'letter' : 'number' }; }
+      else if (!bu || bu.localName === 'buNone') autonum = 0;
+      if (listLook) { const hang = -(+attr('indent') || 0) / EMU; listLook.listIndent = hang > 0 ? Math.round(hang * 100) / 100 : 0; }
       const lead = s.length - s0;
       const marL = (+attr('marL') || 0) / EMU + (bu && bu.localName !== 'buNone' && s.trim() ? Math.min(0, (+attr('indent') || 0) / EMU) : 0);
       // the look a run gives, from its own settings outward
@@ -183,7 +187,7 @@ const SlidesIn = (() => {
         const ls = st.map(x => kid(x, 'lnSpc')).find(Boolean), lineh = ls && kid(ls, 'spcPts') ? num(kid(ls, 'spcPts'), 'val') / 100 / 0.75 / size * 100
           : (ls && kid(ls, 'spcPct') ? num(kid(ls, 'spcPct'), 'val') / 1e5 : 1) * (1 - spcRed) * 120;
         const sb = st.map(x => kid(x, 'spcBef')).find(Boolean), before = sb && kid(sb, 'spcPts') ? num(kid(sb, 'spcPts'), 'val') / 100 / 0.75 : sb && kid(sb, 'spcPct') ? num(kid(sb, 'spcPct'), 'val') / 1e5 * size * 1.2 : 0;
-        const look = { font, size: Math.round(size * 100) / 100, weight: pick('b') === '1' ? 700 : 400, italic: pick('i') === '1', tcase: pick('cap') === 'all' ? 'upper' : 'none',
+        const look = { ...(listLook || {}), font, size: Math.round(size * 100) / 100, weight: pick('b') === '1' ? 700 : 400, italic: pick('i') === '1', tcase: pick('cap') === 'all' ? 'upper' : 'none',
           align: algn === 'ctr' ? 'center' : algn === 'r' ? 'right' : algn === 'just' || algn === 'dist' || algn === 'thaiDist' ? 'justify' : 'left', lineh: Math.round(Math.max(60, lineh) * 10) / 10, spacing: (+pick('spc') || 0) / 100 / 0.75,
           ...fillProps(colour && colour.kind !== 'none' ? colour : { kind: 'solid', c: defaults.hex || colourOf(defaults.colour, T) || '#' + (T.scheme[T.map.tx1] || '000000') }) };
         return { look, before, key: JSON.stringify([look, marL]) };
@@ -206,7 +210,7 @@ const SlidesIn = (() => {
         if (Object.keys(m).length) lm.push({ a: at + lead, b: at + lead + n, ...m }); }
       if (!s.trim() && cur) { cur.lines.push(''); cur.lm.push([]); continue; }          // an empty paragraph is a blank line in what it follows
       if (cur && cur.key === key) { cur.lines.push(s); cur.lm.push(lm); cur.gap = Math.max(cur.gap, before); }
-      else { cur = { key, p: look, marL: Math.max(0, marL), before: groups.length ? before : 0, gap: 0, lines: [s], lm: [lm] }; groups.push(cur); }
+      else { cur = { key, p: { ...look, ...(startAt ? { listStart: startAt } : {}) }, marL: Math.max(0, marL), before: groups.length ? before : 0, gap: 0, lines: [s], lm: [lm] }; groups.push(cur); }
     }
     // the space before each paragraph of a run goes into its leading, so one layer keeps the run's rhythm
     for (const g of groups) { while (g.lines.length && !g.lines[g.lines.length - 1].trim()) g.lines.pop(); g.p.text = g.lines.join('\n');

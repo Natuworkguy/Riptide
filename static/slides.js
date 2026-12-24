@@ -32,7 +32,7 @@ const Slides = (() => {
   // a layer goes in as itself only when nothing but these differs from a new layer's settings; any other setting
   // (an effect, a style, a crop, a reveal, a module's own) and it goes in as a picture of how it looks
   const SHAPES = new Set(['rect', 'ellipse', 'polygon', 'star', 'blob', 'path', 'text', 'image', 'arc', 'wave']);
-  const SAFE = new Set(['marks', 'salign', 'sweep', 'sgrad', 'stroke2', 'sgradAngle', 'dashKind', 'dash', 'dashGap', 'endStart', 'endEnd', 'endSize', 'x', 'y', 'rotation', 'scale', 'sx', 'sy', 'opacity', 'w', 'h', 'radius', 'fill', 'fill2', 'grad', 'gradAngle', 'mid1', 'mid2', 'mid3',
+  const SAFE = new Set(['marks', 'list', 'listIndent', 'listStart', 'listMark', 'salign', 'sweep', 'sgrad', 'stroke2', 'sgradAngle', 'dashKind', 'dash', 'dashGap', 'endStart', 'endEnd', 'endSize', 'x', 'y', 'rotation', 'scale', 'sx', 'sy', 'opacity', 'w', 'h', 'radius', 'fill', 'fill2', 'grad', 'gradAngle', 'mid1', 'mid2', 'mid3',
     'stroke', 'strokeWidth', 'points', 'wobble', 'morph', 'seed', 'form', 'pathd', 'vb', 'pfill', 'text', 'font', 'size', 'weight', 'italic', 'align', 'tcase',
     'lineh', 'wrapW', 'spacing', 'asset', 'fit', 'fitPad', 'meshPts', 'meshFlow', 'meshSpeed', 'cap', 'join',
     'patKind', 'patAsset', 'patSize', 'patMark', 'patAngle', 'patX', 'patY', 'patScrollX', 'patScrollY']);
@@ -114,8 +114,9 @@ const Slides = (() => {
     const op = Math.max(0, Math.min(1, o.opacity ?? 1)), oo = op < .999 ? { ...o, fill: withAlpha(o.fill, op), fill2: withAlpha(o.fill2, op), stroke: withAlpha(o.stroke, op), ...Object.fromEntries(MIDS.map(m2 => [m2, withAlpha(o[m2], op)])) } : o;
     if (L.type === 'text') {
       // justified text goes in as its paragraphs, for the deck to wrap and spread; the rest as the lines the editor drew
-      const just = o.align === 'justify' && +o.wrapW > 0;
-      const bx = bounds(L, t), b = place(M, bx.w, bx.h, ox, oy, k), sz = Math.max(100, Math.round(+o.size * b.scale * k * 0.75 * 100)), lines = (just ? caseOnly(o) : caseText(o)).split('\n');
+      // a list with a width goes in as its items too, for the deck to wrap each after its mark
+      const just = o.align === 'justify' && +o.wrapW > 0, whole = just || (typeof Lists !== 'undefined' && Lists.on(o) && +o.wrapW > 0);
+      const bx = bounds(L, t), b = place(M, bx.w, bx.h, ox, oy, k), sz = Math.max(100, Math.round(+o.size * b.scale * k * 0.75 * 100)), lines = (whole ? caseOnly(o) : caseText(o)).split('\n');
       const algn = o.align === 'left' || (o.align === 'justify' && !just) ? 'l' : o.align === 'right' ? 'r' : just ? 'just' : 'ctr', bold = Math.round(+o.weight || 400) >= 600 ? ' b="1"' : ' b="0"', ital = o.italic ? ' i="1"' : '';
       const spc = +o.spacing ? ` spc="${Math.round(+o.spacing * b.scale * k * 0.75 * 100)}"` : '', font = X(o.font || 'Inter'), tf = fill(oo, bx.w, bx.h, ctx.media);
       // styled words (marks.js): a run for each stretch, in its own weight, slant, colour, font and lines
@@ -124,7 +125,14 @@ const Slides = (() => {
         const U = st?.underline ? ' u="sng"' : '', St = st?.strike ? ' strike="sngStrike"' : '', fn = st?.font ? X(st.font) : font;
         const tf2 = st?.fill ? solid(st.fill, op) : tf;
         return `<a:r><a:rPr lang="en-US" sz="${sz}"${B}${I}${U}${St}${spc} dirty="0">${tf2}<a:latin typeface="${fn}"/><a:cs typeface="${fn}"/></a:rPr><a:t>${X(t2)}</a:t></a:r>`; };
-      const runs = lines.map((s, li) => `<a:p><a:pPr algn="${algn}"><a:lnSpc><a:spcPts val="${Math.max(100, Math.round(lineH(o) * b.scale * k * 0.75 * 100))}"/></a:lnSpc></a:pPr>${s ? (mk ? Marks.segs(o, mk[li], s.length).map(g => run(s.slice(g.a, g.b), g.st)).join('') : run(s, null)) : ''}<a:endParaRPr lang="en-US" sz="${sz}"/></a:p>`).join('');
+      // a list (lists.js): the deck's own bullets and numbers, the words in by the indent, wrapped lines with no mark
+      const LI = typeof Lists !== 'undefined' && Lists.on(o) ? (whole ? (() => { let n = 0; return { indent: Lists.indent(o), first: lines.map(() => true), mark: lines.map(l => l.trim() ? Lists.markOf(o, n++) : null) }; })() : Lists.info(o, lines)) : null;
+      const NUM = { number: 'arabicPeriod', letter: 'alphaLcPeriod' };
+      const bu = li => { if (!LI) return ''; const m = LI.mark[li], ind = E(LI.indent * b.scale * k);
+        if (!m) return [' marL="' + ind + '" indent="0"', '<a:buNone/>'];
+        const nth = (() => { let c2 = 0; for (let j = 0; j <= li; j++) if (LI.mark[j]) c2++; return c2; })();
+        return [` marL="${ind}" indent="-${ind}"`, NUM[o.list] ? `<a:buAutoNum type="${NUM[o.list]}" startAt="${Math.round(+o.listStart || 1) + nth - 1}"/>` : `<a:buFont typeface="Arial"/><a:buChar char="${X(m)}"/>`]; };
+      const runs = lines.map((s, li) => `<a:p><a:pPr algn="${algn}"${LI ? bu(li)[0] : ''}><a:lnSpc><a:spcPts val="${Math.max(100, Math.round(lineH(o) * b.scale * k * 0.75 * 100))}"/></a:lnSpc>${LI ? bu(li)[1] : ''}</a:pPr>${s ? (mk ? Marks.segs(o, mk[li], s.length).map(g => run(s.slice(g.a, g.b), g.st)).join('') : run(s, null)) : ''}<a:endParaRPr lang="en-US" sz="${sz}"/></a:p>`).join('');
       return `<p:sp><p:nvSpPr><p:cNvPr id="${id}" name="${nm}"/><p:cNvSpPr txBox="1"/><p:nvPr/></p:nvSpPr><p:spPr>${xfrm(b)}<a:prstGeom prst="rect"><a:avLst/></a:prstGeom><a:noFill/></p:spPr><p:txBody><a:bodyPr wrap="${+o.wrapW > 0 ? 'square' : 'none'}" lIns="0" tIns="0" rIns="0" bIns="0" anchor="ctr" rtlCol="0"><a:noAutofit/></a:bodyPr><a:lstStyle/>${runs}</p:txBody></p:sp>`;
     }
     const w = Math.abs(o.w), h = Math.abs(o.h), b = place(M, w, h, ox, oy, k);

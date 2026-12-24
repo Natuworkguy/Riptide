@@ -2527,8 +2527,13 @@ async def paint_pixels(layer: str, steps: list[dict]) -> dict:
         "radial" (round, from a out to b), "opacity"} (inside the selection when there is one);
       {"do": "select", "kind": "rect" | "ellipse" (with "box": [x0, y0, x1, y1]) | "lasso" (with "points") | "wand"
         (with "at" and "tolerance") | "subject" (with "box": a loose box round a person or thing; its outline is
-        found), "mode": "add" | "subtract" (to change the selection there is), "invert": true,
-        "feather": px};
+        found) | "range" (every pixel of chosen colours anywhere, softly: "range": "sampled" (with "at": [[x, y], ...]
+        points to take colours from, or "colors": ["#rrggbb", ...]) | "reds" | "yellows" | "greens" | "cyans" | "blues"
+        | "magentas" | "skin" | "highlights" | "midtones" | "shadows", "fuzz": 0-100, 40 by default, how far it reaches),
+        "mode": "add" | "subtract" (to change the selection there is), "invert": true, "feather": px};
+      {"do": "refine", "smooth": px (rounds a jagged edge), "edge": px (fits the edge to the picture's own edges within
+        that distance, for hair and fur), "shift": px (moves the edge out, or in when below 0), "contrast": 0-100
+        (hardens a soft edge), "feather": px} (the selection's edge, refined in that order);
       {"do": "fill", "color", "opacity"} (inside the selection, or the whole picture); {"do": "clear"} (what is
       selected); {"do": "fill_around"} (take out what is selected, a person, a sign, a wire, and rebuild it from what
       is round it; the answer's "filled" gives the box it worked in); {"do": "invert"}; {"do": "deselect"}; {"do": "copy_to_layer", "name"} (what is selected, or the whole

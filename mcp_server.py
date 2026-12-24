@@ -410,6 +410,20 @@ async def import_slides(path: str) -> dict:
 
 
 @mcp.tool()
+async def pattern_fill(layer: str | int | None = None, kind: Literal["dots", "dots2", "stripes", "checks", "grid", "plus", "zigzag", "waves", "triangles", "hex", "picture"] | None = None,
+                       picture: str | None = None, size: float | None = None, mark: float | None = None, angle: float | None = None,
+                       x: float | None = None, y: float | None = None, scroll_x: float | None = None, scroll_y: float | None = None,
+                       colour: str | None = None, ground: str | None = None, off: bool = False) -> dict:
+    """Fill a layer (LAYER, an id or name; the picked layer if left out) with a repeating pattern: KIND dots, dots2
+    (staggered dots), stripes, checks, grid, plus (crosses), zigzag, waves, triangles, hex (a honeycomb), or a PICTURE
+    from Media (its name) tiled. SIZE is one repeat in pixels, MARK how big each mark is (percent), ANGLE turns the
+    pattern, X and Y slide it, SCROLL_X and SCROLL_Y move it on its own (pixels a second). COLOUR is the marks'
+    colour, GROUND the colour under them (empty for clear). OFF takes the pattern off. Every number keys."""
+    return await acall("pattern_fill", {k: v for k, v in {"layer": layer, "kind": kind, "picture": picture, "size": size, "mark": mark, "angle": angle, "x": x, "y": y,
+                                                         "scroll_x": scroll_x, "scroll_y": scroll_y, "colour": colour, "ground": ground, "off": off or None}.items() if v is not None})
+
+
+@mcp.tool()
 async def add_world(scene: Literal["wave", "bigsun", "afterglow", "goldfield", "alpine", "rig", "studio", "desert", "night", "mountain", "neon", "golden", "oculus", "blocks", "blockisle", "blockgrave", "blocklava", "blockdungeon", "orbits", "livingroom", "presenter", "mist", "cavern", "wintersun", "firesky", "drowned", "aboveclouds", "cartoon", "sketch", "packshot", "luxury", "colorpop", "skincare", ""] = "", name: str | None = None,
                     props: dict | None = None) -> dict:
     """Add a 3D world at the bottom of the layers: a whole place to film, with a sky, a sun that casts shadows,

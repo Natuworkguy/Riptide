@@ -34,14 +34,17 @@ const Slides = (() => {
   const SHAPES = new Set(['rect', 'ellipse', 'polygon', 'star', 'blob', 'path', 'text', 'image']);
   const SAFE = new Set(['x', 'y', 'rotation', 'scale', 'sx', 'sy', 'opacity', 'w', 'h', 'radius', 'fill', 'fill2', 'grad', 'gradAngle', 'mid1', 'mid2', 'mid3',
     'stroke', 'strokeWidth', 'points', 'wobble', 'morph', 'seed', 'form', 'pathd', 'vb', 'pfill', 'text', 'font', 'size', 'weight', 'italic', 'align', 'tcase',
-    'lineh', 'wrapW', 'spacing', 'asset', 'fit', 'fitPad', 'meshPts', 'meshFlow', 'meshSpeed', 'cap', 'join']);
+    'lineh', 'wrapW', 'spacing', 'asset', 'fit', 'fitPad', 'meshPts', 'meshFlow', 'meshSpeed', 'cap', 'join',
+    'patKind', 'patAsset', 'patSize', 'patMark', 'patAngle', 'patX', 'patY', 'patScrollX', 'patScrollY']);
   const same = (a, b) => a === b || (a == null && b == null) || (typeof a === 'object' && JSON.stringify(a) === JSON.stringify(b));
   function plain(L, o, t) {
     if (!SHAPES.has(L.type) || maskOn(L) || L.pmask?.paint?.length || transitionAt(L, t) || R3D.wants(L) || L.mbend) return false;
     for (const k in L.p) if (!SAFE.has(k) && !same(L.p[k], DEFAULTS[k])) return false;
     for (const k in L.keys) if (L.keys[k]?.length && !SAFE.has(k)) return false;
     if (o.grad === 'linear' || o.grad === 'radial' || !o.grad || o.grad === 'none') return true;
-    return typeof Gradients !== 'undefined' && (o.grad === 'mesh' || o.grad === 'conic' || o.grad === 'diamond');
+    // a fill drawn as a picture goes inside a shape; words filled with one go in as a picture of them, as not every
+    // presentation app can fill letters with a picture
+    return L.type !== 'text' && (!!window.FILL_PICTURE?.[o.grad] || (typeof Gradients !== 'undefined' && (o.grad === 'mesh' || o.grad === 'conic' || o.grad === 'diamond')));
   }
   // a fill as the deck writes it: solid, linear or radial gradient, or a picture of the fill (the other kinds)
   function fill(o, w, h, media) {
@@ -49,8 +52,9 @@ const Slides = (() => {
       const stops = [o.fill, ...MIDS.map(k => o[k]).filter(v => isColor(resolveColor(v))), o.fill2];
       if (isColor(resolveColor(o.fill2))) return `<a:gradFill rotWithShape="1"><a:gsLst>${stops.map((c, i) => `<a:gs pos="${Math.round(i / (stops.length - 1) * 1e5)}"><a:srgbClr val="${hex(c)}"${alphaOf(c) < .999 ? `><a:alpha val="${Math.round(alphaOf(c) * 1e5)}"/></a:srgbClr>` : '/>'}</a:gs>`).join('')}</a:gsLst>${o.grad === 'linear' ? `<a:lin ang="${Math.round((((+o.gradAngle || 0) % 360) + 360) % 360 * 6e4)}" scaled="0"/>` : '<a:path path="circle"><a:fillToRect l="50000" t="50000" r="50000" b="50000"/></a:path>'}</a:gradFill>`;
     }
-    if (typeof Gradients !== 'undefined' && (o.grad === 'mesh' || (['conic', 'diamond'].includes(o.grad) && isColor(resolveColor(o.fill2))))) {
-      const id = media(dataBytes(Gradients.url(o, w, h)), 'png'); return `<a:blipFill><a:blip r:embed="${id}"/><a:stretch><a:fillRect/></a:stretch></a:blipFill>`;
+    const picOf = window.FILL_PICTURE?.[o.grad] || (typeof Gradients !== 'undefined' && (o.grad === 'mesh' || (['conic', 'diamond'].includes(o.grad) && isColor(resolveColor(o.fill2)))) ? Gradients.url : null);
+    if (picOf) {
+      const id = media(dataBytes(picOf(o, w, h)), 'png'); return `<a:blipFill><a:blip r:embed="${id}"/><a:stretch><a:fillRect/></a:stretch></a:blipFill>`;
     }
     return isColor(resolveColor(o.fill)) ? solid(o.fill) : '<a:noFill/>';
   }

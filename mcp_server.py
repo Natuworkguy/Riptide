@@ -2466,6 +2466,14 @@ async def replace_sky(layer: str | int, sky: str = "blue", lighting: float = 50,
 
 
 @mcp.tool()
+async def blend_if(layer: str | int, channel: str | None = None, this: list[float] | None = None, under: list[float] | None = None) -> dict:
+    """Show a layer (LAYER, an id or name) only where it, and what is under it, are bright or dark enough. CHANNEL:
+    off, grey, red, green or blue. THIS and UNDER: four levels 0 to 255 in order (shows from, full from, full to,
+    shows to), for the layer's own brightness and for what is beneath. Leave any out to keep it."""
+    return await acall("blend_if", {k: v for k, v in {"layer": layer, "channel": channel, "this": this, "under": under}.items() if v is not None})
+
+
+@mcp.tool()
 async def perspective_guides(kind: str, points: list[list[float]] | None = None) -> dict:
     """Set the perspective guides shown while painting: KIND off, one, two or three vanishing points. POINTS: one
     [x, y] pair for each, as shares of the picture's width and height ([0.5, 0.4] is the middle, a little above);

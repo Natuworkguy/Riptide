@@ -186,7 +186,7 @@ const Nest = (() => {
       let el = EL.get(L.id); if (!el) { el = new Audio(); el.preload = 'auto'; EL.set(L.id, el); }
       if (!url) { if (!el.paused) el.pause(); continue; }
       if (el._src !== url) { el.src = url; el._src = url; }
-      el.muted = !!L.p.mute || L.hidden || hushAll; el.volume = Math.max(0, Math.min(1, (state(L, time).vol ?? 100) / 100));
+      el.muted = !!L.p.mute || L.hidden || hushAll || (soundSolo() && !L.solo); el.volume = Math.max(0, Math.min(1, (state(L, time).vol ?? 100) / 100));
       const u = localTime(L, time, pg), inside = time >= lin(L) && time < lout(L) && u != null && (L.p.pageLoop !== 'hold' || time - lin(L) + (+L.p.pageIn || 0) < (pg.data.dur || 5));
       if (!on || !inside) { if (!el.paused) el.pause(); continue; }
       if (force || Math.abs(el.currentTime - u) > .08) { try { el.currentTime = u; } catch {} }

@@ -1192,10 +1192,12 @@ async def update_layer(layer: str, props: dict | None = None, at_time: float | s
                  ease: str | None = None, name: str | None = None, start: float | str | None = None, end: float | str | None = None,
                  hidden: bool | None = None, locked: bool | None = None, blend: str | None = None,
                  lock_position: bool | None = None, lock_width: bool | None = None,
-                 lock_height: bool | None = None) -> dict:
+                 lock_height: bool | None = None, solo: bool | None = None) -> dict:
     """Change a layer. Properties that already have keyframes get a keyframe at `at_time` (default playhead);
     others change everywhere unless `keyframe` is true. `ease` sets the easing of new keyframes.
-    Also renames, retimes (start/end seconds), hides, locks, or sets a blend mode ("normal", "multiply", "screen", ...).
+    Also renames, retimes (start/end seconds), hides, locks, solos (`solo`: while any layer is soloed the editor's
+    canvas shows only soloed layers, and a soloed clip with sound is all the preview plays besides soloed tracks;
+    exports take everything), or sets a blend mode ("normal", "multiply", "screen", ...).
     A fill becomes a gradient with props grad ("linear" or "radial"; "none" for solid), fill2 (the second colour)
     and gradAngle (degrees for linear: 0 runs left to right, 90 top to bottom); fill2 and gradAngle animate.
     lock_position, lock_width and lock_height lock or unlock x/y, w and h: while locked, nothing changes them, and
@@ -1211,7 +1213,7 @@ async def update_layer(layer: str, props: dict | None = None, at_time: float | s
     key ltSweep 0 to 100 to bring them in, in ltOrder first, last, middle, edges or random, ltSoft % of them at once;
     ltWave px with ltWaveLen letters and ltWaveSpeed waves a second keeps them bobbing."""
     return await acall("update_layer", {"id": layer, "props": props or {}, "time": at_time, "keyframe": keyframe, "ease": ease,
-                                 "name": name, "in": start, "out": end, "hidden": hidden, "locked": locked, "blend": blend,
+                                 "name": name, "in": start, "out": end, "hidden": hidden, "locked": locked, "blend": blend, "solo": solo,
                                  "lock_position": lock_position, "lock_width": lock_width,
                                  "lock_height": lock_height})
 
@@ -2260,13 +2262,14 @@ async def delete_audio_clip(clip: str) -> dict:
 @mcp.tool()
 async def set_audio_track(track: str, name: str | None = None, volume: float | None = None,
                           muted: bool | None = None, duck: bool | None = None, delete: bool = False,
-                          pan: float | None = None) -> dict:
+                          pan: float | None = None, solo: bool | None = None) -> dict:
     """Rename an audio track, set its volume (0-1) or mute it, or delete it with all its clips. duck true makes it
     dip under voices: while a video clip's own sound is loud (someone talking) the track eases down, and back up
     after, as music under a talking head should. pan puts it left or right: -100 all left, 100 all right, 0 the
-    middle (a video clip's own sound takes "apan", the same, keyable, through update_layer)."""
+    middle (a video clip's own sound takes "apan", the same, keyable, through update_layer). solo true makes the
+    preview play only soloed tracks and clips (exports still take every unmuted track)."""
     return await acall("set_audio_track", {"track": track, "name": name, "volume": volume, "muted": muted, "duck": duck,
-                                           "delete": delete or None, "pan": pan})
+                                           "delete": delete or None, "pan": pan, "solo": solo})
 
 
 @mcp.tool()

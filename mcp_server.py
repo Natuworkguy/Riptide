@@ -1673,6 +1673,9 @@ async def add_audio(path: str, start: float | str = 0, track: str | None = None,
 
 IMAGE_TYPES = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp",
                ".gif": "image/gif", ".svg": "image/svg+xml"}
+# cameras' raw files: DNG is developed from the sensor data, the others open as the picture the camera stored in them
+RAW_TYPES = {e: "image/x-raw" for e in (".dng", ".cr2", ".cr3", ".nef", ".nrw", ".arw", ".raf", ".orf", ".rw2", ".pef",
+                                         ".srw", ".3fr", ".iiq", ".erf", ".x3f")}
 
 
 @mcp.tool()
@@ -1716,19 +1719,46 @@ async def add_structure(path: str, layer: str | None = None, x: float = 0, y: fl
 
 @mcp.tool()
 async def add_image(path: str, name: str | None = None, x: float | None = None, y: float | None = None) -> dict:
-    """Add a picture from this computer (png, jpg, webp, gif or svg; up to 15 MB) as an image layer, sized to fit the
-    canvas, centred unless x and y place its centre. Returns the new layer id."""
+    """Add a picture from this computer (png, jpg, webp, gif or svg, up to 15 MB; or a camera's raw file, up to 80 MB)
+    as an image layer, sized to fit the canvas, centred unless x and y place its centre. A .dng raw file is developed
+    from its sensor data (develop_raw changes how); other raw files open as the full-size picture the camera stored in
+    them. Returns the new layer id."""
     p = os.path.abspath(os.path.expanduser(path))
     ext = os.path.splitext(p)[1].lower()
-    if ext not in IMAGE_TYPES:
-        raise RiptideError(f"Not an image I can use: {ext or 'no extension'}. Use one of {', '.join(IMAGE_TYPES)}")
+    kinds = {**IMAGE_TYPES, **RAW_TYPES}
+    if ext not in kinds:
+        raise RiptideError(f"Not an image I can use: {ext or 'no extension'}. Use one of {', '.join(kinds)}")
     if not os.path.isfile(p):
         raise RiptideError(f"No such file: {p}")
-    if os.path.getsize(p) > 15e6:
-        raise RiptideError("That file is over 15 MB")
+    if os.path.getsize(p) > (80e6 if ext in RAW_TYPES else 15e6):
+        raise RiptideError(f"That file is over {80 if ext in RAW_TYPES else 15} MB")
     with open(p, "rb") as f:
-        src = f"data:{IMAGE_TYPES[ext]};base64," + base64.b64encode(f.read()).decode()
+        src = f"data:{kinds[ext]};base64," + base64.b64encode(f.read()).decode()
     return await acall("add_image", {"src": src, "file": os.path.basename(p), "name": name, "x": x, "y": y}, timeout=120)
+
+
+@mcp.tool()
+async def develop_raw(layer: str | None = None, exposure: float | None = None, temperature: float | None = None,
+                      tint: float | None = None, highlights: float | None = None, shadows: float | None = None,
+                      whites: float | None = None, blacks: float | None = None, lens_fixes: bool | None = None,
+                      look: Literal["natural", "flat"] | None = None, as_shot: bool = False, reset: bool = False) -> dict:
+    """Develop a raw photo (a .dng added with add_image) again from its sensor data. LAYER is a layer showing it (the
+    selected one if left out); every layer showing the same picture follows. EXPOSURE in stops (-5 to 5);
+    TEMPERATURE in kelvin and TINT (-150 green to 150 magenta) set the white balance (AS_SHOT puts back what the
+    camera measured); HIGHLIGHTS, SHADOWS, WHITES and BLACKS run -100 to 100 (Highlights -100 brings back a bright
+    sky). LENS_FIXES applies the file's own corrections for dark corners and distortion. LOOK "natural" rolls bright
+    parts off softly, "flat" clips at white. RESET puts every setting back first. Returns the settings and the light
+    as shot."""
+    a: dict = {"id": layer, "as_shot": as_shot, "reset": reset}
+    for k, v in (("ev", exposure), ("temp", temperature), ("tint", tint), ("hi", highlights), ("sh", shadows),
+                 ("wh", whites), ("bl", blacks)):
+        if v is not None:
+            a[k] = v
+    if lens_fixes is not None:
+        a["lens"] = lens_fixes
+    if look:
+        a["look"] = look
+    return await acall("develop_raw", a, timeout=300)
 
 
 @mcp.tool()

@@ -2410,12 +2410,22 @@ ICON.shape3d = ICON.cube;
 // per step (a page that holds too much is closed by the browser, and the Mac app shows it again from scratch).
 let hist = [], hi = -1, dirty = false;
 const BIG = new Map(), BIGMARK = '\uE000';
+// a big file's name in the steps: its length, its ends and bits from all through it, so two files of one size that
+// start and end alike (two raw photos from one camera) stay apart
+const BIGNAME = new Map();
+function bigKey(x) {
+  let k = BIGNAME.get(x); if (k) return k;
+  k = `${x.length}:${x.slice(-40)}:${x.slice(48, 88)}`; for (let i = 1; i < 16; i++) { const p = Math.floor(x.length * i / 16); k += x.slice(p, p + 12); }
+  // two different files that still look alike there get names of their own
+  if (BIG.has(k) && BIG.get(k) !== x) k += ':' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+  BIGNAME.set(x, k); return k;
+}
 function snapshot(P = S) {
   const put = [];
   for (const bag of [P.assets, P.sounds, P.fonts]) if (bag && typeof bag === 'object') for (const v of Object.values(bag)) {
     if (!v || typeof v !== 'object') continue;
-    for (const k of ['src', 'data', 'url']) { const x = v[k]; if (typeof x !== 'string' || x.length < 8192) continue;
-      const key = `${x.length}:${x.slice(-40)}:${x.slice(48, 88)}`; BIG.set(key, x); put.push([v, k, x]); v[k] = BIGMARK + key; }
+    for (const k of ['src', 'data', 'url', 'rawSrc']) { const x = v[k]; if (typeof x !== 'string' || x.length < 8192) continue;
+      const key = bigKey(x); BIG.set(key, x); put.push([v, k, x]); v[k] = BIGMARK + key; }
   }
   try { return JSON.stringify(P); } finally { for (const [v, k, x] of put) v[k] = x; }
 }
@@ -2424,7 +2434,7 @@ function fromSnapshot(str) {
   const P = JSON.parse(str);
   for (const bag of [P.assets, P.sounds, P.fonts]) if (bag && typeof bag === 'object') for (const v of Object.values(bag)) {
     if (!v || typeof v !== 'object') continue;
-    for (const k of ['src', 'data', 'url']) if (typeof v[k] === 'string' && v[k][0] === BIGMARK) v[k] = BIG.get(v[k].slice(1)) ?? '';
+    for (const k of ['src', 'data', 'url', 'rawSrc']) if (typeof v[k] === 'string' && v[k][0] === BIGMARK) v[k] = BIG.get(v[k].slice(1)) ?? '';
   }
   return P;
 }
@@ -2436,6 +2446,7 @@ function tidyBig() {
   const kept = typeof HistoryPanel !== 'undefined' ? HistoryPanel.versions().map(v => v.snap) : [];
   for (const h of [...hist, snapshot(), ...kept]) for (const m of h.matchAll(re)) used.add(m[1]);
   for (const k of [...BIG.keys()]) if (!used.has(k)) BIG.delete(k);
+  for (const [x, k] of [...BIGNAME]) if (!BIG.has(k)) BIGNAME.delete(x);
 }
 let commits = 0;
 function commit() {
@@ -2593,6 +2604,7 @@ function renderProps() {
       if (still && MOVING_GROUPS.includes(g)) continue;
       if (g === 'Constraints' && !(groupOf(L)?.p.frame && (groupOf(L).p.layout || 'none') === 'none')) continue;
       if (g === 'Blend' && !L.p.blendA) continue;
+      if (window.GROUP_SHOW?.[g] && !window.GROUP_SHOW[g](L)) continue;
       h += `<div class="sec"><div class="sech">${g}</div><div class="grid">`;
       if (g === 'Camera' && L.type === 'camera') { const dft = S.defaultCam === L.id, many = S.layers.filter(M => M.type === 'camera').length > 1;
         h += `<div class="btnrow wide"><button class="tb small${dft ? ' on' : ''}" data-cmd="defaultcam" title="${dft ? 'Stop using it as the default camera' : 'Film through it unless a shorter camera clip cuts in'}">${dft ? '★ Default camera' : 'Make it the default camera'}</button></div>
@@ -4795,7 +4807,7 @@ addEventListener('beforeunload', e => { if (dirty && !leaving) { e.preventDefaul
 async function reloadKept(href) { try { await within(2000, Keep.save()); } catch { /* the last autosave stands */ } leaving = true; if (href) location.href = href; else location.reload(); }
 // drop files anywhere: images, video and audio are imported (placed where you drop them on the viewer), a .rip (or old .wob) opens.
 // Images dragged straight from another web page arrive as a URL and are fetched.
-const isMedia = f => /^(image|audio|video)\//.test(f.type) || !!R3D.modelFormat(f.name) || Swf.isSwf(f);
+const isMedia = f => /^(image|audio|video)\//.test(f.type) || !!R3D.modelFormat(f.name) || Swf.isSwf(f) || (typeof Raw !== 'undefined' && Raw.is(f));
 const dragKinds = e => [...e.dataTransfer.types];
 addEventListener('dragover', e => { const t = dragKinds(e); if (t.includes('Files') || t.includes('text/uri-list')) { e.preventDefault(); document.body.classList.add('dropping'); } });
 addEventListener('dragleave', e => { if (!e.relatedTarget) document.body.classList.remove('dropping'); });
@@ -5595,6 +5607,8 @@ async function addAssets(files) {
     if (Swf.isSwf(f)) { const got = await swfAsset(f); if (got) ids.push(got.id); continue; }
     if (f.type.startsWith('video/')) { const id = await addVideoAsset(f); if (id) ids.push(id); continue; }
     if (R3D.modelFormat(f.name)) { const id = await addModelAsset(f); if (id) ids.push(id); continue; }
+    // a camera's raw file (raw.js): developed from the sensor data, or the picture the camera stored in it
+    if (typeof Raw !== 'undefined' && Raw.is(f)) { const id = await Raw.add(f); if (id) ids.push(id); continue; }
     if (!f.type.startsWith('image/')) { status(`${f.name} is not an image, video or audio file`); continue; }
     if (f.size > 15e6) { status(`${f.name} is over 15 MB`); continue; }
     const src = await readURL(f), im = new Image(); im.src = src;
@@ -5603,7 +5617,8 @@ async function addAssets(files) {
     S.assets[id] = { name: f.name, src, w: im.naturalWidth || 512, h: im.naturalHeight || 512 };
     im._src = src; IMG[id] = im; ids.push(id);
   }
-  if (ids.length) { refresh(); status(ids.length === 1 ? `Imported ${S.assets[ids[0]].name}` : `Imported ${ids.length} files`); }
+  if (ids.length) { refresh(); const note = ids.length === 1 && typeof Raw !== 'undefined' ? Raw.note(ids[0]) : null;
+    status(note || (ids.length === 1 ? `Imported ${S.assets[ids[0]].name}` : `Imported ${ids.length} files`)); }
   return ids;
 }
 // a 3D model: the file, kept in the project like an image, read by the 3D view when a layer needs it
@@ -5674,7 +5689,7 @@ function renderAssets() {
       ${a.kind === 'video' ? `<button class="ib srcopen" data-srcview="${id}" title="Open in the viewer: mark in and out, then insert or overwrite at the playhead">${ICON.expand}</button>` : ''}<button class="ib" data-rm="${id}" title="Remove asset">${ICON.trash}</button></div>`; }).join('')
     : `<button class="assetdrop" id="assetEmpty">${ICON.upload}<b>Import media</b><span>Images, video or audio. You can also drop or paste files.</span></button>`;
 }
-const assetInput = Object.assign(document.createElement('input'), { type: 'file', accept: 'image/*,video/*,audio/*,.glb,.gltf,.obj,.swf,.psd,.otio,.edl', multiple: true });
+const assetInput = Object.assign(document.createElement('input'), { type: 'file', accept: 'image/*,video/*,audio/*,.glb,.gltf,.obj,.swf,.psd,.otio,.edl,.dng,.cr2,.cr3,.nef,.nrw,.arw,.raf,.orf,.rw2,.pef,.srw,.3fr,.iiq,.erf,.x3f', multiple: true });
 const modelInput = Object.assign(document.createElement('input'), { type: 'file', accept: '.glb,.gltf,.obj' });
 modelInput.onchange = async () => { const fs = [...modelInput.files]; modelInput.value = ''; const ids = await addAssets(fs); ids.forEach(id => addImageLayer(id)); };
 assetInput.onchange = async () => { const fs = [...assetInput.files]; assetInput.value = ''; if (typeof LottieIn !== 'undefined' && fs.length === 1 && await LottieIn.isLottieFile(fs[0])) return LottieIn.open(fs[0], time).catch(err => UI.alert('Could not bring in ' + fs[0].name, err.message)); if (typeof Exchange !== 'undefined' && fs.some(Exchange.takes)) return Exchange.open(fs); await addAssets(fs); };

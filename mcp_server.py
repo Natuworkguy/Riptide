@@ -2466,6 +2466,15 @@ async def replace_sky(layer: str | int, sky: str = "blue", lighting: float = 50,
 
 
 @mcp.tool()
+async def kaleidoscope(layer: str | int, wedges: int | None = None, x: float | None = None, y: float | None = None,
+                       turn: float | None = None, look: float | None = None) -> dict:
+    """Fold a picture, clip or adjustment layer (LAYER, an id or name) into a kaleidoscope. WEDGES: 0 (off) or 2 to
+    32; X, Y: the middle, % across and down the layer; TURN: degrees the pattern is turned; LOOK: degrees, which slice
+    of the picture is copied round. Leave any out to keep it."""
+    return await acall("kaleidoscope", {k: v for k, v in {"layer": layer, "wedges": wedges, "x": x, "y": y, "turn": turn, "look": look}.items() if v is not None})
+
+
+@mcp.tool()
 async def halftone(layer: str | int, screen: str | None = None, cell: float | None = None, angle: float | None = None,
                    ink: str | None = None, paper: str | None = None, softness: float | None = None) -> dict:
     """Print a picture, clip or adjustment layer (LAYER, an id or name) in a halftone screen. SCREEN: dots, lines,

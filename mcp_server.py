@@ -765,6 +765,22 @@ async def make_other_sizes(sizes: list[str], frame: str | int | None = None) -> 
 
 
 @mcp.tool()
+async def view_360(id: str, on: bool = True, view: str | None = None, look_across: float | None = None,
+                   look_up: float | None = None, tilt: float | None = None, fov: float | None = None,
+                   at: float | None = None) -> dict:
+    """Show a picture or clip shot all round (360 footage, an equirectangular frame twice as wide as tall) as a view
+    into it. view: "flat" (a normal camera view), "planet" (a little planet: looks straight down at 250 degrees unless
+    told) or "fisheye" (180 degrees unless told). look_across turns left and right (-360 to 360 degrees), look_up
+    tilts the view up (+) or down (-90 to 90), tilt rolls it, fov is the field of view in degrees. With `at`
+    (seconds) the values are keyed there, so two calls make a move through the scene. on: false shows the whole frame
+    again."""
+    a = {"id": id, "on": on}
+    for k, v in (("view", view), ("look_across", look_across), ("look_up", look_up), ("tilt", tilt), ("fov", fov), ("at", at)):
+        if v is not None: a[k] = v
+    return await acall("view_360", a)
+
+
+@mcp.tool()
 async def layer_comps(action: str = "list", name: str | list[str] | None = None, to: str | None = None,
                       shown: bool = True, place: bool = True, look: bool = True) -> dict:
     """Layer comps: saved looks of the design to switch between in one step (a hero with and without its badge, a

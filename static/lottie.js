@@ -308,6 +308,7 @@ const Lottie = (() => {
           notes.add('changing words and letter animations (the words as they first show)');
         if (['blob', 'figure'].includes(L.type) && Object.keys(L.keys).some(k => !['x', 'y', 'rotation', 'scale', 'sx', 'sy', 'opacity'].includes(k) && keyed(L, k)))
           notes.add('blobs and figures that change shape (as they first show)');
+        if (L.p.v360 && ['v360Yaw', 'v360Pitch', 'v360Roll', 'v360Fov'].some(k => keyed(L, k))) notes.add('360 views that move (as they first show)');
         layers.push({ ...base, ty: 2, refId: id, ks });
         continue;
       }

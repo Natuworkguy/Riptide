@@ -82,7 +82,19 @@ const Docx = (() => {
   function paragraph(p, C, counters, tableP = {}) {
     const pPr = kid(p, 'pPr'), own = pLook(pPr), sty = C.chain(own.style || C.normal), P = { ...C.defP, ...tableP, ...sty.p, ...own };
     const base = { ...C.defR, ...sty.r }, runs = [], pics = []; let brk = false;
+    // Word's page number, page count and date fields as fields (fields.js); others as the words they last showed
+    const FW = { PAGE: '{page}', NUMPAGES: '{pages}', SECTIONPAGES: '{pages}', DATE: '{date}', CREATEDATE: '{date}', SAVEDATE: '{date}', PRINTDATE: '{date}' };
+    const fieldOf = s => FW[String(s || '').trim().split(/\s+/)[0].toUpperCase()] || null;
+    const lookOf = r => { const rs = att(kid(kid(r, 'rPr'), 'rStyle'), 'val'); return { ...base, ...(rs ? C.chain(rs).r : {}), ...rLook(kid(r, 'rPr'), C.T) }; };
+    let fc = null;
     const walk = el => { for (const c of el.children) {
+      if (c.localName === 'r') { const ch = kid(c, 'fldChar'), it = kid(c, 'instrText');
+        if (ch) { const ty = att(ch, 'fldCharType'); if (ty === 'begin') fc = { instr: '', token: null, on: false };
+          else if (ty === 'separate' && fc) { fc.token = fieldOf(fc.instr); fc.on = true; if (fc.token) runs.push({ t: fc.token, R: lookOf(c) }); }
+          else if (ty === 'end') { if (fc && !fc.on && fieldOf(fc.instr)) runs.push({ t: fieldOf(fc.instr), R: lookOf(c) }); fc = null; } continue; }
+        if (it && fc && !fc.on) { fc.instr += it.textContent; continue; }
+        if (fc?.on && fc.token) continue; }
+      if (c.localName === 'fldSimple' && fieldOf(att(c, 'instr'))) { const r = [...c.children].find(x => x.localName === 'r'); runs.push({ t: fieldOf(att(c, 'instr')), R: r ? lookOf(r) : base }); continue; }
       if (c.localName === 'r') { const rs = att(kid(kid(c, 'rPr'), 'rStyle'), 'val'), R = { ...base, ...(rs ? C.chain(rs).r : {}), ...rLook(kid(c, 'rPr'), C.T) }; let t = '';
         for (const x of c.children) { if (x.localName === 't') t += x.textContent; else if (x.localName === 'tab') t += '\t'; else if (x.localName === 'br') { if (att(x, 'type') === 'page') brk = true; else t += '\n'; } else if (x.localName === 'drawing') pics.push(x); else if (x.localName === 'sym') t += '•'; }
         if (t) runs.push({ t: R.caps ? t.toUpperCase() : t, R }); }
@@ -218,7 +230,7 @@ const Docx = (() => {
     const rows = items => { const out2 = []; for (const it of items) { const top = it.o.y - bounds(it.L, t).h / 2, last = out2[out2.length - 1];
         if (last && Math.abs(last.top - top) <= 3) last.parts.push(it); else out2.push({ top, parts: [it] }); }
       return out2.map(r => { const main = r.parts.reduce((a, b) => caseOnly(b.o).length > caseOnly(a.o).length ? b : a);
-        const sep = r.parts.length > 1 && r.parts[0].L.name === 'List mark' ? ' ' : '\t', segments = []; let at = 0;
+        const sep = r.parts.length > 1 && r.parts[0].L.name === 'List mark' ? ' ' : '\t', segments = [], fields = []; let at = 0;
         // each part's styled words (marks.js), where they fall in the joined line
         const text = r.parts.map((q, j) => { const raw = caseOnly(q.o); if (j) at += sep.length;
           // a list's items each with its mark in front (lists.js); styled words move along with their letters
@@ -226,8 +238,9 @@ const Docx = (() => {
           if (LI) { let n = 0, pos = 0; tx = raw.split('\n').map(l => { const m = l.trim() ? Lists.markOf(q.o, n++) + '\t' : ''; pre.push([pos, m.length]); pos += l.length + 1; return m + l; }).join('\n'); }
           const move = v => v + pre.filter(([p0]) => p0 <= v).reduce((t2, [, n]) => t2 + n, 0);
           if (Marks.on(q.o)) for (const g of Marks.segs(q.o, 0, raw.length)) if (g.st) segments.push({ a: move(g.a) + at, b: move(g.b) + at, st: g.st });
+          if (typeof Fields !== 'undefined') for (const f of Fields.ranges(q.o)) fields.push({ a: move(f.a) + at, b: move(f.b) + at, kind: f.kind });
           at += tx.length; return tx; }).join(sep);
-        return { L: main.L, o: main.o, text, segments }; }); };
+        return { L: main.L, o: main.o, text, segments, fields }; }); };
     for (const { F } of frames) out.push({ page: F.name, items: rows(order(texts.filter(L => of(L) === F))) });
     const loose = texts.filter(L => !of(L)); if (loose.length) out.push({ page: null, items: rows(order(loose)) });
     return out.filter(g => g.items.length);
@@ -238,7 +251,7 @@ const Docx = (() => {
     return st.length ? `<w:tabs>${st.map(([x, al]) => `<w:tab w:val="${al}" w:pos="${Math.round(x * 15)}"/>`).join('')}</w:tabs>` : ''; };
   function documentXml(groups) {
     const ps = [];
-    groups.forEach((g, gi) => g.items.forEach(({ L, o, text, segments }, i) => {
+    groups.forEach((g, gi) => g.items.forEach(({ L, o, text, segments, fields }, i) => {
       const jc = { center: 'center', right: 'right', justify: 'both' }[o.align] || 'left', sz = Math.max(2, Math.round(o.size * .75 * 2)), col = (resolveColor(o.fill) || '#000000').replace('#', '').slice(0, 6);
       const rOf = st => { const f = st?.font || o.font || 'Inter', w = st?.weight ?? o.weight, it = st?.italic ?? o.italic, szs = +st?.size > 0 ? Math.round(+st.size * 0.75 * 2) : sz, c2 = st?.fill ? (resolveColor(st.fill) || '#000000').replace('#', '').slice(0, 6) : col;
         return `<w:rPr><w:rFonts w:ascii="${X(f)}" w:hAnsi="${X(f)}"/>${(+w || 400) >= 600 ? '<w:b/>' : ''}${it ? '<w:i/>' : ''}${o.tcase === 'small' ? '<w:smallCaps/>' : ''}${st?.strike ? '<w:strike/>' : ''}<w:color w:val="${c2}"/><w:sz w:val="${szs}"/>${st?.underline ? '<w:u w:val="single"/>' : ''}${st?.highlight ? `<w:shd w:val="clear" w:color="auto" w:fill="${(resolveColor(st.highlight) || '#ffff00').replace('#', '').slice(0, 6).toUpperCase()}"/>` : ''}${st?.pos === 'sup' ? '<w:vertAlign w:val="superscript"/>' : st?.pos === 'sub' ? '<w:vertAlign w:val="subscript"/>' : ''}</w:rPr>`; };
@@ -250,9 +263,13 @@ const Docx = (() => {
         // the line cut at its tabs and where its styled words start and end, a run each
         const cuts = new Set([0, line.length]); for (const g of segsOf) for (const v of [g.a - start, g.b - start]) if (v > 0 && v < line.length) cuts.add(v);
         for (let j = 0; j < line.length; j++) if (line[j] === '\t') { cuts.add(j); cuts.add(j + 1); }
+        // fields (fields.js): page number, page count and date as Word's own, which it keeps up to date
+        const FL = (fields || []).filter(f => f.b > start && f.a < start + line.length); for (const f of FL) for (const v of [f.a - start, f.b - start]) if (v > 0 && v < line.length) cuts.add(v);
         const xs = [...cuts].sort((a, b) => a - b); let body = '';
         for (let j = 0; j + 1 < xs.length; j++) { const a = xs[j], b = xs[j + 1], piece = line.slice(a, b), st = segsOf.find(g => g.a - start <= a && g.b - start >= b)?.st, rp = st ? rOf(st) : rPr;
-          body += piece === '\t' ? `<w:r>${rp}<w:tab/></w:r>` : `<w:r>${rp}<w:t xml:space="preserve">${X(piece)}</w:t></w:r>`; }
+          const fk = FL.find(f => f.a - start === a && f.b - start === b)?.kind, ins = { page: ' PAGE ', pages: ' NUMPAGES ', date: ' DATE \\@ "MMMM d, yyyy" ' }[fk];
+          const r1 = piece === '\t' ? `<w:r>${rp}<w:tab/></w:r>` : `<w:r>${rp}<w:t xml:space="preserve">${X(piece)}</w:t></w:r>`;
+          body += ins ? `<w:fldSimple w:instr="${X(ins)}">${r1}</w:fldSimple>` : r1; }
         ps.push(`<w:p><w:pPr>${k === 0 ? brk : ''}${line.includes('\t') && caseOnly(o).includes('\t') ? tabsXml(o) : ''}<w:spacing w:after="${k === lines.length - 1 ? 160 : Math.round((+o.paraGap || 0) * 15)}" w:line="${Math.round((o.lineh ?? 110) / 117 * 240)}" w:lineRule="auto"/><w:jc w:val="${jc}"/></w:pPr>${body}</w:p>`); });
     }));
     return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>${ps.join('')}<w:sectPr><w:pgSz w:w="12240" w:h="15840"/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440" w:header="720" w:footer="720" w:gutter="0"/></w:sectPr></w:body></w:document>`;

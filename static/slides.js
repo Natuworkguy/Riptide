@@ -121,6 +121,12 @@ const Slides = (() => {
       const spc = +o.spacing ? ` spc="${Math.round(+o.spacing * b.scale * k * 0.75 * 100)}"` : '', font = X(o.font || 'Inter'), tf = fill(oo, bx.w, bx.h, ctx.media);
       // styled words (marks.js): a run for each stretch, in its own weight, slant, colour, font and lines
       const mk = typeof Marks !== 'undefined' && Marks.on(o) ? Marks.starts(lines) : null;
+      // fields (fields.js): the page number and the date as the deck's own, which it keeps up to date
+      const FS = typeof Fields !== 'undefined' && Fields.ranges(o).length ? Marks.starts(lines) : null, FT = { page: 'slidenum', date: 'datetime4' };
+      const fld = (t2, st, kind) => { const r = run(t2, st); if (!FT[kind]) return r; const g = (crypto.randomUUID?.() || '00000000-0000-4000-8000-' + String(Date.now()).padStart(12, '0').slice(-12)).toUpperCase();
+        return r.replace(/^<a:r>/, `<a:fld id="{${g}}" type="${FT[kind]}">`).replace(/<\/a:r>$/, '</a:fld>'); };
+      const pieces = (s, li) => { let g = mk ? Marks.segs(o, mk[li], s.length) : [{ a: 0, b: s.length, st: null }]; if (FS) g = Fields.cut(o, FS[li], s.length, g);
+        return g.map(q => q.field ? fld(s.slice(q.a, q.b), q.st, q.field) : run(s.slice(q.a, q.b), q.st)).join(''); };
       const run = (t2, st) => { const B = st?.weight != null ? (Math.round(+st.weight) >= 600 ? ' b="1"' : ' b="0"') : bold, I = st?.italic != null ? (st.italic ? ' i="1"' : ' i="0"') : ital;
         const U = st?.underline ? ' u="sng"' : '', St = st?.strike ? ' strike="sngStrike"' : '', fn = st?.font ? X(st.font) : font;
         const tf2 = st?.fill ? solid(st.fill, op) : tf, Bl = st?.pos === 'sup' ? ' baseline="30000"' : st?.pos === 'sub' ? ' baseline="-25000"' : '';
@@ -140,7 +146,7 @@ const Slides = (() => {
       const lsc = li => mk ? Marks.lineScale(o, lines[li], mk[li]) : 1;
       // tab stops (tabs.js): the deck's own, and its own every so far past them
       const tabA = typeof Tabs !== 'undefined' && (Tabs.on(o) || Tabs.stops(o).length) ? ` defTabSz="${E(Tabs.every(o) * b.scale * k)}"` : '', tabL = tabA && Tabs.stops(o).length ? `<a:tabLst>${Tabs.stops(o).map(q => `<a:tab pos="${E(q.x * b.scale * k)}" algn="${{ right: 'r', center: 'ctr', decimal: 'dec' }[q.al] || 'l'}"/>`).join('')}</a:tabLst>` : '';
-      const runs = lines.map((s, li) => `<a:p><a:pPr algn="${algn}"${LI ? bu(li)[0] : ''}${tabA}><a:lnSpc><a:spcPts val="${Math.max(100, Math.round(lineH(o) * lsc(li) * b.scale * k * 0.75 * 100))}"/></a:lnSpc>${aft(li)}${LI ? bu(li)[1] : ''}${tabL}</a:pPr>${s ? (mk ? Marks.segs(o, mk[li], s.length).map(g => run(s.slice(g.a, g.b), g.st)).join('') : run(s, null)) : ''}<a:endParaRPr lang="en-US" sz="${sz}"/></a:p>`).join('');
+      const runs = lines.map((s, li) => `<a:p><a:pPr algn="${algn}"${LI ? bu(li)[0] : ''}${tabA}><a:lnSpc><a:spcPts val="${Math.max(100, Math.round(lineH(o) * lsc(li) * b.scale * k * 0.75 * 100))}"/></a:lnSpc>${aft(li)}${LI ? bu(li)[1] : ''}${tabL}</a:pPr>${s ? pieces(s, li) : ''}<a:endParaRPr lang="en-US" sz="${sz}"/></a:p>`).join('');
       return `<p:sp><p:nvSpPr><p:cNvPr id="${id}" name="${nm}"/><p:cNvSpPr txBox="1"/><p:nvPr/></p:nvSpPr><p:spPr>${xfrm(b)}<a:prstGeom prst="rect"><a:avLst/></a:prstGeom><a:noFill/></p:spPr><p:txBody><a:bodyPr wrap="${+o.wrapW > 0 ? 'square' : 'none'}" lIns="0" tIns="0" rIns="0" bIns="0" anchor="ctr" rtlCol="0"><a:noAutofit/></a:bodyPr><a:lstStyle/>${runs}</p:txBody></p:sp>`;
     }
     const w = Math.abs(o.w), h = Math.abs(o.h), b = place(M, w, h, ox, oy, k);

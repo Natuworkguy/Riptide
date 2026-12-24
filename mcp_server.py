@@ -746,6 +746,26 @@ async def place_document(path: str) -> dict:
 
 
 @mcp.tool()
+async def text_field(layer: str | int | None = None, field: str | None = None, at: int | None = None) -> dict:
+    """Fields: words in a text layer that fill themselves in. {page} shows the number of the page (frame) the layer is
+    on, counted in reading order as the PDF and slide exports count them; {pages} how many pages there are; {page name}
+    its page's name; {timecode} the playhead's time as HH:MM:SS:FF (a burnt-in timecode); {frame} the frame number;
+    {date} today's date; {project} the project's name. Any text can hold them (write them with update_layer too); styled
+    words keep their looks around them, and slide decks and Word documents get their own live page numbers and dates.
+    With no LAYER: the list of fields. With a LAYER: what its text holds and shows. With LAYER and FIELD (page, pages,
+    page name, timecode, frame, date, project): put that field in its text at AT (a letter position; the end if left
+    out)."""
+    a = {}
+    if layer is not None:
+        a["layer"] = layer
+    if field is not None:
+        a["field"] = field
+    if at is not None:
+        a["at"] = at
+    return await acall("text_field", a)
+
+
+@mcp.tool()
 async def place_pdf(path: str) -> dict:
     """Place a PDF as pages to edit: a frame for each page at its size (turned pages turned), side by side to the right
     of what is there. Text comes in as text layers, a layer for each line or for lines that run on as a paragraph, in

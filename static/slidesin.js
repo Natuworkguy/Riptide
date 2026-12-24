@@ -166,7 +166,7 @@ const SlidesIn = (() => {
     for (const p of paras) {
       const ppr = kid(p, 'pPr'), lvl = num(ppr, 'lvl'), st = [ppr, ...styleOf(lvl)].filter(Boolean);
       let s = '', r0 = null; const rr = [];
-      for (const c of p.children) { if (c.localName === 'r' || c.localName === 'fld') { const t = kid(c, 't')?.textContent || ''; rr.push([s.length, t.length, kid(c, 'rPr')]); s += t; r0 ||= kid(c, 'rPr'); } else if (c.localName === 'br') s += '\n'; }
+      for (const c of p.children) { if (c.localName === 'r' || c.localName === 'fld') { const ft = c.localName === 'fld' ? c.getAttribute('type') || '' : '', t = ft === 'slidenum' ? '{page}' : /^datetime/.test(ft) ? '{date}' : kid(c, 't')?.textContent || ''; rr.push([s.length, t.length, kid(c, 'rPr')]); s += t; r0 ||= kid(c, 'rPr'); } else if (c.localName === 'br') s += '\n'; }
       const attr = a => st.map(x => x.getAttribute(a)).find(v => v != null), algn = attr('algn') || defaults.algn || 'l';
       const bu = st.map(x => [...x.children].find(c => ['buNone', 'buChar', 'buAutoNum'].includes(c.localName))).find(Boolean);
       // bullets and numbers as a list (lists.js): the mark hangs in front, the words in by the deck's indent

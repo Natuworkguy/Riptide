@@ -10,6 +10,11 @@
 //   amount added to the property when the band is at its loudest (0.2 on scale is 20% bigger).
 //   smooth how long, in milliseconds, it takes to fall back, so it glides instead of flickering.
 // The music is listened to once and remembered, so playing, scrubbing and exporting give the same frames.
+//   source 'mic' follows the microphone live instead, for live sets and installations: the same bands, heard as they
+//          come (the drum parts as sharp rises in their bands, the vocals in the middle frequencies), each scaled to
+//          what it has been lately, so a quiet room moves as much as a loud one. The canvas keeps drawing while a link
+//          follows it, and the microphone is let go when none does. It is live, so a frame shows what is heard as it
+//          is drawn, exports included.
 const Reactive = (() => {
   const SR = 22050, RATE = 60;           // samples a second listened at, and values a second kept
   const BANDS = [['level', 'Level (loudness)'], ['bass', 'Bass'], ['mids', 'Mids'], ['treble', 'Treble'],
@@ -152,10 +157,54 @@ const Reactive = (() => {
     return series[i] * (1 - f) + series[i + 1] * f;
   };
 
+  // ---------- the microphone, live ----------
+  // each band a filter on the live sound and a meter after it; read every frame, scaled to its own recent loudness
+  const MIC_BANDS = { level: null, bass: ['lowpass', 150, .7], mids: ['bandpass', 1000, .7], treble: ['highpass', 4000, .7],
+    kick: ['lowpass', 110, .9], snare: ['bandpass', 1800, 1.2], hats: ['highpass', 8000, .7], vocals: ['bandpass', 1200, 1.4] };
+  const mic = { state: 'off', stream: null, ac: null, meters: {}, raw: {}, peak: {}, floor: {}, prev: {}, hit: {}, eased: {}, last: 0, why: '' };
+  const micUsed = () => S.layers.some(L => !L.hidden && (L.react || []).some(r => r.source === 'mic'));
+  async function micStart() {
+    if (mic.state !== 'off') return; mic.state = 'starting';
+    try {
+      if (!navigator.mediaDevices?.getUserMedia) throw new Error('This browser gives no microphone here');
+      mic.stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false } });
+      const ac = mic.ac = new (window.AudioContext || window.webkitAudioContext)(), src = ac.createMediaStreamSource(mic.stream);
+      for (const [b, f] of Object.entries(MIC_BANDS)) { let node = src;
+        if (f) { const q = ac.createBiquadFilter(); q.type = f[0]; q.frequency.value = f[1]; q.Q.value = f[2]; src.connect(q); node = q; }
+        const an = ac.createAnalyser(); an.fftSize = 1024; node.connect(an); mic.meters[b] = { an, buf: new Float32Array(an.fftSize) }; }
+      if (ac.state === 'suspended') ac.resume().catch(() => {});
+      mic.state = 'on'; mic.last = performance.now(); requestAnimationFrame(micTick);
+    } catch (e) { mic.state = 'none'; mic.why = /denied|NotAllowed/i.test(e.name + e.message) ? 'The microphone was not allowed: allow it for this page in the browser' : (e.message || 'No microphone was found'); status(mic.why); }
+  }
+  function micStop() { mic.stream?.getTracks().forEach(t => t.stop()); mic.ac?.close().catch(() => {}); Object.assign(mic, { state: 'off', stream: null, ac: null, meters: {}, raw: {}, peak: {}, floor: {}, prev: {}, hit: {}, eased: {} }); }
+  let micIdle = 0;
+  function micTick(now) {
+    if (mic.state !== 'on') return;
+    if (!micUsed()) { if (++micIdle > 120) { micStop(); micIdle = 0; return; } } else micIdle = 0;
+    const dt = Math.max(1, now - mic.last) / 1000; mic.last = now;
+    for (const [b, m] of Object.entries(mic.meters)) {
+      m.an.getFloatTimeDomainData(m.buf); let s = 0; for (let i = 0; i < m.buf.length; i++) s += m.buf[i] * m.buf[i]; const rms = Math.sqrt(s / m.buf.length);
+      // its own loudest lately (falling back over some seconds) and its quietest (rising slowly): 0 at the floor, 1 at the peak
+      mic.peak[b] = Math.max(rms, (mic.peak[b] ?? rms) * Math.exp(-dt / 6), 1e-4); mic.floor[b] = Math.min(rms, (mic.floor[b] ?? rms) + (mic.peak[b] - (mic.floor[b] ?? rms)) * dt * .02);
+      const v = Math.max(0, Math.min(1, (rms - mic.floor[b]) / Math.max(1e-6, mic.peak[b] - mic.floor[b])));
+      if (HITS.has(b)) { const rise = Math.log(1e-6 + rms) - Math.log(1e-6 + (mic.prev[b] ?? rms)); mic.hit[b] = (mic.hit[b] || 0) * Math.exp(-dt / .12); if (rise > .5 && v > .4) mic.hit[b] = 1; mic.raw[b] = mic.hit[b]; }
+      else mic.raw[b] = v;
+      mic.prev[b] = rms; }
+    if (micUsed() && !playing && !exporting && document.visibilityState === 'visible') render();
+    requestAnimationFrame(micTick);
+  }
+  // a band from the microphone now, eased: rises at once, falls back over SMOOTH ms
+  function micValue(band, smooth, key) {
+    if (mic.state === 'off') micStart(); if (mic.state !== 'on') return 0;
+    const raw = mic.raw[band] ?? 0, ms = Math.max(0, +smooth || 0), now = performance.now(), e = mic.eased[key] || { v: 0, at: now };
+    e.v = ms ? Math.max(raw, e.v * Math.exp(-(now - e.at) / ms)) : raw; e.at = now; mic.eased[key] = e; return e.v;
+  }
+
   function apply(L, t, o) {
     if (!L.react?.length) return o;
     for (const r of L.react) {
       if (!r.prop || !(r.prop in o) || typeof o[r.prop] !== 'number') continue;
+      if (r.source === 'mic') { o[r.prop] += (+r.amount || 0) * micValue(r.band || 'level', r.smooth ?? (HITS.has(r.band) ? 0 : 80), `${L.id}|${r.prop}|${r.band}`); continue; }
       const source = r.source && r.source !== 'mix' && tracks().some(T => T.id === r.source) ? r.source : 'mix';
       const bands = bandsOf(source); if (!bands) continue;
       const series = eased(bands, r.band || 'level', r.smooth ?? (HITS.has(r.band) ? 0 : 80), source); if (!series) continue;
@@ -166,7 +215,7 @@ const Reactive = (() => {
 
   // everything every link needs, listened to: for export, so no frame goes out before the music is heard
   async function ready() {
-    const sources = new Set(S.layers.flatMap(L => (L.react || []).map(r => r.source && r.source !== 'mix' ? r.source : 'mix')));
+    const sources = new Set(S.layers.flatMap(L => (L.react || []).filter(r => r.source !== 'mic').map(r => r.source && r.source !== 'mix' ? r.source : 'mix')));
     // and the voices people in 3D worlds lip sync to
     for (const L of S.layers) for (const o of (L.p?.objects || [])) if ((o?.type === 'person' || o?.type === 'toon') && o.voice) sources.add(o.voice === 'mix' || !tracks().some(T => T.id === o.voice) ? 'mix' : o.voice);
     for (const s of sources) { bandsOf(s); const job = cache.get(sourceSig(s)); if (job?.promise) await job.promise; }
@@ -174,20 +223,20 @@ const Reactive = (() => {
 
   // ---------- the Design panel ----------
   const numeric = L => (PROPS[L.type] || []).filter(p => ANIM.includes(p) && !COLORS.includes(p));
-  const sourceName = id => id && id !== 'mix' ? (tracks().find(T => T.id === id)?.name || 'a track') : 'The mix';
+  const sourceName = id => id === 'mic' ? 'The microphone (live)' : id && id !== 'mix' ? (tracks().find(T => T.id === id)?.name || 'a track') : 'The mix';
   function panelHTML(L) {
     if (L.type === 'camera') return '';
     // Each rule is made of the same fields as every other part of the panel: a label, then its value.
     const rows = (L.react || []).map((r, i) => `<div class="grid react-row" data-react="${i}">
         <div class="row wide"><label>Moves</label><button class="selectbtn" data-rmenu="prop" title="What moves"><span>${esc(LABEL[r.prop] || r.prop)}</span>${ICON.chev}</button><button class="ib" data-rdel title="Stop following the music">${ICON.trash}</button></div>
         <div class="row wide"><label>Follows</label><button class="selectbtn" data-rmenu="band" title="What it follows"><span>${(BANDS.find(b => b[0] === r.band) || BANDS[0])[1]}</span>${ICON.chev}</button></div>
-        <div class="row wide"><label>From</label><button class="selectbtn" data-rmenu="source" title="Which audio: the whole mix, or one track (a stem)"><span>${esc(sourceName(r.source))}</span>${ICON.chev}</button></div>
+        <div class="row wide"><label>From</label><button class="selectbtn" data-rmenu="source" title="Which audio: the whole mix, one track (a stem), or the microphone live"><span>${esc(sourceName(r.source))}</span>${ICON.chev}</button></div>
         <div class="row"><label data-scrub="${Math.abs(r.amount) < 2 ? .01 : 1}">Amount</label><input data-ramount value="${fmt(r.amount)}" inputmode="decimal" spellcheck="false"></div>
         <div class="row"><label data-scrub="10">Ease</label><input data-rsmooth value="${fmt(r.smooth ?? 0)}" inputmode="decimal" spellcheck="false"><em class="unit">ms</em></div></div>`).join('');
     const none = !hasAudio();
     return `<div class="sec"><div class="sech">Music</div>${rows}
       <div class="btnrow wide"><button class="tb small" data-radd>+ Follow the music</button></div>
-      <p class="note">${none ? 'Add some music to the timeline first. ' : ''}Make anything move with the song: scale to the kick, brightness to the hats, a glow to the vocals. Import stems as tracks of their own to follow one exactly.</p></div>`;
+      <p class="note">${none ? 'Add some music to the timeline first, or pick the microphone in From. ' : ''}Make anything move with the song: scale to the kick, brightness to the hats, a glow to the vocals. Import stems as tracks of their own to follow one exactly.</p></div>`;
   }
   const PICK = { scale: ['kick', .15], y: ['bass', -30], rotation: ['snare', 6], bright: ['hats', 40], shadow: ['vocals', 30], opacity: ['level', -.3], blur: ['bass', 6] };
   function add(L, prop, band, amount, source = 'mix', smooth) {
@@ -213,7 +262,7 @@ const Reactive = (() => {
       if (b.dataset.rdel !== undefined) { L.react.splice(+row.dataset.react, 1); if (!L.react.length) delete L.react; refresh(); return; }
       if (b.dataset.rmenu === 'prop') UI.menu(b, numeric(L).map(p => ({ value: p, label: LABEL[p] || p })), r.prop, v => { r.prop = v; refresh(); });
       if (b.dataset.rmenu === 'band') UI.menu(b, BANDS.map(([value, label]) => ({ value, label })), r.band, v => { r.band = v; if (HITS.has(v) && !r.smooth) r.smooth = 0; refresh(); });
-      if (b.dataset.rmenu === 'source') UI.menu(b, [{ value: 'mix', label: 'The mix' }, ...tracks().map(T => ({ value: T.id, label: `${T.name} (stem)` }))], r.source || 'mix', v => { r.source = v; refresh(); });
+      if (b.dataset.rmenu === 'source') UI.menu(b, [{ value: 'mix', label: 'The mix' }, ...tracks().map(T => ({ value: T.id, label: `${T.name} (stem)` })), { value: 'mic', label: 'The microphone (live)' }], r.source || 'mix', v => { r.source = v; refresh(); if (v === 'mic') status(`${LABEL[r.prop] || r.prop} follows the microphone live; the browser asks once for it`); });
     });
     Pn.addEventListener('input', e => {
       const L = cur(), row = e.target.closest?.('[data-react]'); if (!L || !row) return;
@@ -224,6 +273,6 @@ const Reactive = (() => {
     });
   }
 
-  return { BANDS, apply, ready, panelHTML, wire, add, bandsOf, forget() { cache.clear(); smoothCache.clear(); } };
+  return { BANDS, apply, ready, panelHTML, wire, add, bandsOf, forget() { cache.clear(); smoothCache.clear(); }, get mic() { return mic; } };
 })();
 Reactive.wire();

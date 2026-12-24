@@ -1738,6 +1738,23 @@ async def add_image(path: str, name: str | None = None, x: float | None = None, 
 
 
 @mcp.tool()
+async def mesh_gradient(layer: str | None = None,
+                        kind: Literal["mesh", "angular", "diamond", "linear", "radial", "none"] = "mesh",
+                        points: list[list] | None = None, colors: list[str] | None = None, angle: float | None = None,
+                        flow: float | None = None, speed: float | None = None) -> dict:
+    """Give a layer's fill (a shape, text or sound shape; the selected one if LAYER is left out) a gradient. KIND
+    "mesh": POINTS are 1 to 24 of [x, y, colour], x and y from 0 to 1 across the layer's box, blended smoothly
+    between them (left out, it starts from the layer's own colours); FLOW % sets the points drifting, each on its own
+    path, at SPEED (loops per 10 seconds). "angular" runs the COLORS (2 to 5) round the middle from ANGLE (0 is the
+    top); "diamond" runs them out from the middle to the four sides, turned by ANGLE."""
+    a: dict = {"layer": layer, "kind": kind}
+    for k, v in (("points", points), ("colors", colors), ("angle", angle), ("flow", flow), ("speed", speed)):
+        if v is not None:
+            a[k] = v
+    return await acall("mesh_gradient", a)
+
+
+@mcp.tool()
 async def sound_shape(layer: str | None = None,
                       kind: Literal["bars", "mirror", "ring", "line", "scope", "voice"] | None = None,
                       source: str | None = None, bars: int | None = None, gap: float | None = None,

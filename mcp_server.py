@@ -535,6 +535,23 @@ async def line_style(
 
 
 @mcp.tool()
+async def find_replace(
+    find: str,
+    replace: str | None = None,
+    match_case: bool = False,
+    whole_words: bool = False,
+    pages: Literal["all", "this"] = "all",
+    dry_run: bool = False,
+) -> dict:
+    """Find words in the project's text layers, and replace them: FIND is the words, REPLACE what they become (leave it
+    out, or set DRY_RUN, to only list where they are). MATCH_CASE and WHOLE_WORDS narrow it; PAGES is all of them or
+    only the open one. It looks in each text layer's Text, keyed texts, Changing words and Retype, and styled words
+    keep their looks. One step of undo. Returns every layer that has them, with its page and how many."""
+    args = {"find": find, "replace": replace, "match_case": match_case or None, "whole_words": whole_words or None, "pages": pages, "dry_run": dry_run or None}
+    return await acall("find_replace", {k: v for k, v in args.items() if v is not None})
+
+
+@mcp.tool()
 async def style_words(
     layer: str | int | None = None,
     match: str | None = None,

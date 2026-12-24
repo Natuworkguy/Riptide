@@ -2355,7 +2355,9 @@ function editText(L) {
     ta.style.cssText = `left:${r.left + o.x * k}px;top:${r.top + o.y * k}px;width:${w * s * Math.abs(o.sx) + 40}px;height:${h * s * Math.abs(o.sy) + 16}px;` +
       `font:${Fonts.css(o, o.size * s)};line-height:${(o.lineh ?? 110) / 100};text-align:${o.align || 'center'};` +
       `text-transform:${{ upper: 'uppercase', lower: 'lowercase', title: 'capitalize' }[o.tcase] || 'none'};letter-spacing:${o.spacing * s}px;` +
-      `transform:translate(-50%,-50%) rotate(${o.rotation}deg) scale(${o.sx},${o.sy})`;
+      `transform:translate(-50%,-50%) rotate(${o.rotation}deg) scale(${o.sx},${o.sy})` +
+      // a list's words start after its marks (lists.js), so the caret sits on them
+      (typeof Lists !== 'undefined' && Lists.on(o) ? `;padding-left:${18 + Lists.indent(o) * s}px` : '');
   };
   // styled words: a bar over the box styles the letters selected (marks.js)
   const marks0 = L.keys.text ? null : JSON.stringify(L.p.marks || null), styled = () => { WRAPS.clear(); render(); place(); };

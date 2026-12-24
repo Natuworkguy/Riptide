@@ -3703,6 +3703,88 @@ async def import_psd(path: str) -> dict:
     return await acall("import_psd", {"url": url, "name": os.path.basename(p)}, timeout=600)
 
 
+SEQ_FRAME = re.compile(r"^(.*?)(\d+)\.(png|jpe?g|webp|tiff?|exr|bmp)$", re.I)
+
+
+def sequence_frames(path: str) -> tuple[list[tuple[int, str]], str]:
+    """The numbered frames PATH names (a folder, or one frame of the run), in order, and the run's name."""
+    p = os.path.abspath(os.path.expanduser(path))
+    folder, pick = (p, None) if os.path.isdir(p) else (os.path.dirname(p), SEQ_FRAME.match(os.path.basename(p)))
+    if not os.path.isdir(folder):
+        raise RiptideError(f"No such folder or file: {p}")
+    runs: dict[tuple, list] = {}
+    for n in os.listdir(folder):
+        m = SEQ_FRAME.match(n)
+        if m:
+            runs.setdefault((m.group(1), len(m.group(2)), m.group(3).lower()), []).append((int(m.group(2)), os.path.join(folder, n)))
+    if pick:
+        key = (pick.group(1), len(pick.group(2)), pick.group(3).lower())
+        run = runs.get(key, [])
+    else:
+        run = max(runs.values(), key=len, default=[])
+    if len(run) < 2:
+        raise RiptideError("No run of numbered frames there (name_0001.png, name_0002.png, ...)")
+    run.sort()
+    m = SEQ_FRAME.match(os.path.basename(run[0][1]))
+    w = len(m.group(2))
+    return run, f"{m.group(1)}[{run[0][0]:0{w}d}-{run[-1][0]:0{w}d}].{m.group(3)}"
+
+
+def sequence_clip(run: list[tuple[int, str]], fps: float, out_dir: str) -> tuple[str, bool]:
+    """The frames as one playable clip made with ffmpeg (a missing number holds the frame before it): its path,
+    and whether it kept transparency."""
+    import shutil
+    import subprocess
+    ffmpeg, ffprobe = shutil.which("ffmpeg"), shutil.which("ffprobe")
+    if not ffmpeg:
+        raise RiptideError("ffmpeg is not installed. Run: brew install ffmpeg")
+    ext = os.path.splitext(run[0][1])[1].lower()
+    have = dict(run)
+    frames = os.path.join(out_dir, "frames")
+    os.makedirs(frames, exist_ok=True)
+    prev = None
+    for i, n in enumerate(range(run[0][0], run[-1][0] + 1)):
+        prev = have.get(n, prev)
+        os.symlink(prev, os.path.join(frames, f"f{i:06d}{ext}"))
+    alpha = False
+    if ffprobe:
+        r = subprocess.run([ffprobe, "-v", "error", "-select_streams", "v:0", "-show_entries", "stream=pix_fmt",
+                            "-of", "default=nw=1:nk=1", run[0][1]], capture_output=True, text=True, timeout=60)
+        alpha = r.stdout.strip().startswith(("rgba", "ya", "gbrap", "bgra", "argb", "abgr", "yuva", "rgba64"))
+    out = os.path.join(out_dir, "clip.webm" if alpha else "clip.mp4")
+    cmd = [ffmpeg, "-y", "-loglevel", "error"] + (["-apply_trc", "iec61966_2_1"] if ext == ".exr" else []) + [
+        "-framerate", str(fps), "-i", os.path.join(frames, f"f%06d{ext}")]
+    if alpha:
+        cmd += ["-c:v", "libvpx-vp9", "-pix_fmt", "yuva420p", "-b:v", "0", "-crf", "18", "-row-mt", "1", out]
+    else:
+        cmd += ["-vf", "scale=trunc(iw/2)*2:trunc(ih/2)*2", "-c:v", "libx264", "-preset", "medium", "-crf", "16",
+                "-pix_fmt", "yuv420p", "-movflags", "+faststart", out]
+    r = subprocess.run(cmd, capture_output=True, text=True, timeout=3600)
+    if r.returncode != 0 or not os.path.isfile(out):
+        raise RiptideError("ffmpeg couldn't make a clip of those frames: " + r.stderr[-300:].strip())
+    return out, alpha
+
+
+@mcp.tool()
+async def add_image_sequence(path: str, fps: float = 24, at_time: float | str | None = None, name: str | None = None,
+                             cover: bool = True) -> dict:
+    """Add a render's numbered frames (name_0001.png, name_0002.png, ... in PNG, JPEG, WebP, TIFF or OpenEXR) as
+    one clip, at FPS frames a second. PATH is the folder they are in (its longest run is taken) or any one frame of
+    the run. A missing number holds the frame before it; transparency is kept; OpenEXR frames are shown as a screen
+    shows them. It starts at AT_TIME (the playhead if not given) and, with COVER, fills the frame. Returns its layer
+    id, asset id, length and size, and how many frames it holds."""
+    run, label = sequence_frames(path)
+    must_pick()
+    with tempfile.TemporaryDirectory() as tmp:
+        clip, alpha = await anyio.to_thread.run_sync(lambda: sequence_clip(run, max(1.0, min(240.0, float(fps))), tmp))
+        if os.path.getsize(clip) > 500e6:
+            raise RiptideError("The clip made from those frames is over 500 MB: bring in fewer frames at a time")
+        url = await anyio.to_thread.run_sync(lambda: upload(clip, os.path.basename(clip)))
+    r = await acall("add_video", {"url": url, "file": label, "type": "video/webm" if alpha else "video/mp4", "at": at_time,
+                                  "name": name or label, "cover": cover}, timeout=600)
+    return {**r, "frames": run[-1][0] - run[0][0] + 1, "files": len(run), "fps": fps, "see_through": alpha}
+
+
 @mcp.tool()
 async def add_video(path: str, at_time: float | str | None = None, name: str | None = None, cover: bool = True,
                     muted: bool = False) -> dict:

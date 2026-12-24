@@ -109,6 +109,11 @@ Think of Riptide as one app: a free, open source replacement for Figma, Blender,
   every layer showing the picture follows, and undo takes a change back. The raw file stays in the project (up to
   60 MB) to develop again later. Other raw files (`.cr2`, `.cr3`, `.nef`, `.arw`, `.raf`, `.orf`, `.rw2` and more)
   open as the full-size picture the camera stored inside them.
+- Image sequences: three or more numbered frames from a render (shot_0001.png, shot_0002.png, ... in PNG, JPEG,
+  WebP, TIFF or OpenEXR), dropped or picked together, are offered as one clip at the frame rate you give: a missing
+  number holds the frame before it, transparency is kept, and OpenEXR frames show as a screen shows them. The frames
+  are made into footage on this computer (ffmpeg), so the clip trims, grades and exports like any other; As
+  pictures brings them in one by one instead. Agents use add_image_sequence with a folder or one frame
 - TIFF pictures (`.tif`), as scanners, print work and photo programs save them: where the browser shows a TIFF itself
   it does, and where it cannot Riptide reads it: strips or tiles, chunky or planar, 1 to 32 bits a sample (16-bit
   and floating point included), grey, RGB, palette, CMYK or YCbCr, with alpha, uncompressed or LZW, ZIP, PackBits

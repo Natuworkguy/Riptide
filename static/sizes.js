@@ -15,6 +15,7 @@ const Sizes = (() => {
     const all = [], walk = G => { for (const K of S.layers.filter(l => l.parent === G.id)) { all.push(K); if (K.type === 'group') walk(K); } }; walk(F);
     const ids = new Map(), cp = L => { const c = JSON.parse(JSON.stringify(L)); c.id = uid++; ids.set(L.id, c.id); return c; };
     const top = cp(F), kids = all.map(cp); for (const k of kids) k.parent = ids.get(k.parent) ?? top.id;
+    const made = new Map([[F.id, top], ...all.map((L, i) => [L.id, kids[i]])]); for (const f of window.ON_COPIES || []) f(made);
     return { top, kids, ids };
   }
   const shift = (L, P, base, to, k) => { L.p[P] = r2(to); for (const q of L.keys[P] || []) q.v = r2(to + (q.v - base) * k); };

@@ -2464,6 +2464,18 @@ async def replace_sky(layer: str | int, sky: str = "blue", lighting: float = 50,
 
 
 @mcp.tool()
+async def shape_keys(part: str | None = None, add: str | None = None, move: dict | None = None,
+                     amounts: dict | None = None, key: dict | None = None, remove: str | None = None) -> dict:
+    """Shape keys on a shape in the 3D view (PART, an id or name; the picked one if left out): other shapes of the
+    same mesh it blends towards. ADD: a new shape's name (a copy of the mesh). MOVE: {"shape", "points": [point
+    numbers] or "all", "by": [x, y, z] metres} moves those points in that shape. AMOUNTS: {name: amount} (0 none, 1
+    all of it, -2 to 3). KEY: {"shape", "at": seconds, "value"} keys an amount at a time. REMOVE: a shape's name.
+    The answer lists each shape with its amount, keys and how many points it moves."""
+    args = {k: v for k, v in {"part": part, "add": add, "move": move, "amounts": amounts, "key": key, "remove": remove}.items() if v is not None}
+    return await acall("shape_keys", args)
+
+
+@mcp.tool()
 async def find_shot_changes(layer: str | int, then: str = "none", sensitivity: float = 50) -> dict:
     """Find the hard cuts in a video clip (LAYER, an id or name) that holds a whole edit, as timeline times (the first
     frame of each new shot). THEN: none (just list them), split (cut the clip into one piece per shot) or markers (a

@@ -953,6 +953,7 @@ body.gdemo #stage{box-shadow:inset 0 0 0 2px var(--accent)}
 .sced .mo-beat .mo-top .tb.small:disabled{opacity:.35;cursor:default}
 .sced .mo-beat .f{margin:0}
 .sced .insp .mo-beats + .acts{margin-top:4px}
+.sced .skrow{margin:8px 0 14px}.sced .skline{display:flex;align-items:center;gap:6px}.sced .skline .f{flex:1;margin:0}.sced .skrow .acts{margin-top:6px}
 .sced .insp .acts + .f, .sced .insp .acts + .note, .sced .insp .f + .note{margin-top:10px}
 
 /* updates: the Updates window (Help, Check for updates), and the dot on Help when one is ready */

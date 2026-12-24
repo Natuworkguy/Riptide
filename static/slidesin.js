@@ -212,10 +212,10 @@ const SlidesIn = (() => {
       if (cur && cur.key === key) { cur.lines.push(s); cur.lm.push(lm); cur.gap = Math.max(cur.gap, before); }
       else { cur = { key, p: { ...look, ...(startAt ? { listStart: startAt } : {}) }, marL: Math.max(0, marL), before: groups.length ? before : 0, gap: 0, lines: [s], lm: [lm] }; groups.push(cur); }
     }
-    // the space before each paragraph of a run goes into its leading, so one layer keeps the run's rhythm
+    // the space before each paragraph of a run is the layer's Paragraph gap, so one layer keeps the run's rhythm
     for (const g of groups) { while (g.lines.length && !g.lines[g.lines.length - 1].trim()) g.lines.pop(); g.p.text = g.lines.join('\n');
       { let at = 0; const ms = []; g.lines.forEach((l, i) => { for (const m of g.lm[i] || []) ms.push({ ...m, a: m.a + at, b: m.b + at }); at += l.length + 1; }); if (ms.length) g.p.marks = ms; }
-      if (g.gap > 0 && g.lines.length > 1) g.p.lineh = Math.round((g.p.lineh + g.gap / g.p.size * 100) * 10) / 10; }
+      if (g.gap > 0 && g.lines.length > 1) g.p.paraGap = Math.round(g.gap * 100) / 100; }
     const kept = groups.filter(g => g.p.text.trim()); if (!kept.length) return null;
     const ins = { l: num(body, 'lIns', 91440) / EMU, t: num(body, 'tIns', 45720) / EMU, r: num(body, 'rIns', 91440) / EMU, b: num(body, 'bIns', 45720) / EMU };
     return { groups: kept, box, ins, wrapNone: body?.getAttribute('wrap') === 'none', anchor: body?.getAttribute('anchor') || defaults.anchor || 't' };

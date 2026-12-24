@@ -32,7 +32,7 @@ const Slides = (() => {
   // a layer goes in as itself only when nothing but these differs from a new layer's settings; any other setting
   // (an effect, a style, a crop, a reveal, a module's own) and it goes in as a picture of how it looks
   const SHAPES = new Set(['rect', 'ellipse', 'polygon', 'star', 'blob', 'path', 'text', 'image', 'arc', 'wave']);
-  const SAFE = new Set(['marks', 'list', 'listIndent', 'listStart', 'listMark', 'salign', 'sweep', 'sgrad', 'stroke2', 'sgradAngle', 'dashKind', 'dash', 'dashGap', 'endStart', 'endEnd', 'endSize', 'x', 'y', 'rotation', 'scale', 'sx', 'sy', 'opacity', 'w', 'h', 'radius', 'fill', 'fill2', 'grad', 'gradAngle', 'mid1', 'mid2', 'mid3',
+  const SAFE = new Set(['marks', 'paraGap', 'list', 'listIndent', 'listStart', 'listMark', 'salign', 'sweep', 'sgrad', 'stroke2', 'sgradAngle', 'dashKind', 'dash', 'dashGap', 'endStart', 'endEnd', 'endSize', 'x', 'y', 'rotation', 'scale', 'sx', 'sy', 'opacity', 'w', 'h', 'radius', 'fill', 'fill2', 'grad', 'gradAngle', 'mid1', 'mid2', 'mid3',
     'stroke', 'strokeWidth', 'points', 'wobble', 'morph', 'seed', 'form', 'pathd', 'vb', 'pfill', 'text', 'font', 'size', 'weight', 'italic', 'align', 'tcase',
     'lineh', 'wrapW', 'spacing', 'asset', 'fit', 'fitPad', 'meshPts', 'meshFlow', 'meshSpeed', 'cap', 'join',
     'patKind', 'patAsset', 'patSize', 'patMark', 'patAngle', 'patX', 'patY', 'patScrollX', 'patScrollY']);
@@ -115,7 +115,7 @@ const Slides = (() => {
     if (L.type === 'text') {
       // justified text goes in as its paragraphs, for the deck to wrap and spread; the rest as the lines the editor drew
       // a list with a width goes in as its items too, for the deck to wrap each after its mark
-      const just = o.align === 'justify' && +o.wrapW > 0, whole = just || (typeof Lists !== 'undefined' && Lists.on(o) && +o.wrapW > 0);
+      const just = o.align === 'justify' && +o.wrapW > 0, whole = just || ((typeof Lists !== 'undefined' && Lists.on(o) || +o.paraGap > 0) && +o.wrapW > 0);
       const bx = bounds(L, t), b = place(M, bx.w, bx.h, ox, oy, k), sz = Math.max(100, Math.round(+o.size * b.scale * k * 0.75 * 100)), lines = (whole ? caseOnly(o) : caseText(o)).split('\n');
       const algn = o.align === 'left' || (o.align === 'justify' && !just) ? 'l' : o.align === 'right' ? 'r' : just ? 'just' : 'ctr', bold = Math.round(+o.weight || 400) >= 600 ? ' b="1"' : ' b="0"', ital = o.italic ? ' i="1"' : '';
       const spc = +o.spacing ? ` spc="${Math.round(+o.spacing * b.scale * k * 0.75 * 100)}"` : '', font = X(o.font || 'Inter'), tf = fill(oo, bx.w, bx.h, ctx.media);
@@ -132,7 +132,9 @@ const Slides = (() => {
         if (!m) return [' marL="' + ind + '" indent="0"', '<a:buNone/>'];
         const nth = (() => { let c2 = 0; for (let j = 0; j <= li; j++) if (LI.mark[j]) c2++; return c2; })();
         return [` marL="${ind}" indent="-${ind}"`, NUM[o.list] ? `<a:buAutoNum type="${NUM[o.list]}" startAt="${Math.round(+o.listStart || 1) + nth - 1}"/>` : `<a:buFont typeface="Arial"/><a:buChar char="${X(m)}"/>`]; };
-      const runs = lines.map((s, li) => `<a:p><a:pPr algn="${algn}"${LI ? bu(li)[0] : ''}><a:lnSpc><a:spcPts val="${Math.max(100, Math.round(lineH(o) * b.scale * k * 0.75 * 100))}"/></a:lnSpc>${LI ? bu(li)[1] : ''}</a:pPr>${s ? (mk ? Marks.segs(o, mk[li], s.length).map(g => run(s.slice(g.a, g.b), g.st)).join('') : run(s, null)) : ''}<a:endParaRPr lang="en-US" sz="${sz}"/></a:p>`).join('');
+      // Paragraph gap: room before each paragraph after the first, each paragraph its own for the deck to wrap
+      const aft = li => +o.paraGap > 0 && li > 0 ? `<a:spcBef><a:spcPts val="${Math.round(+o.paraGap * b.scale * k * 0.75 * 100)}"/></a:spcBef>` : '';
+      const runs = lines.map((s, li) => `<a:p><a:pPr algn="${algn}"${LI ? bu(li)[0] : ''}><a:lnSpc><a:spcPts val="${Math.max(100, Math.round(lineH(o) * b.scale * k * 0.75 * 100))}"/></a:lnSpc>${aft(li)}${LI ? bu(li)[1] : ''}</a:pPr>${s ? (mk ? Marks.segs(o, mk[li], s.length).map(g => run(s.slice(g.a, g.b), g.st)).join('') : run(s, null)) : ''}<a:endParaRPr lang="en-US" sz="${sz}"/></a:p>`).join('');
       return `<p:sp><p:nvSpPr><p:cNvPr id="${id}" name="${nm}"/><p:cNvSpPr txBox="1"/><p:nvPr/></p:nvSpPr><p:spPr>${xfrm(b)}<a:prstGeom prst="rect"><a:avLst/></a:prstGeom><a:noFill/></p:spPr><p:txBody><a:bodyPr wrap="${+o.wrapW > 0 ? 'square' : 'none'}" lIns="0" tIns="0" rIns="0" bIns="0" anchor="ctr" rtlCol="0"><a:noAutofit/></a:bodyPr><a:lstStyle/>${runs}</p:txBody></p:sp>`;
     }
     const w = Math.abs(o.w), h = Math.abs(o.h), b = place(M, w, h, ox, oy, k);

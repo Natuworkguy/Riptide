@@ -235,7 +235,8 @@ async def add_layer(type: Literal["rect", "ellipse", "polygon", "star", "arc", "
     Text also takes "font" (a font's name: Inter, Arial, Georgia, or a library font such as Montserrat, Bebas Neue, Playfair
     Display, Pacifico, JetBrains Mono, fetched when used), "italic" (true/false), "align" ("left" | "center" | "right" | "justify",
     which spreads lines wrapped by "wrapW" to both edges),
-    "tcase" ("none" | "upper" | "lower" | "title") and "lineh" (line height, % of the size, 110 by default).
+    "tcase" ("none" | "upper" | "lower" | "title") and "lineh" (line height, % of the size, 110 by default),
+    "paraGap" (room after each paragraph in px, on top of the line height; 0 by default).
 Changing words: text "words" ("make it | ask Flash | ship it", split by |) take turns after the layer's own "text"
 ("Just"), one space after it, changing at each time in "wordTimes" (comma separated seconds or "bar:beat", e.g.
 "2:1, 2:3, 3:1"; or "wordStart" then every "wordEvery" seconds). On each change the whole line re-centres on its

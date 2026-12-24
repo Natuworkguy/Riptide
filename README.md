@@ -50,6 +50,10 @@ Think of Riptide as one app: a free, open source replacement for Figma, Blender,
   Next picks each text layer that has the words in turn, Replace changes the picked one and goes on, and Replace all
   changes every one at once, one step of undo. It looks in a layer's Text, its keyed texts, its Changing words and
   its Retype, and styled words keep their looks; agents use find_replace
+- Paragraph gap (text layers): room after each paragraph, a line typed with its own break, on top of the line
+  height, with none between a paragraph's wrapped lines. It can be keyframed, and lists, letter by letter motion and
+  typewriter reveals go by it. Kept in SVG, slide decks (room before each paragraph, read back from a deck's own
+  paragraph spacing instead of being folded into the line height) and Word documents (space after each paragraph)
 - Lists (text layers): List in the Text section makes each paragraph a point or a step, Bullets, Circles,
   Squares, Numbers, Letters or Own mark, with the mark hanging in front and every wrapped line lined up after it.
   List indent sets how far the words sit from the mark (0 takes it from the size) and List from the first number;

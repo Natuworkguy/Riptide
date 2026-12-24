@@ -225,7 +225,7 @@ const Design = (() => {
     const subs = parse(dNow(L)); if (!subs.length) return status(`${L.name} has no points to edit`);
     edit = { id: L.id, subs, d: dNow(L), at: null, drag: null, changed: false };
     setSelection([L.id]); over.hidden = false; place(); refresh(true, false);
-    status(`Editing ${L.name}: drag points and handles, click the line to add a point, ⌥-click a point for a curve or a corner, ⌫ deletes, Esc when done`);
+    status(`Editing ${L.name}: drag points and handles, click the line to add a point, ⌥-click a point for a curve or a corner, ⌫ deletes, C cuts at a point, J joins an end, Esc when done`);
   }
   function leaveEdit() {
     const L = layer(), changed = edit?.changed; edit = null; over.hidden = true; paint();
@@ -255,6 +255,70 @@ const Design = (() => {
     if (s.nodes.length <= 2) { if (edit.subs.length < 2) return status('A line keeps two points at least'); edit.subs.splice(si, 1); }
     else s.nodes.splice(ni, 1);
     edit.at = null; write(); refresh(); paint();
+  }
+  // ----- cutting a line at a point, joining two ends, and parting the pieces (as with scissors and Join) -----
+  // a point copied with one of its handles folded back onto it ('in' keeps the handle coming in, 'out' the one going out)
+  const half = (p, keep) => keep === 'in' ? [p[0], p[1], p[2], p[3], p[0], p[1]] : [p[0], p[1], p[0], p[1], p[4], p[5]];
+  const reversed = s => ({ ...s, nodes: s.nodes.slice().reverse().map(p => [p[0], p[1], p[4], p[5], p[2], p[3]]) });
+  // cut piece si at its point ni: a closed outline opens there, an open line becomes two
+  function cutSubs(subs, si, ni) {
+    const s = subs[si], n = s.nodes;
+    if (s.closed) { const p = n[ni]; s.nodes = [half(p, 'out'), ...n.slice(ni + 1), ...n.slice(0, ni), half(p, 'in')]; s.closed = false; return 'opened'; }
+    if (ni === 0 || ni === n.length - 1) return null;
+    const A = { ...s, nodes: [...n.slice(0, ni), half(n[ni], 'in')] }, B = { ...s, nodes: [half(n[ni], 'out'), ...n.slice(ni + 1)] };
+    subs.splice(si, 1, A, B); return 'split';
+  }
+  // join end e ('start' or 'end') of open piece si to end e2 of open piece sj; sj === si closes it. Ends that sit
+  // together become one point
+  function joinSubs(subs, si, e, sj, e2, tol) {
+    const near = (p, q) => Math.hypot(p[0] - q[0], p[1] - q[1]) <= tol;
+    if (si === sj) { const s = subs[si], n = s.nodes; if (s.closed || n.length < 2) return null;
+      if (n.length > 2 && near(n[0], n[n.length - 1])) { const last = n.pop(); n[0] = [n[0][0], n[0][1], last[2], last[3], n[0][4], n[0][5]]; }
+      s.closed = true; return 'closed'; }
+    let A = subs[si], B = subs[sj]; if (A.closed || B.closed) return null;
+    if (e === 'start') A = reversed(A); if (e2 === 'end') B = reversed(B);
+    const a = A.nodes[A.nodes.length - 1], b = B.nodes[0], nodes = [...A.nodes];
+    if (near(a, b)) nodes[nodes.length - 1] = [a[0], a[1], a[2], a[3], b[4], b[5]], nodes.push(...B.nodes.slice(1)); else nodes.push(...B.nodes);
+    const out = { ...A, nodes }; subs.splice(Math.max(si, sj), 1); subs.splice(Math.min(si, sj), 1, out); return 'joined';
+  }
+  const endOf = (s, ni) => s.closed ? null : ni === 0 ? 'start' : ni === s.nodes.length - 1 ? 'end' : null;
+  function cutHere() {
+    if (!edit.at) return status('Click a point first, then C cuts the line there');
+    const r = cutSubs(edit.subs, ...edit.at); if (!r) return status('That point is an end already; cut at a point between');
+    edit.at = null; write(); refresh(); paint(); status(r === 'opened' ? 'Opened the outline at that point' : 'Cut the line in two at that point');
+  }
+  function joinHere() {
+    if (!edit.at) return status('Click an end of a line first, then J joins it');
+    const [si, ni] = edit.at, s = edit.subs[si], e = endOf(s, ni); if (!e) return status('Pick an end of an open line to join');
+    // the nearest end of another open line, or this line's own other end
+    const p = s.nodes[ni]; let best = null;
+    edit.subs.forEach((q, j) => { if (j === si || q.closed) return; for (const [k, e2] of [[0, 'start'], [q.nodes.length - 1, 'end']]) { const d = Math.hypot(q.nodes[k][0] - p[0], q.nodes[k][1] - p[1]); if (!best || d < best.d) best = { j, e2, d }; } });
+    const L = layer(), [vx, vy, vw] = viewBox(state(L, time).vb), tol = vw / Math.max(1, state(L, time).w) * 2;
+    const r = best ? joinSubs(edit.subs, si, e, best.j, best.e2, tol) : joinSubs(edit.subs, si, e, si, null, tol);
+    if (!r) return status('Nothing to join that end to'); edit.at = null; write(); refresh(); paint();
+    status(r === 'closed' ? 'Closed the line into an outline' : 'Joined the two lines into one');
+  }
+  // each piece of a drawn shape as its own layer, in the same look and place
+  function separate(L) {
+    if (!L || L.type !== 'path') throw new Error('Pick a drawn shape or line'); const subs = parse(dNow(L)); if (subs.length < 2) throw new Error(`${L.name} is one piece already`);
+    commit(); const h0 = hi, at = S.layers.indexOf(L), made = subs.map((sb, i) => { const N = JSON.parse(JSON.stringify(L)); N.id = uid++; N.name = `${L.name} ${i + 1}`; N.p.pathd = dOf([sb]); delete N.keys.pathd; return N; });
+    S.layers.splice(at, 1, ...made); for (const N of made) rebox(N); setSelection(made.map(N => N.id)); refresh(true); commit();
+    if (hi > h0 + 1) { hist.splice(h0 + 1, hi - h0 - 1); hi = h0 + 1; updateHistoryButtons(); }
+    status(`${L.name}: ${made.length} layers, one for each piece`); return made;
+  }
+  // for agents: the pieces of a drawn shape, and cut, join, close and part them by number
+  function pieces(L, a) {
+    if (!L || L.type !== 'path') throw new Error('Pick a drawn shape or line (a path layer)');
+    const subs = parse(dNow(L)), list = () => parse(dNow(L)).map((sb, i) => ({ piece: i, points: sb.nodes.length, closed: !!sb.closed, start: sb.nodes[0].slice(0, 2).map(r2), end: sb.nodes[sb.nodes.length - 1].slice(0, 2).map(r2) }));
+    const at = (k, what) => { if (!(k >= 0 && k < subs.length)) throw new Error(`${what}: pieces are 0 to ${subs.length - 1}`); return k; };
+    let r = null;
+    if (a.cut) { const [k, ni] = a.cut; at(k, 'cut'); if (!(ni >= 0 && ni < subs[k].nodes.length)) throw new Error(`cut: piece ${k} has points 0 to ${subs[k].nodes.length - 1}`); r = cutSubs(subs, k, ni); if (!r) throw new Error('cut: that point is an end already; cut at a point between'); }
+    else if (a.close != null) { r = joinSubs(subs, at(+a.close, 'close'), 'end', +a.close, null, .5); if (!r) throw new Error('close: that piece is closed already'); }
+    else if (a.join) { const [[k1, e1], [k2, e2]] = a.join; at(k1, 'join'); at(k2, 'join'); if (![e1, e2].every(e => e === 'start' || e === 'end')) throw new Error('join: each end is "start" or "end"');
+      r = joinSubs(subs, k1, e1, k2, e2, .5); if (!r) throw new Error('join: closed pieces have no ends'); }
+    else if (a.separate) { const made = separate(L); return { separated: made.map(N => ({ layer: N.id, name: N.name })) }; }
+    else return { pieces: list() };
+    commit(); putD(L, dOf(subs)); rebox(L); refresh(true); commit(); return { did: r, pieces: list() };
   }
   // a press while editing: a handle, a point or the line; anywhere else is done editing
   function editDown(e) {
@@ -331,6 +395,8 @@ const Design = (() => {
     }
     if (k === 'Escape' || k === 'Enter') { stop(); return leaveEdit(); }
     if (k === 'Backspace' || k === 'Delete') { stop(); return removePoint(); }
+    if (!e.metaKey && !e.ctrlKey && !e.altKey && (k === 'c' || k === 'C')) { stop(); return cutHere(); }
+    if (!e.metaKey && !e.ctrlKey && !e.altKey && (k === 'j' || k === 'J')) { stop(); return joinHere(); }
     if (/^Arrow/.test(k) && edit.at) { stop(); const s = e.shiftKey ? 10 : 1; return nudgePoint(k === 'ArrowLeft' ? -s : k === 'ArrowRight' ? s : 0, k === 'ArrowUp' ? -s : k === 'ArrowDown' ? s : 0); }
     if ((e.metaKey || e.ctrlKey) && k.toLowerCase() === 'z') { stop(); const L = layer(); undoRedo(e.shiftKey ? 1 : -1);
       const M = S.layers.find(l => l.id === L?.id); if (!M) return leaveEdit(); edit.subs = parse(M.p.pathd); edit.d = M.p.pathd; edit.at = null; paint(); }
@@ -506,6 +572,7 @@ const Design = (() => {
   const addCmd = (group, label, keys, run) => { const c = { group, label, keys: keys ? keys.split('|') : [], run }; COMMANDS.push(c); for (const k of c.keys) BINDINGS.set(k, c); };
   addCmd('Add', 'Pen: shapes and curves point by point', 'shift+p', () => togglePen());
   addCmd('Edit', 'Edit points of a line or pen shape', '', withL(L => editPoints(L)));
+  addCmd('Layer', 'Separate the pieces of a drawn shape (each outline its own layer)', '', withL(L => { try { separate(L); } catch (e) { status(e.message); } }));
   addCmd('Animate', 'Morph into: the first selected line becomes the second', '', () => {
     const two = selLayers(); if (two.length !== 2 || two.some(L => L.type !== 'path')) return status('Select two drawn lines or pen shapes: the one to change, then the shape it becomes (Shift-click)');
     try { commit(); const r = morphInto(two[0], two[1], { at: time, dur: 1 }); refresh(); status(`${two[0].name} becomes ${two[1].name}'s shape from ${r2(r.from)} s to ${r2(r.to)} s; ${two[1].name} is hidden`); } catch (e) { status(e.message); }
@@ -527,6 +594,7 @@ const Design = (() => {
   const findPath = a => { const L = S.layers.find(l => l.id === +a.id) || S.layers.find(l => l.name === a.id); if (!L) throw new Error(`No layer ${JSON.stringify(a.id)}. Call get_project for ids.`);
     if (L.type !== 'path') throw new Error(`${L.name} is a ${L.type} layer; points belong to path layers (pen shapes and drawn lines)`); return L; };
   Object.assign(LIVE.ops, {
+    path_pieces: a => ({ ok: true, ...pieces(findPath(a), a) }),
     pen_path: a => {
       const subs = (Array.isArray(a.subpaths) ? a.subpaths : [{ points: a.points, closed: a.closed, smooth: a.smooth }])
         .map(s => ({ closed: !!(s.closed ?? a.closed), nodes: nodesIn(s.points, !!(s.closed ?? a.closed), !!(s.smooth ?? a.smooth)) }));
@@ -561,5 +629,5 @@ const Design = (() => {
     },
   });
 
-  return { togglePen, editPoints, leaveEdit, svgOf, exportSVG, copySVG, parse, dOf, rebox, makePath, get pen() { return !!pen; }, get editing() { return edit?.id ?? null; } };
+  return { cutSubs, joinSubs, separate, pieces, togglePen, editPoints, leaveEdit, svgOf, exportSVG, copySVG, parse, dOf, rebox, makePath, get pen() { return !!pen; }, get editing() { return edit?.id ?? null; } };
 })();

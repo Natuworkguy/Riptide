@@ -4,6 +4,9 @@
 // times its size inside, kept losslessly. With no frames, one page of the whole composition at the playhead. Each
 // page is named after its frame in the file's bookmarks, so a deck of screens opens with its pages listed. The pages
 // are pictures: their text is drawn, not typed, so it cannot be picked out or searched. Agents use export_pdf.
+// For print, Export for print adds a bleed round each page (what reaches past a frame's edge prints there, and the
+// frame's fill carries on into it), crop marks outside it in registration colour, and the trim and bleed boxes a
+// print shop's software reads, at 300 dots an inch.
 const Pdf = (() => {
   const enc = new TextEncoder();
   const clean = s => String(s || 'Riptide').replace(/[\\/:*?"<>|]+/g, '-').trim() || 'Riptide';
@@ -23,8 +26,8 @@ const Pdf = (() => {
     return all.map(L => ({ L, xy: at(L) })).sort((a, b) => Math.abs(a.xy[1] - b.xy[1]) > 40 ? a.xy[1] - b.xy[1] : a.xy[0] - b.xy[0]).map(q => q.L);
   }
   // one page: its picture as RGB on the page's colour behind it, and its size in points
-  async function pageOf(src, k) {
-    let c, w, h, name;
+  async function pageOf(src, k, bleed = 0) {
+    let c, w, h, name, B = null;
     if (src) {
       // the frame alone, wherever it is on the canvas: everything else hidden while it is drawn
       const keep = new Set([src.id]), take = G => { for (const K of S.layers) if (K.parent === G.id) { keep.add(K.id); if (K.type === 'group') take(K); } };
@@ -39,6 +42,18 @@ const Pdf = (() => {
         const o = document.createElement('canvas'); o.width = c.width; o.height = c.height;
         renderScene(o.getContext('2d'), time, k, { dx: -(b.x - b.ex) * k, dy: -(b.y - b.ey) * k, transparent: true });
         g.drawImage(o, 0, 0);
+        // the bleed: the frame's fill carried on past its edge, what reaches past the edge drawn unclipped, and the
+        // page itself, exactly as above, over the middle
+        if (bleed > 0) {
+          const e = Math.round(bleed * k); B = document.createElement('canvas'); B.width = c.width + 2 * e; B.height = c.height + 2 * e;
+          const bg = B.getContext('2d'); bg.fillStyle = '#ffffff'; bg.fillRect(0, 0, B.width, B.height);
+          const fo = state(src, time); if (src.p.frame && isColor(fo.ffill)) { bg.save(); bg.globalAlpha = fillAlpha(fo) * Math.max(0, Math.min(1, fo.opacity ?? 1)); bg.fillStyle = resolveColor(fo.ffill); bg.fillRect(0, 0, B.width, B.height); bg.restore(); }
+          const clipWas = src.p.clip; src.p.clip = false;
+          try { const u = document.createElement('canvas'); u.width = B.width; u.height = B.height;
+            renderScene(u.getContext('2d'), time, k, { dx: -(b.x - b.ex) * k + e, dy: -(b.y - b.ey) * k + e, transparent: true }); bg.drawImage(u, 0, 0); }
+          finally { if (clipWas === undefined) delete src.p.clip; else src.p.clip = clipWas; }
+          bg.drawImage(c, e, e);
+        }
       } finally { S.layers.forEach((X, i) => { if (was[i] === undefined) delete X.hidden; else X.hidden = was[i]; }); refresh(true, false); }
     } else {
       await Fonts.ready?.(S.layers); if (typeof seekVideos === 'function') await seekVideos(time);
@@ -46,12 +61,32 @@ const Pdf = (() => {
       const g = c.getContext('2d'); g.fillStyle = '#ffffff'; g.fillRect(0, 0, c.width, c.height);
       renderScene(g, time, k, { frame: true }); if (typeof exporting !== 'undefined') exporting = false;
       w = S.w; h = S.h; name = projectName || 'Riptide';
+      // the bleed of the whole composition: the background, and whatever reaches past its edge
+      if (bleed > 0) {
+        const e = Math.round(bleed * k); B = document.createElement('canvas'); B.width = c.width + 2 * e; B.height = c.height + 2 * e;
+        const bg = B.getContext('2d'); bg.fillStyle = resolveColor(S.bg) || '#ffffff'; bg.fillRect(0, 0, B.width, B.height);
+        const u = document.createElement('canvas'); u.width = B.width; u.height = B.height;
+        renderScene(u.getContext('2d'), time, k, { dx: e, dy: e, transparent: true }); if (typeof exporting !== 'undefined') exporting = false;
+        bg.drawImage(u, 0, 0); bg.drawImage(c, e, e);
+      }
     }
+    if (B) c = B;
     const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data, rgb = new Uint8Array(c.width * c.height * 3);
     for (let i = 0, j = 0; i < d.length; i += 4, j += 3) { rgb[j] = d[i]; rgb[j + 1] = d[i + 1]; rgb[j + 2] = d[i + 2]; }
-    return { name, w, h, pw: c.width, ph: c.height, data: await deflate(rgb) };
+    return { name, w, h, bleed: B ? bleed : 0, pw: c.width, ph: c.height, data: await deflate(rgb) };
   }
   // the file: catalog, pages, a picture and a drawing per page, bookmarks with each page's name, and the cross-reference
+  // crop marks: a quarter point thick, 18 points long, starting 3 points past the bleed, in every plate (registration)
+  const MARK = { len: 18, gap: 3, w: .25 };
+  const slugOf = p => p.marks ? p.bleed + MARK.gap + MARK.len + 3 : p.bleed;
+  function marksOf(p, m) {
+    const x0 = m, y0 = m, x1 = m + p.w, y1 = m + p.h, a = p.bleed + MARK.gap, b = a + MARK.len, f = v => +v.toFixed(3), L = [];
+    for (const [x, y, sx, sy] of [[x0, y0, -1, -1], [x1, y0, 1, -1], [x0, y1, -1, 1], [x1, y1, 1, 1]]) {
+      L.push(`${f(x + sx * a)} ${f(y)} m ${f(x + sx * b)} ${f(y)} l S`);      // across, on the trim line
+      L.push(`${f(x)} ${f(y + sy * a)} m ${f(x)} ${f(y + sy * b)} l S`);      // up or down, on the trim line
+    }
+    return `q /CS0 CS 1 SCN ${MARK.w} w 0 J ${L.join(' ')} Q`;
+  }
   function write(pages, title) {
     const parts = [], offs = []; let len = 0;
     const put = x => { const b = typeof x === 'string' ? enc.encode(x) : x; parts.push(b); len += b.length; };
@@ -64,9 +99,12 @@ const Pdf = (() => {
     obj(3, `<< /Title ${hexText(title)} /Producer ${hexText('Riptide')} /CreationDate (D:${now.getUTCFullYear()}${pad(now.getUTCMonth() + 1)}${pad(now.getUTCDate())}${pad(now.getUTCHours())}${pad(now.getUTCMinutes())}${pad(now.getUTCSeconds())}Z) >>`);
     obj(4, '<< >>');
     pages.forEach((p, i) => {
-      const P = pageObj(i), W = +p.w.toFixed(3), H = +p.h.toFixed(3);
-      obj(P, `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${W} ${H}] /Resources << /XObject << /Im0 ${P + 2} 0 R >> >> /Contents ${P + 1} 0 R >>`);
-      const draw = enc.encode(`q ${W} 0 0 ${H} 0 0 cm /Im0 Do Q`);
+      const P = pageObj(i), f = v => +v.toFixed(3), m = slugOf(p), W = f(p.w + 2 * m), H = f(p.h + 2 * m), bl = p.bleed || 0;
+      // for print: the trim box is the page as cut, the bleed box what is printed past it, the media box the sheet with its marks
+      const boxes = bl > 0 || p.marks ? ` /TrimBox [${f(m)} ${f(m)} ${f(m + p.w)} ${f(m + p.h)}] /BleedBox [${f(m - bl)} ${f(m - bl)} ${f(m + p.w + bl)} ${f(m + p.h + bl)}]` : '';
+      const cs = p.marks ? ' /ColorSpace << /CS0 [/Separation /All /DeviceCMYK << /FunctionType 2 /Domain [0 1] /C0 [0 0 0 0] /C1 [1 1 1 1] /N 1 >>] >>' : '';
+      obj(P, `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${W} ${H}]${boxes} /Resources << /XObject << /Im0 ${P + 2} 0 R >>${cs} >> /Contents ${P + 1} 0 R >>`);
+      const draw = enc.encode(`q ${f(p.w + 2 * bl)} 0 0 ${f(p.h + 2 * bl)} ${f(m - bl)} ${f(m - bl)} cm /Im0 Do Q` + (p.marks ? ' ' + marksOf(p, m) : ''));
       obj(P + 1, `<< /Length ${draw.length} >>`, draw);
       obj(P + 2, `<< /Type /XObject /Subtype /Image /Width ${p.pw} /Height ${p.ph} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /FlateDecode /Length ${p.data.length} >>`, p.data);
     });
@@ -79,17 +117,20 @@ const Pdf = (() => {
     const out = new Uint8Array(len); let o = 0; for (const b of parts) { out.set(b, o); o += b.length; }
     return out;
   }
-  async function make(k = 2) {
-    const fs = frames(), pages = [];
-    if (fs.length) { for (const F of fs) { const p = await pageOf(F, k); if (p) pages.push(p); } }
-    else pages.push(await pageOf(null, k));
+  // print: bleed in millimetres (a point is 1/72 inch), crop marks, and the scale that gives the dots per inch asked for
+  async function make(k = 2, print = null) {
+    const fs = frames(), pages = [], bleed = print ? Math.max(0, Math.min(20, +print.bleed || 0)) * 72 / 25.4 : 0;
+    if (print?.dpi) k = Math.max(.5, Math.min(8, +print.dpi / 72));
+    if (fs.length) { for (const F of fs) { const p = await pageOf(F, k, bleed); if (p) pages.push(p); } }
+    else pages.push(await pageOf(null, k, bleed));
+    if (print) pages.forEach(p => { p.marks = print.marks !== false; });
     if (!pages.length) throw new Error('Nothing to print: the frames draw nothing at this moment');
-    return { bytes: write(pages, projectName || 'Riptide'), pages: pages.map(p => ({ name: p.name, width: Math.round(p.w), height: Math.round(p.h), pixels: [p.pw, p.ph] })) };
+    return { bytes: write(pages, projectName || 'Riptide'), pages: pages.map(p => ({ name: p.name, width: Math.round(p.w), height: Math.round(p.h), pixels: [p.pw, p.ph], ...(print ? { bleed_pt: +p.bleed.toFixed(2), marks: !!p.marks } : {}) })) };
   }
-  async function exportNow(k) {
-    status('Making the PDF…');
+  async function exportNow(k, print = null) {
+    status(print ? 'Making the PDF for print…' : 'Making the PDF…');
     try {
-      const r = await make(k), blob = new Blob([r.bytes], { type: 'application/pdf' });
+      const r = await make(k, print), blob = new Blob([r.bytes], { type: 'application/pdf' });
       const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(blob), download: clean(projectName) + '.pdf' });
       a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 4000);
       status(`Saved ${a.download}: ${r.pages.length} page${r.pages.length > 1 ? 's' : ''}${r.pages.length > 1 ? '' : `, ${r.pages[0].width}×${r.pages[0].height}`}`);
@@ -97,12 +138,20 @@ const Pdf = (() => {
     } catch (e) { status(e.message || String(e)); }
   }
   for (const k of [1, 2, 3]) COMMANDS.push({ group: 'File', label: `Export frames as PDF at ${k}×${k === 2 ? ' (sharp on screens and in print)' : ''}`, keys: [], run: () => exportNow(k) });
+  COMMANDS.push({ group: 'File', label: 'Export for print (PDF with bleed and crop marks, 300 dpi)…', keys: [], run: async () => {
+    const v = await UI.prompt('Bleed round each page, in millimetres (3 is usual; 0 for none)', '3', 'Export'); if (v == null) return;
+    const mm = parseFloat(v); if (!(mm >= 0 && mm <= 20)) return status('Give a bleed from 0 to 20 mm');
+    return exportNow(1, { bleed: mm, marks: true, dpi: 300 });
+  } });
   const b64 = bytes => { let s = ''; for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode(...bytes.subarray(i, i + 0x8000)); return btoa(s); };
   LIVE.ops.export_pdf = async a => {
     const k = Math.max(.5, Math.min(4, +a?.scale || 2));
     if (a?.frames?.length) setSelection(a.frames.map(x => { const L = S.layers.find(l => l.id === +x) || S.layers.find(l => l.name === String(x)); if (!L) throw new Error(`No frame ${JSON.stringify(x)}`); return L.id; }));
+    const print = a?.bleed_mm != null || a?.crop_marks || a?.dpi ? { bleed: +a.bleed_mm || 0, marks: !!a.crop_marks, dpi: +a.dpi || 0 } : null;
+    if (print && !(print.bleed >= 0 && print.bleed <= 20)) throw new Error('bleed_mm is 0 to 20');
+    if (print?.dpi && !(print.dpi >= 36 && print.dpi <= 600)) throw new Error('dpi is 36 to 600');
     const was = time; if (a?.time != null) time = beatTime(a.time);
-    try { const r = await make(k); return { ok: true, pdf: b64(r.bytes), bytes: r.bytes.length, pages: r.pages, note: 'Each page is a picture of its frame, so its text cannot be picked out or searched' }; }
+    try { const r = await make(k, print); return { ok: true, pdf: b64(r.bytes), bytes: r.bytes.length, pages: r.pages, note: 'Each page is a picture of its frame, so its text cannot be picked out or searched' }; }
     finally { time = was; }
   };
   return { make, exportNow, write, frames };

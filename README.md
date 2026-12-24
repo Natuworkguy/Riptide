@@ -199,6 +199,7 @@ file on Riptide (or Import media), and bring its media in with it; the palette h
   (Model mode and the 3D world tools). Drawings go out as SVG.
 - **Pictures:** Export frames or picked layers as pictures (the palette, at 1×, 2× or 3×) saves every frame as a PNG
 - **PDF:** Export frames as PDF (the palette, at 1×, 2× or 3×) puts every frame, or the frames picked, in one PDF, a page each in reading order (left to right, then top to bottom), each page the frame's size with a lossless picture of it inside and a bookmark named after it, so a deck of screens or slides opens with its pages listed. With no frames it is one page of the composition at the playhead. The pages are pictures, so their text cannot be searched. Agents use `export_pdf`.
+- **Print:** Export for print (the palette) writes the same PDF ready for a print shop: a bleed round each page (3 mm unless you say otherwise), where whatever reaches past a frame's edge prints and the frame's fill carries on, crop marks on the trim lines past the bleed in registration colour, trim and bleed boxes, and pictures at 300 dots an inch
   cut to its own box with only what is in it, or the picked frames; with no frames, each picked layer cut to what it
   draws, its shadow and glow included. Several come in one .zip, named after each frame or layer.
 

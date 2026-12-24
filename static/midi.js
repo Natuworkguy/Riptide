@@ -31,7 +31,7 @@ const Midi = (() => {
   function hook(inp) { inp.onmidimessage = e => feed(e.data); }
   async function connect() {
     if (access) return access; if (asking) return asking;
-    if (!navigator.requestMIDIAccess) throw new Error('This browser has no MIDI: use one that does, such as Chrome or Edge');
+    if (!navigator.requestMIDIAccess) throw new Error('This browser has no MIDI: open Riptide in a browser that has it');
     asking = navigator.requestMIDIAccess({ sysex: false }).then(a => { access = a; for (const i of a.inputs.values()) hook(i);
       a.onstatechange = e => { if (e.port?.type === 'input' && e.port.state === 'connected') hook(e.port); }; return a; })
       .catch(e => { asking = null; throw new Error(/denied|NotAllowed|Security/i.test(e.name + e.message) ? 'MIDI was not allowed: allow it for this page in the browser' : e.message); });

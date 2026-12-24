@@ -90,6 +90,10 @@ const Pathfinder = (() => {
   // ----- the shapes as one: their outlines cut where they cross, the parts on the edge of the result kept and joined -----
   function combine(shapes, mode) {
     const rule = RULES[mode]; if (!rule) throw new Error(`mode is ${MODES.map(m => m[0]).join(', ')}`);
+    return loopsFor(arrange(shapes), rule);
+  }
+  // every outline cut where it crosses another, each part knowing which shapes are on its right and on its left
+  function arrange(shapes) {
     const segs = [];   // every curve of every shape: [curve, shape]
     shapes.forEach((sh, k) => { for (const l of sh.loops) for (const s of l) segs.push({ s, k, ts: [] }); });
     const size = Math.max(1, ...shapes.flatMap(sh => sh.loops.flat().map(s => Math.max(Math.abs(s[6]), Math.abs(s[7]))))), eps = Math.max(0.01, size * 2e-5);
@@ -101,18 +105,24 @@ const Pathfinder = (() => {
     // the fine outlines used to tell inside from out
     const polys = shapes.map(sh => sh.loops.map(l => l.flatMap(s => flat(s, Math.max(0.002, size * 2e-6)).slice(1).map(p => [p[1], p[2]]))));
     const inside = (x, y) => shapes.map((sh, k) => { const w = winding(polys[k], x, y); return sh.evenodd ? w % 2 !== 0 : w !== 0; });
-    // cut each curve where it crosses, and keep a piece only where the result is on one side of it and not the other
-    const pieces = [];
+    // cut each curve where it crosses, and note which shapes are on each side of each part
+    const cut = [];
     for (const g of segs) {
       const ts = [...new Set(g.ts.map(t => Math.round(t * 1e9) / 1e9))].sort((a, b) => a - b); let rest = g.s, done = 0;
       const parts = []; for (const t of ts) { const [a, b] = split(rest, (t - done) / (1 - done)); parts.push(a); rest = b; done = t; } parts.push(rest);
       for (const p of parts) {
         const [mx, my] = at(p, .5), [tx, ty] = tan(p, .5), L = Math.hypot(tx, ty); if (L < 1e-12 || Math.hypot(p[6] - p[0], p[7] - p[1]) + Math.hypot(p[2] - p[0], p[3] - p[1]) < 1e-9) continue;
-        const nx = -ty / L * eps, ny = tx / L * eps, r = rule(inside(mx + nx, my + ny)), l = rule(inside(mx - nx, my - ny));
-        if (r === l) continue;
-        pieces.push(r ? p : [p[6], p[7], p[4], p[5], p[2], p[3], p[0], p[1]]);   // the result always on the right
+        const nx = -ty / L * eps, ny = tx / L * eps;
+        cut.push({ p, R: inside(mx + nx, my + ny), L: inside(mx - nx, my - ny) });
       }
     }
+    return { cut, eps, size, inside };
+  }
+  // the outlines of what a rule keeps: a part stays where the rule holds on one side of it and not the other
+  function loopsFor(arr, rule) {
+    const { eps, size } = arr, pieces = [];
+    for (const { p, R, L } of arr.cut) { const r = rule(R), l = rule(L); if (r === l) continue;
+      pieces.push(r ? p : [p[6], p[7], p[4], p[5], p[2], p[3], p[0], p[1]]); }   // the result always on the right
     // ends that meet are made one point, and a piece laid twice (two shapes sharing an edge) kept once
     const snap = Math.max(1e-6, eps * .05), grid = new Map(), key = (x, y) => `${Math.round(x / snap)},${Math.round(y / snap)}`;
     const pin = (x, y) => { for (let dx = -1; dx <= 1; dx++) for (let dy = -1; dy <= 1; dy++) { const k = `${Math.round(x / snap) + dx},${Math.round(y / snap) + dy}`, hit = grid.get(k); if (hit && Math.hypot(hit[0] - x, hit[1] - y) < snap * 2) return hit; }
@@ -151,6 +161,19 @@ const Pathfinder = (() => {
     return loops.map(l => `M${P(l[0][0], l[0][1])}` + l.map(s => isLine(s) ? ` L${P(s[6], s[7])}` : ` C${P(s[2], s[3])} ${P(s[4], s[5])} ${P(s[6], s[7])}`).join('') + ' Z').join(' ');
   }
   const groupM = G => { const g = groupScale(G, time); return new DOMMatrix().translate(g.o.x, g.o.y).rotate(g.a * 180 / Math.PI).scale(g.kx, g.ky).translate(-(G.p.ax || 0), -(G.p.ay || 0)); };
+  // outlines (in canvas pixels) as a drawn shape layer in a look's fill and line, in the parent's own space, so the
+  // shape stands where the shapes stood
+  function shapeLayer(loops, look, parent, name, t = time) {
+    const M = parent ? groupM(parent).inverse() : new DOMMatrix(), pts = loops.flat().flatMap(s => [0, 2, 4, 6].map(i => M.transformPoint({ x: s[i], y: s[i + 1] })));
+    const fine = loops.flat().flatMap(s => flat(s, .5).map(p => M.transformPoint({ x: p[1], y: p[2] })));
+    const xs = (fine.length ? fine : pts).map(p => p.x), ys = (fine.length ? fine : pts).map(p => p.y), x0 = Math.min(...xs), y0 = Math.min(...ys), w = Math.max(1, Math.max(...xs) - x0), h = Math.max(1, Math.max(...ys) - y0);
+    const o = state(look, t), lp = look.p;
+    const N = makeLayer('path', { x: x0 + w / 2, y: y0 + h / 2, w, h, vb: `${r3(x0)} ${r3(y0)} ${r3(w)} ${r3(h)}`, pathd: dOf(loops, M), pfill: true, prule: 'nonzero',
+      fill: o.fill, fill2: lp.fill2, grad: lp.grad, gradAngle: lp.gradAngle, gradMorph: lp.gradMorph, mid1: lp.mid1, mid2: lp.mid2, mid3: lp.mid3, opacity: o.opacity,
+      stroke: o.stroke, strokeWidth: o.strokeWidth || 0, cap: 'round', join: 'round', ...Object.fromEntries(Object.keys(lp).filter(k => /^pat[A-Z]|^mesh[A-Z]/.test(k)).map(k => [k, lp[k]])) }, name);
+    if (parent) N.parent = parent.id;
+    return N;
+  }
   function make(layers, mode, opt = {}) {
     const use = layers.filter(L => OK.has(L.type) && (L.type !== 'path' || L.p.pfill || opt.lines));
     if (use.length < (opt.min ?? 2)) throw new Error('Pick two or more shapes: rectangles, ellipses, polygons, stars, blobs or filled drawn shapes');
@@ -159,17 +182,8 @@ const Pathfinder = (() => {
     const loops = combine(shapes, mode);
     const top = order[order.length - 1], look = mode === 'subtract' ? order[0] : top, parent = order.every(L => L.parent === top.parent) ? groupOf(top) : null;
     if (!loops.length) throw new Error(mode === 'intersect' ? 'Those shapes do not all overlap, so nothing is left' : 'Nothing is left of those shapes');
-    // in the parent's own space, so the shape stands where the shapes stood
-    const M = parent ? groupM(parent).inverse() : new DOMMatrix(), pts = loops.flat().flatMap(s => [0, 2, 4, 6].map(i => M.transformPoint({ x: s[i], y: s[i + 1] })));
-    const fine = loops.flat().flatMap(s => flat(s, .5).map(p => M.transformPoint({ x: p[1], y: p[2] })));
-    const xs = (fine.length ? fine : pts).map(p => p.x), ys = (fine.length ? fine : pts).map(p => p.y), x0 = Math.min(...xs), y0 = Math.min(...ys), w = Math.max(1, Math.max(...xs) - x0), h = Math.max(1, Math.max(...ys) - y0);
-    const o = state(look, t), lp = look.p;
     commit(); const h0 = hi;
-    const N = makeLayer('path', { x: x0 + w / 2, y: y0 + h / 2, w, h, vb: `${r3(x0)} ${r3(y0)} ${r3(w)} ${r3(h)}`, pathd: dOf(loops, M), pfill: true, prule: 'nonzero',
-      fill: o.fill, fill2: lp.fill2, grad: lp.grad, gradAngle: lp.gradAngle, gradMorph: lp.gradMorph, mid1: lp.mid1, mid2: lp.mid2, mid3: lp.mid3, opacity: o.opacity,
-      stroke: o.stroke, strokeWidth: o.strokeWidth || 0, cap: 'round', join: 'round', ...Object.fromEntries(Object.keys(lp).filter(k => /^pat[A-Z]|^mesh[A-Z]/.test(k)).map(k => [k, lp[k]])) },
-      opt.name || `${MODES.find(m => m[0] === mode)[1]} of ${order.length}`);
-    if (parent) N.parent = parent.id;
+    const N = shapeLayer(loops, look, parent, opt.name || `${MODES.find(m => m[0] === mode)[1]} of ${order.length}`, t);
     // in the top shape's place in the stack; the shapes it came from taken out
     S.layers.splice(S.layers.indexOf(N), 1); S.layers.splice(S.layers.indexOf(top) + 1, 0, N);
     if (!opt.keep) S.layers = S.layers.filter(L => !order.includes(L) && !(opt.drop || []).includes(L));
@@ -367,6 +381,7 @@ const Pathfinder = (() => {
     if (L?.type === 'text') out.push({ label: 'Text into shapes', act: () => { try { textToShapes(L); } catch (e) { status(e.message); } } });
     if (OK.has(L?.type) && +L.p.strokeWidth > 0) out.push({ label: 'Outline stroke', act: () => { try { outlineStroke(L); } catch (e) { status(e.message); } } });
     if (OK.has(L?.type) && ls.filter(x => OK.has(x.type)).length >= 2) out.push({ label: 'Shapes into one', sub: MODES.map(([m, label]) => ({ label, act: () => run(m) })) });
+    if (OK.has(L?.type) && ls.filter(x => OK.has(x.type)).length >= 2 && typeof ShapeBuilder !== 'undefined') out.push({ label: 'Shape builder', act: () => ShapeBuilder.start() });
     return out; };
   COMMANDS.push({ group: 'Layer', label: 'Text into shapes (the words as one drawn shape)', keys: [], run: () => { const L = cur(); if (!L) return status('Pick a text layer'); try { textToShapes(L); } catch (e) { status(e.message); } } });
   COMMANDS.push({ group: 'Layer', label: 'Outline stroke (the line made into a filled shape)', keys: [], run: () => { const L = cur(); if (!L) return status('Pick a shape or a line'); try { outlineStroke(L); } catch (e) { status(e.message); } } });
@@ -382,5 +397,5 @@ const Pathfinder = (() => {
       return { ok: true, ...make(ls.length ? ls : selLayers(), a.mode || 'union', { name: a.name }) };
     },
   });
-  return { outline, combine, make, flattenGroup, outlineStroke, textToShapes, items, MODES };
+  return { OK, outline, combine, arrange, loopsFor, flat, winding, dOf, groupM, shapeLayer, make, flattenGroup, outlineStroke, textToShapes, items, MODES };
 })();

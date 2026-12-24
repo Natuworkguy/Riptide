@@ -375,6 +375,9 @@ body.cppick .cpdrop{background:var(--accent);color:#fff}body.cppick #c{cursor:cr
 .findbar button{height:26px;padding:0 9px;border:1px solid var(--line);border-radius:6px;background:var(--panel-2);color:var(--text);font:12px/1 inherit;cursor:pointer}
 .findbar button:hover{border-color:var(--accent)}
 .findbar button.on{border-color:var(--accent);background:var(--accent-soft)}
+.sbbar{max-width:620px}
+.sbbar b{font-size:12px;font-weight:600}
+.sbbar .sbhint{font-size:12px;color:var(--dim);margin-right:4px}
 .findcount{min-width:90px;padding:0 4px;color:var(--dim);font-size:12px}
 
 @media (prefers-reduced-motion:reduce){*{transition:none!important}}

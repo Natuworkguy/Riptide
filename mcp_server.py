@@ -2461,6 +2461,20 @@ async def replace_sky(layer: str | int, sky: str = "blue", lighting: float = 50,
 
 
 @mcp.tool()
+async def blend(from_layer: str | int | None = None, to_layer: str | int | None = None, steps: int = 5,
+                group: str | int | None = None, release: str | int | None = None) -> dict:
+    """Steps between two shapes (pen shapes, rectangles, ellipses, stars, polygons, blobs), each a little more like
+    the second in shape and colour, in a group between them that follows the ends live. Give FROM_LAYER and TO_LAYER
+    (ids or names) and STEPS (1 to 50). To change a blend's count give GROUP and STEPS; to make its steps plain
+    shapes give RELEASE (the blend group)."""
+    if release is not None:
+        return await acall("blend", {"release": release})
+    if group is not None:
+        return await acall("blend", {"group": group, "steps": steps})
+    return await acall("blend", {"from": from_layer, "to": to_layer, "steps": steps})
+
+
+@mcp.tool()
 async def deflicker(layer: str | int, smooth: float | None = None) -> dict:
     """Even out a clip's flicker (LAYER, an id or name): brightness that jumps from frame to frame, as in a timelapse.
     Each frame is measured (things moving through the shot do not count) and brightened or darkened to the average

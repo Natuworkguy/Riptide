@@ -391,7 +391,7 @@ function state(L, t) {
   try { const o = state0(L, t); for (const k of COLORS) if (typeof o[k] === 'string' && o[k].startsWith('var(')) o[k] = resolveColor(o[k]); return o; }
   finally { VMODE_NOW = was; }
 }
-function state0(L, t) { const t0 = t; t = kidT(L, t); let o = keyState(L, t); if (L.mbend && typeof MotionPath !== 'undefined') o = MotionPath.apply(L, t, o); if (+o.bendRough > 0 && +o.bendRoughMove) o._bt = t; if (L.p.phys && L.p.phys !== 'none') o = Physics.apply(L, t, o);
+function state0(L, t) { const t0 = t; t = kidT(L, t); let o = keyState(L, t); if (L.p.blendStep && typeof Blend !== 'undefined') o = Blend.stepState(L, t, o); if (L.mbend && typeof MotionPath !== 'undefined') o = MotionPath.apply(L, t, o); if (+o.bendRough > 0 && +o.bendRoughMove) o._bt = t; if (L.p.phys && L.p.phys !== 'none') o = Physics.apply(L, t, o);
   if (L.react?.length && typeof Reactive !== 'undefined') o = Reactive.apply(L, t, o);
   if (o.along && typeof Along !== 'undefined') o = Along.apply(L, t, o);
   if (L.ex && typeof Expr !== 'undefined') o = Expr.apply(L, t, o);
@@ -2553,6 +2553,7 @@ function renderProps() {
       const ks = keys.filter(k => list.includes(k)); if (!ks.length) continue;
       if (still && MOVING_GROUPS.includes(g)) continue;
       if (g === 'Constraints' && !(groupOf(L)?.p.frame && (groupOf(L).p.layout || 'none') === 'none')) continue;
+      if (g === 'Blend' && !L.p.blendA) continue;
       h += `<div class="sec"><div class="sech">${g}</div><div class="grid">`;
       if (g === 'Camera' && L.type === 'camera') { const dft = S.defaultCam === L.id, many = S.layers.filter(M => M.type === 'camera').length > 1;
         h += `<div class="btnrow wide"><button class="tb small${dft ? ' on' : ''}" data-cmd="defaultcam" title="${dft ? 'Stop using it as the default camera' : 'Film through it unless a shorter camera clip cuts in'}">${dft ? '★ Default camera' : 'Make it the default camera'}</button></div>
@@ -2668,6 +2669,7 @@ function renderProps() {
       if (g === 'Corner pin' && o.cpin && typeof CornerPin !== 'undefined') h += CornerPin.panel(L);
       if (g === 'Grade' && typeof WhiteBal !== 'undefined') h += WhiteBal.panel(L);
       if (g === 'Deflicker' && typeof Deflicker !== 'undefined') h += Deflicker.panel(L);
+      if (g === 'Blend' && L.p.blendA) h += `<div class="btnrow wide"><button class="tb small" data-blend="release" title="Make its steps plain pen shapes that no longer follow the ends">Release blend</button></div>`;
       if (g === 'Mask' && L.type !== 'camera') h += `<div class="btnrow wide"><button class="tb small" data-pmask title="Brush where the layer shows and where it is hidden">${L.pmask?.paint?.length ? 'Paint the mask' : 'Paint a mask'}</button>${L.pmask?.paint?.length ? '<button class="tb small" data-pmask-off title="Take the painted mask off">Remove painted mask</button>' : ''}</div>`;
       if (g === 'Mask' && (o.mask || 'none') !== 'none') h += `<div class="btnrow wide"><button class="tb small${maskEditing === L.id ? ' on' : ''}" data-cmd="maskedit">${maskEditing === L.id ? 'Done editing' : 'Edit on canvas'}</button>${o.mask === 'pen' ? '<button class="tb small" data-cmd="maskclear">Clear points</button>' : ''}${typeof Track !== 'undefined' ? '<button class="tb small" data-cmd="masktrack" data-back="1" title="Make the mask follow what it is drawn round, from the playhead back to the clip\'s start">Track back</button><button class="tb small" data-cmd="masktrack" title="Make the mask follow what it is drawn round, from the playhead to the clip\'s end">Track forward</button>' : ''}</div>`;
       if (g === 'Change one colour' && o.qual) h += `<div class="btnrow wide"><button class="tb small${qualPicking === L.id ? ' on' : ''}" data-cmd="qualpick" title="Click the colour to change on the canvas">${qualPicking === L.id ? 'Click the colour on the canvas' : 'Pick the colour on the canvas'}</button></div>`;
@@ -4672,6 +4674,7 @@ function applyWorld(L, name, announce = true) {
 
 function refresh(full = true, record = true) {
   if (typeof Split !== 'undefined') Split.follow();         // sounds split off a clip move with it (split.js)
+  if (typeof Blend !== 'undefined') Blend.sync();           // a blend's steps kept to its count (blend.js)
   render(); placeHead();
   if (full) { renderLayers(); renderAssets(); renderProps(); renderTracks(); renderBoard(); if (record) commit(); }
 }
@@ -5919,6 +5922,7 @@ function layerItems(L) {
     ...(typeof Carve !== 'undefined' ? Carve.items(L) : []),
     ...(typeof Split !== 'undefined' ? Split.items(L) : []),
     ...(typeof Deflicker !== 'undefined' ? Deflicker.items(L) : []),
+    ...(typeof Blend !== 'undefined' ? Blend.items(L) : []),
     ...(L.type === 'image' && typeof HDR !== 'undefined' && selLayers().filter(x => x.type === 'image').length >= 2 ? [{ label: 'Merge exposures (HDR)', act: () => HDR.run().catch(() => {}) }, { label: 'Focus stack', act: () => HDR.run(undefined, 'focus').catch(() => {}) }, ...(typeof Panorama !== 'undefined' ? [{ label: 'Panorama', act: () => Panorama.run().catch(() => {}) }] : [])] : []),
     { label: 'Group', kbd: '⌘G', disabled: L.type === 'group' || L.parent != null, act: groupSelection },
     ...(L.type === 'group' || L.parent != null ? [{ label: 'Ungroup', kbd: '⇧⌘G', act: ungroup }] : []),

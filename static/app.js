@@ -809,6 +809,8 @@ const lineH = o => o.size * (o.lineh ?? 110) / 100;
 // line of a text sits from the text's middle (ys), and how tall the text is (h)
 // A line with words in a bigger size of their own (marks.js) is that much taller
 function lineYs(o, lines) {
+  // in columns (columns.js): shared out across them, each column from the top
+  if (o._cols && typeof Columns !== 'undefined') return Columns.ys(o, lines);
   const lh = lineH(o), gap = +o.paraGap || 0, n = lines.length;
   const sc = typeof Marks !== 'undefined' && Marks.on(o) && (o.marks || []).some(m => +m.size > 0) ? (() => { const st = Marks.starts(lines); return lines.map((l, i) => Marks.lineScale(o, l, st[i])); })() : null;
   if (!(gap > 0) && !sc || n < 2 && !sc) return { ys: lines.map((_, i) => -(n - 1) * lh / 2 + i * lh), h: lh * n };
@@ -931,7 +933,9 @@ function drawLayer(c, L, t) {
   if (L.type === 'camera') return;
   // a 3D shape or model standing in a 3D world is drawn by the world
   if (World.worldOf(L, t)) return;
-  const o = state(L, t);
+  let o = state(L, t);
+  // text in columns is laid out as one column's width (columns.js)
+  if (L.type === 'text' && typeof Columns !== 'undefined') o = Columns.inner(o);
   o._t = t;
   // each strip of it at its own moment (slitscan.js)
   if (typeof SlitScan !== 'undefined' && !SlitScan.busy && !echoing && !repeating && L.type !== 'world' && L.type !== 'adjust' && SlitScan.on(o)) return SlitScan.draw(c, L, t, o);
@@ -1064,7 +1068,7 @@ function drawContent(c, L, o, t) {
     setFont(c, o); c.textAlign = 'left'; c.textBaseline = 'middle';
     const full = caseText(o).split('\n'), n = textOf(o).length, lh = lineH(o), Y = lineYs(o, full), gap = gapOf(o);
     const runs = full.map(l => inkRun(c, l, gap)), widest = Math.max(10, +o.wrapW || 0, ...runs.map(r => r.w));
-    c.fillStyle = fillOf(c, o, widest, Y.h);
+    c.fillStyle = fillOf(c, o, Y.w || widest, Y.h);
     // as below, but by the ink: a typewriter reveal shows the first n letters, line after line
     let at = 0; const soft = o.align === 'justify' ? softEnds(o) : null;
     runs.forEach((r, i) => { const upto = Math.max(0, n - at); at += full[i].length + 1; if (!upto) return;
@@ -1072,14 +1076,14 @@ function drawContent(c, L, o, t) {
       const x = o.align === 'left' || o.align === 'justify' ? -widest / 2 : o.align === 'right' ? widest / 2 - r.w : -shownW / 2;
       // justified, the words' own gaps widen so the ink reaches both edges
       if (soft?.[i] && r.parts.length > 1) { const g = Math.max(0, widest - r.w) / (r.parts.length - 1); r = { ...r, parts: r.parts.map((p, j) => ({ ...p, x: p.x + g * j })) }; }
-      drawRun(c, o, r, x, Y.ys[i], upto); });
+      drawRun(c, o, r, x + (Y.cx?.[i] || 0), Y.ys[i], upto); });
   } else if (L.type === 'text') {
     setFont(c, o); c.textAlign = 'left'; c.textBaseline = 'middle';
     const full = caseText(o).split('\n'), shown = textOf(o).split('\n'), lh = lineH(o), Y = lineYs(o, full), y0 = Y.ys[0] ?? 0;
     // a list (lists.js): every line in from its mark by the indent, the marks hanging in front of each paragraph
     const LI = Lists.on(o) ? Lists.info(o, full) : null, ind = LI ? LI.indent : 0;
     const fw = lineWidths(c, o, full), widest = Math.max(10, +o.wrapW || 0, ...fw.map(w => w + ind)), mk = Marks.on(o) ? Marks.starts(full) : null;
-    c.fillStyle = fillOf(c, o, widest, Y.h);
+    c.fillStyle = fillOf(c, o, Y.w || widest, Y.h);
     // lines line up on the left, the middle or the right of the block; left and right ones are anchored where their
     // full text sits, so a typewriter reveal does not shift them, while centred ones centre on what is shown so far
     const soft = o.align === 'justify' ? softEnds(o) : null;
@@ -1087,7 +1091,7 @@ function drawContent(c, L, o, t) {
     if (Letters.on(o)) Letters.draw(c, o, t, shown, full, widest, y0, lh, LI, xs, Y.ys); else shown.forEach((ln, i) => {
       const w = fw[i] ?? 0;
       const tb = typeof Tabs !== 'undefined' && Tabs.on(o, full[i] || '');
-      const x = o.align === 'left' || o.align === 'justify' ? -widest / 2 + ind : o.align === 'right' ? widest / 2 - w : ind / 2 - (tb ? Tabs.width(c, o, ln, mk ? mk[i] : 0) : mk ? Marks.width(c, o, ln, mk[i]) : c.measureText(ln).width) / 2; xs[i] = x;
+      const x = (Y.cx?.[i] || 0) + (o.align === 'left' || o.align === 'justify' ? -widest / 2 + ind : o.align === 'right' ? widest / 2 - w : ind / 2 - (tb ? Tabs.width(c, o, ln, mk ? mk[i] : 0) : mk ? Marks.width(c, o, ln, mk[i]) : c.measureText(ln).width) / 2); xs[i] = x;
       const g = soft ? justGap(c, o, full[i] || '', i, widest - ind, soft, w) : 0;
       // styled words: stretch by stretch, each in its own look
       const yy = Y.ys[i];
@@ -1330,6 +1334,8 @@ function bounds(L, t) {
   const o = state(L, t);
   if (L.type === 'camera') return { o, w: 0, h: 0 };
   if (L.type === 'text' && o.words) { setFont(ctx, o); return { o, w: Math.max(10, wordLine(ctx, o, t).W), h: lineH(o) }; }
+  // in columns (columns.js): as wide as all of them, as tall as the tallest
+  if (L.type === 'text' && !o.words && typeof Columns !== 'undefined' && Columns.on(o)) { const oc = Columns.inner(o); setFont(ctx, oc); const ls = caseText(oc).split('\n'), Y = lineYs(oc, ls); return { o, w: Math.max(10, Y.w), h: Y.h }; }
   if (L.type === 'text' && o.wordGap > 0) { setFont(ctx, o); const ls = caseText(o).split('\n');
     return { o, w: Math.max(10, +o.wrapW || 0, ...ls.map(l => inkRun(ctx, l, gapOf(o)).w)), h: lineYs(o, ls).h }; }
   if (L.type === 'text') { setFont(ctx, o); const ls = caseText(o).split('\n');

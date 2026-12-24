@@ -18,7 +18,7 @@ const TextCaret = (() => {
   // its last)
   function layout(L, t) {
     if (!L || L.type !== 'text' || L.p.numOn || L.p.scOn || (typeof R3D !== 'undefined' && R3D.wants(L))) return null;
-    const o = state(L, t); o.reveal = 1;
+    let o = state(L, t); if (typeof Columns !== 'undefined') o = Columns.inner(o); o.reveal = 1;
     if (o.words || +o.wordGap > 0 || o.along) return null;
     const typed = String(o.text), full = caseText(o); if (full.length !== typed.length) return null;
     setFont(C, o); C.textAlign = 'left'; C.textBaseline = 'middle';
@@ -27,7 +27,7 @@ const TextCaret = (() => {
     const mk = typeof Marks !== 'undefined' && Marks.on(o) ? Marks.starts(lines) : null, soft = o.align === 'justify' ? softEnds(o) : null, lh = lineH(o);
     let at = 0;
     const out = lines.map((ln, i) => {
-      const w = fw[i] ?? 0, x = o.align === 'left' || o.align === 'justify' ? -widest / 2 + ind : o.align === 'right' ? widest / 2 - w : ind / 2 - w / 2;
+      const w = fw[i] ?? 0, x = (Y.cx?.[i] || 0) + (o.align === 'left' || o.align === 'justify' ? -widest / 2 + ind : o.align === 'right' ? widest / 2 - w : ind / 2 - w / 2);
       const g = soft ? justGap(C, o, ln, i, widest - ind, soft, w) : 0, xs = new Array(ln.length + 1).fill(0), sc = Y.sc ? Y.sc[i] : 1;
       // the caret is as tall as the letter before it, on that letter's own baseline (a big word's, a raised letter's)
       let ck = null;
@@ -41,7 +41,7 @@ const TextCaret = (() => {
       const r = { a: at, b: at + ln.length, y: Y.ys[i], h: lh * sc, ck, sz: +o.size, xs, sp: Math.max(2, o.size * .3) };
       at += ln.length + 1; return r;
     });
-    return { lines: out, w: widest, h: Y.h, o };
+    return { lines: out, w: Y.w || widest, h: Y.h, o };
   }
   // the layer's own px to the page's: its move, turn and size, its group's, then the canvas on the page
   function matrix(L, t, o) {

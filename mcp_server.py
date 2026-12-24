@@ -2272,7 +2272,8 @@ async def paint_pixels(layer: str, steps: list[dict]) -> dict:
       {"do": "gradient", "a": [x, y], "b": [x, y], "color", "color2" (leave out to fade to clear), "kind": "linear" |
         "radial" (round, from a out to b), "opacity"} (inside the selection when there is one);
       {"do": "select", "kind": "rect" | "ellipse" (with "box": [x0, y0, x1, y1]) | "lasso" (with "points") | "wand"
-        (with "at" and "tolerance"), "mode": "add" | "subtract" (to change the selection there is), "invert": true,
+        (with "at" and "tolerance") | "subject" (with "box": a loose box round a person or thing; its outline is
+        found), "mode": "add" | "subtract" (to change the selection there is), "invert": true,
         "feather": px};
       {"do": "fill", "color", "opacity"} (inside the selection, or the whole picture); {"do": "clear"} (what is
       selected); {"do": "fill_around"} (take out what is selected, a person, a sign, a wire, and rebuild it from what

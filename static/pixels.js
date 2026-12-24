@@ -10,14 +10,14 @@
 // layer that draws, footage, text and 3D included, and never changes the layer itself.
 const Pixels = (() => {
   const clamp = (v, a, b) => v < a ? a : v > b ? b : v, r1 = v => Math.round(v * 10) / 10;
-  const TOOLS = [['brush', 'Brush', 'B'], ['erase', 'Eraser', 'E'], ['bucket', 'Bucket', 'G'], ['gradient', 'Gradient', 'G'], ['rect', 'Rectangle', 'M'], ['ellipse', 'Ellipse', 'M'], ['lasso', 'Lasso', 'L'], ['wand', 'Wand', 'W'], ['liquify', 'Liquify', 'Q'],
+  const TOOLS = [['brush', 'Brush', 'B'], ['erase', 'Eraser', 'E'], ['bucket', 'Bucket', 'G'], ['gradient', 'Gradient', 'G'], ['rect', 'Rectangle', 'M'], ['ellipse', 'Ellipse', 'M'], ['lasso', 'Lasso', 'L'], ['wand', 'Wand', 'W'], ['subject', 'Subject', 'K'], ['liquify', 'Liquify', 'Q'],
     ['clone', 'Clone', 'S'], ['heal', 'Heal', 'J'], ['tone', 'Light and dark', 'O'], ['focus', 'Soften, sharpen and smudge', 'R']];
   // brushes that work on what is already there: copy from another spot, mend it to match, lighten or darken, soften or sharpen
   const RETOUCH = new Set(['clone', 'heal', 'tone', 'focus']), STROKING = new Set(['brush', 'erase', 'liquify', ...RETOUCH]);
   const TONE = [['dodge', 'Lighten'], ['burn', 'Darken']], FOCUS = [['blur', 'Soften'], ['sharpen', 'Sharpen'], ['smudge', 'Smudge']];
   const LIQ = [['push', 'Push'], ['pucker', 'Pucker'], ['bloat', 'Bloat'], ['twirl', 'Twirl']];
   const GRAD = [['linear', 'Straight'], ['radial', 'Round']];
-  const SELECTING = new Set(['rect', 'ellipse', 'lasso', 'wand']);
+  const SELECTING = new Set(['rect', 'ellipse', 'lasso', 'wand', 'subject']);
   const canvasOf = (w, h) => { const c = document.createElement('canvas'); c.width = Math.max(1, w); c.height = Math.max(1, h); return c; };
   const ready = im => !!im && (im.complete !== false) && (im.naturalWidth || im.width) > 0;
   const sizeOf = im => [im.naturalWidth || im.width, im.naturalHeight || im.height];
@@ -35,6 +35,9 @@ const Pixels = (() => {
       const hit = similar(c, w, h, op.at, op.tolerance ?? 32, op.all), img = g.createImageData(w, h);
       for (let i = 0; i < hit.length; i++) if (hit[i]) { img.data[i * 4] = img.data[i * 4 + 1] = img.data[i * 4 + 2] = img.data[i * 4 + 3] = 255; }
       g.putImageData(img, 0, 0);
+    } else if (op.kind === 'subject') {
+      // found when it was made (subject.js) and kept with the step as a picture of its own
+      const im = patchOf(op.px); if (ready(im)) g.drawImage(im, 0, 0); else WAIT = true;
     }
     if (op.feather > 0) { const f = canvasOf(w, h), fg = f.getContext('2d'); fg.filter = `blur(${op.feather}px)`; fg.drawImage(m, 0, 0); return f; }
     return m;
@@ -389,12 +392,12 @@ const Pixels = (() => {
       g.save(); g.setTransform(...M); g.globalAlpha = .28; g.drawImage(tint(sel), 0, 0); g.restore();
     }
     const dr = tool.drag;
-    if (dr && (dr.mode === 'rect' || dr.mode === 'ellipse' || dr.mode === 'lasso')) {
+    if (dr && (dr.mode === 'rect' || dr.mode === 'ellipse' || dr.mode === 'lasso' || dr.mode === 'subject')) {
       g.save(); g.setTransform(...M); g.lineWidth = 1.5 * d / Math.hypot(M[0], M[1]); g.setLineDash([5 * d / Math.hypot(M[0], M[1]), 4 * d / Math.hypot(M[0], M[1])]); g.lineDashOffset = -ants;
       g.strokeStyle = '#fff'; g.beginPath();
       if (dr.mode === 'lasso') { dr.points.forEach((p, i) => i ? g.lineTo(p[0], p[1]) : g.moveTo(p[0], p[1])); }
       else { const [x0, y0] = dr.from, [x1, y1] = dr.to, x = Math.min(x0, x1), y = Math.min(y0, y1), w = Math.abs(x1 - x0), h = Math.abs(y1 - y0);
-        if (dr.mode === 'rect') g.rect(x, y, w, h); else g.ellipse(x + w / 2, y + h / 2, w / 2, h / 2, 0, 0, Math.PI * 2); }
+        if (dr.mode === 'rect' || dr.mode === 'subject') g.rect(x, y, w, h); else g.ellipse(x + w / 2, y + h / 2, w / 2, h / 2, 0, 0, Math.PI * 2); }
       g.stroke(); g.strokeStyle = '#000'; g.lineDashOffset = -ants + 4 * d / Math.hypot(M[0], M[1]); g.stroke(); g.restore();
     }
     if (dr?.mode === 'gradient') {
@@ -550,7 +553,7 @@ const Pixels = (() => {
     if (tool) end(true);
     tool = { id: L.id, target: 'picture', ...keep, drag: null, hover: null };
     barHTML(); bar.hidden = false; over.hidden = false; place(); paintOver();
-    status('Paint: B brush, E eraser, G bucket, M rectangle or ellipse, L lasso, W wand, Q liquify, S clone, J heal, O light and dark, R soften, sharpen and smudge; ⇧ adds to a selection, ⌥ takes away; [ and ] size. Esc when done');
+    status('Paint: B brush, E eraser, G bucket, M rectangle or ellipse, L lasso, W wand, K subject, Q liquify, S clone, J heal, O light and dark, R soften, sharpen and smudge; ⇧ adds to a selection, ⌥ takes away; [ and ] size. Esc when done');
   }
   function end(quiet) { if (!tool) return; tool = null; over.hidden = true; bar.hidden = true; paintOver(); if (!quiet) status('Done painting'); }
 
@@ -658,9 +661,25 @@ const Pixels = (() => {
       // a click with a selecting tool: nothing selected
       if (selection(L)) { addTo(L, { do: 'deselect' }); refresh(); } sync(); return paintOver();
     }
+    if (d.mode === 'subject') {
+      status('Finding the subject in the box…'); paintOver();
+      setTimeout(() => { try { const t0 = performance.now(), op = subjectOp(L, box, d.sm); add(L, op); refresh(); sync(); paintOver(); status(`Subject selected (${Math.round(performance.now() - t0)} ms): add to it with ⇧, take away with ⌥, or draw the box again`); }
+        catch (e) { status(e.message); sync(); paintOver(); } }, 30);
+      return;
+    }
     addTo(L, { do: 'select', kind: d.mode, ...(d.mode === 'lasso' ? { points: d.points } : { box }), ...(d.sm ? { mode: d.sm } : {}) });
     refresh(); sync(); paintOver();
   }, true);
+  // a Subject selection step: the subject inside BOX found in the picture as it stands (subject.js), kept as a picture
+  function subjectOp(L, box, sm) {
+    const id = paintable(L), pic = imageFor(id); if (!ready(pic)) throw new Error(`${L.name}'s picture is still loading`);
+    const [w, h] = sizeOf(pic), c = canvasOf(w, h), g = c.getContext('2d', { willReadFrequently: true }); g.drawImage(pic, 0, 0);
+    const r = Subject.cut(g.getImageData(0, 0, w, h), box), m = canvasOf(w, h), mg = m.getContext('2d'), img = mg.createImageData(w, h), D = img.data;
+    let n = 0; for (let i = 0; i < w * h; i++) { const a = r.alpha[i]; if (a) { D[i * 4] = D[i * 4 + 1] = D[i * 4 + 2] = 255; D[i * 4 + 3] = a; if (a > 127) n++; } }
+    if (!n) throw new Error('No subject found in that box: draw it round the subject, with a little background inside its edges');
+    mg.putImageData(img, 0, 0); const px = m.toDataURL('image/png'); PATCH.set(px, m);
+    return { do: 'select', kind: 'subject', box: box.map(r1), px, ...(sm ? { mode: sm } : {}) };
+  }
   cv.addEventListener('pointerleave', () => { if (tool && !tool.drag) { tool.hover = null; paintOver(); } });
   addEventListener('keydown', e => {
     if (!tool || document.querySelector('.modal-wrap, .palette') || /INPUT|TEXTAREA|SELECT/.test(document.activeElement?.tagName)) return;
@@ -676,7 +695,7 @@ const Pixels = (() => {
     if (k === 'Backspace' || k === 'Delete') { stop(); return act('clear'); }
     if (k === '[' || k === ']') { stop(); tool.size = keep.size = clamp(tool.size * (k === ']' ? 1.2 : 1 / 1.2), 1, 400); sync(); return paintOver(); }
     if (k.toLowerCase() === 'g') { stop(); tool.mode = keep.mode = tool.mode === 'bucket' ? 'gradient' : 'bucket'; sync(); return paintOver(); }
-    const pick = { b: 'brush', e: 'erase', l: 'lasso', w: 'wand', q: 'liquify', s: 'clone', j: 'heal', o: 'tone', r: 'focus' }[k.toLowerCase()];
+    const pick = { b: 'brush', e: 'erase', l: 'lasso', w: 'wand', k: 'subject', q: 'liquify', s: 'clone', j: 'heal', o: 'tone', r: 'focus' }[k.toLowerCase()];
     if (pick && (!onMask() || MASK_TOOLS.has(pick))) { stop(); tool.mode = keep.mode = pick; sync(); return paintOver(); }
     if (k.toLowerCase() === 'm') { stop(); tool.mode = keep.mode = tool.mode === 'rect' ? 'ellipse' : 'rect'; sync(); return paintOver(); }
   }, true);
@@ -728,7 +747,11 @@ const Pixels = (() => {
         if (op.do === 'gradient' && !([op.a, op.b].every(q => Array.isArray(q) && q.length === 2 && q.every(Number.isFinite)))) throw new Error('A gradient step needs a: [x, y] where it starts and b: [x, y] where it ends');
         if ((op.do === 'clone' || op.do === 'heal') && !(Array.isArray(op.from) && op.from.length === 2 && op.from.every(Number.isFinite)))
           throw new Error(`A ${op.do} step needs from: [dx, dy], how far the spot to copy from is from where the stroke goes`);
-        if (op.do === 'select' && !['rect', 'ellipse', 'lasso', 'wand'].includes(op.kind)) throw new Error('A select step needs kind: rect, ellipse, lasso or wand');
+        if (op.do === 'select' && !['rect', 'ellipse', 'lasso', 'wand', 'subject'].includes(op.kind)) throw new Error('A select step needs kind: rect, ellipse, lasso, wand or subject');
+        if (op.do === 'select' && op.kind === 'subject') {
+          if (!(Array.isArray(op.box) && op.box.length === 4 && op.box.every(Number.isFinite))) throw new Error('A subject step needs box: [x0, y0, x1, y1], a box round the subject');
+          imageFor(L.p.asset); Object.assign(op, subjectOp(L, op.box, op.mode));
+        }
         add(L, op); imageFor(L.p.asset); n++;
       }
       refresh();

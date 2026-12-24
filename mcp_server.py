@@ -765,6 +765,19 @@ async def make_other_sizes(sizes: list[str], frame: str | int | None = None) -> 
 
 
 @mcp.tool()
+async def upright(layer: str, vertical: float | None = None, horizontal: float | None = None, only: str | None = None) -> dict:
+    """Put a picture's or clip's perspective straight, as for a building shot from the street whose sides close in
+    toward the top, or a sign shot from one side. vertical (-100 to 100) stretches the top (+) or bottom (-) until
+    upright lines stand parallel; horizontal (-100 to 100) stretches the left (+) or right (-) side. Give neither to
+    let Auto read the picture's own edges and pick both (only: "v" or "h" to pick one). The picture keeps filling its
+    box. 0 and 0 turn it off."""
+    a = {"layer": layer}
+    for k, v in (("vertical", vertical), ("horizontal", horizontal), ("only", only)):
+        if v is not None: a[k] = v
+    return await acall("upright", a)
+
+
+@mcp.tool()
 async def rolling_shutter(layer: str, read: float | None = None, measure: bool = True) -> dict:
     """Repair a clip's rolling shutter: in a quick pan or tilt, a phone or action camera reads its picture row by row,
     so upright things lean or stretch. This measures how fast the picture moves at each frame (points followed from

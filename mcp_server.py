@@ -2461,6 +2461,25 @@ async def replace_sky(layer: str | int, sky: str = "blue", lighting: float = 50,
 
 
 @mcp.tool()
+async def colour_fringe(layer: str | int, remove: bool = False, fringe: float | None = None, red_fix: float | None = None,
+                        blue_fix: float | None = None) -> dict:
+    """Colour fringes on a picture or clip (LAYER, an id or name; adjustment layers take the fringe too). REMOVE
+    measures the red and blue fringes a lens left round edges and sets the fixes that pull them back onto green.
+    FRINGE adds fringes on purpose (pixels at the corners, red outward and blue inward; -100 to 100); RED_FIX and
+    BLUE_FIX set the fixes by hand (pixels at the corners)."""
+    args: dict = {"layer": layer}
+    if remove:
+        args["remove"] = True
+    if fringe is not None:
+        args["fringe"] = fringe
+    if red_fix is not None:
+        args["caR"] = red_fix
+    if blue_fix is not None:
+        args["caB"] = blue_fix
+    return await acall("colour_fringe", args)
+
+
+@mcp.tool()
 async def blend(from_layer: str | int | None = None, to_layer: str | int | None = None, steps: int = 5,
                 group: str | int | None = None, release: str | int | None = None) -> dict:
     """Steps between two shapes (pen shapes, rectangles, ellipses, stars, polygons, blobs), each a little more like

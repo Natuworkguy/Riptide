@@ -32,13 +32,13 @@ const Slides = (() => {
   // a layer goes in as itself only when nothing but these differs from a new layer's settings; any other setting
   // (an effect, a style, a crop, a reveal, a module's own) and it goes in as a picture of how it looks
   const SHAPES = new Set(['rect', 'ellipse', 'polygon', 'star', 'blob', 'path', 'text', 'image', 'arc', 'wave']);
-  const SAFE = new Set(['marks', 'sweep', 'dashKind', 'dash', 'dashGap', 'endStart', 'endEnd', 'endSize', 'x', 'y', 'rotation', 'scale', 'sx', 'sy', 'opacity', 'w', 'h', 'radius', 'fill', 'fill2', 'grad', 'gradAngle', 'mid1', 'mid2', 'mid3',
+  const SAFE = new Set(['marks', 'sweep', 'sgrad', 'stroke2', 'sgradAngle', 'dashKind', 'dash', 'dashGap', 'endStart', 'endEnd', 'endSize', 'x', 'y', 'rotation', 'scale', 'sx', 'sy', 'opacity', 'w', 'h', 'radius', 'fill', 'fill2', 'grad', 'gradAngle', 'mid1', 'mid2', 'mid3',
     'stroke', 'strokeWidth', 'points', 'wobble', 'morph', 'seed', 'form', 'pathd', 'vb', 'pfill', 'text', 'font', 'size', 'weight', 'italic', 'align', 'tcase',
     'lineh', 'wrapW', 'spacing', 'asset', 'fit', 'fitPad', 'meshPts', 'meshFlow', 'meshSpeed', 'cap', 'join',
     'patKind', 'patAsset', 'patSize', 'patMark', 'patAngle', 'patX', 'patY', 'patScrollX', 'patScrollY']);
   const same = (a, b) => a === b || (a == null && b == null) || (typeof a === 'object' && JSON.stringify(a) === JSON.stringify(b));
   function plain(L, o, t) {
-    if (!SHAPES.has(L.type) || maskOn(L) || L.pmask?.paint?.length || transitionAt(L, t) || R3D.wants(L) || L.mbend) return false;
+    if (!SHAPES.has(L.type) || o.sgrad === 'along' || maskOn(L) || L.pmask?.paint?.length || transitionAt(L, t) || R3D.wants(L) || L.mbend) return false;
     for (const k in L.p) if (!SAFE.has(k) && !same(L.p[k], DEFAULTS[k])) return false;
     for (const k in L.keys) if (L.keys[k]?.length && !SAFE.has(k)) return false;
     if (o.grad === 'linear' || o.grad === 'radial' || !o.grad || o.grad === 'none') return true;
@@ -61,7 +61,7 @@ const Slides = (() => {
   // an outline, its ends and corners as the editor draws them: round unless a drawing brought in from a file says otherwise
   const CAP = { butt: 'flat', square: 'sq', round: 'rnd' }, JOIN = { miter: '<a:miter lim="800000"/>', bevel: '<a:bevel/>', round: '<a:round/>' };
   // dashes and ends (dashes.js) go in as the deck's own dash list and arrow heads
-  const line = (o, k = 1, L = null) => +o.strokeWidth > 0 && isColor(resolveColor(o.stroke)) ? `<a:ln w="${E(+o.strokeWidth * k)}" cap="${(typeof Dashes !== 'undefined' && Dashes.deckCap(o)) || CAP[o.cap] || 'rnd'}">${solid(o.stroke)}${typeof Dashes !== 'undefined' ? Dashes.deckLine(o, L) : ''}${JOIN[o.join] || JOIN.round}${typeof Dashes !== 'undefined' ? Dashes.deckEnds(o, L) : ''}</a:ln>` : '<a:ln><a:noFill/></a:ln>';
+  const line = (o, k = 1, L = null) => +o.strokeWidth > 0 && isColor(resolveColor(o.stroke)) ? `<a:ln w="${E(+o.strokeWidth * k)}" cap="${(typeof Dashes !== 'undefined' && Dashes.deckCap(o)) || CAP[o.cap] || 'rnd'}">${typeof StrokeGrad !== 'undefined' && StrokeGrad.on(o) && o.sgrad !== 'along' ? fill({ fill: o.stroke, fill2: o.stroke2, grad: o.sgrad, gradAngle: +o.sgradAngle || 0 }, 1, 1, null) : solid(o.stroke)}${typeof Dashes !== 'undefined' ? Dashes.deckLine(o, L) : ''}${JOIN[o.join] || JOIN.round}${typeof Dashes !== 'undefined' ? Dashes.deckEnds(o, L) : ''}</a:ln>` : '<a:ln><a:noFill/></a:ln>';
   const dataBytes = url => { const b = atob(String(url).split(',')[1] || ''); return Uint8Array.from(b, c => c.charCodeAt(0)); };
   // a shape's outline, as the editor draws it, written down by a pretend canvas, in the deck's own path terms
   function outline(L, o) {

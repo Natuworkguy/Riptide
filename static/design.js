@@ -389,10 +389,12 @@ const Design = (() => {
     const blendOf = L => L.blend && L.blend !== 'source-over' && /^(multiply|screen|overlay|darken|lighten|color-dodge|color-burn|hard-light|soft-light|difference|exclusion|hue|saturation|color|luminosity)$/.test(L.blend) ? ` style="mix-blend-mode:${L.blend}"` : '';
     const vectorable = (L, o) => VECTOR.has(L.type) && !finishes(L) && !filterOf(o) && !(o.shadow > 0) && !transitionAt(L, t) && !(o.vapor > .05) && !R3D.wants(L)
       && !(L.type === 'text' && (o.words || o.wordGap > 0)) && !(L.type === 'path' && (o.ink > 0 || o.reveal < .999 || +o.erase > 0))
-      && !((L.type === 'wave' || L.type === 'arc') && (o.reveal < .999 || +o.erase > 0));
+      && !((L.type === 'wave' || L.type === 'arc') && (o.reveal < .999 || +o.erase > 0)) && !(typeof StrokeGrad !== 'undefined' && StrokeGrad.along(L, o));
     function vector(L, o, alpha) {
       const tr = fm(layerM(L, o)), op = alpha < .999 ? ` opacity="${r2(alpha)}"` : '', bl = blendOf(L);
-      const strokeA = (w, extra = '') => o.strokeWidth > 0 ? ` stroke="${escA(col(o.stroke))}" stroke-width="${r2(w)}" stroke-linejoin="round" stroke-linecap="round"${extra}` : '';
+      // a line in two colours (strokegrad.js) is a gradient in the space its shape is written in
+      const SG = typeof StrokeGrad !== 'undefined' && StrokeGrad.on(o), sp = (w2, h2, cx = 0, cy = 0) => SG ? StrokeGrad.svgPaint(o, w2, h2, defs, cx, cy) : null;
+      const strokeA = (w, extra = '', paint = null) => o.strokeWidth > 0 ? ` stroke="${paint || escA(col(o.stroke))}" stroke-width="${r2(w)}" stroke-linejoin="round" stroke-linecap="round"${extra}` : '';
       if (L.type === 'text') {
         const c = document.createElement('canvas').getContext('2d'); setFont(c, o);
         // the canvas sets lines on the middle of the letters' em box: the same line, as an offset from the baseline
@@ -412,7 +414,7 @@ const Design = (() => {
           if (g) { let at = 0; return ln.split(' ').map(wd => { const pre = F.slice(0, at); at += wd.length + 1; return wd ? `<tspan x="${r2(x + c.measureText(pre).width + g * (pre.match(/ /g) || []).length)}" y="${yy}">${escT(wd)}</tspan>` : ''; }).join(''); }
           return `<tspan x="${r2(x)}" y="${yy}">${escT(ln)}</tspan>`; }).join('');
         const fam = typeof Fonts !== 'undefined' && Fonts.stack ? Fonts.stack(o.font) : o.font;
-        return `<text transform="${tr}"${op}${bl} font-family="${escA(fam)}" font-size="${r2(o.size)}" font-weight="${o.weight || 400}"${o.italic ? ' font-style="italic"' : ''}${o.spacing ? ` letter-spacing="${r2(o.spacing)}"` : ''} xml:space="preserve" fill="${escA(fill)}"${strokeA(o.strokeWidth, ' paint-order="stroke"')}>${spans}</text>`;
+        return `<text transform="${tr}"${op}${bl} font-family="${escA(fam)}" font-size="${r2(o.size)}" font-weight="${o.weight || 400}"${o.italic ? ' font-style="italic"' : ''}${o.spacing ? ` letter-spacing="${r2(o.spacing)}"` : ''} xml:space="preserve" fill="${escA(fill)}"${strokeA(o.strokeWidth, ' paint-order="stroke"', sp(widest, lh * full.length))}>${spans}</text>`;
       }
       if (L.type === 'path') {
         const [vx, vy, vw, vh] = viewBox(o.vb), kx = o.w / vw, ky = o.h / vh;
@@ -420,14 +422,14 @@ const Design = (() => {
         const pd = typeof Bend !== 'undefined' && Bend.on(o) ? Bend.pathd(o.pathd, o, L.id || 1, kx, ky) : o.pathd;
         // dashes and line ends (dashes.js): the dash list on the line, the ends as shapes of their own in the layer's pixels
         const DS = typeof Dashes !== 'undefined' && o.strokeWidth > 0, ku = Math.sqrt(Math.abs(kx * ky)) || 1;
-        const dsh = DS ? Dashes.svgDash(o, pd, ku, 'round', Dashes.ends(L, o), L) : '', heads = DS ? Dashes.svgHeads(L, o, tr, escA(col(o.stroke)), (x, y) => [(x - vx) * kx - o.w / 2, (y - vy) * ky - o.h / 2]) : '';
-        return `<path transform="${fm(m)}"${op}${bl} d="${escA(pd)}" fill="${o.pfill ? escA(paintOf(o, vw, vh)) : 'none'}"${strokeA(o.strokeWidth / ku)}${dsh}/>` + (heads ? `<g${op}${bl}>${heads}</g>` : '');
+        const dsh = DS ? Dashes.svgDash(o, pd, ku, 'round', Dashes.ends(L, o), L) : '', heads = DS ? Dashes.svgHeads(L, o, tr, sp(Math.abs(o.w), Math.abs(o.h)) || escA(col(o.stroke)), (x, y) => [(x - vx) * kx - o.w / 2, (y - vy) * ky - o.h / 2]) : '';
+        return `<path transform="${fm(m)}"${op}${bl} d="${escA(pd)}" fill="${o.pfill ? escA(paintOf(o, vw, vh)) : 'none'}"${strokeA(o.strokeWidth / ku, '', sp(vw, vh, vx + vw / 2, vy + vh / 2))}${dsh}/>` + (heads ? `<g${op}${bl}>${heads}</g>` : '');
       }
       const R = recorder(); shapePath(R, L, o); if (!R.d) return '';
       const fill = L.type === 'arc' || L.type === 'wave' ? 'none' : escA(paintOf(o, Math.abs(o.w), Math.abs(o.h)));
       const DS = typeof Dashes !== 'undefined' && o.strokeWidth > 0, lined = L.type === 'arc' || L.type === 'wave';
-      const ld = DS && lined && Dashes.wants(L, o) ? Dashes.lineD(L, o) : null, dsh = DS ? Dashes.svgDash(o, ld || R.d, 1, 'round', lined, L) : '', heads = DS ? Dashes.svgHeads(L, o, tr, escA(col(o.stroke))) : '';
-      return `<path transform="${tr}"${op}${bl} d="${ld || R.d}" fill="${fill}"${strokeA(o.strokeWidth)}${dsh}/>` + (heads ? `<g${op}${bl}>${heads}</g>` : '');
+      const ld = DS && lined && Dashes.wants(L, o) ? Dashes.lineD(L, o) : null, dsh = DS ? Dashes.svgDash(o, ld || R.d, 1, 'round', lined, L) : '', paint = sp(Math.abs(o.w), Math.abs(o.h)), heads = DS ? Dashes.svgHeads(L, o, tr, paint || escA(col(o.stroke))) : '';
+      return `<path transform="${tr}"${op}${bl} d="${ld || R.d}" fill="${fill}"${strokeA(o.strokeWidth, '', paint)}${dsh}/>` + (heads ? `<g${op}${bl}>${heads}</g>` : '');
     }
     // what SVG cannot say: the layer alone, drawn into a picture and cropped to what it covers
     function picture(L, i) {

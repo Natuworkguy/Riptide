@@ -32,7 +32,7 @@ const Slides = (() => {
   // a layer goes in as itself only when nothing but these differs from a new layer's settings; any other setting
   // (an effect, a style, a crop, a reveal, a module's own) and it goes in as a picture of how it looks
   const SHAPES = new Set(['rect', 'ellipse', 'polygon', 'star', 'blob', 'path', 'text', 'image', 'arc', 'wave']);
-  const SAFE = new Set(['marks', 'paraGap', 'tabs', 'tabW', 'cols', 'colGap', 'runaround', 'runGap', 'rEach', 'rTL', 'rTR', 'rBR', 'rBL', 'list', 'listIndent', 'listStart', 'listMark', 'salign', 'sweep', 'sgrad', 'stroke2', 'sgradAngle', 'dashKind', 'dash', 'dashGap', 'endStart', 'endEnd', 'endSize', 'x', 'y', 'rotation', 'scale', 'sx', 'sy', 'opacity', 'w', 'h', 'radius', 'fill', 'fill2', 'grad', 'gradAngle', 'mid1', 'mid2', 'mid3',
+  const SAFE = new Set(['marks', 'paraGap', 'tabs', 'tabW', 'cols', 'colGap', 'runaround', 'runGap', 'rEach', 'rTL', 'rTR', 'rBR', 'rBL', 'flowH', 'flowTo', 'flowFrom', 'list', 'listIndent', 'listStart', 'listMark', 'salign', 'sweep', 'sgrad', 'stroke2', 'sgradAngle', 'dashKind', 'dash', 'dashGap', 'endStart', 'endEnd', 'endSize', 'x', 'y', 'rotation', 'scale', 'sx', 'sy', 'opacity', 'w', 'h', 'radius', 'fill', 'fill2', 'grad', 'gradAngle', 'mid1', 'mid2', 'mid3',
     'stroke', 'strokeWidth', 'points', 'wobble', 'morph', 'seed', 'form', 'pathd', 'vb', 'pfill', 'text', 'font', 'size', 'weight', 'italic', 'align', 'tcase',
     'lineh', 'wrapW', 'spacing', 'asset', 'fit', 'fitPad', 'meshPts', 'meshFlow', 'meshSpeed', 'cap', 'join',
     'patKind', 'patAsset', 'patSize', 'patMark', 'patAngle', 'patX', 'patY', 'patScrollX', 'patScrollY']);
@@ -154,7 +154,7 @@ const Slides = (() => {
       // words on both sides of a thing in the middle: each stretch of a line its own box where it sits
       if (RM?.multi) return paras.map((P, li) => { const q = RM.room[li], bb = place(M.translate((q.a + q.b) / 2, q.y), Math.max(1, q.b - q.a), RM.lh, ox, oy, k), id2 = li ? ++ctx.n : id;
         return `<p:sp><p:nvSpPr><p:cNvPr id="${id2}" name="${nm} ${li + 1}"/><p:cNvSpPr txBox="1"/><p:nvPr/></p:nvSpPr><p:spPr>${xfrm(bb)}<a:prstGeom prst="rect"><a:avLst/></a:prstGeom><a:noFill/></p:spPr><p:txBody><a:bodyPr wrap="none" lIns="0" tIns="0" rIns="0" bIns="0" anchor="ctr" rtlCol="0"><a:noAutofit/></a:bodyPr><a:lstStyle/>${P}</p:txBody></p:sp>`; }).join('');
-      return `<p:sp><p:nvSpPr><p:cNvPr id="${id}" name="${nm}"/><p:cNvSpPr txBox="1"/><p:nvPr/></p:nvSpPr><p:spPr>${xfrm(b)}<a:prstGeom prst="rect"><a:avLst/></a:prstGeom><a:noFill/></p:spPr><p:txBody><a:bodyPr wrap="${+o.wrapW > 0 ? 'square' : 'none'}" lIns="0" tIns="0" rIns="0" bIns="0" anchor="${CO ? 't' : 'ctr'}" rtlCol="0"${CO ? ` numCol="${CO.n}" spcCol="${E(CO.gap * b.scale * k)}"` : ''}><a:noAutofit/></a:bodyPr><a:lstStyle/>${runs}</p:txBody></p:sp>`;
+      return `<p:sp><p:nvSpPr><p:cNvPr id="${id}" name="${nm}"/><p:cNvSpPr txBox="1"/><p:nvPr/></p:nvSpPr><p:spPr>${xfrm(b)}<a:prstGeom prst="rect"><a:avLst/></a:prstGeom><a:noFill/></p:spPr><p:txBody><a:bodyPr wrap="${+o.wrapW > 0 ? 'square' : 'none'}" lIns="0" tIns="0" rIns="0" bIns="0" anchor="${CO || o._flow?.h > 0 ? 't' : 'ctr'}" rtlCol="0"${CO ? ` numCol="${CO.n}" spcCol="${E(CO.gap * b.scale * k)}"` : ''}><a:noAutofit/></a:bodyPr><a:lstStyle/>${runs}</p:txBody></p:sp>`;
     }
     const w = Math.abs(o.w), h = Math.abs(o.h), b = place(M, w, h, ox, oy, k);
     let geom;

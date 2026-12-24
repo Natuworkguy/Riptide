@@ -397,7 +397,7 @@ function state(L, t) {
   try { const o = state0(L, t); for (const k of COLORS) if (typeof o[k] === 'string' && o[k].startsWith('var(')) o[k] = resolveColor(o[k]); return o; }
   finally { VMODE_NOW = was; }
 }
-function state0(L, t) { const t0 = t; t = kidT(L, t); let o = keyState(L, t); if (L.type === 'text' && typeof Fields !== 'undefined') o = Fields.apply(L, o, t0); if (L.p.blendStep && typeof Blend !== 'undefined') o = Blend.stepState(L, t, o); if (L.p.numOn && L.type === 'text' && typeof Counter !== 'undefined') o = Counter.apply(o); if (L.p.scOn && L.type === 'text' && typeof Scramble !== 'undefined') o = Scramble.apply(o, t); if (L.mbend && typeof MotionPath !== 'undefined') o = MotionPath.apply(L, t, o); if (+o.bendRough > 0 && +o.bendRoughMove) o._bt = t; if (L.p.phys && L.p.phys !== 'none') o = Physics.apply(L, t, o);
+function state0(L, t) { const t0 = t; t = kidT(L, t); let o = keyState(L, t); if (L.type === 'text' && typeof Fields !== 'undefined') o = Fields.apply(L, o, t0); if (L.p.blendStep && typeof Blend !== 'undefined') o = Blend.stepState(L, t, o); if (L.p.numOn && L.type === 'text' && typeof Counter !== 'undefined') o = Counter.apply(o); if (L.p.scOn && L.type === 'text' && typeof Scramble !== 'undefined') o = Scramble.apply(o, t); if (L.type === 'text' && (+L.p.flowH > 0 || L.p.flowFrom != null) && typeof Flow !== 'undefined') o = Flow.apply(L, o, t0); if (L.mbend && typeof MotionPath !== 'undefined') o = MotionPath.apply(L, t, o); if (+o.bendRough > 0 && +o.bendRoughMove) o._bt = t; if (L.p.phys && L.p.phys !== 'none') o = Physics.apply(L, t, o);
   if (L.react?.length && typeof Reactive !== 'undefined') o = Reactive.apply(L, t, o);
   if (L.midi?.length && typeof Midi !== 'undefined') o = Midi.apply(L, t, o);
   if (o.along && typeof Along !== 'undefined') o = Along.apply(L, t, o);
@@ -818,6 +818,8 @@ function lineYs(o, lines) {
   // in columns (columns.js): shared out across them, each column from the top
   if (o._cols && typeof Columns !== 'undefined') return Columns.ys(o, lines);
   if (o._run && lines.length === o._run.Y.ys.length) return o._run.Y;
+  // a box with a height (flow.js): its lines from its top
+  if (o._flow?.h > 0 && typeof Flow !== 'undefined') return Flow.ys(o, lineYs({ ...o, _flow: null }, lines));
   const lh = lineH(o), gap = +o.paraGap || 0, n = lines.length;
   const sc = typeof Marks !== 'undefined' && Marks.on(o) && (o.marks || []).some(m => +m.size > 0) ? (() => { const st = Marks.starts(lines); return lines.map((l, i) => Marks.lineScale(o, l, st[i])); })() : null;
   if (!(gap > 0) && !sc || n < 2 && !sc) return { ys: lines.map((_, i) => -(n - 1) * lh / 2 + i * lh), h: lh * n };
@@ -1854,6 +1856,8 @@ function render(showUI = true) {
     ctx.beginPath(); ctx.rect(-bw / 2, -bh / 2, bw, bh); ctx.fill(); ctx.stroke();
     ctx.restore();
   }
+  // a module's own marks over the picture (window.UI_MARKS: each draws on the editor's canvas at its scale k)
+  if (showUI) for (const f of window.UI_MARKS || []) f(ctx, k);
 }
 const cur = () => S.layers.find(l => l.id === sel);
 // Multi-selection. `sel` is the primary layer (the one the Design panel edits); `multi` holds every selected id while
@@ -2382,6 +2386,8 @@ cv.addEventListener('dblclick', () => { const L = cur(); if (L?.type === 'text')
 let editingId = null;
 function editText(L) {
   if (editingId) return; if (playing) togglePlay();
+  // a box that takes its words from another (flow.js): the words are typed in the first box of the run
+  if (typeof Flow !== 'undefined' && Flow.from(L)) { L = Flow.chain(L)[0]; sel = L.id; }
   editingId = L.id; const before = L.keys.text ? null : L.p.text, ta = document.createElement('textarea');
   ta.className = 'textedit'; ta.value = String(state(L, time).text); ta.spellcheck = false;
   document.body.appendChild(ta);
@@ -2621,14 +2627,16 @@ $('#layerList').addEventListener('drop', e => {
   dragRow = null; tidyGroups(); refresh();
 });
 function duplicate() {
-  const ls = selLayers(); if (!ls.length) return; const copies = [];
+  const ls = selLayers(); if (!ls.length) return; const copies = [], made = new Map();
   for (const L of ls) {
-    const c = JSON.parse(JSON.stringify(L)); c.id = uid++; c.name = L.name + ' copy'; c.p.x += 40; c.p.y += 40;
+    const c = JSON.parse(JSON.stringify(L)); c.id = uid++; made.set(L.id, c); c.name = L.name + ' copy'; c.p.x += 40; c.p.y += 40;
     for (const k of ['x', 'y']) (c.keys[k] || []).forEach(q => q.v += 40);
     S.layers.splice(S.layers.indexOf(L) + 1, 0, c); copies.push(c.id);
     // a group's copy gets copies of its layers (moved with the copied box, so left where they were)
-    if (L.type === 'group') for (const K of groupKids(L)) { const k = JSON.parse(JSON.stringify(K)); k.id = uid++; k.parent = c.id; S.layers.push(k); }
+    if (L.type === 'group') for (const K of groupKids(L)) { const k = JSON.parse(JSON.stringify(K)); k.id = uid++; made.set(K.id, k); k.parent = c.id; S.layers.push(k); }
   }
+  // links between layers point at the copies when both were copied (window.ON_COPIES: each is told old id to copy)
+  for (const f of window.ON_COPIES || []) f(made);
   tidyGroups(); setSelection(copies); freshLayer = copies.at(-1); refresh(); status(ls.length > 1 ? `Duplicated ${ls.length} layers` : 'Duplicated ' + ls[0].name);
 }
 function removeLayer() { const ls = selLayers(); if (!ls.length) return; const gone = new Set(ls.filter(l => l.type === 'group').map(l => l.id));

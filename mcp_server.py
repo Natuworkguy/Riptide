@@ -2466,6 +2466,16 @@ async def replace_sky(layer: str | int, sky: str = "blue", lighting: float = 50,
 
 
 @mcp.tool()
+async def midi_link(layer: str | int | None = None, prop: str | None = None, control: dict | None = None, from_: float | None = None, to: float | None = None,
+                    clear: bool = False, list: bool = False) -> dict:
+    """Link a MIDI controller's knob or pad to a layer's number (LAYER, an id or name; PROP, e.g. "scale"). CONTROL:
+    {"knob": 0 to 127} or {"pad": 0 to 127}, with "channel" 1 to 16 (1 if left out). FROM_ and TO: the range it sweeps.
+    CLEAR: let go of the link on PROP (or every link on the layer). LIST: the controllers plugged in."""
+    return await acall("midi_link", {k: v for k, v in {"layer": layer, "prop": prop, "control": control, "from": from_, "to": to,
+                                                        "clear": clear or None, "list": list or None}.items() if v is not None})
+
+
+@mcp.tool()
 async def perform(open: bool | None = None, blackout: bool | None = None, freeze: bool | None = None) -> dict:
     """The perform window: the picture alone for a second screen or projector. OPEN true opens it (the browser may
     want the person to open it from the palette), false closes it; BLACKOUT fades it to black or back; FREEZE holds

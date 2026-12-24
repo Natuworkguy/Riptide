@@ -393,6 +393,7 @@ function state(L, t) {
 }
 function state0(L, t) { const t0 = t; t = kidT(L, t); let o = keyState(L, t); if (L.p.blendStep && typeof Blend !== 'undefined') o = Blend.stepState(L, t, o); if (L.p.numOn && L.type === 'text' && typeof Counter !== 'undefined') o = Counter.apply(o); if (L.p.scOn && L.type === 'text' && typeof Scramble !== 'undefined') o = Scramble.apply(o, t); if (L.mbend && typeof MotionPath !== 'undefined') o = MotionPath.apply(L, t, o); if (+o.bendRough > 0 && +o.bendRoughMove) o._bt = t; if (L.p.phys && L.p.phys !== 'none') o = Physics.apply(L, t, o);
   if (L.react?.length && typeof Reactive !== 'undefined') o = Reactive.apply(L, t, o);
+  if (L.midi?.length && typeof Midi !== 'undefined') o = Midi.apply(L, t, o);
   if (o.along && typeof Along !== 'undefined') o = Along.apply(L, t, o);
   if (L.ex && typeof Expr !== 'undefined') o = Expr.apply(L, t, o);
   if (o.fit) fitAround(L, t, o);
@@ -2719,6 +2720,7 @@ function renderProps() {
       h += '</div></div>';
     }
     if (typeof Reactive !== 'undefined' && !still) h += Reactive.panelHTML(L);
+    if (typeof Midi !== 'undefined' && !still) h += Midi.panelHTML(L);
     if (typeof Expr !== 'undefined' && !still) h += Expr.panelHTML(L);
     if (typeof Proto !== 'undefined') h += Proto.panelHTML(L);
   } else h += presetsHTML(L);

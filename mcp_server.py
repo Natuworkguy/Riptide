@@ -526,8 +526,9 @@ async def line_style(
     color2: str | None = None,
     gradient: Literal["none", "across", "radial", "along"] | None = None,
     gradient_angle: float | None = None,
+    position: Literal["edge", "inside", "outside"] | None = None,
 ) -> dict:
-    """Dash a layer's line, end it in arrows, or give it two colours: LAYER (an id or name; the picked one if left out) is a rectangle,
+    """Dash a layer's line, end it in arrows, give it two colours, or set where it sits: LAYER (an id or name; the picked one if left out) is a rectangle,
     ellipse, polygon, star, blob, arc, wave or drawn line. DASHES: solid, dash, dot, dashdot or long; DASH and GAP are
     their lengths in pixels as seen (0 sets them from the line's width); SHIFT slides the dashes along; MARCH keys the
     shift so the dashes move that many pixels a second over the layer's time (0 stops them). START and END (drawn
@@ -536,9 +537,11 @@ async def line_style(
     go to a deck without their ends). COLOR is the line's colour; COLOR2 a second one, and GRADIENT how they meet:
     across the layer at GRADIENT_ANGLE (0 left to right, 90 top to bottom), radial from its middle out, or along the
     line from its start to its end (drawn lines, arcs and waves; others go across). Any layer with a line takes
-    colours, text included. A layer with no line gets a 4 pixel one."""
+    colours, text included. POSITION puts the line on the shape's edge (half in, half out), inside it or outside it
+    (rectangles, ellipses, polygons, stars, blobs, pictures, footage and closed drawn lines; decks take inside, and
+    outside goes to a deck as a picture). A layer with no line gets a 4 pixel one."""
     args = {"layer": layer, "dashes": dashes, "dash": dash, "gap": gap, "shift": shift, "march": march, "start": start, "end": end, "end_size": end_size,
-            "color": color, "color2": color2, "gradient": gradient, "gradient_angle": gradient_angle}
+            "color": color, "color2": color2, "gradient": gradient, "gradient_angle": gradient_angle, "position": position}
     return await acall("line_style", {k: v for k, v in args.items() if v is not None})
 
 

@@ -36,6 +36,10 @@ Think of Riptide as one app: a free, open source replacement for Figma, Blender,
   slide decks (arcs and waves now go to decks as lines, not pictures; squares and bars go without their ends), and a
   deck's dashed lines and arrows come in as these. The palette has Dashed line, Dotted line and Arrow at the end of
   the line; agents use line_style
+- Line sits (shapes, pictures, footage and closed drawn lines): a line On the edge (half in, half out), Inside the
+  shape, so the shape stays the size it is set to as a card's border or a photo's frame does, or Outside it, so the
+  whole shape shows. Works with dashes and line gradients, stays vector in SVG, and slide decks take Inside (and bring
+  it back); Outside goes to a deck as a picture. Agents use line_style with position
 - Line gradient (anything with a line, text included): the line in two colours, from Stroke to Stroke 2, Across the
   layer at Line angle°, Radial from its middle out, or Along the line from its start to its end on drawn lines, arcs
   and waves (other layers take it across). Along keeps its colours on the line as it is drawn on, dashed or ended,

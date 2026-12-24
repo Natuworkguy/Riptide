@@ -423,12 +423,15 @@ const Design = (() => {
         // dashes and line ends (dashes.js): the dash list on the line, the ends as shapes of their own in the layer's pixels
         const DS = typeof Dashes !== 'undefined' && o.strokeWidth > 0, ku = Math.sqrt(Math.abs(kx * ky)) || 1;
         const dsh = DS ? Dashes.svgDash(o, pd, ku, 'round', Dashes.ends(L, o), L) : '', heads = DS ? Dashes.svgHeads(L, o, tr, sp(Math.abs(o.w), Math.abs(o.h)) || escA(col(o.stroke)), (x, y) => [(x - vx) * kx - o.w / 2, (y - vy) * ky - o.h / 2]) : '';
+        if (typeof StrokeAlign !== 'undefined' && StrokeAlign.on(L, o)) return `<g transform="${fm(m)}"${op}${bl}>` + StrokeAlign.svg(o, escA(pd), defs, `<path d="${escA(pd)}" fill="${o.pfill ? escA(paintOf(o, vw, vh)) : 'none'}"${o.prule === 'evenodd' ? ' fill-rule="evenodd"' : ''}/>`, `<path d="${escA(pd)}" fill="none"${strokeA(o.strokeWidth / ku * 2, '', sp(vw, vh, vx + vw / 2, vy + vh / 2))}${dsh}/>`) + '</g>';
         return `<path transform="${fm(m)}"${op}${bl} d="${escA(pd)}" fill="${o.pfill ? escA(paintOf(o, vw, vh)) : 'none'}"${strokeA(o.strokeWidth / ku, '', sp(vw, vh, vx + vw / 2, vy + vh / 2))}${dsh}/>` + (heads ? `<g${op}${bl}>${heads}</g>` : '');
       }
       const R = recorder(); shapePath(R, L, o); if (!R.d) return '';
       const fill = L.type === 'arc' || L.type === 'wave' ? 'none' : escA(paintOf(o, Math.abs(o.w), Math.abs(o.h)));
       const DS = typeof Dashes !== 'undefined' && o.strokeWidth > 0, lined = L.type === 'arc' || L.type === 'wave';
       const ld = DS && lined && Dashes.wants(L, o) ? Dashes.lineD(L, o) : null, dsh = DS ? Dashes.svgDash(o, ld || R.d, 1, 'round', lined, L) : '', paint = sp(Math.abs(o.w), Math.abs(o.h)), heads = DS ? Dashes.svgHeads(L, o, tr, paint || escA(col(o.stroke))) : '';
+      // the line inside or outside the outline (strokealign.js): fill and line apart, the line twice as wide and cut
+      if (typeof StrokeAlign !== 'undefined' && StrokeAlign.on(L, o)) return `<g transform="${tr}"${op}${bl}>` + StrokeAlign.svg(o, R.d, defs, `<path d="${R.d}" fill="${fill}"/>`, `<path d="${R.d}" fill="none"${strokeA(o.strokeWidth * 2, '', paint)}${dsh}/>`) + '</g>';
       return `<path transform="${tr}"${op}${bl} d="${ld || R.d}" fill="${fill}"${strokeA(o.strokeWidth, '', paint)}${dsh}/>` + (heads ? `<g${op}${bl}>${heads}</g>` : '');
     }
     // what SVG cannot say: the layer alone, drawn into a picture and cropped to what it covers

@@ -512,6 +512,29 @@ async def text_to_shapes(layer: str | int | None = None) -> dict:
 
 
 @mcp.tool()
+async def line_style(
+    layer: str | int | None = None,
+    dashes: Literal["solid", "dash", "dot", "dashdot", "long"] | None = None,
+    dash: float | None = None,
+    gap: float | None = None,
+    shift: float | None = None,
+    march: float | None = None,
+    start: Literal["none", "arrow", "triangle", "circle", "square", "diamond", "bar"] | None = None,
+    end: Literal["none", "arrow", "triangle", "circle", "square", "diamond", "bar"] | None = None,
+    end_size: float | None = None,
+) -> dict:
+    """Dash a layer's line, or end it in arrows: LAYER (an id or name; the picked one if left out) is a rectangle,
+    ellipse, polygon, star, blob, arc, wave or drawn line. DASHES: solid, dash, dot, dashdot or long; DASH and GAP are
+    their lengths in pixels as seen (0 sets them from the line's width); SHIFT slides the dashes along; MARCH keys the
+    shift so the dashes move that many pixels a second over the layer's time (0 stops them). START and END (drawn
+    lines, arcs and waves): none, arrow, triangle, circle, square, diamond or bar; END_SIZE in % (100 is the usual
+    size). A line drawn on over time carries its end on the pen's tip. Kept in SVG and slide decks (squares and bars
+    go to a deck without their ends). A layer with no line gets a 4 pixel one."""
+    args = {"layer": layer, "dashes": dashes, "dash": dash, "gap": gap, "shift": shift, "march": march, "start": start, "end": end, "end_size": end_size}
+    return await acall("line_style", {k: v for k, v in args.items() if v is not None})
+
+
+@mcp.tool()
 async def style_words(
     layer: str | int | None = None,
     match: str | None = None,

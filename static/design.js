@@ -418,11 +418,16 @@ const Design = (() => {
         const [vx, vy, vw, vh] = viewBox(o.vb), kx = o.w / vw, ky = o.h / vh;
         const m = layerM(L, o).translate(-o.w / 2, -o.h / 2).scale(kx, ky).translate(-vx, -vy);
         const pd = typeof Bend !== 'undefined' && Bend.on(o) ? Bend.pathd(o.pathd, o, L.id || 1, kx, ky) : o.pathd;
-        return `<path transform="${fm(m)}"${op}${bl} d="${escA(pd)}" fill="${o.pfill ? escA(paintOf(o, vw, vh)) : 'none'}"${strokeA(o.strokeWidth / Math.sqrt(Math.abs(kx * ky) || 1))}/>`;
+        // dashes and line ends (dashes.js): the dash list on the line, the ends as shapes of their own in the layer's pixels
+        const DS = typeof Dashes !== 'undefined' && o.strokeWidth > 0, ku = Math.sqrt(Math.abs(kx * ky)) || 1;
+        const dsh = DS ? Dashes.svgDash(o, pd, ku, 'round', Dashes.ends(L, o), L) : '', heads = DS ? Dashes.svgHeads(L, o, tr, escA(col(o.stroke)), (x, y) => [(x - vx) * kx - o.w / 2, (y - vy) * ky - o.h / 2]) : '';
+        return `<path transform="${fm(m)}"${op}${bl} d="${escA(pd)}" fill="${o.pfill ? escA(paintOf(o, vw, vh)) : 'none'}"${strokeA(o.strokeWidth / ku)}${dsh}/>` + (heads ? `<g${op}${bl}>${heads}</g>` : '');
       }
       const R = recorder(); shapePath(R, L, o); if (!R.d) return '';
       const fill = L.type === 'arc' || L.type === 'wave' ? 'none' : escA(paintOf(o, Math.abs(o.w), Math.abs(o.h)));
-      return `<path transform="${tr}"${op}${bl} d="${R.d}" fill="${fill}"${strokeA(o.strokeWidth)}/>`;
+      const DS = typeof Dashes !== 'undefined' && o.strokeWidth > 0, lined = L.type === 'arc' || L.type === 'wave';
+      const ld = DS && lined && Dashes.wants(L, o) ? Dashes.lineD(L, o) : null, dsh = DS ? Dashes.svgDash(o, ld || R.d, 1, 'round', lined, L) : '', heads = DS ? Dashes.svgHeads(L, o, tr, escA(col(o.stroke))) : '';
+      return `<path transform="${tr}"${op}${bl} d="${ld || R.d}" fill="${fill}"${strokeA(o.strokeWidth)}${dsh}/>` + (heads ? `<g${op}${bl}>${heads}</g>` : '');
     }
     // what SVG cannot say: the layer alone, drawn into a picture and cropped to what it covers
     function picture(L, i) {

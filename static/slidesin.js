@@ -279,7 +279,7 @@ const SlidesIn = (() => {
     if (ln && kid(ln, 'noFill')) return null;
     const f = fillOf(ln, T), c = f?.kind === 'solid' ? f.c : f?.kind === 'grad' ? f.stops[0].c : refIdx > 0 ? colourOf(ref, T) : null; if (!c) return null;
     const w = ln?.hasAttribute('w') ? num(ln, 'w') / EMU : refIdx > 0 ? T.lines[refIdx - 1] || 1 : 1;
-    return { c, w: Math.max(0.5, w), cap: { flat: 'butt', sq: 'square', rnd: 'round' }[ln?.getAttribute('cap')] || null };
+    return { c, w: Math.max(0.5, w), cap: { flat: 'butt', sq: 'square', rnd: 'round' }[ln?.getAttribute('cap')] || null, look: typeof Dashes !== 'undefined' ? Dashes.fromDeck(ln, Math.max(0.5, w)) : {} };
   }
   // a chart: its first series as a chart layer (columns, bars, a line, an area, a pie or a donut), from the numbers the
   // deck keeps with it, in its colours, with its title above it
@@ -383,14 +383,14 @@ const SlidesIn = (() => {
         put('rect', { ...pos, w, h, fill: '#ececec', stroke: '#b3b3b3', strokeWidth: 2, radius: 6 }, `${q.what} (stand-in)`);
         put('text', { ...pos, rotation: 0, text: `${q.what}: not brought in`, size: Math.max(12, Math.min(28, h / 6)), weight: 400, fill: '#6b6b6b', font: 'Inter' }, `${q.what} label`);
       } else if (q.kind === 'shape') {
-        const fp = q.fill?.kind === 'group' ? { fill: '#00000000' } : fillProps(q.fill), st = q.line ? { stroke: q.line.c, strokeWidth: Math.round(q.line.w * 100) / 100, ...(q.line.cap ? { cap: q.line.cap } : {}) } : { strokeWidth: 0 };
+        const fp = q.fill?.kind === 'group' ? { fill: '#00000000' } : fillProps(q.fill), st = q.line ? { stroke: q.line.c, strokeWidth: Math.round(q.line.w * 100) / 100, ...(q.line.cap ? { cap: q.line.cap } : {}), ...(q.line.look || {}) } : { strokeWidth: 0 };
         if (q.picFill) { const id = await asset(zip, q.rels, q.picFill, null, cache); if (id != null) { put('image', { asset: id, ...pos, w, h, ...st }, q.name); continue; } }
         if (q.prst === 'rect' || q.prst === 'roundRect' || q.prst === 'snip1Rect' || q.prst === 'flowChartProcess' || q.prst === 'flowChartAlternateProcess') {
           put('rect', { ...pos, w, h, radius: q.prst === 'roundRect' || q.prst === 'flowChartAlternateProcess' ? Math.round((q.adj.adj ?? 16667) / 1e5 * Math.min(w, h) * 100) / 100 : 0, ...fp, ...st }, q.name); continue; }
         if (q.prst === 'ellipse' || q.prst === 'flowChartConnector') { put('ellipse', { ...pos, w, h, ...fp, ...st }, q.name); continue; }
         if (q.prst === 'line' || q.prst === 'straightConnector1' || /^(bent|curved)Connector/.test(q.prst)) {
           const W = Math.max(1, b.w), H = Math.max(1, b.h);
-          put('path', { ...pos, rotation: pos.rotation, w: W, h: H, vb: `0 0 ${W} ${H}`, pathd: `M0 0 L${W} ${H}`, pfill: false, stroke: q.line?.c || '#000000', strokeWidth: q.line?.w || 1, cap: q.line?.cap || 'butt', join: 'miter' }, q.name); continue; }
+          put('path', { ...pos, rotation: pos.rotation, w: W, h: H, vb: `0 0 ${W} ${H}`, pathd: `M0 0 L${W} ${H}`, pfill: false, stroke: q.line?.c || '#000000', strokeWidth: q.line?.w || 1, cap: q.line?.cap || 'butt', join: 'miter', ...(q.line?.look || {}) }, q.name); continue; }
         const d = q.prst === 'custom' ? custom(q.cust, w, h) : preset(q.prst, w, h, q.adj);
         if (!d) notes.approx++;
         put('path', { ...pos, w, h, vb: `0 0 ${w} ${h}`, pathd: d || `M0 0 L${w} 0 L${w} ${h} L0 ${h} Z`, pfill: !!fp.fill && fp.fill !== '#00000000', ...fp, ...st, cap: q.line?.cap || 'round', join: 'miter' }, q.name);

@@ -642,12 +642,14 @@ function drawPath(c, o, L = null) {
       c.save(); c.translate(mx, my); c.fillStyle = fillOf(c, o, vw, vh); c.fill(Q, o.prule === 'evenodd' ? 'evenodd' : 'nonzero'); c.restore(); } }
   // shapes brought in from SVG keep the file's line ends and corners (hand-drawn lines are round)
   if (o.cap) c.lineCap = o.cap; if (o.join) c.lineJoin = o.join;
-  const r = Math.max(0, Math.min(1, o.reveal)), e = Math.max(0, Math.min(r, +o.erase || 0));
+  const r = Math.max(0, Math.min(1, o.reveal)), e = Math.max(0, Math.min(r, +o.erase || 0)); let T = null;
   if (o.strokeWidth > 0 && r > e) {
     c.lineWidth = o.strokeWidth / Math.sqrt(Math.abs(kx * ky) || 1);
     c.shadowColor = 'transparent';
     // the pen goes stroke by stroke: drawn up to R and erased up to E of the whole way, each stroke its own share
     const total = strokes.reduce((n, s) => n + s.len, 0) || 1;
+    // dashes and line ends (dashes.js): which strokes carry the ends, and the drawing's units per layer pixel
+    const dashy = typeof Dashes !== 'undefined' && (Dashes.on(o) || Dashes.ends(L, o)), ku = Math.sqrt(Math.abs(kx * ky)) || 1; T = dashy ? Dashes.tips(o, strokes, r, e) : null;
     let at = 0;
     for (const s of strokes) {
       const from = at / total, to = (at + s.len) / total; at += s.len;
@@ -656,12 +658,15 @@ function drawPath(c, o, L = null) {
       // a width that changes along the line (widths.js)
       if (typeof Widths !== 'undefined' && Widths.on(o)) { Widths.stroke(c, s, se, sr, c.lineWidth, o, strokes.indexOf(s)); continue; }
       if (o.ink > 0) { inkStroke(c, s, se, sr, c.lineWidth, o.ink / 100, strokes.indexOf(s)); continue; }
-      if (sr < 1 || se > 0) strokeSpan(c, s.len, se, sr); else { c.setLineDash([]); c.lineDashOffset = 0; }
+      if (dashy) { if (!Dashes.span(c, o, s, strokes.indexOf(s), se, sr, ku, T)) continue; }
+      else if (sr < 1 || se > 0) strokeSpan(c, s.len, se, sr); else { c.setLineDash([]); c.lineDashOffset = 0; }
       if (o.marker > 0) { markerStroke(c, s.P, Math.min(1, o.marker / 100), strokes.indexOf(s) + (+o.seed || 1) * 31); continue; }
       c.stroke(s.P);
     }
   }
   c.restore();
+  // the ends, in the layer's own pixels so a stretched drawing does not squash them
+  if (T && Dashes.ends(L, o) && o.strokeWidth > 0) { c.setLineDash([]); Dashes.pathHeads(c, o, strokes, T, (x, y) => [(x - vx) * kx - o.w / 2, (y - vy) * ky - o.h / 2]); }
 }
 // A felt marker: the stroke laid down in several passes, each a little off the last and a little thinner, see-through
 // where they do not all meet, so its edge is ragged and its body uneven like ink from a real pen. The same every frame.
@@ -1080,7 +1085,7 @@ function drawContent(c, L, o, t) {
     if (L.type === 'wave') { const len = Math.abs(o.w) * 1.35 + Math.abs(o.h) * 1.2, r = Math.max(0, Math.min(1, o.reveal)), e = Math.max(0, Math.min(r, +o.erase || 0));
       gone = r <= e; if (r < 1 || e > 0) strokeSpan(c, len, e, r); }
     if (L.type === 'arc') gone = (+o.erase || 0) >= 1;
-    if (o.strokeWidth > 0 && !gone) { c.shadowColor = 'transparent'; c.stroke(); }
+    if (o.strokeWidth > 0 && !gone) { c.shadowColor = 'transparent'; if (typeof Dashes !== 'undefined' && Dashes.wants(L, o)) Dashes.strokeShape(c, L, o); else c.stroke(); }
     c.setLineDash([]); c.lineDashOffset = 0;
   }
 }

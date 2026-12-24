@@ -379,6 +379,13 @@ body.cppick .cpdrop{background:var(--accent);color:#fff}body.cppick #c{cursor:cr
 .textbar-menu{position:absolute;top:calc(100% + 8px);left:0;display:flex;flex-direction:column;gap:6px;padding:6px;background:var(--panel);border:1px solid var(--line);border-radius:var(--r);box-shadow:0 6px 18px rgba(0,0,0,.35);z-index:42}
 .textbar-menu[hidden]{display:none}
 .textbar-menu button{text-align:left;white-space:nowrap}
+/* Make other sizes: the sizes to tick, then your own */
+.modal.sizes{width:min(480px,calc(100vw - 32px))}
+.sizes-grid{display:grid;grid-template-columns:1fr 1fr;gap:8px 16px;margin:0 0 16px}
+.sizes-row{display:flex;align-items:center;gap:8px;cursor:pointer}
+.sizes-px{margin-left:auto;color:var(--dim);font-variant-numeric:tabular-nums}
+.sizes-own{display:flex;flex-direction:column;gap:6px;margin:0 0 16px}
+.sizes-own span{color:var(--dim)}
 .textbar-col input{width:28px;height:26px;padding:0;border:1px solid var(--line);border-radius:6px;background:var(--panel-2);cursor:pointer}
 .textbar-hl input{border-style:dashed}
 /* the find and replace bar over the canvas */

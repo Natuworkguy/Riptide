@@ -751,6 +751,18 @@ async def place_document(path: str) -> dict:
 
 
 @mcp.tool()
+async def make_other_sizes(sizes: list[str], frame: str | int | None = None) -> dict:
+    """Make a design (FRAME, a frame's id or name; the picked frame if left out) again at other sizes, each a new frame
+    beside the others. SIZES lists them by name (square 1080x1080, portrait 1080x1350, story 1080x1920, landscape
+    1920x1080, link 1200x630, header 1500x500, pin 1000x1500, leaderboard 728x90, box 300x250, skyscraper 160x600,
+    a4, letter) or as "WIDTHxHEIGHT". What fills the frame (a photo, a colour block) fills each new one, a photo still
+    covering it without being squashed; what sits close together (a headline, its line, its button) stays one block,
+    kept by the edge or the middle it sat by, sized with the frame's area but never past its edges; moves keep their
+    keys. One step of undo. Returns the new frames."""
+    return await acall("make_other_sizes", {"sizes": sizes, **({"frame": frame} if frame is not None else {})})
+
+
+@mcp.tool()
 async def text_field(layer: str | int | None = None, field: str | None = None, at: int | None = None) -> dict:
     """Fields: words in a text layer that fill themselves in. {page} shows the number of the page (frame) the layer is
     on, counted in reading order as the PDF and slide exports count them; {pages} how many pages there are; {page name}

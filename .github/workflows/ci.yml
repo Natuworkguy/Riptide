@@ -25,7 +25,7 @@ jobs:
       - name: JavaScript parses
         run: for f in static/*.js; do node --check "$f"; done
       - name: Precise parts, drop test and print files
-        run: node tests/cad_test.js && node tests/parts_test.js
+        run: node tests/cad_test.js && node tests/parts_test.js && node tests/subject_test.js
 
   mac-app:
     name: Mac app builds

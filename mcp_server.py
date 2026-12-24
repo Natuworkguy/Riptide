@@ -746,6 +746,27 @@ async def place_document(path: str) -> dict:
 
 
 @mcp.tool()
+async def place_pdf(path: str) -> dict:
+    """Place a PDF as pages to edit: a frame for each page at its size (turned pages turned), side by side to the right
+    of what is there. Text comes in as text layers, a layer for each line or for lines that run on as a paragraph, in
+    the PDF's font, size, weight, slant and colour, with words in another look as styled words; shapes and lines as
+    rectangles and drawn lines with their fills, gradient fills, strokes, dashes, caps, corners and see-through;
+    pictures at their size, with their see-through masks. Fonts the PDF carries inside are matched to the closest
+    font Riptide has. Locked (encrypted) PDFs are refused. Returns the pages, how many text layers, shapes and pictures
+    came in, and what the file had that could not be kept (clipping, patterns, inline pictures). One step of undo."""
+    p = os.path.abspath(os.path.expanduser(path))
+    if not os.path.isfile(p):
+        raise RiptideError(f"No such file: {p}")
+    if os.path.getsize(p) > 80e6:
+        raise RiptideError("That PDF is over 80 MB")
+    with open(p, "rb") as f:
+        data = f.read()
+    if not data[:1024].lstrip().startswith(b"%PDF") and b"%PDF" not in data[:1024]:
+        raise RiptideError(f"Not a PDF file: {p}")
+    return await acall("place_pdf", {"pdf": base64.b64encode(data).decode(), "name": os.path.basename(p)}, timeout=300)
+
+
+@mcp.tool()
 async def export_document(path: str, at_time: float | str | None = None) -> dict:
     """Write the project's text as a Word document (.docx) for a writer to edit: every text layer, page by page (a
     frame is a page) in reading order, as a paragraph with its font, size, bold, italic, colour and alignment; what

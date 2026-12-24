@@ -56,7 +56,7 @@ const Letters = (() => {
         const q = Math.max(0, Math.min(1, (u * (1 + w) - at[idx]) / w)), r = moving(o) ? Math.pow(1 - q, 3) : 0;
         const a = Math.max(0, Math.min(1, 1 + ((+o.ltFade ?? 100) / 100 - 1) * r)); if (a <= 0) continue;
         const sc = 1 + ((+o.ltScale ?? 100) / 100 - 1) * r, dy = (+o.ltY || 0) * r + (wave ? wave * Math.sin(2 * Math.PI * (t * ws - idx / wl)) : 0);
-        const lift = st ? (c.font = font0, Marks.rise(c, o, st)) : 0;
+        const lm = mk ? Marks.lineScale(o, full[i] || '', mk[i]) : 1, lift = st || lm !== 1 ? (c.font = font0, st ? Marks.rise(c, o, st, lm) : (lm - 1) * Marks.baseOf(c, font0)) : 0;
         c.save(); c.translate(x + px + cw / 2 + (+o.ltX || 0) * r, y + dy + lift); if (r && +o.ltTurn) c.rotate((+o.ltTurn) * r * Math.PI / 180); if (sc !== 1) c.scale(sc, sc);
         c.globalAlpha = base * a; if (st?.highlight) Marks.hl(c, o, st, -cw / 2 - .5, -lift, cw + 1);
         if (font) { c.font = font; c.fillStyle = st?.fill ? resolveColor(st.fill) : fill0; }

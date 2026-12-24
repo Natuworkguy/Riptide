@@ -93,15 +93,16 @@ const Docx = (() => {
     // the look of most of its letters
     const tally = new Map(); for (const r of runs) { const k = JSON.stringify(r.R); tally.set(k, (tally.get(k) || 0) + r.t.replace(/\s/g, '').length); }
     const main = runs.length ? JSON.parse([...tally.entries()].sort((a, b) => b[1] - a[1])[0][0]) : base;
-    // words in another weight, slant, colour, font or with lines are styled words (marks.js); other sizes are not kept
+    // words in another weight, slant, colour, font, size or with lines are styled words (marks.js)
     const marks = []; let text = '';
     for (const r of runs) { const t = r.t.replace(/\t/g, '    '), m = {};
       if (!!r.R.bold !== !!main.bold) m.weight = r.R.bold ? 700 : 400; if (!!r.R.italic !== !!main.italic) m.italic = !!r.R.italic;
       if ((r.R.color || '#000000') !== (main.color || '#000000')) m.fill = r.R.color || '#000000'; if (r.R.font && r.R.font !== main.font) m.font = r.R.font;
-      if (r.R.underline) m.underline = true; if (r.R.strike) m.strike = true; if (r.R.pos) m.pos = r.R.pos; if (r.R.highlight) m.highlight = r.R.highlight;
+      if (r.R.underline) m.underline = true; if (r.R.strike) m.strike = true; if (r.R.pos) m.pos = r.R.pos; if (r.R.highlight) m.highlight = r.R.highlight; if (r.R.pt && Math.abs(r.R.pt - (main.pt || 11)) > .25 && !r.R.pos) m.size = Math.round(r.R.pt * 4 / 3 * 100) / 100;
       if (Object.keys(m).length && t) marks.push({ a: text.length, b: text.length + t.length, ...m }); text += t; }
     // raised and lowered letters may be set smaller by hand too; they are not another size of the paragraph
-    const sizes = new Set(runs.filter(r => r.t.trim() && !r.R.pos).map(r => r.R.pt || 0)), mixed = sizes.size > 1;
+    // words in sizes of their own are kept as styled words, so a paragraph that mixes sizes is one layer as it is
+    const mixed = false;
     return { text, marks, mark: prefix.trim(), R: main, P: LP, style: own.style || C.normal, styleName: sty.name || '', pics, brk, mixed, empty: !runs.length };
   }
   async function picture(dr, C, cache) {
@@ -131,7 +132,7 @@ const Docx = (() => {
       const R = para.R, pt = R.pt || 11, size = Math.round(pt * 4 / 3 * 100) / 100, p = { text: para.text || ' ', size, weight: R.bold ? 700 : 400, italic: !!R.italic, font: R.font || C.T.minor, fill: R.color || '#000000',
         align: para.P.align || 'left', lineh: lineHPct(para.P, pt), wrapW: Math.max(20, Math.round(w)), spacing: R.tracking || 0, x: 0, y: 0, ...(para.marks?.length ? { marks: para.marks } : {}), ...(para.listProps || {}) };
       await Fonts.ready([{ type: 'text', p, keys: {} }]);
-      const lines = caseText(p).split('\n').length, h = lines * lineH(p);
+      const ls = caseText(p).split('\n'), h = lineYs(p, ls).h;   // a line with bigger words of its own is taller
       return { p, h, x, w, nm };
     };
     const lay = (t, yy) => { const L = put('text', { ...t.p, x: page._ox + t.x + t.w / 2, y: page._oy + yy + t.h / 2 }, t.nm); return L; };
@@ -228,8 +229,8 @@ const Docx = (() => {
     const ps = [];
     groups.forEach((g, gi) => g.items.forEach(({ L, o, text, segments }, i) => {
       const jc = { center: 'center', right: 'right', justify: 'both' }[o.align] || 'left', sz = Math.max(2, Math.round(o.size * .75 * 2)), col = (resolveColor(o.fill) || '#000000').replace('#', '').slice(0, 6);
-      const rOf = st => { const f = st?.font || o.font || 'Inter', w = st?.weight ?? o.weight, it = st?.italic ?? o.italic, c2 = st?.fill ? (resolveColor(st.fill) || '#000000').replace('#', '').slice(0, 6) : col;
-        return `<w:rPr><w:rFonts w:ascii="${X(f)}" w:hAnsi="${X(f)}"/>${(+w || 400) >= 600 ? '<w:b/>' : ''}${it ? '<w:i/>' : ''}${st?.strike ? '<w:strike/>' : ''}<w:color w:val="${c2}"/><w:sz w:val="${sz}"/>${st?.underline ? '<w:u w:val="single"/>' : ''}${st?.highlight ? `<w:shd w:val="clear" w:color="auto" w:fill="${(resolveColor(st.highlight) || '#ffff00').replace('#', '').slice(0, 6).toUpperCase()}"/>` : ''}${st?.pos === 'sup' ? '<w:vertAlign w:val="superscript"/>' : st?.pos === 'sub' ? '<w:vertAlign w:val="subscript"/>' : ''}</w:rPr>`; };
+      const rOf = st => { const f = st?.font || o.font || 'Inter', w = st?.weight ?? o.weight, it = st?.italic ?? o.italic, szs = +st?.size > 0 ? Math.round(+st.size * 0.75 * 2) : sz, c2 = st?.fill ? (resolveColor(st.fill) || '#000000').replace('#', '').slice(0, 6) : col;
+        return `<w:rPr><w:rFonts w:ascii="${X(f)}" w:hAnsi="${X(f)}"/>${(+w || 400) >= 600 ? '<w:b/>' : ''}${it ? '<w:i/>' : ''}${st?.strike ? '<w:strike/>' : ''}<w:color w:val="${c2}"/><w:sz w:val="${szs}"/>${st?.underline ? '<w:u w:val="single"/>' : ''}${st?.highlight ? `<w:shd w:val="clear" w:color="auto" w:fill="${(resolveColor(st.highlight) || '#ffff00').replace('#', '').slice(0, 6).toUpperCase()}"/>` : ''}${st?.pos === 'sup' ? '<w:vertAlign w:val="superscript"/>' : st?.pos === 'sub' ? '<w:vertAlign w:val="subscript"/>' : ''}</w:rPr>`; };
       const rPr = rOf(null), segsOf = segments || [];
       const brk = gi > 0 && i === 0 ? '<w:pageBreakBefore/>' : '';
       const lines = (text ?? caseOnly(o)).split('\n');

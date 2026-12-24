@@ -365,6 +365,8 @@ function setProp(L, prop, v) {
   }
   // styled words stay on their letters when the text changes (marks.js)
   if (prop === 'text' && L.p.marks?.length && typeof Marks !== 'undefined') L.p.marks = Marks.shift(L.p.marks, L.p.text, v);
+  // words in a size of their own grow and shrink with the layer's Size
+  if (prop === 'size' && L.p.marks?.some(m => +m.size > 0) && +L.p.size > 0 && +v > 0) { const f = +v / +L.p.size; for (const m of L.p.marks) if (+m.size > 0) m.size = Math.round(m.size * f * 100) / 100; }
   L.p[prop] = v;
 }
 function setRecording(on) {
@@ -804,12 +806,14 @@ function setFont(c, o) { Fonts.ensure(o.font, o.weight, o.italic); c.font = Font
 const lineH = o => o.size * (o.lineh ?? 110) / 100;
 // Paragraph gap: room after each paragraph (a line typed with its own break) on top of the line height. Where each
 // line of a text sits from the text's middle (ys), and how tall the text is (h)
+// A line with words in a bigger size of their own (marks.js) is that much taller
 function lineYs(o, lines) {
   const lh = lineH(o), gap = +o.paraGap || 0, n = lines.length;
-  if (!(gap > 0) || n < 2) return { ys: lines.map((_, i) => -(n - 1) * lh / 2 + i * lh), h: lh * n };
-  const soft = softEnds(o), ys = []; let y = 0;
-  lines.forEach((l, i) => { ys.push(y); y += lh + (i < n - 1 && !soft[i] ? gap : 0); });
-  return { ys: ys.map(v => v - (y - lh) / 2), h: y };
+  const sc = typeof Marks !== 'undefined' && Marks.on(o) && (o.marks || []).some(m => +m.size > 0) ? (() => { const st = Marks.starts(lines); return lines.map((l, i) => Marks.lineScale(o, l, st[i])); })() : null;
+  if (!(gap > 0) && !sc || n < 2 && !sc) return { ys: lines.map((_, i) => -(n - 1) * lh / 2 + i * lh), h: lh * n };
+  const soft = gap > 0 ? softEnds(o) : null, hs = lines.map((_, i) => lh * (sc ? sc[i] : 1)), ys = []; let y = 0;
+  lines.forEach((l, i) => { ys.push(y + hs[i] / 2); y += hs[i] + (gap > 0 && i < n - 1 && !soft[i] ? gap : 0); });
+  return { ys: ys.map(v => v - y / 2), h: y, sc };
 }
 // Justify: lines the box wrapped are spread to its full width by widening the spaces between their words, as in a
 // column of print; a paragraph's last line, and a line typed with its own break, sits on the left
@@ -6558,7 +6562,9 @@ const LIVE = (() => {
         if (Physics.SCENE.includes(p)) { S[p] = p === 'walls' ? String(v) : +v; continue; }
         if (p === 'phys' && v === 'falls' && props.physAt == null && !L.p.physAt) L.p.physAt = t;
         if (a.keyframe || L.keys[p]?.length) setKey(L, p, t, v, easeOK(a.ease) || 'easeInOut');
-        else { if (p === 'text' && L.p.marks?.length && typeof Marks !== 'undefined') L.p.marks = Marks.shift(L.p.marks, L.p.text, String(v)); L.p[p] = keyValue(p, v); }
+        else { if (p === 'text' && L.p.marks?.length && typeof Marks !== 'undefined') L.p.marks = Marks.shift(L.p.marks, L.p.text, String(v));
+          if (p === 'size' && L.p.marks?.some(m => +m.size > 0) && +L.p.size > 0 && +v > 0) { const f = +v / +L.p.size; for (const m of L.p.marks) if (+m.size > 0) m.size = Math.round(m.size * f * 100) / 100; }
+          L.p[p] = keyValue(p, v); }
       }
       if (a.name) L.name = String(a.name);
       if (a.in !== undefined) L.in = a.in == null ? undefined : beatTime(a.in);

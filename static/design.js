@@ -472,14 +472,14 @@ const Design = (() => {
         const fws = lineWidths(c, o, full), widest = Math.max(10, +o.wrapW || 0, ...fws.map(w => w + ind)), fill = paintOf(o, widest, YS.h);
         const soft = o.align === 'justify' ? softEnds(o) : null, mk = typeof Marks !== 'undefined' && Marks.on(o) ? Marks.starts(full) : null, f0 = c.font;
         // styled words: each stretch a tspan in its own look, at the place the editor draws it
-        const looks = st => !st ? '' : `${Marks.RISE[st.pos] ? ` font-size="${r2(o.size * Marks.SMALL)}"` : ''}${st.weight != null ? ` font-weight="${Math.round(st.weight)}"` : ''}${st.italic != null ? ` font-style="${st.italic ? 'italic' : 'normal'}"` : ''}${st.fill ? ` fill="${escA(col(st.fill))}"` : ''}`
+        const looks = st => !st ? '' : `${Marks.RISE[st.pos] || +st.size > 0 ? ` font-size="${r2(Marks.sizeOf(o, st) * (Marks.RISE[st.pos] ? Marks.SMALL : 1))}"` : ''}${st.weight != null ? ` font-weight="${Math.round(st.weight)}"` : ''}${st.italic != null ? ` font-style="${st.italic ? 'italic' : 'normal'}"` : ''}${st.fill ? ` fill="${escA(col(st.fill))}"` : ''}`
           + `${st.font ? ` font-family="${escA(typeof Fonts !== 'undefined' && Fonts.stack ? Fonts.stack(st.font) : st.font)}"` : ''}${st.underline || st.strike ? ` text-decoration="${[st.underline && 'underline', st.strike && 'line-through'].filter(Boolean).join(' ')}"` : ''}`;
         const hls = [];
         const spans = shown.map((ln, i) => { const F = full[i] || '', w = fws[i], x = o.align === 'left' || o.align === 'justify' ? -widest / 2 + ind : o.align === 'right' ? widest / 2 - w : ind / 2 - (mk ? Marks.width(c, o, ln, mk[i]) : c.measureText(ln).width) / 2;
           const g = soft ? justGap(c, o, F, i, widest - ind, soft, w) : 0, yy = r2(YS.ys[i] + off);
           const bullet = LI?.mark[i] && ln.length ? `<tspan x="${r2(x - ind)}" y="${yy}">${escT(LI.mark[i])}</tspan>` : '';
           return bullet + (() => {
-          if (mk) { let px = x; const out = Marks.segs(o, mk[i], ln.length).map(sg => { const text = ln.slice(sg.a, sg.b); c.font = f0; const y2 = r2(yy + Marks.rise(c, o, sg.st)), x0 = px; c.font = sg.st ? Marks.fontOf(o, sg.st) : f0;
+          if (mk) { let px = x; const out = Marks.segs(o, mk[i], ln.length).map(sg => { const text = ln.slice(sg.a, sg.b); c.font = f0; const lm = Marks.lineScale(o, F, mk[i]), y2 = r2(yy + Marks.baseShift(c, o, sg.st, lm)), x0 = px; c.font = sg.st ? Marks.fontOf(o, sg.st) : f0;
             const t2 = (g ? text.split(/( )/) : [text]).map(piece => { if (!piece) return ''; const at = px; px += c.measureText(piece).width + (piece === ' ' ? g : 0);
               return piece === ' ' && g ? '' : `<tspan x="${r2(at)}" y="${y2}"${looks(sg.st)}>${escT(piece)}</tspan>`; }).join('');
             // a highlight: a box behind the stretch, as the editor draws it

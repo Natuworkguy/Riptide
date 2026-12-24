@@ -1,4 +1,4 @@
-// Fill from a spreadsheet: one design made again for each row of a spreadsheet (CSV or TSV), as name cards, lower
+// Fill from a spreadsheet: one design made again for each row of a spreadsheet (CSV, TSV or .xlsx), as name cards, lower
 // thirds, price tags or certificates are. Fill from a spreadsheet… (the palette) opens one. Text with {{Column}} in it
 // takes that column's value; a layer named the same as a column takes it whole: a text layer as its words, a picture
 // layer as the project's picture of that file name, and any layer with a fill, when the value is a colour (#e8553d),
@@ -99,9 +99,11 @@ const DataMerge = (() => {
     if (m === 'done') { done(); status('Every layer is back as it was'); return; }
     if (m === 'export') { b.disabled = true; try { const r = await exportRows(); status(`Saved a picture of each of the ${r.count} rows in ${r.file}`); } catch (err) { status(err.message); } finally { b.disabled = false; } }
   });
-  const picker = Object.assign(document.createElement('input'), { type: 'file', accept: '.csv,.tsv,.txt,text/csv,text/tab-separated-values' });
+  // a CSV or TSV as it is; an office workbook (.xlsx) through sheets.js, its first sheet with anything in it
+  const sheetText = async f => typeof Sheets !== 'undefined' && Sheets.isSheet(f) ? (await Sheets.textOfFile(f)).text : f.text();
+  const picker = Object.assign(document.createElement('input'), { type: 'file', accept: '.csv,.tsv,.txt,.xlsx,text/csv,text/tab-separated-values' });
   picker.addEventListener('change', async () => { const f = picker.files?.[0]; picker.value = ''; if (!f) return;
-    try { const r = load(await f.text(), f.name); status(`${f.name}: ${S.merge.rows.length} rows, showing row 1${r.missed.length ? `. Not found: ${r.missed.join(', ')}` : ''}`); } catch (err) { status(err.message); } });
+    try { const r = load(await sheetText(f), f.name); status(`${f.name}: ${S.merge.rows.length} rows, showing row 1${r.missed.length ? `. Not found: ${r.missed.join(', ')}` : ''}`); } catch (err) { status(err.message); } });
   COMMANDS.push({ group: 'File', label: 'Fill from a spreadsheet… (one design for each row)', keys: [], run: () => picker.click() });
   // the bar follows the project: shown again when a project with a spreadsheet opens, hidden when it has none
   const rendered = render;
@@ -114,6 +116,8 @@ const DataMerge = (() => {
       if (a.done) { done(); return { ok: true, message: 'Every layer is back as it was' }; }
       let r = null;
       if (a.csv != null) r = load(String(a.csv), a.name || 'spreadsheet.csv');
+      else if (a.xlsx != null || a.url != null) { const bytes = a.url ? new Uint8Array(await (await fetch(a.url)).arrayBuffer()) : Uint8Array.from(atob(a.xlsx), c => c.charCodeAt(0));
+        const sh = Sheets.pick(await Sheets.read(bytes), a.sheet); r = load(Sheets.csv(sh.rows), a.name || 'spreadsheet.xlsx'); }
       if (a.row != null) { if (!S.merge) throw new Error('No spreadsheet: send csv first'); const k = +a.row; if (!(k >= 1 && k <= S.merge.rows.length)) throw new Error(`row is 1 to ${S.merge.rows.length}`); r = show(k - 1); }
       if (!S.merge) throw new Error('No spreadsheet: send csv first');
       const used = targets().map(t => t.L.name);

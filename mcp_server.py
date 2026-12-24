@@ -398,9 +398,9 @@ async def import_slides(path: str) -> dict:
     as text (font, size, bold, italic, colour, alignment, spacing and bullets, with what the slide's layout and master
     give them), shapes as rectangles, ellipses or drawn shapes with their fills, gradients and outlines, pictures as
     pictures (cropped as on the slide), lines as lines, tables as cells, groups taken apart in place, and the shapes the
-    layout and master put on every slide. A chart or diagram comes in as a labelled stand-in. A text box takes the look
-    of its first run of text. An empty project takes the size of the laid-out frames; otherwise they go below what is
-    there."""
+    layout and master put on every slide. A chart comes in as a chart layer of its first series; a diagram or an
+    embedded object as a labelled stand-in. Each run of paragraphs that look alike becomes one text layer. An empty
+    project takes the size of the laid-out frames; otherwise they go below what is there."""
     p = os.path.abspath(os.path.expanduser(path))
     if not os.path.isfile(p):
         raise RiptideError(f"No such file: {p}")
@@ -2674,12 +2674,44 @@ async def trace_picture(layer: str | int, colours: int | None = None, detail: fl
 
 
 @mcp.tool()
-async def data_merge(csv: str | None = None, row: int | None = None, export: bool = False, done: bool = False, name: str | None = None) -> dict:
+async def data_merge(csv: str | None = None, row: int | None = None, export: bool = False, done: bool = False, name: str | None = None,
+                     path: str | None = None, sheet: str | None = None) -> dict:
     """Make the design again for each row of a spreadsheet. CSV: its text, a first row of column names (commas, tabs
-    or semicolons); text layers with {{Column}} take that column, and a layer named like a column takes it whole
-    (words, a project picture of that file name, or a #colour as its fill). ROW: the row to show, 1 the first under
-    the names. EXPORT: save a picture of each row at the playhead in one zip. DONE: put every layer back as it was."""
-    return await acall("data_merge", {k: v for k, v in {"csv": csv, "row": row, "export": export or None, "done": done or None, "name": name}.items() if v is not None})
+    or semicolons); or PATH: a spreadsheet file on this computer (.csv, .tsv or an office workbook, .xlsx, whose
+    SHEET is the one named, or the first with anything in it). Text layers with {{Column}} take that column, and a
+    layer named like a column takes it whole (words, a project picture of that file name, or a #colour as its fill).
+    ROW: the row to show, 1 the first under the names. EXPORT: save a picture of each row at the playhead in one zip.
+    DONE: put every layer back as it was."""
+    args = {"csv": csv, "row": row, "export": export or None, "done": done or None, "name": name, "sheet": sheet}
+    if path:
+        p = os.path.abspath(os.path.expanduser(path))
+        if not os.path.isfile(p):
+            raise RiptideError(f"No such file: {p}")
+        args["name"] = name or os.path.basename(p)
+        if p.lower().endswith(".xlsx"):
+            must_pick()
+            args["url"] = await anyio.to_thread.run_sync(lambda: upload(p, os.path.basename(p)))
+        else:
+            with open(p, encoding="utf-8-sig", errors="replace") as f:
+                args["csv"] = f.read()
+    return await acall("data_merge", {k: v for k, v in args.items() if v is not None})
+
+
+@mcp.tool()
+async def chart_from_sheet(path: str, sheet: str | None = None) -> dict:
+    """Make a chart layer from a spreadsheet file on this computer (.csv, .tsv or an office workbook, .xlsx): its
+    first column gives the labels and its first column of numbers after that gives the values, with a % or a currency
+    sign kept round each number. SHEET is the workbook's sheet to use (the first with anything in it if left out).
+    Change it afterwards with chart."""
+    p = os.path.abspath(os.path.expanduser(path))
+    if not os.path.isfile(p):
+        raise RiptideError(f"No such file: {p}")
+    if p.lower().endswith(".xlsx"):
+        must_pick()
+        url = await anyio.to_thread.run_sync(lambda: upload(p, os.path.basename(p)))
+        return await acall("chart_from_sheet", {k: v for k, v in {"url": url, "name": os.path.basename(p), "sheet": sheet}.items() if v is not None})
+    with open(p, encoding="utf-8-sig", errors="replace") as f:
+        return await acall("chart_from_sheet", {"csv": f.read(), "name": os.path.basename(p)})
 
 
 @mcp.tool()

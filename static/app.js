@@ -397,7 +397,7 @@ function state(L, t) {
   try { const o = state0(L, t); for (const k of COLORS) if (typeof o[k] === 'string' && o[k].startsWith('var(')) o[k] = resolveColor(o[k]); return o; }
   finally { VMODE_NOW = was; }
 }
-function state0(L, t) { const t0 = t; t = kidT(L, t); let o = keyState(L, t); if (L.type === 'text' && typeof Fields !== 'undefined') o = Fields.apply(L, o, t0); if (L.p.blendStep && typeof Blend !== 'undefined') o = Blend.stepState(L, t, o); if (L.p.numOn && L.type === 'text' && typeof Counter !== 'undefined') o = Counter.apply(o); if (L.p.scOn && L.type === 'text' && typeof Scramble !== 'undefined') o = Scramble.apply(o, t); if (L.type === 'text' && (+L.p.flowH > 0 || L.p.flowFrom != null) && typeof Flow !== 'undefined') o = Flow.apply(L, o, t0); if (L.type === 'text' && +L.p.dropN >= 2 && typeof DropCap !== 'undefined') o = DropCap.apply(L, o); if (L.mbend && typeof MotionPath !== 'undefined') o = MotionPath.apply(L, t, o); if (+o.bendRough > 0 && +o.bendRoughMove) o._bt = t; if (L.p.phys && L.p.phys !== 'none') o = Physics.apply(L, t, o);
+function state0(L, t) { const t0 = t; t = kidT(L, t); let o = keyState(L, t); if (L.type === 'text' && typeof Fields !== 'undefined') o = Fields.apply(L, o, t0); if (L.p.blendStep && typeof Blend !== 'undefined') o = Blend.stepState(L, t, o); if (L.p.numOn && L.type === 'text' && typeof Counter !== 'undefined') o = Counter.apply(o); if (L.p.scOn && L.type === 'text' && typeof Scramble !== 'undefined') o = Scramble.apply(o, t); if (L.type === 'text' && typeof Hyph !== 'undefined' && (L.p.hyph || String(o.text).includes('\u00AD'))) o = Hyph.apply(L, o); if (L.type === 'text' && (+L.p.flowH > 0 || L.p.flowFrom != null) && typeof Flow !== 'undefined') o = Flow.apply(L, o, t0); if (L.type === 'text' && +L.p.dropN >= 2 && typeof DropCap !== 'undefined') o = DropCap.apply(L, o); if (L.mbend && typeof MotionPath !== 'undefined') o = MotionPath.apply(L, t, o); if (+o.bendRough > 0 && +o.bendRoughMove) o._bt = t; if (L.p.phys && L.p.phys !== 'none') o = Physics.apply(L, t, o);
   if (L.react?.length && typeof Reactive !== 'undefined') o = Reactive.apply(L, t, o);
   if (L.midi?.length && typeof Midi !== 'undefined') o = Midi.apply(L, t, o);
   if (o.along && typeof Along !== 'undefined') o = Along.apply(L, t, o);
@@ -785,7 +785,11 @@ function wrapText(s, o) {
   const styled = typeof Marks !== 'undefined' && Marks.on(o) && s.length === String(o.text).length;
   const tabbed = typeof Tabs !== 'undefined' && Tabs.on(o, s);
   const key = wrapCtx.font + '|' + (o.spacing || 0) + '|' + W + '|' + s + (styled ? '|' + JSON.stringify(o.marks) : '') + (tabbed ? '|' + JSON.stringify(o.tabs || '') + '|' + (o.tabW || 0) : ''); let r = WRAPS.get(key); if (r != null) return r;
-  if (tabbed) r = Tabs.wrap(wrapCtx, o, s, W); else if (styled) r = Marks.wrap(wrapCtx, o, s, W); else r = s.split('\n').map(par => { const ws = par.split(' '); let out = ws[0], cur = ws[0];
+  // with breaks in long words (hyph.js): set line by line
+  const hy = typeof Hyph !== 'undefined' && Hyph.has(s);
+  if (tabbed) r = Tabs.wrap(wrapCtx, o, s, W); else if (styled) r = Marks.wrap(wrapCtx, o, s, W);
+  else if (hy) r = s.split('\n').map(par => Hyph.lines(par.split(' '), 0, () => W, t => wrapCtx.measureText(t).width).join('\n')).join('\n');
+  else r = s.split('\n').map(par => { const ws = par.split(' '); let out = ws[0], cur = ws[0];
     for (let i = 1; i < ws.length; i++) { const t = cur + ' ' + ws[i];
       if (cur && wrapCtx.measureText(t).width > W) { out += '\n' + ws[i]; cur = ws[i]; } else { out += ' ' + ws[i]; cur = t; } }
     return out; }).join('\n');
@@ -830,7 +834,7 @@ function lineYs(o, lines) {
 // Justify: lines the box wrapped are spread to its full width by widening the spaces between their words, as in a
 // column of print; a paragraph's last line, and a line typed with its own break, sits on the left
 function softEnds(o) { const a = caseOnly(o), b = caseText(o), out = []; let at = 0;
-  for (const l of b.split('\n')) { at += l.length; out.push(a[at] === ' '); at += 1; } return out; }
+  for (const l of b.split('\n')) { at += l.length; out.push(a[at] === ' ' || (a[at] === '\u00AD' && (a[at - 1] === '\u00AD' || a[at - 1] === '-'))); at += 1; } return out; }
 // how much wider each space on line i is drawn, 0 when that line is not spread
 function justGap(c, o, line, i, widest, soft, lw) {
   if (o.align !== 'justify' || !(soft || softEnds(o))[i] || line.includes('\t')) return 0; const n = (line.match(/ /g) || []).length;
@@ -2430,6 +2434,7 @@ function editText(L) {
   document.addEventListener('mousedown', away, true);
   ta.onkeydown = e => { e.stopPropagation();
     if (bar && Marks.key(L, ta, e, styled)) return;
+    if (typeof Hyph !== 'undefined' && Hyph.key(ta, e)) return;
     if (tc?.key(e)) return;
     if (e.key === 'Escape') finish(true);
     else if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); finish(false); } };

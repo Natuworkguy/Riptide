@@ -74,7 +74,8 @@ const Docx = (() => {
     const rels = new Map(); const rx = await zip.xml('word/_rels/document.xml.rels'); if (rx) for (const r of kids(rx, 'Relationship')) rels.set(r.getAttribute('Id'), r.getAttribute('Target'));
     // the document's tab stop every so far (Word's own is half an inch)
     const sx = await zip.xml('word/settings.xml'), dt = sx?.getElementsByTagNameNS('*', 'defaultTabStop')[0], defTab = dt ? +(dt.getAttribute('w:val') || 720) * TW : 720 * TW;
-    return { T, defR, defP, chain, normal: normal || 'Normal', nums, rels, zip, defTab };
+    const hyph = !!sx?.getElementsByTagNameNS('*', 'autoHyphenation')[0] && sx.getElementsByTagNameNS('*', 'autoHyphenation')[0].getAttribute('w:val') !== 'false' && sx.getElementsByTagNameNS('*', 'autoHyphenation')[0].getAttribute('w:val') !== '0';
+    return { T, defR, defP, chain, normal: normal || 'Normal', nums, rels, zip, defTab, hyph };
   }
   const roman = n => { const v = [[1000, 'm'], [900, 'cm'], [500, 'd'], [400, 'cd'], [100, 'c'], [90, 'xc'], [50, 'l'], [40, 'xl'], [10, 'x'], [9, 'ix'], [5, 'v'], [4, 'iv'], [1, 'i']]; let s = ''; for (const [k, r] of v) while (n >= k) { s += r; n -= k; } return s; };
   const mark = (fmt, n) => fmt === 'bullet' ? '' : fmt === 'lowerLetter' ? String.fromCharCode(96 + ((n - 1) % 26) + 1) : fmt === 'upperLetter' ? String.fromCharCode(64 + ((n - 1) % 26) + 1) : fmt === 'lowerRoman' ? roman(n) : fmt === 'upperRoman' ? roman(n).toUpperCase() : String(n);
@@ -96,7 +97,7 @@ const Docx = (() => {
         if (fc?.on && fc.token) continue; }
       if (c.localName === 'fldSimple' && fieldOf(att(c, 'instr'))) { const r = [...c.children].find(x => x.localName === 'r'); runs.push({ t: fieldOf(att(c, 'instr')), R: r ? lookOf(r) : base }); continue; }
       if (c.localName === 'r') { const rs = att(kid(kid(c, 'rPr'), 'rStyle'), 'val'), R = { ...base, ...(rs ? C.chain(rs).r : {}), ...rLook(kid(c, 'rPr'), C.T) }; let t = '';
-        for (const x of c.children) { if (x.localName === 't') t += x.textContent; else if (x.localName === 'tab') t += '\t'; else if (x.localName === 'br') { if (att(x, 'type') === 'page') brk = true; else t += '\n'; } else if (x.localName === 'drawing') pics.push(x); else if (x.localName === 'sym') t += '•'; }
+        for (const x of c.children) { if (x.localName === 't') t += x.textContent; else if (x.localName === 'softHyphen') t += '\u00AD'; else if (x.localName === 'tab') t += '\t'; else if (x.localName === 'br') { if (att(x, 'type') === 'page') brk = true; else t += '\n'; } else if (x.localName === 'drawing') pics.push(x); else if (x.localName === 'sym') t += '•'; }
         if (t) runs.push({ t: R.caps ? t.toUpperCase() : t, R }); }
       else if (['hyperlink', 'ins', 'smartTag', 'sdt', 'sdtContent', 'fldSimple', 'customXml'].includes(c.localName)) walk(c);
     } };
@@ -147,7 +148,7 @@ const Docx = (() => {
     // a text layer laid at the cursor: wrapped, measured with its font loaded, moved to the next page if it does not fit
     const text = async (para, x, w, nm) => {
       const R = para.R, pt = R.pt || 11, size = Math.round(pt * 4 / 3 * 100) / 100, p = { text: para.text || ' ', size, weight: R.bold ? 700 : 400, italic: !!R.italic, ...(R.smallCaps && !R.caps ? { tcase: 'small' } : {}), font: R.font || C.T.minor, fill: R.color || '#000000',
-        align: para.P.align || 'left', lineh: lineHPct(para.P, pt), wrapW: Math.max(20, Math.round(w)), spacing: R.tracking || 0, x: 0, y: 0, ...(para.marks?.length ? { marks: para.marks } : {}), ...(para.listProps || {}),
+        align: para.P.align || 'left', lineh: lineHPct(para.P, pt), wrapW: Math.max(20, Math.round(w)), spacing: R.tracking || 0, x: 0, y: 0, ...(C.hyph ? { hyph: true } : {}), ...(para.marks?.length ? { marks: para.marks } : {}), ...(para.listProps || {}),
         // tab stops from where its words start, Word's own measured from the margin (tabs.js)
         ...(String(para.text).includes('\t') && typeof Tabs !== 'undefined' ? { tabs: Tabs.text((para.P.tabs || []).map(q => ({ x: Math.round((q.x - (para.tabOff || 0)) * 100) / 100, al: q.al })).filter(q => q.x > 0)), tabW: Math.round(C.defTab * 100) / 100 } : {}) };
       await Fonts.ready([{ type: 'text', p, keys: {} }]);
@@ -268,7 +269,7 @@ const Docx = (() => {
         const xs = [...cuts].sort((a, b) => a - b); let body = '';
         for (let j = 0; j + 1 < xs.length; j++) { const a = xs[j], b = xs[j + 1], piece = line.slice(a, b), st = segsOf.find(g => g.a - start <= a && g.b - start >= b)?.st, rp = st ? rOf(st) : rPr;
           const fk = FL.find(f => f.a - start === a && f.b - start === b)?.kind, ins = { page: ' PAGE ', pages: ' NUMPAGES ', date: ' DATE \\@ "MMMM d, yyyy" ' }[fk];
-          const r1 = piece === '\t' ? `<w:r>${rp}<w:tab/></w:r>` : `<w:r>${rp}<w:t xml:space="preserve">${X(piece)}</w:t></w:r>`;
+          const r1 = piece === '\t' ? `<w:r>${rp}<w:tab/></w:r>` : `<w:r>${rp}<w:t xml:space="preserve">${(typeof Hyph !== 'undefined' ? Hyph.soft(piece) : String(piece)).split('\u00AD').map(X).join('</w:t><w:softHyphen/><w:t xml:space="preserve">')}</w:t></w:r>`;
           body += ins ? `<w:fldSimple w:instr="${X(ins)}">${r1}</w:fldSimple>` : r1; }
         ps.push(`<w:p><w:pPr>${k === 0 ? brk : ''}${line.includes('\t') && caseOnly(o).includes('\t') ? tabsXml(o) : ''}<w:spacing w:after="${k === lines.length - 1 ? 160 : Math.round((+o.paraGap || 0) * 15)}" w:line="${Math.round((o.lineh ?? 110) / 117 * 240)}" w:lineRule="auto"/><w:jc w:val="${jc}"/></w:pPr>${body}</w:p>`); });
     }));
@@ -281,6 +282,12 @@ const Docx = (() => {
       ['_rels/.rels', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>'],
       ['word/document.xml', documentXml(groups)],
     ];
+    // Hyphenate on a text (hyph.js): Word's own hyphenation turned on, with the soft hyphens in the words as its breaks
+    if (S.layers.some(L => L.type === 'text' && L.p.hyph)) {
+      files[0][1] = files[0][1].replace('</Types>', '<Override PartName="/word/settings.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.settings+xml"/></Types>');
+      files.push(['word/_rels/document.xml.rels', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/settings" Target="settings.xml"/></Relationships>'],
+        ['word/settings.xml', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:settings xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:autoHyphenation/><w:consecutiveHyphenLimit w:val="2"/><w:doNotHyphenateCaps/></w:settings>']);
+    }
     return { bytes: Cad.zip(files), pages: groups.length, paragraphs: groups.reduce((s, g) => s + g.items.length, 0) };
   }
   function save() {

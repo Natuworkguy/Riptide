@@ -42,7 +42,8 @@ const Flow = (() => {
     if (typeof editingId !== 'undefined' && editingId === L.id) return o;
     const c = cut(o); if (!c && !(+o.flowH > 0)) return o;
     const text = String(o.text), F = Array.isArray(o._fields) ? o._fields : [];
-    return { ...o, text: c ? text.slice(0, c.keep) : text, marks: c ? slice(o.marks, 0, c.keep) : o.marks, _fields: c ? F.filter(f => f.b <= c.keep) : o._fields,
+    const kept = c ? text.slice(0, c.keep).replace(/\u00AD$/, '-') : text;
+    return { ...o, text: kept, marks: c ? slice(o.marks, 0, c.keep) : o.marks, _fields: c ? F.filter(f => f.b <= c.keep) : o._fields,
       _flow: { h: +o.flowH, rest: c ? text.slice(c.rest) : '', restMarks: c ? slice(o.marks, c.rest, text.length) : [], restFields: c ? F.filter(f => f.a >= c.rest).map(f => ({ ...f, a: f.a - c.rest, b: f.b - c.rest })) : [] } };
   }
   // what goes on from a box at a time

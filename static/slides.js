@@ -32,7 +32,7 @@ const Slides = (() => {
   // a layer goes in as itself only when nothing but these differs from a new layer's settings; any other setting
   // (an effect, a style, a crop, a reveal, a module's own) and it goes in as a picture of how it looks
   const SHAPES = new Set(['rect', 'ellipse', 'polygon', 'star', 'blob', 'path', 'text', 'image', 'arc', 'wave']);
-  const SAFE = new Set(['marks', 'paraGap', 'tabs', 'tabW', 'cols', 'colGap', 'runaround', 'runGap', 'rEach', 'rTL', 'rTR', 'rBR', 'rBL', 'flowH', 'flowTo', 'flowFrom', 'list', 'listIndent', 'listStart', 'listMark', 'salign', 'sweep', 'sgrad', 'stroke2', 'sgradAngle', 'dashKind', 'dash', 'dashGap', 'endStart', 'endEnd', 'endSize', 'x', 'y', 'rotation', 'scale', 'sx', 'sy', 'opacity', 'w', 'h', 'radius', 'fill', 'fill2', 'grad', 'gradAngle', 'mid1', 'mid2', 'mid3',
+  const SAFE = new Set(['marks', 'hyph', 'paraGap', 'tabs', 'tabW', 'cols', 'colGap', 'runaround', 'runGap', 'rEach', 'rTL', 'rTR', 'rBR', 'rBL', 'flowH', 'flowTo', 'flowFrom', 'list', 'listIndent', 'listStart', 'listMark', 'salign', 'sweep', 'sgrad', 'stroke2', 'sgradAngle', 'dashKind', 'dash', 'dashGap', 'endStart', 'endEnd', 'endSize', 'x', 'y', 'rotation', 'scale', 'sx', 'sy', 'opacity', 'w', 'h', 'radius', 'fill', 'fill2', 'grad', 'gradAngle', 'mid1', 'mid2', 'mid3',
     'stroke', 'strokeWidth', 'points', 'wobble', 'morph', 'seed', 'form', 'pathd', 'vb', 'pfill', 'text', 'font', 'size', 'weight', 'italic', 'align', 'tcase',
     'lineh', 'wrapW', 'spacing', 'asset', 'fit', 'fitPad', 'meshPts', 'meshFlow', 'meshSpeed', 'cap', 'join',
     'patKind', 'patAsset', 'patSize', 'patMark', 'patAngle', 'patX', 'patY', 'patScrollX', 'patScrollY']);
@@ -135,7 +135,7 @@ const Slides = (() => {
         const SZ = +st?.size > 0 ? Math.max(100, Math.round(+st.size * b.scale * k * 0.75 * 100)) : sz;
         const Hl = st?.highlight ? `<a:highlight><a:srgbClr val="${(resolveColor(st.highlight) || '#ffff00').replace('#', '').slice(0, 6).toUpperCase()}"/></a:highlight>` : '';
         const Sp = st?.track != null ? ` spc="${Math.round(+st.track * b.scale * k * 0.75 * 100)}"` : spc;
-        return `<a:r><a:rPr lang="en-US" sz="${SZ}"${B}${I}${U}${St}${Bl}${Sp}${o.tcase === 'small' ? ' cap="small"' : ''} dirty="0">${tf2}${Hl}<a:latin typeface="${fn}"/><a:cs typeface="${fn}"/></a:rPr><a:t>${X(t2)}</a:t></a:r>`; };
+        return `<a:r><a:rPr lang="en-US" sz="${SZ}"${B}${I}${U}${St}${Bl}${Sp}${o.tcase === 'small' ? ' cap="small"' : ''} dirty="0">${tf2}${Hl}<a:latin typeface="${fn}"/><a:cs typeface="${fn}"/></a:rPr><a:t>${X(whole && typeof Hyph !== 'undefined' ? Hyph.soft(t2) : String(t2).replace(/\u00AD/g, ''))}</a:t></a:r>`; };
       // a list (lists.js): the deck's own bullets and numbers, the words in by the indent, wrapped lines with no mark
       const LI = typeof Lists !== 'undefined' && Lists.on(o) ? (whole ? (() => { let n = 0; return { indent: Lists.indent(o), first: lines.map(() => true), mark: lines.map(l => l.trim() ? Lists.markOf(o, n++) : null) }; })() : Lists.info(o, lines)) : null;
       const NUM = { number: 'arabicPeriod', letter: 'alphaLcPeriod' };

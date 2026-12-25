@@ -208,6 +208,7 @@ const SlidesIn = (() => {
         if (b != null && (b === '1' || b === 'true' ? 700 : 400) !== look.weight) m.weight = b === '1' || b === 'true' ? 700 : 400;
         if (it != null && (it === '1' || it === 'true') !== look.italic) m.italic = it === '1' || it === 'true';
         if (u && u !== 'none') m.underline = true; if (str && str !== 'noStrike') m.strike = true;
+        const tr = Math.round(+(rp.getAttribute('spc') || 0) / 100 / 0.75 * 100) / 100; if (Math.abs(tr - (look.spacing || 0)) > .05) m.track = tr;
         const bl = +(rp.getAttribute('baseline') || 0); if (bl > 0) m.pos = 'sup'; else if (bl < 0) m.pos = 'sub';
         const rsz = rp.getAttribute('sz'); if (rsz != null) { const sp = Math.round(+rsz / 100 * shrink / 0.75 * 100) / 100; if (Math.abs(sp - look.size) > .5) m.size = sp; }
         const hl = kid(rp, 'highlight'), hc = hl && kid(hl, 'srgbClr')?.getAttribute('val'); if (hc && /^[0-9a-f]{6}$/i.test(hc)) m.highlight = '#' + hc.toLowerCase();

@@ -701,6 +701,23 @@ async def list_style(
 
 
 @mcp.tool()
+async def parent_frame(
+    frame: str | int | list[str | int] | None = None,
+    parent: str | int | None = None,
+    all: bool = False,
+    detach: bool = False,
+) -> dict:
+    """Parent frames, as a book's parent pages or a deck's master: one frame's layers shown on other frames beneath
+    their own, locked, at the same place from each frame's top left, and kept up to date as the parent changes (a
+    {page} field in the parent's footer numbers each frame). FRAME is the frame (or a list of frames) to set, by id or
+    name; ALL sets every frame on the page but the parent. PARENT is the frame to take the layers from (left out or
+    empty: none). DETACH, with FRAME naming copied layers instead, makes them that frame's own. Hide the parent frame
+    and the PDF, slides and page numbers skip it."""
+    args = {"frame": frame, "parent": parent, "all": all or None, "detach": detach or None}
+    return await acall("parent_frame", {k: v for k, v in args.items() if v is not None})
+
+
+@mcp.tool()
 async def perspective_crop(
     layer: str | int | None = None,
     corners: list[list[float]] | None = None,

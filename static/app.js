@@ -974,7 +974,10 @@ function drawLayer(c, L, t) {
   // a layer in a group is moved, turned, scaled and faded with it, and hidden while it is
   const G = groupOf(L); let ga = 1;
   if (G) { const tg = INNER === G.id && OUTER != null ? OUTER : t;
-    if (!visibleAt(G, tg)) { c.restore(); return; } ga = Math.max(0, Math.min(1, state(G, tg).opacity)); groupTransform(c, G, tg); }
+    if (!visibleAt(G, tg)) { c.restore(); return; }
+    // a group further out that is hidden hides it too
+    for (let A = groupOf(G), n = 0; A && n < 32; A = groupOf(A), n++) if (A.hidden) { c.restore(); return; }
+    ga = Math.max(0, Math.min(1, state(G, tg).opacity)); groupTransform(c, G, tg); }
   c.globalAlpha = Math.min(1, o.opacity) * ga * (echoing ? echoing.a : 1);
   // a 3D layer is placed by the 3D view, which is laid over the whole canvas; effects apply to what it drew
   const deep = R3D.wants(L) || L.type === 'world';
@@ -1940,7 +1943,7 @@ function groupScale(G, t) { const o = state(G, t), fr = !!G.p.frame;
 function layoutFrames(t) {
   for (const G of S.layers) {
     if (G.type !== 'group' || !G.p.frame) continue;
-    const kids = groupKids(G); if (!kids.length) continue;
+    const kids = groupKids(G).filter(L => !L.pp); if (!kids.length) continue;
     const cen = G.p.center || 'none', cx = cen === 'x' || cen === 'both', cy = cen === 'y' || cen === 'both';
     if ((G.p.layout || 'none') === 'none') { pinKids(G, kids, t); if (cx || cy) centreKids(G, kids, t, cx, cy); continue; }
     const gap = Math.max(0, +state(G, t).gap || 0), pad = Math.max(0, +state(G, t).pad || 0), al = G.p.alignItems || 'center', lay = G.p.layout;
@@ -2032,11 +2035,10 @@ function fromGroup(G, t, x, y) { const { o, kx, ky, a } = groupScale(G, t), dx =
 // (an empty frame stays: a screen starts out empty)
 function tidyGroups() {
   for (const L of S.layers) if (L.parent != null && !groupOf(L)) delete L.parent;
-  const out = [];
-  for (const L of S.layers) {
-    if (L.type === 'group') { const kids = groupKids(L); if (kids.length || L.p.frame) out.push(...kids, L); }
-    else if (L.parent == null) out.push(L);
-  }
+  // each group's layers just under it, a group inside a group with its own under it, and every layer once
+  const out = [], seen = new Set();
+  const emit = L => { if (seen.has(L)) return; seen.add(L); if (L.type === 'group') for (const K of groupKids(L)) emit(K); out.push(L); };
+  for (const L of S.layers) if (L.parent == null && (L.type !== 'group' || groupKids(L).length || L.p.frame)) emit(L);
   S.layers = out;
 }
 function groupSelection() {

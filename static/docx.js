@@ -115,7 +115,7 @@ const Docx = (() => {
     for (const r of runs) { const t = typeof Tabs !== 'undefined' ? r.t : r.t.replace(/\t/g, '    '), m = {};
       if (!!r.R.bold !== !!main.bold) m.weight = r.R.bold ? 700 : 400; if (!!r.R.italic !== !!main.italic) m.italic = !!r.R.italic;
       if ((r.R.color || '#000000') !== (main.color || '#000000')) m.fill = r.R.color || '#000000'; if (r.R.font && r.R.font !== main.font) m.font = r.R.font;
-      if (r.R.underline) m.underline = true; if (r.R.strike) m.strike = true; if (r.R.pos) m.pos = r.R.pos; if (r.R.highlight) m.highlight = r.R.highlight; if (r.R.pt && Math.abs(r.R.pt - (main.pt || 11)) > .25 && !r.R.pos) m.size = Math.round(r.R.pt * 4 / 3 * 100) / 100;
+      if (r.R.underline) m.underline = true; if (r.R.strike) m.strike = true; if (r.R.pos) m.pos = r.R.pos; if (r.R.highlight) m.highlight = r.R.highlight; if (Math.abs((r.R.tracking || 0) - (main.tracking || 0)) > .05) m.track = Math.round((r.R.tracking || 0) * 100) / 100; if (r.R.pt && Math.abs(r.R.pt - (main.pt || 11)) > .25 && !r.R.pos) m.size = Math.round(r.R.pt * 4 / 3 * 100) / 100;
       if (Object.keys(m).length && t) marks.push({ a: text.length, b: text.length + t.length, ...m }); text += t; }
     // raised and lowered letters may be set smaller by hand too; they are not another size of the paragraph
     // words in sizes of their own are kept as styled words, so a paragraph that mixes sizes is one layer as it is
@@ -254,7 +254,7 @@ const Docx = (() => {
     groups.forEach((g, gi) => g.items.forEach(({ L, o, text, segments, fields }, i) => {
       const jc = { center: 'center', right: 'right', justify: 'both' }[o.align] || 'left', sz = Math.max(2, Math.round(o.size * .75 * 2)), col = (resolveColor(o.fill) || '#000000').replace('#', '').slice(0, 6);
       const rOf = st => { const f = st?.font || o.font || 'Inter', w = st?.weight ?? o.weight, it = st?.italic ?? o.italic, szs = +st?.size > 0 ? Math.round(+st.size * 0.75 * 2) : sz, c2 = st?.fill ? (resolveColor(st.fill) || '#000000').replace('#', '').slice(0, 6) : col;
-        return `<w:rPr><w:rFonts w:ascii="${X(f)}" w:hAnsi="${X(f)}"/>${(+w || 400) >= 600 ? '<w:b/>' : ''}${it ? '<w:i/>' : ''}${o.tcase === 'small' ? '<w:smallCaps/>' : ''}${st?.strike ? '<w:strike/>' : ''}<w:color w:val="${c2}"/><w:sz w:val="${szs}"/>${st?.underline ? '<w:u w:val="single"/>' : ''}${st?.highlight ? `<w:shd w:val="clear" w:color="auto" w:fill="${(resolveColor(st.highlight) || '#ffff00').replace('#', '').slice(0, 6).toUpperCase()}"/>` : ''}${st?.pos === 'sup' ? '<w:vertAlign w:val="superscript"/>' : st?.pos === 'sub' ? '<w:vertAlign w:val="subscript"/>' : ''}</w:rPr>`; };
+        return `<w:rPr><w:rFonts w:ascii="${X(f)}" w:hAnsi="${X(f)}"/>${(+w || 400) >= 600 ? '<w:b/>' : ''}${it ? '<w:i/>' : ''}${o.tcase === 'small' ? '<w:smallCaps/>' : ''}${st?.strike ? '<w:strike/>' : ''}${st?.track != null ? `<w:spacing w:val="${Math.round(+st.track * 15)}"/>` : ''}<w:color w:val="${c2}"/><w:sz w:val="${szs}"/>${st?.underline ? '<w:u w:val="single"/>' : ''}${st?.highlight ? `<w:shd w:val="clear" w:color="auto" w:fill="${(resolveColor(st.highlight) || '#ffff00').replace('#', '').slice(0, 6).toUpperCase()}"/>` : ''}${st?.pos === 'sup' ? '<w:vertAlign w:val="superscript"/>' : st?.pos === 'sub' ? '<w:vertAlign w:val="subscript"/>' : ''}</w:rPr>`; };
       const rPr = rOf(null), segsOf = segments || [];
       const brk = gi > 0 && i === 0 ? '<w:pageBreakBefore/>' : '';
       const lines = (text ?? caseOnly(o)).split('\n');

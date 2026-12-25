@@ -474,7 +474,7 @@ const Design = (() => {
         const soft = o.align === 'justify' ? softEnds(o) : null, mk = typeof Marks !== 'undefined' && Marks.on(o) ? Marks.starts(full) : null, f0 = c.font;
         // styled words: each stretch a tspan in its own look, at the place the editor draws it
         const looks = st => !st ? '' : `${Marks.RISE[st.pos] || +st.size > 0 ? ` font-size="${r2(Marks.sizeOf(o, st) * (Marks.RISE[st.pos] ? Marks.SMALL : 1))}"` : ''}${st.weight != null ? ` font-weight="${Math.round(st.weight)}"` : ''}${st.italic != null ? ` font-style="${st.italic ? 'italic' : 'normal'}"` : ''}${st.fill ? ` fill="${escA(col(st.fill))}"` : ''}`
-          + `${st.font ? ` font-family="${escA(typeof Fonts !== 'undefined' && Fonts.stack ? Fonts.stack(st.font) : st.font)}"` : ''}${st.underline || st.strike ? ` text-decoration="${[st.underline && 'underline', st.strike && 'line-through'].filter(Boolean).join(' ')}"` : ''}`;
+          + `${st.font ? ` font-family="${escA(typeof Fonts !== 'undefined' && Fonts.stack ? Fonts.stack(st.font) : st.font)}"` : ''}${st.underline || st.strike ? ` text-decoration="${[st.underline && 'underline', st.strike && 'line-through'].filter(Boolean).join(' ')}"` : ''}${st.track != null ? ` letter-spacing="${r2(+st.track)}"` : ''}`;
         // small capitals: the small letters as capitals at 0.7 of the size, as the canvas and office programs draw them
         // (a font's own small capitals, which an SVG reader would pick, are another shape)
         const scT = (t, sz = o.size) => o.tcase !== 'small' ? escT(t) : t.split(/(\p{Ll}+)/u).map((q, j) => !q ? '' : j % 2 ? `<tspan font-size="${r2(sz * .7)}">${escT(q.toUpperCase())}</tspan>` : escT(q)).join('');
@@ -484,7 +484,7 @@ const Design = (() => {
           const bullet = LI?.mark[i] && ln.length ? `<tspan x="${r2(x - ind)}" y="${yy}">${escT(LI.mark[i])}</tspan>` : '';
           return bullet + (() => {
           // styled words from px: each stretch a tspan in its own look (start: where these letters start in the text)
-          const styled = (ln, start, px, g) => { const out = Marks.segs(o, start, ln.length).map(sg => { const text = ln.slice(sg.a, sg.b); c.font = f0; const lm = Marks.lineScale(o, F, mk[i]), y2 = r2(yy + Marks.baseShift(c, o, sg.st, lm)), x0 = px; c.font = sg.st ? Marks.fontOf(o, sg.st) : f0;
+          const styled = (ln, start, px, g) => { const out = Marks.segs(o, start, ln.length).map(sg => { const text = ln.slice(sg.a, sg.b); c.font = f0; const lm = Marks.lineScale(o, F, mk[i]), y2 = r2(yy + Marks.baseShift(c, o, sg.st, lm)), x0 = px; c.font = sg.st ? Marks.fontOf(o, sg.st) : f0; if ('letterSpacing' in c) c.letterSpacing = (sg.st?.track != null ? +sg.st.track : +o.spacing || 0) + 'px';
             const t2 = (g ? text.split(/( )/) : [text]).map(piece => { if (!piece) return ''; const at = px; px += c.measureText(piece).width + (piece === ' ' ? g : 0);
               return piece === ' ' && g ? '' : `<tspan x="${r2(at)}" y="${y2}"${looks(sg.st)}>${scT(piece, sg.st ? Marks.sizeOf(o, sg.st) * (Marks.RISE[sg.st.pos] ? Marks.SMALL : 1) : o.size)}</tspan>`; }).join('');
             // a highlight: a box behind the stretch, as the editor draws it

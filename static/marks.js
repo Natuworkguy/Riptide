@@ -11,7 +11,7 @@
 // editor, in pictures and video, and written to SVG, slide decks and Word documents; decks and Word documents
 // bring their own styled words in. The layer's own Word gap and Changing words draw it in one look.
 const Marks = (() => {
-  const KEYS = ['weight', 'italic', 'fill', 'font', 'underline', 'strike', 'pos', 'highlight', 'size'];
+  const KEYS = ['weight', 'italic', 'fill', 'font', 'underline', 'strike', 'pos', 'highlight', 'size', 'track'];
   // raised and lowered letters: this much of the size, their baseline moved by RISE of the size (as decks do)
   const SMALL = .6, RISE = { sup: .3, sub: -.25 };
   const pick = m => { const s = {}; for (const k of KEYS) if (m[k] != null && m[k] !== '') s[k] = m[k]; return s; };
@@ -47,6 +47,10 @@ const Marks = (() => {
   // a stretch's own size (Size, in px) before raising or lowering makes it smaller
   const sizeOf = (o, st) => +st?.size > 0 ? +st.size : +o.size;
   const look = (o, st) => st ? { ...o, ...(st.weight != null ? { weight: st.weight } : {}), ...(st.italic != null ? { italic: !!st.italic } : {}), ...(st.font ? { font: st.font } : {}), ...(RISE[st.pos] || +st.size > 0 ? { size: sizeOf(o, st) * (RISE[st.pos] ? SMALL : 1) } : {}) } : o;
+  // a stretch's own room between letters (track, px, kerning chosen letters), else the layer's Spacing
+  const spaceOf = (o, st) => (st?.track != null && isFinite(+st.track) ? +st.track : +o.spacing || 0) + 'px';
+  // the canvas set to a stretch's font and room between letters
+  const use = (c, o, st, f0) => { c.font = st ? fontOf(o, st) : f0; if ('letterSpacing' in c) c.letterSpacing = spaceOf(o, st); };
   const fontOf = (o, st) => { const L = look(o, st); if (typeof Fonts !== 'undefined') { Fonts.ensure(L.font, L.weight, L.italic); return Fonts.css(L); } return `${L.italic ? 'italic ' : ''}${L.weight || 400} ${L.size}px sans-serif`; };
   // where each line of the text as shown starts in the text as typed (a wrap takes a space's place)
   function starts(lines) { const out = []; let at = 0; for (const l of lines) { out.push(at); at += l.length + 1; } return out; }
@@ -54,9 +58,9 @@ const Marks = (() => {
   function measure(c, s) { const k = c.font + '|' + (c.letterSpacing || '') + '|' + s; let w = W.get(k); if (w == null) { w = c.measureText(s).width; W.set(k, w); if (W.size > 4000) W.delete(W.keys().next().value); } return w; }
   // how wide letters start..start+s.length draw, each stretch in its own font
   function width(c, o, s, start) {
-    if (!s) return 0; const f0 = c.font; let w = 0;
-    for (const g of segs(o, start, s.length)) { c.font = g.st ? fontOf(o, g.st) : f0; w += measure(c, s.slice(g.a, g.b)); }
-    c.font = f0; return w;
+    if (!s) return 0; const f0 = c.font, l0 = c.letterSpacing; let w = 0;
+    for (const g of segs(o, start, s.length)) { use(c, o, g.st, f0); w += measure(c, s.slice(g.a, g.b)); }
+    c.font = f0; if (l0 != null) c.letterSpacing = l0; return w;
   }
   const widths = (c, o, lines) => { const st = starts(lines); return lines.map((l, i) => width(c, o, l, st[i])); };
   // Wrap at with styled words: each line measured in its own fonts
@@ -104,30 +108,30 @@ const Marks = (() => {
   // g widens each space (justified text)
   // (M: the line's scale when ln is only part of it, as between tabs)
   function drawLine(c, o, ln, F, start, x, y, g = 0, M0 = null) {
-    const f0 = c.font, fill0 = c.fillStyle, ss = segs(o, start, ln.length), M = M0 ?? lineScale(o, F, start), b0 = baseOf(c, f0), lift = ss.map(s => s.st ? rise(c, o, s.st, M) : (M - 1) * b0);
+    const f0 = c.font, l0 = c.letterSpacing, fill0 = c.fillStyle, ss = segs(o, start, ln.length), M = M0 ?? lineScale(o, F, start), b0 = baseOf(c, f0), lift = ss.map(s => s.st ? rise(c, o, s.st, M) : (M - 1) * b0);
     // highlights first, so no letter is under the next stretch's
     if (ss.some(s => s.st?.highlight)) { let px = x;
-      for (const s of ss) { c.font = s.st ? fontOf(o, s.st) : f0; const text = ln.slice(s.a, s.b), x0 = px;
+      for (const s of ss) { use(c, o, s.st, f0); const text = ln.slice(s.a, s.b), x0 = px;
         for (const piece of g ? text.split(/( )/) : [text]) if (piece) px += measure(c, piece) + (piece === ' ' ? g : 0);
-        hl(c, o, s.st, x0, y, px - x0 - (/ $/.test(text) ? measure(c, ' ') + g : 0)); } c.font = f0; }
+        hl(c, o, s.st, x0, y, px - x0 - (/ $/.test(text) ? measure(c, ' ') + g : 0)); } c.font = f0; if (l0 != null) c.letterSpacing = l0; }
     let px = x;
     ss.forEach((s, si) => {
-      c.font = s.st ? fontOf(o, s.st) : f0; c.fillStyle = s.st?.fill ? resolveColor(s.st.fill) : fill0;
+      use(c, o, s.st, f0); c.fillStyle = s.st?.fill ? resolveColor(s.st.fill) : fill0;
       const text = ln.slice(s.a, s.b), x0 = px, yy = y + lift[si];
       for (const piece of g ? text.split(/( )/) : [text]) { if (!piece) continue; const w = measure(c, piece);
         if (piece !== ' ') { if (o.strokeWidth > 0) c.strokeText(piece, px, yy); c.fillText(piece, px, yy); }
         px += w + (piece === ' ' ? g : 0); }
       deco(c, o, s.st, x0, yy, px - x0 - (/ $/.test(text) ? measure(c, ' ') + g : 0));
     });
-    c.font = f0; c.fillStyle = fill0;
+    c.font = f0; if (l0 != null) c.letterSpacing = l0; c.fillStyle = fill0;
   }
   // a line's pen positions letter by letter, each with its font and colour (for letter-by-letter motion)
   function prefixes(c, o, line, start) {
-    const f0 = c.font, out = []; let px = 0;
-    for (const s of segs(o, start, line.length)) { const font = s.st ? fontOf(o, s.st) : f0; c.font = font; const text = line.slice(s.a, s.b); let pre = '';
+    const f0 = c.font, l0 = c.letterSpacing, out = []; let px = 0;
+    for (const s of segs(o, start, line.length)) { use(c, o, s.st, f0); const font = c.font; const text = line.slice(s.a, s.b); let pre = '';
       for (const ch of text) { const x = measure(c, pre); pre += ch; out.push([ch, px + x, measure(c, pre) - x, font, s.st]); }
       px += measure(c, text); }
-    c.font = f0; return out;
+    c.font = f0; if (l0 != null) c.letterSpacing = l0; return out;
   }
   // the stretches after the text changed from was to now: the letters kept keep their looks, and what was typed takes
   // the look of the letter before it
@@ -190,6 +194,13 @@ const Marks = (() => {
   }
   // Ctrl or Cmd with B, I or U in the box
   function key(L, ta, e, changed) {
+    if (e.altKey && !e.ctrlKey && !e.metaKey && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) {
+      let a = Math.min(ta.selectionStart, ta.selectionEnd), z = Math.max(ta.selectionStart, ta.selectionEnd); if (a === z) { if (a < 1) return false; a -= 1; }
+      e.preventDefault(); const per = letters(L.p.marks, String(L.p.text).length), d = (e.key === 'ArrowRight' ? 1 : -1) * (e.shiftKey ? 10 : 1), base = +L.p.spacing || 0;
+      // each letter's own room moves by d, so letters set apart already keep their difference
+      let did = false; for (let i = a; i < z; i++) { const now = per[i]?.track != null ? +per[i].track : base; did = apply(L, i, i + 1, 'track', Math.round((now + d) * 10) / 10, base) || did; }
+      if (did) { changed(); if (typeof status === 'function') status(`Letter room ${Math.round(((letters(L.p.marks, String(L.p.text).length)[a]?.track ?? base)) * 10) / 10} px`); } return true;
+    }
     if (!(e.ctrlKey || e.metaKey) || e.altKey) return false; const what = { b: 'bold', i: 'italic', u: 'underline' }[e.key.toLowerCase()]; if (!what) return false;
     e.preventDefault(); const a = Math.min(ta.selectionStart, ta.selectionEnd), z = Math.max(ta.selectionStart, ta.selectionEnd);
     if (toggle(L, a, z, what)) changed(); return true;
@@ -217,6 +228,7 @@ const Marks = (() => {
       if (a.subscript != null) apply(L, x, y, 'pos', a.subscript ? 'sub' : null, null);
       if (a.highlight != null) apply(L, x, y, 'highlight', a.highlight === '' ? null : a.highlight, null);
       if (a.size != null) { const v = a.size === '' || a.size === 0 ? null : Math.max(4, Math.min(2000, +a.size)); if (v != null && !Number.isFinite(v)) throw new Error('size: a number of px'); apply(L, x, y, 'size', v, +L.p.size); }
+      if (a.track != null) { const v = a.track === '' ? null : +a.track; if (v != null && !(v >= -200 && v <= 500)) throw new Error('track: px between letters, -200 to 500'); apply(L, x, y, 'track', v, +L.p.spacing || 0); }
     }
     return { styled: spans.map(([x, y]) => text.slice(x, y)), marks: (L.p.marks || []).map(m => ({ ...m, text: text.slice(m.a, m.b) })) };
   }

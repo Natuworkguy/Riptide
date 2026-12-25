@@ -247,6 +247,9 @@ async def add_layer(type: Literal["rect", "ellipse", "polygon", "star", "arc", "
     with it in the middle the words go on past it on the same line.
 Drop caps: on a wrapped text (wrapW) set left or justified, "dropN" 2 to 8 draws its first letter (with any opening
     quote) down through that many lines, the lines beside it moved over; "dropGap" px after it (8 by default).
+Hyphenation: on a wrapped text, "hyph" true splits long English words with a hyphen where a line ends (careful: words
+    of 6 letters or more, 2 letters before and 3 after a break, no capitals-only words, numbers or links, no
+    paragraph's last word, at most 2 hyphens in a row). A soft hyphen (U+00AD) in the text is a place a word may break.
 Each corner: on a rect, image or video, "rEach" true rounds each corner on its own: "rTL", "rTR", "rBR", "rBL" px (top
     left round to bottom left, keyable; turned on they start from "radius"). Kept in SVG, CSS, Lottie and decks.
 Changing words: text "words" ("make it | ask Flash | ship it", split by |) take turns after the layer's own "text"

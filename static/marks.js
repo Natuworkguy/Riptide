@@ -66,6 +66,8 @@ const Marks = (() => {
   // Wrap at with styled words: each line measured in its own fonts
   function wrap(c, o, s, Wd) {
     let at = 0;
+    // with breaks in long words (hyph.js)
+    if (typeof Hyph !== 'undefined' && Hyph.has(s)) return s.split('\n').map(par => { const r = Hyph.lines(par.split(' '), at, () => Wd, (t, a) => width(c, o, t, a)).join('\n'); at += par.length + 1; return r; }).join('\n');
     return s.split('\n').map(par => { const ws = par.split(' '); let out = ws[0], cur = ws[0], curAt = at, pos = at + ws[0].length + 1;
       for (let i = 1; i < ws.length; i++) { const t = cur + ' ' + ws[i];
         if (cur && width(c, o, t, curAt) > Wd) { out += '\n' + ws[i]; cur = ws[i]; curAt = pos; } else { out += ' ' + ws[i]; cur = t; }

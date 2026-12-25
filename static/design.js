@@ -4,7 +4,7 @@
 const Design = (() => {
   const ACC = '#4c8dff', r2 = v => Math.round(v * 100) / 100;
   const escA = s => String(s).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
-  const escT = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  const escT = s => String(s).replace(/\u00AD/g, '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
   // ---------- path data and points ----------
   // A line is a list of subpaths { closed, nodes }; a node is [ax, ay, ix, iy, ox, oy]: the point, the handle coming

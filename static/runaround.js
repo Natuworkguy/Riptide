@@ -70,6 +70,11 @@ const Runaround = (() => {
       const ws = par.split(' '); let iv = room(), cur = ws[0], curAt = at, pos = at + ws[0].length + 1;
       // a line done: the next goes on this band's next stretch, or down a line (and a paragraph's gap)
       const push = end => { info.push({ y: y + lh / 2, a: iv.a, b: iv.b }); lines.push(cur); if (bi >= band.length) { y += lh + (end ? pg : 0); band = null; } };
+      // with breaks in long words (hyph.js): the room of each line as it comes
+      if (typeof Hyph !== 'undefined' && Hyph.has(par)) {
+        const ls = Hyph.lines(ws, at, () => iv.b - iv.a - ind, meas, l => { cur = l; push(false); iv = room(); });
+        cur = ls.at(-1); push(pi < pars.length - 1); at += par.length + 1; return;
+      }
       for (let i = 1; i < ws.length; i++) { const t2 = cur + ' ' + ws[i];
         if (cur && meas(t2, curAt) > iv.b - iv.a - ind) { push(false); iv = room(); cur = ws[i]; curAt = pos; } else cur = t2;
         pos += ws[i].length + 1; }

@@ -5305,6 +5305,28 @@ function distribute(axis) {
   for (const { L, b } of items) { const c = edge + b[e]; setProp(L, axis, Math.round(state(L, time)[axis] + c - b[axis])); edge += 2 * b[e] + gap; }
   refresh(); status(`Distributed ${ls.length} layers ${axis === 'x' ? 'horizontally' : 'vertically'}`);
 }
+// Tidy up: the picked layers set in an even grid, row by row as they roughly stand, each in the middle of its cell, the
+// gaps the ones they mostly have now (or the gap given), the whole starting where the pick's top left was
+function tidyUp(gap, ls = selLayers().filter(L => !L.locked && !L.fix?.pos)) {
+  if (ls.length < 2) { status('Select two or more layers whose position is not locked'); return null; }
+  const items = ls.map(L => ({ L, b: box(L, time) })).sort((p, q) => p.b.y - q.b.y), rows = [];
+  for (const it of items) { const r = rows.at(-1); if (r && Math.abs(it.b.y - r.y) <= Math.max(r.ey, it.b.ey) * .75) { r.items.push(it); r.y = r.items.reduce((s, q) => s + q.b.y, 0) / r.items.length; r.ey = Math.max(r.ey, it.b.ey); } else rows.push({ y: it.b.y, ey: it.b.ey, items: [it] }); }
+  for (const r of rows) r.items.sort((p, q) => p.b.x - q.b.x);
+  const nc = Math.max(...rows.map(r => r.items.length)), colW = Array(nc).fill(0), rowH = rows.map(r => Math.max(...r.items.map(q => 2 * q.b.ey)));
+  rows.forEach(r => r.items.forEach((q, j) => { colW[j] = Math.max(colW[j], 2 * q.b.ex); }));
+  // the gaps they mostly have now: between neighbours in a row, and between rows
+  const med = a => { if (!a.length) return null; const s = a.slice().sort((p, q) => p - q); return s[s.length >> 1]; };
+  const gx0 = med(rows.flatMap(r => r.items.slice(1).map((q, i) => (q.b.x - q.b.ex) - (r.items[i].b.x + r.items[i].b.ex)))), gy0 = med(rows.slice(1).map((r, i) => Math.min(...r.items.map(q => q.b.y - q.b.ey)) - Math.max(...rows[i].items.map(q => q.b.y + q.b.ey))));
+  const gx = Math.max(0, Math.round(gap != null ? +gap : gx0 ?? gy0 ?? 16)), gy = Math.max(0, Math.round(gap != null ? +gap : gy0 ?? gx));
+  const x0 = Math.min(...items.map(q => q.b.x - q.b.ex)), y0 = Math.min(...items.map(q => q.b.y - q.b.ey));
+  let y = y0;
+  rows.forEach((r, i) => { let x = x0;
+    r.items.forEach((q, j) => { const cx = x + colW[j] / 2, cy = y + rowH[i] / 2, o = state(q.L, time);
+      setProp(q.L, 'x', Math.round((o.x + cx - q.b.x) * 100) / 100); setProp(q.L, 'y', Math.round((o.y + cy - q.b.y) * 100) / 100); x += colW[j] + gx; });
+    y += rowH[i] + gy; });
+  refresh(); status(`Tidied ${ls.length} layers into ${rows.length} row${rows.length > 1 ? 's' : ''} of up to ${nc}, ${gx} px apart`);
+  return { layers: ls.length, rows: rows.length, columns: nc, gap_x: gx, gap_y: rows.length > 1 ? gy : null };
+}
 const selectAll = () => { setSelection(S.layers.filter(L => visibleAt(L, time) && !L.locked).map(L => L.id)); refresh(true, false);
   const n = selLayers().length; status(n ? `${n} layer${n > 1 ? 's' : ''} selected` : 'Nothing to select'); };
 function selectNeighbour(d) {
@@ -5411,6 +5433,7 @@ const COMMANDS = [
   ['Align', 'Centre on canvas', 'alt+c', () => centerOnCanvas('xy')],
   ['Align', 'Distribute horizontally', 'alt+shift+h', () => distribute('x')],
   ['Align', 'Distribute vertically', 'alt+shift+v', () => distribute('y')],
+  ['Align', 'Tidy up into an even grid', 'mod+alt+t', () => { if (tidyUp()) commit(); }],
   ['Align', 'Nudge 1 px (Shift: 10 px)', 'arrowleft|arrowright|arrowup|arrowdown', null],
   // Keyframes
   ['Keyframes', 'Record changes as animation', 'alt+r', () => setRecording(!recording)],
@@ -6210,7 +6233,7 @@ function layerItems(L) {
       { label: 'Centre horizontally', icon: ICON.alC, kbd: '⌥H', act: () => alignLayer('hcenter') }, { label: 'Centre vertically', icon: ICON.alM, kbd: '⌥V', act: () => alignLayer('vcenter') }, '-',
       { label: 'Align left', icon: ICON.alL, kbd: '⌥A', act: () => alignLayer('left') }, { label: 'Align right', icon: ICON.alR, kbd: '⌥D', act: () => alignLayer('right') },
       { label: 'Align top', icon: ICON.alT, kbd: '⌥W', act: () => alignLayer('top') }, { label: 'Align bottom', icon: ICON.alB, kbd: '⌥S', act: () => alignLayer('bottom') },
-      ...(selLayers().length > 2 ? ['-', { label: 'Distribute horizontally', icon: ICON.distH, act: () => distribute('x') }, { label: 'Distribute vertically', icon: ICON.distV, act: () => distribute('y') }] : [])] },
+      ...(selLayers().length > 2 ? ['-', { label: 'Distribute horizontally', icon: ICON.distH, act: () => distribute('x') }, { label: 'Distribute vertically', icon: ICON.distV, act: () => distribute('y') }, { label: 'Tidy up', act: () => { if (tidyUp()) commit(); } }] : [])] },
     { label: 'Arrange', sub: [
       { label: 'Bring to front', kbd: '', act: () => arrange(L, 'front') }, { label: 'Bring forward', act: () => arrange(L, 'up') },
       { label: 'Send backward', act: () => arrange(L, 'down') }, { label: 'Send to back', act: () => arrange(L, 'back') }] },
@@ -6854,6 +6877,9 @@ const LIVE = (() => {
   addEventListener('focus', () => { if (es.readyState === EventSource.CLOSED) { retry = 0; connect(); } });
   return { ops };
 })();
+// Tidy up for agents (tidyUp is above)
+LIVE.ops.tidy_up = a => { const ids = a?.layers ? [].concat(a.layers) : null; const ls = ids ? ids.map(v => { const L = S.layers.find(l => l.id === +v) || S.layers.find(l => l.name === v); if (!L) throw new Error(`No layer ${v}`); return L; }) : undefined;
+  if (a?.gap != null && !(+a.gap >= 0)) throw new Error('gap is px, 0 or more'); const r = tidyUp(a?.gap, ls); if (!r) throw new Error('Give two or more layers to tidy up'); commit(); return { ok: true, message: `tidied ${r.layers} layers into ${r.rows} row(s) of up to ${r.columns}`, ...r }; };
 
 // ---------- start ----------
 // collapsible inspector sections (remembered per section name)

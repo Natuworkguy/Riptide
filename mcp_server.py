@@ -767,6 +767,16 @@ async def make_other_sizes(sizes: list[str], frame: str | int | None = None) -> 
 
 
 @mcp.tool()
+async def tidy_up(layers: list[str], gap: float | None = None) -> dict:
+    """Set layers (names or ids, two or more) in an even grid: in rows as they roughly stand now, each in the middle
+    of its cell, the gaps the ones they mostly have now (or `gap` px), the whole starting at their top left. One undo
+    step."""
+    a = {"layers": layers}
+    if gap is not None: a["gap"] = gap
+    return await acall("tidy_up", a)
+
+
+@mcp.tool()
 async def upright(layer: str, vertical: float | None = None, horizontal: float | None = None, only: str | None = None) -> dict:
     """Put a picture's or clip's perspective straight, as for a building shot from the street whose sides close in
     toward the top, or a sign shot from one side. vertical (-100 to 100) stretches the top (+) or bottom (-) until

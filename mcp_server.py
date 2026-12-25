@@ -701,6 +701,24 @@ async def list_style(
 
 
 @mcp.tool()
+async def perspective_crop(
+    layer: str | int | None = None,
+    corners: list[list[float]] | None = None,
+    ratio: float | None = None,
+    reset: bool = False,
+) -> dict:
+    """Cut a picture or clip down to a slanted rectangle in it and square it up: a sign, a painting, a screen or a page
+    shot from one side comes out flat and straight on. LAYER is the picture or clip (an id or name; the picked one if
+    left out). CORNERS are its four corners, top left, top right, bottom right, bottom left, each [x, y] as fractions
+    0 to 1 across and down the whole picture (or in its pixels); left out, they are found on the picture's strongest
+    four-sided edges (a border's outer edge). The layer becomes that rectangle at the scale it had, in the shape worked
+    out from the corners, or RATIO (its width over its height, as 1.5 for 3 by 2). RESET shows the whole picture
+    again. Returns the corners used and the new width, height and ratio."""
+    args = {"layer": layer, "corners": corners, "ratio": ratio, "reset": reset or None}
+    return await acall("perspective_crop", {k: v for k, v in args.items() if v is not None})
+
+
+@mcp.tool()
 async def style_words(
     layer: str | int | None = None,
     match: str | None = None,

@@ -701,6 +701,15 @@ async def list_style(
 
 
 @mcp.tool()
+async def table_of_contents(frame: str | int | None = None) -> dict:
+    """Put a table of contents on FRAME (an id or name; the picked frame, or the canvas): a text with a {contents} field
+    that lists every heading on the pages (text in a style named Heading, Title, Chapter or Section, or with "toc"
+    true), in reading order, each with its page number lined up on the right, level 2 headings and lower set in. It
+    keeps itself up to date. Returns the new layer and its lines."""
+    return await acall("table_of_contents", {k: v for k, v in {"frame": frame}.items() if v is not None})
+
+
+@mcp.tool()
 async def parent_frame(
     frame: str | int | list[str | int] | None = None,
     parent: str | int | None = None,

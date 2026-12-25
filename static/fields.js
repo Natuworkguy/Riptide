@@ -1,12 +1,14 @@
 // Fields in text: words that fill themselves in. A text layer with {page} in it shows the number of the page (frame) it
 // sits on, counted in reading order as the PDF and slide exports count them; {pages} how many pages there are; {page
 // name} its page's name; {timecode} the time at the playhead as hours, minutes, seconds and frames, for a burnt-in
-// timecode; {frame} the frame number; {date} today's date; {project} the project's name. One master or a footer copied
+// timecode; {frame} the frame number; {date} today's date; {project} the project's name; {contents} a table of
+// contents: each heading on the pages (a text in a style named Heading, Title, Chapter or Section, or with In contents
+// on), in reading order, a tab and its page number, a level 2 heading or lower set in. One master or a footer copied
 // onto every page numbers itself on each. While the words are being edited the fields show as typed. Styled words keep
 // their looks around a field, slide decks get live slide numbers and dates, and Word documents live page numbers, page
 // counts and dates, both ways. Insert a field from the {} button over the edit box. Agents use text_field.
 const Fields = (() => {
-  const LIST = [['page', 'Page number'], ['pages', 'Page count'], ['page name', 'Page name'], ['timecode', 'Timecode'], ['frame', 'Frame number'], ['date', 'Date'], ['project', 'Project name']];
+  const LIST = [['page', 'Page number'], ['pages', 'Page count'], ['page name', 'Page name'], ['contents', 'Table of contents'], ['timecode', 'Timecode'], ['frame', 'Frame number'], ['date', 'Date'], ['project', 'Project name']];
   const KINDS = LIST.map(f => f[0]);
   // {page} but not inside a spreadsheet fill's {{Column}}
   const RE = () => new RegExp(`(?<!\\{)\\{(${[...KINDS].sort((a, b) => b.length - a.length).join('|')})\\}(?!\\})`, 'gi');
@@ -38,7 +40,21 @@ const Fields = (() => {
     if (kind === 'page') return String(i >= 0 ? i + 1 : pi + 1);
     if (kind === 'pages') return String(i >= 0 ? ctx.pages.length : PL.length);
     if (kind === 'page name') return i >= 0 ? (P.name || `Page ${i + 1}`) : (PL[pi]?.name || 'Page 1');
+    if (kind === 'contents') return contents(ctx, L);
     return '';
+  }
+  // ----- a table of contents: the headings on the pages, in reading order, each with its page number -----
+  const HEAD = /^(h(\d)|heading\s*(\d)?|title|chapter|section)\b/i;
+  const levelOf = L => { const m = HEAD.exec(String(L.p.tstyle || '')); return m ? Math.max(1, +(m[2] || m[3] || 1)) : 1; };
+  const isHeading = L => L.type === 'text' && (L.p.toc === true || HEAD.test(String(L.p.tstyle || '')));
+  function contents(ctx, self) {
+    const pages = ctx.pages, out = [];
+    pages.forEach((P, n) => {
+      const hs = S.layers.filter(L => L !== self && isHeading(L) && !L.hidden && pageOf(L) === P && !L.pp);
+      hs.sort((a, b) => { const ba = bounds(a, 0), bb = bounds(b, 0), ya = state(a, 0).y - ba.h / 2, yb = state(b, 0).y - bb.h / 2; return Math.abs(ya - yb) > 4 ? ya - yb : state(a, 0).x - state(b, 0).x; });
+      for (const H of hs) { const words = String(H.p.text || '').replace(/\{[^}]*\}/g, '').replace(/\s+/g, ' ').trim(); if (words) out.push(`${'    '.repeat(levelOf(H) - 1)}${words}\t${n + 1}`); }
+    });
+    return out.length ? out.join('\n') : 'No headings yet: give text a style named Heading, or turn on In contents';
   }
 
   // ----- a layer's state with its fields filled in: the words, styled words moved to fit, and where each field sits -----
@@ -96,5 +112,20 @@ const Fields = (() => {
       const o = state(L, time); return { ok: true, layer: L.id, text: L.p.text, shows: o.text, fields: ranges(o).map(f => ({ field: `{${f.kind}}`, shows: o.text.slice(f.a, f.b) })), all: list };
     },
   });
-  return { LIST, KINDS, has, apply, ranges, cut, value, timecode, frames, pageOf, insert };
+  // In contents: a text that goes in a table of contents whatever its style
+  Object.assign(DEFAULTS, { toc: false }); Object.assign(LABEL, { toc: 'In contents' });
+  if (PROPS.text && !PROPS.text.includes('toc')) PROPS.text.push('toc');
+  for (const g of GROUPS) if (g[0] === 'Text' && !g[1].includes('toc')) g[1].push('toc');
+  (window.FLAGS || (window.FLAGS = new Set())).add('toc');
+  // a table of contents put on the picked frame (or the canvas), its page numbers lined up on the right
+  function addContents() {
+    const F = [cur(), ...selLayers()].find(L => L && L.type === 'group' && L.p.frame) || null, w = F ? Math.max(200, Math.abs(+F.p.w || 600) * .8) : Math.min(900, S.w * .6);
+    const cx = F ? +F.p.x : S.w / 2, cy = F ? +F.p.y : S.h / 2;
+    const L = makeLayer('text', { text: '{contents}', size: 22, weight: 400, align: 'left', wrapW: Math.round(w), tabs: `${Math.round(w)}r`, lineh: 160, x: cx, y: cy, fill: '#141413' }, 'Contents');
+    if (F) L.parent = F.id; tidyGroups(); setSelection([L.id]); refresh(true); return L;
+  }
+  if (typeof COMMANDS !== 'undefined') COMMANDS.push({ group: 'Layer', label: 'Table of contents (headings and their page numbers)', keys: [], run: () => { const L = addContents(); status(`${L.name}: each heading on the pages with its page number, kept up to date`); } });
+  if (typeof LIVE !== 'undefined') LIVE.ops.table_of_contents = a => { if (a.frame != null) { const F = S.layers.find(L => String(L.id) === String(a.frame) || L.name === a.frame); if (!F) throw new Error(`No frame ${a.frame}`); setSelection([F.id]); }
+    const L = addContents(); const o = state(L, time); return { ok: true, layer: L.id, lines: String(o.text).split('\n'), message: `${L.name} lists ${String(o.text).split('\n').length} heading${String(o.text).split('\n').length === 1 ? '' : 's'}` }; };
+  return { LIST, KINDS, has, apply, ranges, cut, value, timecode, frames, pageOf, insert, contents: ctx => contents(ctx || { pages: frames() }, null) };
 })();

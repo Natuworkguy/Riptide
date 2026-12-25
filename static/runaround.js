@@ -83,16 +83,19 @@ const Runaround = (() => {
   function inner(L, o, t) {
     if (busy || L.type !== 'text' || o._run || o._cols || !(+o.wrapW > 0) || o.words || o.along || +o.wordGap > 0) return o;
     busy = true; let polys; try { polys = outlines(L, t); } finally { busy = false; }
-    if (!polys.length) return o;
+    // a drop cap (dropcap.js): its room at the block's top-left, wherever the top comes to be
+    const cap = o._drop && typeof DropCap !== 'undefined' ? DropCap.poly(o) : null;
+    if (!polys.length && !cap) return o;
     const W = +o.wrapW, src = caseOnly(o), lh = lineH(o), n0 = caseText(o).split('\n').length;
     // nothing reaches the text's width at all: as it was
-    const reach = polys.some(P => P.some(([x]) => x > -W / 2) && P.some(([x]) => x < W / 2)); if (!reach) return o;
-    const key = JSON.stringify([src, Fonts.css(o), o.spacing, W, o.align, o.lineh, o.size, o.paraGap, o.marks, o.tabs, o.tabW, o.list, o.listIndent, polys.map(P => P.map(([x, y]) => [Math.round(x * 4) / 4, Math.round(y * 4) / 4]))]);
+    const reach = !!cap || polys.some(P => P.some(([x]) => x > -W / 2) && P.some(([x]) => x < W / 2)); if (!reach) return o;
+    const all = top => cap ? [...polys, cap(top)] : polys;
+    const key = JSON.stringify([src, Fonts.css(o), o.spacing, W, o.align, o.lineh, o.size, o.paraGap, o.marks, o.tabs, o.tabW, o.list, o.listIndent, polys.map(P => P.map(([x, y]) => [Math.round(x * 4) / 4, Math.round(y * 4) / 4])), cap && cap(0)]);
     let R = MEMO.get(key);
     if (!R) {
       // the block is centred on the layer, so its top waits on its height: worked out again until it settles
-      let h = Math.max(lh, n0 * lh); R = flow(o, src, polys, W, -h / 2);
-      for (let k = 0; k < 6 && Math.abs(R.h - h) > .5; k++) { h = R.h; R = flow(o, src, polys, W, -h / 2); }
+      let h = Math.max(lh, n0 * lh); R = flow(o, src, all(-h / 2), W, -h / 2);
+      for (let k = 0; k < 6 && Math.abs(R.h - h) > .5; k++) { h = R.h; R = flow(o, src, all(-h / 2), W, -h / 2); }
       const al = o.align;
       const cx = R.info.map(q => al === 'right' ? q.b - W / 2 : al === 'center' ? (q.a + q.b) / 2 : q.a + W / 2), lw = R.info.map(q => q.b - q.a);
       const ys = R.info.map(q => q.y); ys.cx = cx; ys.lw = lw;

@@ -454,7 +454,7 @@ const Design = (() => {
     }
     const blendOf = L => L.blend && L.blend !== 'source-over' && /^(multiply|screen|overlay|darken|lighten|color-dodge|color-burn|hard-light|soft-light|difference|exclusion|hue|saturation|color|luminosity)$/.test(L.blend) ? ` style="mix-blend-mode:${L.blend}"` : '';
     const vectorable = (L, o) => VECTOR.has(L.type) && !finishes(L) && !filterOf(o) && !(o.shadow > 0) && !transitionAt(L, t) && !(o.vapor > .05) && !R3D.wants(L)
-      && !(L.type === 'text' && (o.words || o.wordGap > 0)) && !(L.type === 'path' && (o.ink > 0 || o.reveal < .999 || +o.erase > 0))
+      && !(L.type === 'text' && (o.words || o.wordGap > 0 || o._drop)) && !(L.type === 'path' && (o.ink > 0 || o.reveal < .999 || +o.erase > 0))
       && !((L.type === 'wave' || L.type === 'arc') && (o.reveal < .999 || +o.erase > 0)) && !(typeof StrokeGrad !== 'undefined' && StrokeGrad.along(L, o));
     function vector(L, o, alpha) {
       const tr = fm(layerM(L, o)), op = alpha < .999 ? ` opacity="${r2(alpha)}"` : '', bl = blendOf(L);

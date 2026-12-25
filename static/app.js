@@ -397,7 +397,7 @@ function state(L, t) {
   try { const o = state0(L, t); for (const k of COLORS) if (typeof o[k] === 'string' && o[k].startsWith('var(')) o[k] = resolveColor(o[k]); return o; }
   finally { VMODE_NOW = was; }
 }
-function state0(L, t) { const t0 = t; t = kidT(L, t); let o = keyState(L, t); if (L.type === 'text' && typeof Fields !== 'undefined') o = Fields.apply(L, o, t0); if (L.p.blendStep && typeof Blend !== 'undefined') o = Blend.stepState(L, t, o); if (L.p.numOn && L.type === 'text' && typeof Counter !== 'undefined') o = Counter.apply(o); if (L.p.scOn && L.type === 'text' && typeof Scramble !== 'undefined') o = Scramble.apply(o, t); if (L.type === 'text' && (+L.p.flowH > 0 || L.p.flowFrom != null) && typeof Flow !== 'undefined') o = Flow.apply(L, o, t0); if (L.mbend && typeof MotionPath !== 'undefined') o = MotionPath.apply(L, t, o); if (+o.bendRough > 0 && +o.bendRoughMove) o._bt = t; if (L.p.phys && L.p.phys !== 'none') o = Physics.apply(L, t, o);
+function state0(L, t) { const t0 = t; t = kidT(L, t); let o = keyState(L, t); if (L.type === 'text' && typeof Fields !== 'undefined') o = Fields.apply(L, o, t0); if (L.p.blendStep && typeof Blend !== 'undefined') o = Blend.stepState(L, t, o); if (L.p.numOn && L.type === 'text' && typeof Counter !== 'undefined') o = Counter.apply(o); if (L.p.scOn && L.type === 'text' && typeof Scramble !== 'undefined') o = Scramble.apply(o, t); if (L.type === 'text' && (+L.p.flowH > 0 || L.p.flowFrom != null) && typeof Flow !== 'undefined') o = Flow.apply(L, o, t0); if (L.type === 'text' && +L.p.dropN >= 2 && typeof DropCap !== 'undefined') o = DropCap.apply(L, o); if (L.mbend && typeof MotionPath !== 'undefined') o = MotionPath.apply(L, t, o); if (+o.bendRough > 0 && +o.bendRoughMove) o._bt = t; if (L.p.phys && L.p.phys !== 'none') o = Physics.apply(L, t, o);
   if (L.react?.length && typeof Reactive !== 'undefined') o = Reactive.apply(L, t, o);
   if (L.midi?.length && typeof Midi !== 'undefined') o = Midi.apply(L, t, o);
   if (o.along && typeof Along !== 'undefined') o = Along.apply(L, t, o);
@@ -1111,6 +1111,8 @@ function drawContent(c, L, o, t) {
       c.fillText(ln, x, yy);
     });
     if (LI) Lists.drawMarks(c, o, LI, xs, y0, lh, shown, Y.ys);
+    // a module's own drawing over the lines (window.TEXT_DRAWN: each is told the text's state and line places)
+    for (const f of window.TEXT_DRAWN || []) f(c, L, o, Y);
   } else {
     c.fillStyle = fillOf(c, o, Math.abs(o.w), Math.abs(o.h));
     shapePath(c, L, o);

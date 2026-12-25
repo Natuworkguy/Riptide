@@ -151,5 +151,7 @@ void main() { vec2 o = vec2(uv.x, 1. - uv.y); vec3 s = H * vec3(o, 1.); s.xy /= 
     if (a.vertical != null) setProp(L, 'persV', +a.vertical); if (a.horizontal != null) setProp(L, 'persH', +a.horizontal); commit(); refresh();
     return { ok: true, message: `${L.name}: Vertical ${L.p.persV}, Horizontal ${L.p.persH}` };
   };
-  return { frame, quad, homography, apply, auto, on, edges, score };
+  // a picture drawn through a map from the output's unit square to the picture's (on the graphics card, else not)
+  function warp(src, H, W, Hh, out) { try { return (window.__uprightCpu ? null : gpu(src, H, W, Hh, out)) || cpu(src, H, W, Hh, out); } catch { return cpu(src, H, W, Hh, out); } }
+  return { frame, quad, homography, apply, auto, on, edges, score, warp };
 })();

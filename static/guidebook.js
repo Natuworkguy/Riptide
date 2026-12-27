@@ -350,6 +350,18 @@ const GUIDEBOOK = (() => {
       { hl: true, demo: () => { S.bg = '#121110'; const t = write('Riptide', cx(), cy() - u(30), { size: u(220), font: 'Fraunces', weight: 700, fill: '#faf9f5' });
         const s = write('a short film', cx(), cy() + u(130), { size: u(56), font: 'Inter', weight: 500, fill: '#d97757' });
         preset(t, 'Set in', .2); preset(s, 'Tracking settle', .8); } }),
+    G('typography-studio', 'text', 'Typography Studio: editorial titles and kinetic films', 'Compose a typographic system, preview real motion, then edit every beat and keyframe.', 7, 2, 'typography studio font hierarchy kinetic typography motion titles advertising product poster editorial swiss timing safe area text composer',
+      [['In Video or Image mode click the <b>T+</b> tool in the toolbar (or search for Typography Studio in the command palette).', '#typeStudio', () => !!document.querySelector('.typestudio'), () => TypeStudio.open()],
+       ['Choose <b>Title card / poster</b> for a visual hierarchy: a short kicker, the main headline and a supporting detail. Use a short, confident headline rather than a paragraph. In Image mode it becomes a still.', '#typeStudio'],
+       ['Choose <b>Type and colour</b> to keep one coherent system. Product and Signal are sans-led, Editorial uses a serif headline, Poster is strong and high-contrast. Pick <b>Left aligned</b> for an editorial layout or centered for a statement. The composer fits the copy inside safe margins at your project size.', '#typeStudio'],
+       ['Switch to <b>Kinetic type sequence</b> in Video mode. Write one short phrase per line. Put a star at the start of the phrase that deserves the accent. Try three beats: <i>Look closer.</i>, <i>*Every detail matters.</i>, <i>Made to move.</i> The accent should be rare, not on every word.', '#typeStudio'],
+       ['Set <b>Seconds per beat</b>: try 1.6–2.2 seconds so it has time to land, stay legible and cut to the next phrase. Lift & settle uses a subtle vertical move with easing; Tracking settle animates letter spacing; Quick scale is punchier; Hard cut gives a clean change. The final beat holds.', '#typeStudio'],
+       ['Click <b>Play preview</b>, scrub its time slider or click a beat chip. The preview uses Riptide’s own text engine and keyframe easing, and does not change your composition. Shorten copy if it gets too small. Uncheck the background when layering over existing footage.', '#typeStudio'],
+       ['Choose <b>Start</b> in seconds (normally the playhead), and Add to project. The title roles or beats are regular text layers with ordinary keyframes. Nothing else is replaced; Undo removes the whole addition.', '#layerList'],
+       ['Pick a beat, double-click its words to edit and use the Text inspector for font, size, spacing or the named text styles. In the timeline drag its ends, open the keyframes, and ease the entrance with a cubic or quartic out. Play the actual composition, checking for a readable hold before the next cut.', '#tl'],
+       ['Keep the same two or three text roles throughout a film. Save reusable text styles, align repeated captions with safe guides, and check contrast against moving backgrounds. In the final shot, use less motion and a longer hold.', '#stage']],
+      { hl: true, demo: () => { TypeStudio.insert({ kind: 'sequence', theme: 'product', motion: 'tracking', align: 'center', start: 0, background: true,
+        beats: [{ text: 'Look closer.', duration: 1.7 }, { text: 'Every detail matters.', duration: 1.9, accent: true }, { text: 'Made to move.', duration: 2.4 }] }); } }),
     G('fonts', 'text', 'Fonts', 'The system\'s own, 55 web fonts, or your own file.', 1, 1, 'font fonts typeface google web font typography family weight',
       [['Select a text layer and open the Font menu in <b>Text</b>: each font is shown in itself.', sec('Text'), null, () => { one('text'); designTab(); }],
        ['Web fonts load only when used, and exports wait for them.', sec('Text')],
@@ -717,6 +729,18 @@ const GUIDEBOOK = (() => {
        ['A long lens (85 to 100 mm) keeps the bottle true; a little depth of field softens the backdrop.', '#props'],
        ['Key its place for a push, an orbit or a slide; slow and steady reads as expensive.', '#props']],
       { demo: () => { LIVE.ops.product_studio({ product: 'wine', lights: 'dramatic', backdrop: '#1b1512', move: 'orbit' }); } }),
+    G('heroreveal', 'three', 'A floating product hero reveal', 'Turn a real 3D product through reflected strip lights, then hold on a clean hero frame.', 4, 2, 'product hero reveal commercial premium technology product ad floating rotation glare bloom streaks specular twist motion rig studio camera',
+
+      [['Open <b>Search commands</b> and choose <b>Create a product hero shot…</b>. Pick a phone, bottle, gadget or another product, then a studio look. Midnight gives thin reflected edges; Daylight shows its shape; Warm metal picks out a warmer finish.', '#stage', () => !!document.querySelector('.hero-shot'), cmd('Create a product hero shot')],
+       ['<b>Float and settle</b> reveals the product from an angle; <b>Full turn and settle</b> makes a complete revolution. Choose 6 seconds to start. Keep <b>Highlight glow</b> near 32%: glow should pick out bright surfaces, not fog the entire image.', '.hero-shot'],
+       ['Choose <b>Create shot</b>. This adds one editable world at the playhead, extending the end if needed. The old project layers are not removed. Watch it with Play. If you want to try safely first, use the demo above.', '#transport'],
+       ['Select the hero world in Layers and open <b>Edit scene</b>. Expand <b>Motion rig • rotate here</b>. Pick its child product to change the label, finish or colours. The parent rig rotates around the centre; the child sits half its height below it, so the corners do not sweep around the floor.', '#stage'],
+       ['Select the Motion rig. Its Turn keyframes animate pitch, yaw and roll (X, Y, Z). Its Place keys make a tiny floating drift. Read the movement in the timeline: exaggerate the first angle a little, then let the product settle straight for the last 18% of the shot.', '#props'],
+       ['Select <b>Hero camera • soft orbit</b>. The camera looks at and focuses on the rig. Its Place keys travel on a shallow arc, using a real lens. Change the key at the middle of the shot, or adjust Lens and Aim; check all corners still fit at the fastest turn.', '#props'],
+       ['Expand <b>Studio lights • reflected highlights</b>. Move a strip light sideways, adjust its Aim and Power and watch the highlight slide across the metal or glass as the product turns. Keep the softboxes outside the camera view. The light panels are reflected by glossy materials.', '#stage'],
+       ['In the world’s <b>Lens</b> section, adjust Bloom and Light streaks. These respond to rendered bright pixels. Keep the label legible, avoid white clipping, and use fewer streaks on a white set. Compare the first frame, widest angle and final hold before exporting.', '#props'],
+       ['Add type or a small logo as separate editable text layers above this world. Cut to a macro/detail shot only after the hero movement reads clearly. Use the film exporter when ready.', '#export']],
+      { hl: true, demo: () => { LIVE.ops.product_hero_shot({ product: 'handset', motion: 'twist', duration: 6, glare: 32 }); } }),
     G('luxury3d', 'three', 'A dark luxury shot', 'Near-black backdrop, black steps, strip lights and a glow.', 2, 2, 'luxury dark premium perfume fragrance black gold strip lights moody commercial',
       [['Cube button, World, <b>Luxury</b>.', '#add3d', has('world'), () => addWorld('luxury')],
        ['Strips at the sides draw the bottle\'s edges; the dark backdrop keeps everything else away.', '#props'],
@@ -1198,5 +1222,34 @@ const GUIDEBOOK = (() => {
     ['Shift S', 'Scopes. Alt C centres. G opens the graph editor.'],
   ];
 
+  // Film desk: scene-first films, cast continuity and editorial finishing.
+  GUIDES.push(
+    G('film-desk', 'people', 'Direct an editable narrated film', 'A storyboard becomes real 3D shots, cameras, directions, captions and audio tracks.', 7, 1, 'narrated film storyboard director ai video generator cast scene shot timeline mcp edit narration',
+      [['In Video mode, pause the timeline. Click <b>Film</b> in the top bar (or search Film desk in the command palette). The Film desk appends shots after existing work; it never replaces the original timeline.', '#filmDeskBtn', () => !!document.querySelector('.fd-modal'), () => FilmDesk.open()],
+       ['Give the film a title and its lead a name. Choose the <b>Body</b> from the rigged library and set Height in metres. This is one recurring identity, not a new generated face in every shot.', q('.fd-modal [data-f="body"]')],
+       ['Choose <b>Reuse a prop</b> to put the same object in each shot. Import a GLB model first to choose your own asset, or use the built-in object. The prop is a normal editable scene object.', q('.fd-modal [data-f="prop"]')],
+       ['Click <b>+ Add shot</b> in Storyboard. Give each shot a name and a location. Choose Wide to establish the place, Medium for action, Close for an expression. The arrows reorder cuts before building.', q('.fd-modal [data-fd="add"]')],
+       ['Set <b>Direction</b> to stand, wave, point, talk, walk or run. These use the actual rig and joint animation. The default movement stays inside the set’s marked area; refine place and destination in the Scene Editor later.', q('.fd-shot [data-s="action"]')],
+       ['Write the narration for each shot. Choose an already downloaded narration voice, an existing recording for that shot, or Captions only. The shot length grows to fit speech and motion rather than chopping them off.', q('.fd-shot [data-s="say"]')],
+       ['Click <b>Build editable film</b>. The timeline gains named world clips, title-safe plain text captions and a narration track when audio was supplied. Click Play to see it. In Film desk, the project shot list jumps to a shot.', q('.fd-modal [data-fd="build"]'), () => FilmDesk.list().shots.length > 0],
+       ['Select a world from the layers; open its Scene Editor to change the camera or the person’s Directions. Use the ordinary timeline to trim, move, add sound effects, mix narration and export. The construction is not a flat video.', '#stage']],
+      {hl:true,demo:()=>FilmDesk.build(FilmDesk.EXAMPLE)}),
+    G('film-continuity','people','Keep the same cast across shots','Update a linked character or prop once, keeping the local motion in each shot.',5,2,'consistent character identity same person cast continuity reusable prop asset film shot',
+      [['Build a film with Film desk, then reopen it using <b>Film</b>. Under Shots in this project, jump to a shot, select its world, and open the Scene Editor.', '#filmDeskBtn', () => !!document.querySelector('.fd-modal'), () => FilmDesk.open()],
+       ['For close shots, change the camera’s target and lens, not the character’s scale or the whole body. Each shot has its own camera and direction plan. The same Body and Height settings on the cast object are the reusable appearance.','#stage'],
+       ['Reopen Film desk. <b>Cast continuity</b> counts the shots linked to a cast member. If local body, height or name differs it flags that difference instead of silently covering it up.',q('.fd-modal .fd-cast')],
+       ['Choose the Body and Height, then press <b>Apply appearance to every linked shot</b>. One undo reverses the change. Transforms, gestures, directions and camera keys remain local to their shots.',q('.fd-modal [data-fd="cast"]')],
+       ['In Reusable props, pick an imported model or change the built-in prop’s colour. Apply it to every linked shot. All model copies reference the same imported file, so you can work with real consistent geometry.',q('.fd-modal [data-fd="prop"]')],
+       ['For a different costume or a different actor, create another cast identity rather than changing one local shot accidentally. AI tools <b>film_list</b>, <b>film_update_cast</b>, <b>film_update_prop</b> link those identities to the actual scene part IDs. Direct a particular shot with direct_person.', '#stage']],
+      {hl:true,demo:()=>FilmDesk.build(FilmDesk.EXAMPLE)}),
+    G('film-voice-edit','audio','Narrate, edit and finish a film','Work with editable shots, real narration and sound rather than a baked clip.',5,2,'film narration voice over recording audio track captions sound edit mix export',
+      [['Choose a shot from Film desk. In the timeline, put the playhead at its start marker and inspect the world and caption layers. The matching narration clip is independent of the image.', '#transport'],
+       ['If a scene needs a new take, record using the microphone button in the timeline, or import an audio file through Media. Film desk can use existing project recordings when building new shots. Keep the old take muted until the new one works.', '#transport'],
+       ['Trim narration with the audio clip edges. If it needs a longer shot, extend its world clip and captions together and move the following clips. Markers name the current edit; review their positions after changing the timing.', '#transport'],
+       ['Add a separate sound-effects or music track from an audio file you have permission to use, and lower it below the voice. Independent tracks allow changes without re-rendering your scene.', '#transport'],
+       ['Review the cut at every shot boundary, then use <b>Export</b> to render the timeline. Save the .rip as well: that is the project containing your editable worlds, actors, camera cuts and sound.', '#export']])
+  );
+  PATHS.push({id:'film-desk',t:'Make a narrated film',d:'Build a storyboard, direct one cast, keep visual continuity and finish the audio.',
+    g:['film-desk','film-continuity','directions','shots','film-voice-edit','export']});
   return { GUIDES, PATHS, TIPS, CATS };
 })();

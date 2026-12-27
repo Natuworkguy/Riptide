@@ -955,7 +955,7 @@ async def export_document(path: str, at_time: float | str | None = None) -> dict
 
 
 @mcp.tool()
-async def add_world(scene: Literal["wave", "bigsun", "afterglow", "goldfield", "alpine", "rig", "studio", "desert", "night", "mountain", "neon", "golden", "oculus", "blocks", "blockisle", "blockgrave", "blocklava", "blockdungeon", "orbits", "livingroom", "presenter", "mist", "cavern", "wintersun", "firesky", "drowned", "aboveclouds", "cartoon", "sketch", "packshot", "luxury", "colorpop", "skincare", ""] = "", name: str | None = None,
+async def add_world(scene: Literal["wave", "bigsun", "afterglow", "goldfield", "alpine", "rig", "studio", "desert", "night", "mountain", "neon", "golden", "oculus", "blocks", "blockisle", "blockgrave", "blocklava", "blockdungeon", "orbits", "livingroom", "presenter", "mist", "cavern", "wintersun", "firesky", "drowned", "aboveclouds", "cartoon", "sketch", "packshot", "luxury", "colorpop", "skincare", "hero_float", ""] = "", name: str | None = None,
                     props: dict | None = None) -> dict:
     """Add a 3D world at the bottom of the layers: a whole place to film, with a sky, a sun that casts shadows,
     the ground, the air, props, and a lens. 3D shapes and models above it stand inside it, lit and shadowed by
@@ -1231,6 +1231,39 @@ async def product_studio(product: Literal["perfume", "wine", "dropper", "jar", "
     if not turn:
         args["turn"] = False
     return await acall("product_studio", args)
+
+
+@mcp.tool()
+async def product_hero_shot(
+    product: Literal["perfume", "wine", "dropper", "jar", "can", "tube", "pump", "box", "device", "phone", "handset", "console", "robot"] = "handset",
+    look: Literal["midnight", "daylight", "warm"] = "midnight",
+    motion: Literal["twist", "turn"] = "twist",
+    duration: float = 6, glare: float = 32, lens: float = 65,
+    at: float = 0, name: str | None = None, text: str | None = None,
+    color: str | None = None, cap: str | None = None, ink: str | None = None,
+    paper: str | None = None, finish: str | None = None,
+    capFinish: str | None = None, size: list[float] | None = None,
+) -> dict:
+    """Create an editable cinematic floating product shot without replacing the current project.
+
+    The product is centred inside a motion-rig group with eased pitch, yaw and roll.
+    "twist" reveals the front from an edge; "turn" does a full turn. Both settle on
+    a readable hero frame. The studio lights stay still to create real moving highlights.
+    Glare 0–100 controls optical bloom and light streaks, not a baked effect.
+    Duration 2–20 seconds; lens 35–110 mm; at is a start time inside the current
+    composition. The shot extends the timeline if needed. Use the returned world
+    id plus the part ids (product, rig, camera, lights) to inspect or edit the product
+    with get_layer and update_layer (edit props.objects using those ids), move the camera or rotate the rig. text is its label or
+    small screen; color, cap, ink, paper, finish, capFinish and size dress it (see
+    product_studio). Existing layers and assets are kept. A shot is a 3D world, not
+    generated footage. Use see_frame to check the framing and lighting.
+    """
+    return await acall("product_hero_shot", {
+        k: v for k, v in dict(product=product, look=look, motion=motion, duration=duration,
+                              glare=glare, lens=lens, at=at, name=name, text=text, color=color,
+                              cap=cap, ink=ink, paper=paper, finish=finish,
+                              capFinish=capFinish, size=size).items() if v is not None
+    })
 
 
 @mcp.tool()
@@ -1854,6 +1887,66 @@ async def make_short(script: dict | str | None = None, example: Literal["explain
 async def short_options() -> dict:
     """What make_short can use: the looks, sets, shots, kinds of cast, gestures, moods, and the example scripts."""
     return await acall("short_options", {})
+
+
+@mcp.tool()
+async def film_build(script: dict | str) -> dict:
+    """Append an editable narrated film to the current Video timeline (or start at 0 in an empty project).
+    The script has title, voice ("none" for captions only, or an installed voice name), cast and shots.
+    Cast: [{id, name, body (from the editor's Body list, e.g. "woman", "man"), height (metres)}].
+    Optional prop: {name, color ("#d97757"), asset (an existing imported 3D model id, if desired)}.
+    Each shot: {title, actor (cast id), set ("studio", "park", "room", "lab"), shot ("wide", "medium",
+    "close", "side", "back", "low", "high"), action ("stand", "wave", "talk", "point", "nod", "shrug",
+    "phone", "walk", "stroll", "run"), say (narration text), duration (minimum seconds, 1..60),
+    sound (optional existing project recording id), at and to ([x,z] in metres within the set), mood}.
+    Actual narration audio, if supplied, is prepared before the project changes; captions remain editable.
+    Returns linked identities, layer IDs and scene part IDs. Each shot is an ordinary world clip with its
+    own camera and rig directions. Maximum 40 shots, five minutes per film. Does not export a flat video.
+    Pause playback and close the Scene Editor first. Use film_list to inspect/edit existing films.
+    """
+    return await acall("film_build", {"script": script}, timeout=600)
+
+
+@mcp.tool()
+async def film_list(film: str | None = None) -> dict:
+    """List current editable film shots and reusable cast/prop identities (or filter by returned film ID).
+    Includes actual timeline times, world layer IDs, camera part IDs and each cast/prop instance's part ID.
+    Use direct_person with a world layer ID and person part ID to stage that shot, or film_update_cast
+    to change a linked actor's appearance everywhere. Reports inconsistent appearances across linked shots.
+    """
+    return await acall("film_list", {"film": film})
+
+
+@mcp.tool()
+async def film_update_cast(identity: str, body: str | None = None,
+                           height: float | None = None, name: str | None = None) -> dict:
+    """Update a reusable actor's validated appearance in every linked shot, in one undo step.
+    Pass the identity returned by film_list. Placement, shot-specific animation and camera targets stay intact.
+    """
+    a: dict = {"identity": identity}
+    if body is not None:
+        a["body"] = body
+    if height is not None:
+        a["height"] = height
+    if name is not None:
+        a["name"] = name
+    return await acall("film_update_cast", a)
+
+
+@mcp.tool()
+async def film_update_prop(identity: str, name: str | None = None,
+                           color: str | None = None, asset: str | None = None) -> dict:
+    """Update all linked appearances of a recurring prop by identity. Either recolour a built-in prop or
+    substitute an imported 3D model asset already in the project. The shot placements stay intact.
+    """
+    a: dict = {"identity": identity}
+    if name is not None:
+        a["name"] = name
+    if color is not None:
+        a["color"] = color
+    if asset is not None:
+        a["asset"] = asset
+    return await acall("film_update_prop", a)
 
 
 @mcp.tool()
@@ -3800,6 +3893,27 @@ async def apply_text_style(layers: list[str | int], style: str | None = None) ->
 async def list_text_styles() -> dict:
     """The project's text styles, with each one's settings and the text layers that use it."""
     return await acall("list_text_styles")
+
+
+@mcp.tool()
+async def make_typography(kind: Literal["sequence", "title"] = "sequence",
+                          theme: Literal["signal", "editorial", "product", "poster"] = "product",
+                          align: Literal["center", "left"] = "center",
+                          motion: Literal["rise", "tracking", "punch", "cut"] = "rise",
+                          beats: list[dict] | None = None, headline: str | None = None,
+                          kicker: str | None = None, detail: str | None = None,
+                          seconds: float | None = None, start: float | None = None,
+                          background: bool = True) -> dict:
+    """Add an editable typographic title card or kinetic sequence at the playhead without replacing the project.
+    For sequence, supply up to 24 beats, each {"text": phrase, "duration": seconds, "accent": true/false}.
+    For title, supply headline and optionally kicker and detail. Words fit within the canvas safe area.
+    Choose a cohesive theme, centered or left layout, and animated entrance. Set background=False for overlays.
+    Seconds overrides the default beat/title duration when not specified in the beat; start defaults to playhead.
+    Returns the ordinary layer IDs, exact timing and duration: edit them with update_layer and set_keyframes.
+    The entire addition is one undo step. Use Image mode for still titles or Video for animated sequences."""
+    args = {"kind": kind, "theme": theme, "align": align, "motion": motion, "beats": beats, "headline": headline,
+            "kicker": kicker, "detail": detail, "seconds": seconds, "start": start, "background": background}
+    return await acall("make_typography", {k: v for k, v in args.items() if v is not None})
 
 
 @mcp.tool()

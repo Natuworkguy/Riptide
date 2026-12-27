@@ -356,7 +356,7 @@ const Guides = (() => {
       try { Promise.resolve(Keep.save()).catch(e => console.warn('Could not keep the project before the demo', e)); } catch (e) { console.warn(e); }
       Keep.stop();
     }
-    const d = box = { g, S, hist, hi, time, sel, selKey, selKeys, multi, selClip, tab, uid, freshLayer, dirty, wasPlaying, scene, loading: true,
+    const d = box = { g, S, hist, hi, time, sel, selKey, selKeys, multi, selClip, tab, freshLayer, dirty, wasPlaying, scene, loading: true,
       zoom, openRows };
     close();
     S = { w: d.S.w, h: d.S.h, bg: '#ffffff', dur: 5, layers: [], assets: {}, markers: [], sounds: {}, audioTracks: [] };
@@ -364,6 +364,7 @@ const Guides = (() => {
     openRows = new Set();
     // Leave uid monotonic so adding the demo cannot collide with project IDs.
     document.body.classList.add('gdemo');
+    $('#app').inert = true;
     showBar(g, true); status('Preparing the demo… Your project is kept separately.');
     try {
       // Let the loading bar paint before a software-rendered 3D world is built.
@@ -372,11 +373,13 @@ const Guides = (() => {
       sel = null; selKey = null; selKeys = []; multi = new Set(); selClip = null; time = 0;
       refresh(true, false); updateHistoryButtons();
       d.loading = false;
+      $('#app').inert = false;
       showBar(g); status(`Demo: ${g.t}. Your project is safe and unchanged.`);
       setTimeout(() => { if (box === d && !playing && !S.mode) togglePlay(); }, 120);
     } catch (error) {
       console.error(error);
       d.loading = false;
+      $('#app').inert = false;
       if (box === d) leave(false, true);
       open('guide:' + id);
       status(`Could not open this demo: ${error.message || error}`);

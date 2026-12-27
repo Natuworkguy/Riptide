@@ -10,6 +10,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300..900&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="filmdesk.css">
 <script>
 // A reload, or this tab coming back to Riptide, skips the splash: the editor shows again as it was (app.js)
 (() => { try {
@@ -50,6 +51,7 @@
     <button class="tb" id="new" title="New project">New</button>
     <button class="tb" id="open" title="Open… (⌘O)">Open</button>
     <button class="tb" id="save" title="Save (⌘S) · Save as (⇧⌘S)">Save</button>
+    <button class="tb" id="filmDeskBtn" title="Build an editable narrated film">Film</button>
     <button class="tb" id="guideBtn" title="Guide library: step-by-step guides and demos (F1)">Guides</button>
     <button class="tb" id="help" title="Guides, tutorial and shortcuts">Help</button>
     <button class="tb" id="prefsBtn" title="Settings (⌘,)">Settings</button>
@@ -63,6 +65,7 @@
     <button class="tool" data-add="star" data-icon="star" data-tip="Star"></button>
     <button class="tool" data-add="arc" data-icon="arc" data-tip="Arc  A"></button>
     <button class="tool" data-add="text" data-icon="text" data-tip="Text  T"></button>
+    <button class="tool ts-tool" id="typeStudio" data-tip="Typography Studio: title cards and kinetic type" aria-label="Typography Studio">T<span>+</span></button>
     <button class="tool" id="drawTool" data-icon="pen" data-tip="Draw: the ink pad  D"></button>
     <button class="tool" data-add="figure" data-icon="figure" data-tip="Figure: a person you pose, animate or let fall"></button>
     <button class="tool" data-add="adjust" data-icon="adjust" data-tip="Adjustment layer: grades and masks everything under it"></button>
@@ -251,6 +254,7 @@
 <script src="remix.js"></script>
 <script src="voices.js"></script>
 <script src="shorts.js"></script>
+<script src="filmdesk.js"></script>
 <script src="launch.js"></script>
 <script src="scores.js"></script>
 <script src="showcase.js"></script>
@@ -362,6 +366,7 @@
 <script src="capture.js"></script>
 <script src="words.js"></script>
 <script src="textstyles.js"></script>
+<script src="typestudio.js"></script>
 <script src="motionpath.js"></script>
 <script src="cels.js"></script>
 <script src="warp.js"></script>

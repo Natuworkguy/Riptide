@@ -82,6 +82,21 @@ def run(browser, output):
     }""")
     assert abs(pins[1][0]-pins[0][0]-40) < .001, pins
     assert pins[0] == pins[2], pins
+    # A garment cut must change rest coordinates/constraint lengths, not just the image.
+    page.locator(".sced [data-k=clothPattern]").select_option("cape")
+    cut = page.evaluate("""async () => {
+      const L=SceneEd.layer, T=window.RiptideThree;
+      await World.prepareFrame(0);
+      const {B}=World.stage(L,state(L,0),0);
+      const node=B.props.children.find(x=>x.userData.partId==='cloth-test');
+      let m; node.traverse(x=>{if(x.isMesh)m=x;});
+      const p=m.geometry.attributes.position, nx=m.geometry.parameters.widthSegments+1;
+      const width=(a,b)=>Math.abs(p.getX(a)-p.getX(b));
+      const pleats=Array.from({length:nx},(_,i)=>p.getZ(i));
+      return {top:width(0,nx-1),bottom:width(p.count-nx,p.count-1),
+              pleat:Math.max(...pleats)-Math.min(...pleats),finite:Array.from(p.array).every(Number.isFinite)};
+    }""")
+    assert cut["top"] < .7 * cut["bottom"] and cut["pleat"] > 1 and cut["finite"], cut
     assert not errors, errors
     print("PASS: editor fabric presets, anchored mesh, actual moving cloth frames, replay determinism")
     page.close()

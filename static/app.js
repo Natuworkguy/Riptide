@@ -6918,13 +6918,18 @@ const Keep = (() => {
   }));
   const run = async (mode, fn) => { const d = await open(); return new Promise((ok, no) => {
     const t = d.transaction('windows', mode), r = fn(t.objectStore('windows'));
-    t.oncomplete = () => ok(r && r.result); t.onerror = () => no(t.error); }); };
+    t.oncomplete = () => ok(r && r.result); t.onerror = () => no(t.error);
+    t.onabort = () => no(t.error || new Error('IndexedDB transaction aborted')); }); };
   async function save() {
     if (!on || !ready) return;
     const sounds = {}; for (const sid of Object.keys(S.sounds || {})) if (SND[sid]) sounds[sid] = SND[sid];
     const videos = {}; for (const [vid, b] of Object.entries(VBLOB)) if (S.assets?.[vid]) videos[vid] = b;
+    // Capture the real project before any asynchronous storage work. A guide
+    // may switch S to a demo while IndexedDB is opening or writing.
+    const record = { at: Date.now(), project: JSON.stringify(S), name: projectName, dirty, time, sounds, videos,
+      layers: S.layers.length, step: stepSig(hist[hi]) };
     const versions = typeof HistoryPanel !== 'undefined' ? await HistoryPanel.pack(false) : null;
-    try { await run('readwrite', st => st.put({ at: Date.now(), project: JSON.stringify(S), name: projectName, dirty, time, sounds, videos, versions, layers: S.layers.length, step: stepSig(hist[hi]) }, id)); }
+    try { await run('readwrite', st => st.put({ ...record, versions }, id)); }
     catch (e) { console.warn('Could not keep this window\'s project', e); }
     keepSteps();
   }
@@ -7003,7 +7008,7 @@ const Keep = (() => {
   addEventListener('pagehide', () => { clearTimeout(timer); keepSteps(true); const d = db; save().finally(() => { d?.then(x => x.close()).catch(() => {}); if (db === d) db = null; }); });
   document.addEventListener('visibilitychange', () => { if (document.hidden) { clearTimeout(timer); save(); } });
   return { later, save, restore, list, forget, start() { ready = true; },
-    stop() { ready = false; clearTimeout(timer); }, get on() { return on; } };
+    stop() { ready = false; clearTimeout(timer); clearTimeout(stepsT); }, get on() { return on; } };
 })();
 // a promise, or what to use instead if it takes longer than MS
 const within = (ms, p, instead) => Promise.race([Promise.resolve(p).catch(() => instead), new Promise(ok => setTimeout(() => ok(instead), ms))]);

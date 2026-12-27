@@ -806,10 +806,19 @@ const GUIDEBOOK = (() => {
        ['<b>+ Stand</b> adds a pause, and its <b>Does</b> picks a gesture (wave, phone, talk, shrug and more). <b>Faces</b> turns them, or Face the camera at the end.', '#props'],
        ['Play it. Move a stop or change a speed and the timing works itself out again.', '#play']],
       { hl: true, demo: () => { S.dur = 15; const w = world('studio'), L = lay(w); L.p.objects = (L.p.objects || []).filter(o => o.type !== 'person' && o.type !== 'camera');
-        const { id } = LIVE.ops.direct_person({ layer: w, person: 'Ana', add: { body: 'woman', height: 1.7 }, at: [-4, 0, 1], face: 90, beats: [
+        // The camera must exist before a direction says “face the camera”.
+        // Follow the actor at a medium-wide distance so gestures remain readable.
+        const camera = { type: 'camera', name: 'Follow Ana', at: [0, 1.5, 6], aim: .9, lens: 42 };
+        L.p.objects.push(camera); World.ensureIds(L.p.objects); L.p.shots = [{ t: 0, cam: camera.id }];
+        const directed = LIVE.ops.direct_person({ layer: w, person: 'Ana', add: { body: 'woman', height: 1.7 }, at: [-4, 0, 1], face: 90, beats: [
           { do: 'walk', to: [-.5, 1.5] }, { do: 'wave', face: 'camera' }, { do: 'stroll', to: [1.5, -.5] }, { do: 'phone', for: 2 }, { do: 'run', to: [5, -3] }] });
-        L.p.objects.push({ type: 'camera', name: 'Camera', at: [0, 1.5, 9], lookAt: id, aim: 1, lens: 40 }); World.ensureIds(L.p.objects);
-        L.p.shots = [{ t: 0, cam: L.p.objects.at(-1).id }]; refresh(); } }),
+        if (!directed.ok) throw new Error(directed.error);
+        Object.assign(camera, { lookAt: directed.id, follow: directed.id, offset: [0, 1.45, 5.8], lag: .3 });
+        // Show where the route stops, so the follow camera does not make the
+        // real walking motion look like a treadmill on a featureless floor.
+        for (const [x, z] of [[-4, 1], [-.5, 1.5], [1.5, -.5], [5, -3]])
+          L.p.objects.push({ type: 'box', name: 'Direction mark', at: [x, .025, z], size: [.6, .05, .6], color: '#64a0b8', finish: 'paint' });
+        World.ensureIds(L.p.objects); L.out = Math.max(L.out || 0, directed.end + .8); S.dur = Math.max(S.dur, L.out); refresh(); } }),
     G('faces', 'people', 'Faces, eye contact and gestures', 'Expressions, eyes that look back and hands that talk.', 2, 1, 'face facial expression emotion smile sad angry surprised laugh eyes eye contact look at camera gaze stare gesture thumbs up yawn talking hands lifelike realistic person',
       [['In the scene editor, + Add, Person, and select them. Pick a real-looking <b>Body</b> (man, woman or one of the others).', '#stage'],
        ['Under <b>Face and eyes</b>, pick an <b>Expression</b>: a smile, surprise, thinking, sad, angry and more.', '#props'],

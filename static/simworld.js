@@ -162,11 +162,21 @@ const SimWorld = (() => {
     keep(sim);
     return sim;
   }
+  // A cut garment panel uses the same rest points for physics and preview. It is not a
+  // rectangular flag scaled after solving: link lengths include the drape and cut.
+  function clothPoint(P, i, j, nx, ny, w, h) {
+    const u = i / (nx - 1), v = j / (ny - 1);
+    if (P.clothPattern !== 'cape') return [(u - .5) * w, (.5 - v) * h, 0];
+    const spread = .57 + .43 * Math.pow(v, .65), pleat = Math.sin(u * Math.PI * 8 + v * 1.3);
+    const rag = (.025 + .055 * Math.abs(Math.sin(u * 29 + .6))) * Math.pow(v, 8);
+    return [(u - .5) * w * spread, (.5 - v) * h + h * rag,
+      -.035 * h * (1 - v) + .055 * w * pleat * (.4 + .6 * v)];
+  }
   function addCloth(sim, C, names) {
     const sz = C.size || [1.6, 1.2], sc = scale3(C.scale ?? 1), w = clamp(Math.abs((+sz[0] || 1.6) * sc[0]), .05, 100),
       h = clamp(Math.abs((+sz[1] || 1.2) * sc[1]), .05, 100), det = clamp(num(C.detail, 24), 4, 60);
     const nx = clamp(Math.round(w * det) + 1, 4, 48), ny = clamp(Math.round(h * det) + 1, 4, 48), hang = C.hang || 'top';
-    const local = (i, j) => [(i / (nx - 1) - .5) * w, (.5 - j / (ny - 1)) * h, 0], put = (pose, p) => D.add(pose.x, D.qrot(pose.q, p)), p0 = propPose(C, 0);
+    const local = (i, j) => clothPoint(C, i, j, nx, ny, w, h), put = (pose, p) => D.add(pose.x, D.qrot(pose.q, p)), p0 = propPose(C, 0);
     const edge = (i, j) => hang === 'top' ? j === 0 : hang === 'top-corners' ? j === 0 && (i === 0 || i === nx - 1) : hang === 'left' ? i === 0
       : hang === 'corners' ? (i === 0 || i === nx - 1) && (j === 0 || j === ny - 1) : false;
     // An attachment preserves the cloth's starting world placement relative to another root prop.
@@ -323,7 +333,7 @@ const SimWorld = (() => {
         v.set(A[p] + (B[p] - A[p]) * S.u - pose.x[0], A[p + 1] + (B[p + 1] - A[p + 1]) * S.u - pose.x[1], A[p + 2] + (B[p + 2] - A[p + 2]) * S.u - pose.x[2]).applyQuaternion(q);
         pos.setXYZ(k, v.x * M / sc[0], v.y * M / sc[1], v.z * M / sc[2]);
       } }
-    else for (let k = 0; k < nx * ny; k++) { const i = k % nx, j = Math.floor(k / nx); pos.setXYZ(k, (i / (nx - 1) - .5) * (+sz[0] || 1.6) * M, (.5 - j / (ny - 1)) * (+sz[1] || 1.2) * M, 0); }
+    else for (let k = 0; k < nx * ny; k++) { const i = k % nx, j = Math.floor(k / nx); const p = clothPoint(P, i, j, nx, ny, +sz[0] || 1.6, +sz[1] || 1.2); pos.setXYZ(k, p[0] * M, p[1] * M, p[2] * M); }
     pos.needsUpdate = true; g.computeVertexNormals(); g.computeBoundingSphere(); g.computeBoundingBox();
     const mesh = new T.Mesh(g, clothMaterial(P)); mesh.frustumCulled = false;
     const grp = new T.Group(); grp.add(mesh); return grp;
@@ -407,7 +417,7 @@ const SimWorld = (() => {
   const PHYS = [['', 'As it is'], ['falls', 'Falls and tumbles'], ['driven', 'Moves as keyed, and pushes'], ['fixed', 'Stays put, things land on it'], ['none', 'Takes no part']];
   const props = () => SceneEd.layer?.p?.objects;
   SceneEd.extras.push({
-    rerender: (P, k) => ['phys', 'kind', 'hang', 'motor', 'limit', 'shape', 'fabric'].includes(k) && (OWN.includes(P.type) || 'phys' === k || k === 'shape'),
+    rerender: (P, k) => ['phys', 'kind', 'hang', 'motor', 'limit', 'shape', 'fabric', 'clothPattern'].includes(k) && (OWN.includes(P.type) || 'phys' === k || k === 'shape'),
     click(b) {
       if (b.dataset.clothPreset == null) return false; const P = SceneEd.selected, spec = FABRICS[P?.fabric]; if (P?.type !== 'cloth' || !spec) return false;
       for (const k of ['weight', 'stiff', 'stretch', 'thickness', 'friction', 'airDrag', 'damping']) P[k] = spec[k];
@@ -417,6 +427,7 @@ const SimWorld = (() => {
       const t = P.type || 'group';
       if (t === 'cloth') return `<div class="hd">Cloth</div>
         <div class="vec"><div class="vh"><span>Size m</span></div><div class="v3"><input data-k="size" data-i="0" type="number" step=".05" title="Width" value="${+(P.size?.[0] ?? 1.6)}"><input data-k="size" data-i="1" type="number" step=".05" title="Height" value="${+(P.size?.[1] ?? 1.2)}"><span></span></div></div>
+        <label class="f wide"><span>Cut</span>${opt('clothPattern', P.clothPattern || 'rectangle', [['rectangle', 'Rectangle'], ['cape', 'Tapered pleated cape']])}</label>
         <label class="f wide"><span>Held</span>${opt('hang', P.hang || 'top', HANGS)}</label>
         <label class="f wide"><span>Pin to root prop</span><select data-k="pinTo"><option value="">Own transform</option>
           ${(props() || []).filter(x => x !== P && !x.hidden && !OWN.includes(x.type)).map(x =>

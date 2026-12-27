@@ -66,3 +66,7 @@ stretch limits, sphere and floor collision, approximate self-contact and gust
 stability. Run `tests/cloth_smoke.py` with Playwright and a local Riptide server for
 the live inspector, actual PBR material, rendered frames and deterministic
 rewinding.
+
+### Cut a cape instead of a rectangular flag
+
+Select a cloth prop and change **Cut** to **Tapered pleated cape**. The shoulder edge is narrower than the hem, the cloth has initial folds, and the hem is uneven. Both the preview and the physics solver use the same cut before gravity and wind run; it is not a rectangular flag with a visual stretch applied afterwards. Set **Held** to the top edge and **Pin to root prop** to the character. Place the shoulder edge behind the character first and scrub the animation to inspect contact. This is a root-attached cape panel, not a stitched garment fitted to individual skeleton joints; close-fitting garments still require separately skinned layers.

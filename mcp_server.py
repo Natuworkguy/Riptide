@@ -2337,6 +2337,48 @@ async def beat_hit(hit: str, layer: str | None = None) -> dict:
     return await acall("beat_hit", {"hit": hit, "id": layer})
 
 
+@mcp.tool()
+async def performance_draft(text: str, start: float, end: float, hold: Literal[1, 2, 3] = 2,
+                            clip: str | None = None) -> dict:
+    """Draft editable 2D mouth cues from original or user-provided words, optionally aligned to an existing vocal clip.
+    Start/end are timeline seconds. Hold 2 animates on twos. Uses approximate English sound shapes and recording
+    loudness, not exact singing phoneme recognition. Returns cues with absolute timeline frame numbers (30 fps)."""
+    return await acall("performance_draft", {"text": text, "start": start, "end": end, "hold": hold, "clip": clip})
+
+
+@mcp.tool()
+async def performance_sheet(start: float, end: float, cues: list[dict], palette: dict[str, str] | None = None,
+                            layer: str | int | None = None, position: list[float] | None = None,
+                            width: float | None = None, height: float | None = None) -> dict:
+    """Add or revise an editable 2D mouth layer. Cues are {frame: integer absolute timeline frame, pose: name},
+    where pose is rest, closed, open, wide, round, teeth or small. Palette maps pose names to image asset IDs;
+    omitted slots use original transparent starter drawings. Use separate character art, then position this layer.
+    Existing performance layer ID revises only that layer. Cels, art and audio remain editable."""
+    a = {"start": start, "end": end, "cues": cues, "palette": palette, "layer": layer,
+         "position": position, "width": width, "height": height}
+    return await acall("performance_sheet", {k:v for k,v in a.items() if v is not None})
+
+
+@mcp.tool()
+async def beat_camera_cuts(layer: str | int, cameras: list[str], every: int = 4,
+                           start: float | None = None, end: float | None = None) -> dict:
+    """Cycle a world's camera props in the supplied order on every Nth beat marker, making editable camera cuts.
+    Defaults to the world's timeline range; cuts inside the requested range are replaced, others preserved.
+    Run find_beats or add_marker first; supply real camera part IDs from the world."""
+    a = {"layer": layer, "cameras": cameras, "every": every, "start": start, "end": end}
+    return await acall("beat_camera_cuts", {k:v for k,v in a.items() if v is not None})
+
+
+@mcp.tool()
+async def beat_picture_cuts(assets: list[str], start: float, end: float,
+                            every: int = 4, fit: Literal["fill", "fit"] = "fill") -> dict:
+    """Create an editable picture montage cycling imported artwork asset IDs in order at beat markers.
+    Start and end are seconds, every is beats per shot. Fill crops to the canvas, fit preserves the whole artwork.
+    New timed image layers are added on top; the original artwork and existing timeline remain intact."""
+    return await acall("beat_picture_cuts", {"assets": assets, "start": start,
+                                            "end": end, "every": every, "fit": fit})
+
+
 AUDIO_TYPES = {".mp3": "audio/mpeg", ".wav": "audio/wav", ".m4a": "audio/mp4", ".aac": "audio/aac", ".ogg": "audio/ogg", ".flac": "audio/flac"}
 
 

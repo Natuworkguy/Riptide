@@ -87,7 +87,9 @@ function hitBeats(name) {
 
 $('#beats').onclick = e => UI.menu(e.currentTarget, [
   { value: 'find', label: 'Find the beats in the music', hint: hasAudio() ? '' : 'needs audio', group: 'Beats' },
+  { value: 'cameras', label: 'Cut cameras to the beat…', group: 'Editing' },
+  { value: 'pictures', label: 'Picture montage on the beat…', group: 'Editing' },
   { value: 'clear', label: 'Clear beat markers', hint: beatMarks().length ? String(beatMarks().length) : '', group: 'Beats' },
   ...Object.keys(HITS).map(n => ({ value: n, label: n, group: 'On every beat, on the selected layer' })),
   { value: 'Flash', label: 'Flash', hint: 'white', group: 'On every beat, over the whole frame' },
-], null, v => v === 'find' ? findBeats() : v === 'clear' ? clearBeats() : hitBeats(v));
+], null, v => v === 'find' ? findBeats() : v === 'clear' ? clearBeats() : v === 'cameras' ? PerformanceSheet.cameraMenu() : v === 'pictures' ? PerformanceSheet.pictureMenu() : hitBeats(v));

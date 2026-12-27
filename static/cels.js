@@ -10,7 +10,7 @@ const Cels = (() => {
   let onion = true;
   const has = L => Array.isArray(L?.cels) && L.cels.length > 0;
   const fr = t => Math.round(t * FPS) / FPS;
-  const at = (L, t) => { let i = 0; for (let k = 0; k < L.cels.length; k++) if (L.cels[k].t <= t + 1e-6) i = k; return i; };
+  const at = (L, t) => { let lo=0,hi=L.cels.length; while(lo<hi){const mid=(lo+hi)>>>1;if(L.cels[mid].t<=t+1e-6)lo=mid+1;else hi=mid;}return Math.max(0,lo-1); };
 
   // L.p.asset brought in line with time T, after keeping a change painting made to the drawing that was showing
   function sync(t) {
@@ -22,6 +22,25 @@ const Cels = (() => {
       LAST.set(L, { asset: L.p.asset, t: kidT(L, t) });
     }
   }
+  // An export must not capture a blank first frame while a newly exposed picture is
+  // still decoding. Wait only for the drawings actually visible at this frame.
+  async function ready(t) {
+    sync(t);
+    async function picture(id, seen = new Set()) {
+      if (seen.has(id)) throw new Error('Circular painted drawing reference');
+      seen.add(id);
+      const A = S.assets?.[id];
+      if (!A) throw new Error('A frame-by-frame drawing is missing from Media');
+      if (A.kind === 'painted' && A.base) await picture(A.base, seen);
+      const im = imageFor(id);
+      if (im?.decode && !(im.complete && im.naturalWidth)) await im.decode();
+      if (!im || !(im.naturalWidth || im.width)) throw new Error('Could not load drawing ' + (A.name || id));
+    }
+    await Promise.all(S.layers.filter(L => has(L) && visibleAt(L, t)).map(L => picture(L.p.asset)));
+  }
+  // The same frame preparation path is used by stills, movies and frame sequences.
+  const seek0 = seekVideos;
+  seekVideos = async function(t, ...args) { await ready(t); return seek0.call(this, t, ...args); };
   const blank = () => {
     const key = `__blank${S.w}x${S.h}`; if (S.assets[key]) return key;
     const c = document.createElement('canvas'); c.width = S.w; c.height = S.h;
@@ -133,5 +152,5 @@ const Cels = (() => {
     list_drawing_frames: a => { const L = need(a); return { ok: true, frames: has(L) ? L.cels.map((q, i) => ({ from: q.t, until: L.cels[i + 1]?.t ?? Math.round(lout(L) * 1000) / 1000 })) : [] }; },
   });
 
-  return { sync, start, add, remove, step, html, has, at, get onion() { return onion; }, set onion(v) { onion = !!v; } };
+  return { sync, ready, reset: L => LAST.delete(L), start, add, remove, step, html, has, at, get onion() { return onion; }, set onion(v) { onion = !!v; } };
 })();

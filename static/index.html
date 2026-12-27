@@ -10,6 +10,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300..900&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="performance-sheet.css">
 <link rel="stylesheet" href="filmdesk.css">
 <script>
 // A reload, or this tab coming back to Riptide, skips the splash: the editor shows again as it was (app.js)
@@ -125,6 +126,7 @@
     <button class="ib" id="addMarker" data-icon="marker" data-tip="Add marker  M"></button>
     <button class="ib" id="split" data-icon="blade" data-tip="Split layer at playhead  ⌘K"></button>
     <button class="ib" id="beats" data-tip="Beats: find the beat in the music, and put a hit on every beat"></button>
+    <button class="tb small" id="psOpen" title="Performance sheet: 2D lip sync">Mouth</button>
     <button class="tb small" id="extend" data-icon="plus" data-tip="Extend or set the timeline length"><span>Length</span></button>
     <button class="ib on" id="snap" data-icon="magnet" data-tip="Snapping"></button>
     <button class="ib" id="graphBtn" data-icon="graph" data-tip="Graph editor: shape the animation curves  G"></button>
@@ -369,6 +371,7 @@
 <script src="typestudio.js"></script>
 <script src="motionpath.js"></script>
 <script src="cels.js"></script>
+<script src="performance-sheet.js"></script>
 <script src="warp.js"></script>
 <script src="shortcuts.js"></script>
 </body>

@@ -47,11 +47,15 @@ const Remote = (() => {
     fetch('/api/render/status').then(r => r.ok ? r.json() : { available: false, why: 'This Riptide server cannot draw 3D' })
       .catch(() => ({ available: false, why: 'Riptide\'s server is not answering' }))
       .then(s => {
-        const was = server; server = s;
+        const was = server, wasRemote = R.on; server = s;
         if (s.setting_up) setTimeout(askStatus, 3000);
         else if (was?.setting_up && s.available) status('Riptide\'s server can draw 3D now');
-        if (!s.available && wantsServer() && S.layers.some(L => L.type === 'world')) status(`3D worlds are drawn in this tab: ${s.why}`);
-        redraw();
+        if (!s.available && wantsServer() && S.layers.some(L => L.type === 'world') && (!was || was.why !== s.why)) status(`3D worlds are drawn in this tab: ${s.why}`);
+        // Polling the optional render server must not repeatedly redraw a
+        // locally rendered composition. Refresh only when the route changes,
+        // or when a server-rendered preview has meaningfully new status.
+        if (wasRemote !== R.on || (wantsServer() && (!was || was.available !== s.available ||
+            was.setting_up !== s.setting_up || was.step !== s.step || was.why !== s.why))) redraw();
       });
   }
   if (!host) askStatus();

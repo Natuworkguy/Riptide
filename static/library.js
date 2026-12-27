@@ -80,15 +80,62 @@ const Library = (() => {
   };
   World.extraFinishes = () => Object.entries(S.assets || {}).filter(([, a]) => a.kind === 'material').map(([id]) => 'lib:' + id);
   World.finishName = f => f.startsWith('lib:') ? (S.assets?.[f.slice(4)]?.name || 'Imported material') : f;
+  // A photo can be several thousand pixels across. Keep that image for the
+  // visible sky, but filter lighting from a bounded *linear HDR* copy; a 4K
+  // equirectangular image otherwise builds a 1024px cube face and spends
+  // far more GPU time convolving light than a scene needs. Area averaging
+  // retains the energy of tiny, very bright lights (unlike nearest sampling).
+  const REFLECTION_WIDTH = 1024;
+  let halfFloats = null;
+  function reflectionInput(texture) {
+    const { data, width, height } = texture.image || {};
+    if (!data || !width || !height || width <= REFLECTION_WIDTH) return texture;
+    const channels = data.length / (width * height);
+    if (channels !== 3 && channels !== 4) return texture;
+    const stride = 2 ** Math.ceil(Math.log2(width / REFLECTION_WIDTH));
+    const w = Math.ceil(width / stride), h = Math.ceil(height / stride);
+    const out = new data.constructor(w * h * channels), sum = new Float64Array(channels);
+    const half = texture.type === T.HalfFloatType;
+    if (half && !halfFloats) {
+      halfFloats = new Float32Array(65536);
+      for (let i = 0; i < halfFloats.length; i++) halfFloats[i] = T.DataUtils.fromHalfFloat(i);
+    }
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      sum.fill(0); let n = 0;
+      for (let j = y * stride; j < Math.min(height, (y + 1) * stride); j++) {
+        for (let i = x * stride; i < Math.min(width, (x + 1) * stride); i++) {
+          const off = (j * width + i) * channels;
+          for (let c = 0; c < channels; c++) sum[c] += half ? halfFloats[data[off + c]] : data[off + c];
+          n++;
+        }
+      }
+      const dst = (y * w + x) * channels;
+      for (let c = 0; c < channels; c++) out[dst + c] = half ? T.DataUtils.toHalfFloat(sum[c] / n) : sum[c] / n;
+    }
+    const small = new T.DataTexture(out, w, h, texture.format, texture.type);
+    small.mapping = texture.mapping; small.colorSpace = texture.colorSpace;
+    small.flipY = texture.flipY; small.minFilter = texture.minFilter; small.magFilter = texture.magFilter;
+    small.generateMipmaps = false; small.needsUpdate = true;
+    return small;
+  }
   World.hdriHook = (B, o) => {
     const a = S.assets?.[o.hdri]; if (!a || a.kind !== 'hdri') return false;
     // drawn on the server: this tab never draws the sky, so it need not read the photo
     if (!World.renderer) return false;
     let c = envCache.get(o.hdri);
     if (!c) { c = {}; envCache.set(o.hdri, c); const end = begin();
-      new T.HDRLoader().load(a.src, t => { t.mapping = T.EquirectangularReflectionMapping; c.tex = t;
-        const pm = new T.PMREMGenerator(World.renderer); c.env = pm.fromEquirectangular(t).texture; pm.dispose(); end(); },
-      undefined, () => { c.failed = true; end(false); status(`Could not read the sky photo ${a.name}`); }); }
+      new T.HDRLoader().load(a.src, t => {
+        t.mapping = T.EquirectangularReflectionMapping;
+        let small = t, pm = null;
+        try {
+          small = reflectionInput(t);
+          pm = new T.PMREMGenerator(World.renderer);
+          c.env = pm.fromEquirectangular(small).texture; c.tex = t; end();
+        } catch (e) {
+          c.failed = true; t.dispose(); end(false); status(`Could not filter the sky photo ${a.name}`);
+          console.warn('Sky lighting', e);
+        } finally { if (small !== t) small.dispose(); pm?.dispose(); }
+      }, undefined, () => { c.failed = true; end(false); status(`Could not read the sky photo ${a.name}`); }); }
     if (!c.tex) return false;
     const turn = World.deg(o.hdriTurn || 0), power = Math.max(0, (o.hdriPower ?? 100) / 100);
     B.scene.background = c.tex; B.scene.environment = c.env;

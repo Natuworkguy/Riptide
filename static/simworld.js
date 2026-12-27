@@ -122,7 +122,7 @@ const SimWorld = (() => {
 
   // ----- the whole simulation of a world, made once for what is in it -----
   // (indoors, under a studio sky, no wind blows)
-  function windOf(o) { const s = o.sky === 'studio' ? 0 : Math.max(0, num(o.wind, 4)), d = [1, 0, .4], l = Math.hypot(...d); return d.map(v => v / l * s); }
+  function windOf(o) { const s = o.sky === 'studio' ? 0 : clamp(num(o.wind, 4), 0, 60), d = [1, 0, .4], l = Math.hypot(...d); return d.map(v => v / l * s); }
   const groundOf = o => o.ground === 'none' ? null : o.ground === 'ocean' ? -30 : 0;
   function make(o) {
     listNow = o.objects;
@@ -148,7 +148,7 @@ const SimWorld = (() => {
       sim.bodies.set(kid(P), { b, P, role });
       if (role === 'falls') sim.track.push(b);
     }
-    for (const C of list) if (C.type === 'cloth') addCloth(sim, C);
+    for (const C of list) if (C.type === 'cloth') addCloth(sim, C, names);
     for (const R of list) if (R.type === 'robot') {
       const pose = propPose(R, 0), k = scale3(R.scale ?? 1)[1], home = D.add(pose.x, D.qrot(pose.q, [0, .3 * k, .5 * k]));
       const arm = D.arm(W, { x: pose.x, q: pose.q, size: k, user: kid(R),
@@ -162,15 +162,34 @@ const SimWorld = (() => {
     keep(sim);
     return sim;
   }
-  function addCloth(sim, C) {
-    const sz = C.size || [1.6, 1.2], sc = scale3(C.scale ?? 1), w = Math.max(.05, +sz[0] || 1.6) * sc[0], h = Math.max(.05, +sz[1] || 1.2) * sc[1], det = clamp(num(C.detail, 24), 4, 60);
+  function addCloth(sim, C, names) {
+    const sz = C.size || [1.6, 1.2], sc = scale3(C.scale ?? 1), w = clamp(Math.abs((+sz[0] || 1.6) * sc[0]), .05, 100),
+      h = clamp(Math.abs((+sz[1] || 1.2) * sc[1]), .05, 100), det = clamp(num(C.detail, 24), 4, 60);
     const nx = clamp(Math.round(w * det) + 1, 4, 48), ny = clamp(Math.round(h * det) + 1, 4, 48), hang = C.hang || 'top';
     const local = (i, j) => [(i / (nx - 1) - .5) * w, (.5 - j / (ny - 1)) * h, 0], put = (pose, p) => D.add(pose.x, D.qrot(pose.q, p)), p0 = propPose(C, 0);
     const edge = (i, j) => hang === 'top' ? j === 0 : hang === 'top-corners' ? j === 0 && (i === 0 || i === nx - 1) : hang === 'left' ? i === 0
       : hang === 'corners' ? (i === 0 || i === nx - 1) && (j === 0 || j === ny - 1) : false;
-    const c = sim.W.addCloth({ cols: nx, rows: ny, points: (i, j) => put(p0, local(i, j)), mass: w * h * Math.max(10, num(C.weight, 250)) / 1000, pinned: edge,
-      pin: moves(C) ? (i, j, t) => put(propPose(C, t), local(i, j)) : null, stretch: .97, bend: clamp(num(C.stiff, 30), 0, 100) / 100, thick: .006,
-      friction: feelOf(C).friction, user: { id: kid(C) } });
+    // An attachment preserves the cloth's starting world placement relative to another root prop.
+    // A driven prop, a moving person/model's root, or a falling rigid body can carry its pinned corners.
+    const A = C.pinTo ? names?.get(C.pinTo) : null, anchor = A && A !== C && !OWN.includes(A.type) ? A : null;
+    let pin = moves(C) ? (i, j, t) => put(propPose(C, t), local(i, j)) : null;
+    if (anchor) {
+      const b = sim.bodies.get(kid(anchor))?.b, a0 = propPose(anchor, 0), inv = D.qconj(a0.q);
+      // Precompute attachment offsets rather than evaluating the model's pose for every point.
+      const offsets = Array.from({ length: nx * ny }, (_, k) => D.qrot(inv, D.sub(put(p0, local(k % nx, Math.floor(k / nx))), a0.x)));
+      let lastT = -1, ap;
+      pin = (i, j, t) => {
+        if (lastT !== t) { lastT = t; ap = b ? propOf(b, { x: b.x, q: b.q }) : propPose(anchor, t); }
+        return D.add(ap.x, D.qrot(ap.q, offsets[j * nx + i]));
+      };
+    }
+    const c = sim.W.addCloth({ cols: nx, rows: ny, points: (i, j) => put(p0, local(i, j)), mass: w * h * clamp(num(C.weight, 250), 10, 5000) / 1000, pinned: edge,
+      pin,
+      stretch: clamp(num(C.stretch, 97), 0, 100) / 100, bend: clamp(num(C.stiff, 30), 0, 100) / 100,
+      thick: clamp(num(C.thickness, 6), .5, 40) / 1000, friction: clamp(num(C.friction, feelOf(C).friction * 100), 0, 100) / 100,
+      drag: clamp(num(C.airDrag, 100), 0, 400) / 100, turbulence: clamp(num(C.turbulence, 0), 0, 100) / 100, damping: clamp(num(C.damping, .48012), 0, 8),
+      passes: clamp(num(C.passes, 1), 1, 4), selfCollision: C.selfCollision === true || C.selfCollision === 'on',
+      user: { id: kid(C) } });
     sim.cloths.set(kid(C), { c, nx, ny, w, h });
   }
   function addJoint(sim, J, names) {
@@ -234,7 +253,9 @@ const SimWorld = (() => {
     o = o || World.stageCtx?.o; if (!P || !o) return null;
     const S = now?.o === o && now.t === t ? now.S : at(o, t); if (!S) return null;
     listNow = o.objects; const id = kid(P);
-    if (P.type === 'cloth') return S.sim.cloths.has(id) ? IDENT : null;
+    // Cloth is solved in world metres, but displayed in its original prop frame (see the mesh below).
+    // This keeps the transform gizmo at the attachment rather than the origin of the entire set.
+    if (P.type === 'cloth') return null;
     if (P.type === 'robot') return S.sim.arms.has(id) ? IDENT : null;
     if (P.type === 'joint') return S.sim.joints.has(id) ? IDENT : null;
     const e = S.sim.bodies.get(id); if (!e || e.role !== 'falls') return null;
@@ -245,20 +266,66 @@ const SimWorld = (() => {
   World.simPose = pose;
 
   // ----- drawing: cloth, a rope or a spring, a joint's marker, a robot arm -----
-  const clothGeo = new Map(), mats = new Map(), live = t => now && now.t === t && now.o === World.stageCtx?.o ? now.S : null;
+  const clothGeo = new WeakMap(), mats = new Map(), live = t => now && now.t === t && now.o === World.stageCtx?.o ? now.S : null;
   function matOf(P, fin, color, side) { const key = [fin, color, P.glow || 0, side].join('|'); if (mats.has(key)) return mats.get(key);
     const m = World.finish(fin, color, P.glow, P).clone(); if (side) m.side = T.DoubleSide; mats.set(key, m); return m; }
+  // A weave is a real repeating colour/height texture in the standard PBR material, not
+  // a screen-space effect. It follows the same UVs as the simulated fabric in every shot.
+  const FABRICS = {
+    cotton: { label: 'Cotton', rough: .84, sheen: .45, bump: .025, yarns: 480, weight: 180, stiff: 30, stretch: 96, thickness: 2, friction: 60, airDrag: 100, damping: .6 },
+    silk: { label: 'Silk', rough: .27, sheen: .9, bump: .009, yarns: 850, weight: 65, stiff: 9, stretch: 91, thickness: 1, friction: 26, airDrag: 100, damping: .35 },
+    canvas: { label: 'Canvas', rough: .92, sheen: .25, bump: .065, yarns: 240, weight: 420, stiff: 69, stretch: 99, thickness: 4, friction: 72, airDrag: 80, damping: .8 },
+    denim: { label: 'Denim', rough: .87, sheen: .35, bump: .045, yarns: 340, weight: 390, stiff: 52, stretch: 98, thickness: 3, friction: 66, airDrag: 90, damping: .7 },
+    wool: { label: 'Wool', rough: .95, sheen: .8, bump: .05, yarns: 230, weight: 300, stiff: 38, stretch: 84, thickness: 5, friction: 75, airDrag: 100, damping: .9 }
+  };
+  const fabricMats = new Map(), fabricTile = new Map();
+  function fabricTexture(name, colour, rx, ry) {
+    const key = name + '|' + colour; let tile = fabricTile.get(key);
+    if (!tile) {
+      const size = 256, count = 16, cv = document.createElement('canvas'); cv.width = cv.height = size;
+      const ctx = cv.getContext('2d'), image = ctx.createImageData(size, size), random = World.rng(109);
+      for (let y = 0, p = 0; y < size; y++) for (let x = 0; x < size; x++, p += 4) {
+        const u = x / size * count, v = y / size * count, i = Math.floor(u), j = Math.floor(v);
+        const a = Math.sin(Math.PI * (u - i)), b = Math.sin(Math.PI * (v - j));
+        const over = name === 'denim' ? (i - j + count) % 4 < 2 : name === 'silk' ? (i + j) % 4 !== 0 : (i + j) % 2 === 0;
+        const ridge = over ? .76 * a + .24 * b : .76 * b + .24 * a;
+        const shade = colour ? Math.round(224 + 25 * ridge + random() * 6) : Math.round(60 + 170 * ridge + random() * 8);
+        image.data[p] = image.data[p + 1] = image.data[p + 2] = shade; image.data[p + 3] = 255;
+      }
+      ctx.putImageData(image, 0, 0); tile = cv; fabricTile.set(key, tile);
+    }
+    const tex = new T.CanvasTexture(tile); tex.wrapS = tex.wrapT = T.RepeatWrapping; tex.repeat.set(rx, ry);
+    if (colour) tex.colorSpace = T.SRGBColorSpace;
+    tex.anisotropy = 8; return tex;
+  }
+  function clothMaterial(P) {
+    const spec = FABRICS[P.fabric]; if (!spec) return matOf(P, P.finish || 'velvet', P.color || '#8a1f2b', true);
+    const sc = scale3(P.scale ?? 1), w = Math.abs((+P.size?.[0] || 1.6) * sc[0]), h = Math.abs((+P.size?.[1] || 1.2) * sc[1]);
+    const rx = Math.max(1, Math.round(w * spec.yarns / 16)), ry = Math.max(1, Math.round(h * spec.yarns / 16)), color = P.color || '#8a1f2b';
+    const key = [P.fabric, rx, ry, color].join('|'); if (fabricMats.has(key)) return fabricMats.get(key);
+    const col = World.lin(color), mat = new T.MeshPhysicalMaterial({ color: col, roughness: spec.rough, metalness: 0,
+      sheen: spec.sheen, sheenColor: col.clone().lerp(new T.Color(1, 1, 1), .25), sheenRoughness: spec.rough,
+      side: T.DoubleSide, map: fabricTexture(P.fabric, true, rx, ry), bumpMap: fabricTexture(P.fabric, false, rx, ry), bumpScale: spec.bump });
+    fabricMats.set(key, mat);
+    if (fabricMats.size > 64) { const old = fabricMats.keys().next().value, m = fabricMats.get(old); m.map.dispose(); m.bumpMap.dispose(); m.dispose(); fabricMats.delete(old); }
+    return mat;
+  }
   World.custom.cloth = (P, t) => {
     const S = live(t); listNow = World.stageCtx?.o?.objects; const id = kid(P), e = S?.sim.cloths.get(id);
-    const nx = e?.nx || 17, ny = e?.ny || 13, sz = P.size || [1.6, 1.2], key = id + '|' + nx + 'x' + ny;
-    let g = clothGeo.get(key);
-    if (!g) { g = new T.PlaneGeometry(1, 1, nx - 1, ny - 1); clothGeo.set(key, g); if (clothGeo.size > 64) clothGeo.delete(clothGeo.keys().next().value); }
-    const pos = g.attributes.position;
+    const nx = e?.nx || 17, ny = e?.ny || 13, sz = P.size || [1.6, 1.2], key = nx + 'x' + ny;
+    let entry = clothGeo.get(P);
+    if (!entry || entry.key !== key) { entry?.g.dispose(); entry = { key, g: new T.PlaneGeometry(1, 1, nx - 1, ny - 1) }; clothGeo.set(P, entry); }
+    const g = entry.g, pos = g.attributes.position;
     if (e) { const i = [...S.sim.cloths.keys()].indexOf(id), A = S.sim.rec[S.f].cloth[i], B = S.sim.rec[Math.min(S.f + 1, S.sim.rec.length - 1)].cloth[i];
-      for (let k = 0; k < nx * ny; k++) pos.setXYZ(k, (A[k * 3] + (B[k * 3] - A[k * 3]) * S.u) * M, (A[k * 3 + 1] + (B[k * 3 + 1] - A[k * 3 + 1]) * S.u) * M, (A[k * 3 + 2] + (B[k * 3 + 2] - A[k * 3 + 2]) * S.u) * M); }
+      const pose = propPose(P, t), q = new T.Quaternion(...pose.q).invert(), v = new T.Vector3(), sc = scale3(World.keyed(P, 'scale', t, P.scale ?? 1));
+      for (let k = 0; k < nx * ny; k++) {
+        const p = k * 3;
+        v.set(A[p] + (B[p] - A[p]) * S.u - pose.x[0], A[p + 1] + (B[p + 1] - A[p + 1]) * S.u - pose.x[1], A[p + 2] + (B[p + 2] - A[p + 2]) * S.u - pose.x[2]).applyQuaternion(q);
+        pos.setXYZ(k, v.x * M / sc[0], v.y * M / sc[1], v.z * M / sc[2]);
+      } }
     else for (let k = 0; k < nx * ny; k++) { const i = k % nx, j = Math.floor(k / nx); pos.setXYZ(k, (i / (nx - 1) - .5) * (+sz[0] || 1.6) * M, (.5 - j / (ny - 1)) * (+sz[1] || 1.2) * M, 0); }
-    pos.needsUpdate = true; g.computeVertexNormals(); g.computeBoundingSphere();
-    const mesh = new T.Mesh(g, matOf(P, P.finish || 'velvet', P.color || '#8a1f2b', true)); mesh.frustumCulled = false;
+    pos.needsUpdate = true; g.computeVertexNormals(); g.computeBoundingSphere(); g.computeBoundingBox();
+    const mesh = new T.Mesh(g, clothMaterial(P)); mesh.frustumCulled = false;
     const grp = new T.Group(); grp.add(mesh); return grp;
   };
   // a rope sags when it is slack and runs straight when it is pulled; a spring is a coil from end to end
@@ -326,7 +393,10 @@ const SimWorld = (() => {
   World.PARTS.push('cloth', 'joint', 'robot');
 
   // ----- the scene editor: Add Cloth, Joint and Robot arm; a Physics section for each prop -----
-  SceneEd.add('cloth', { type: 'cloth', size: [1.6, 1.2], hang: 'top', weight: 250, stiff: 30, finish: 'velvet', color: '#8a1f2b' }, 'Cloth');
+  SceneEd.add('cloth', { type: 'cloth', size: [1.6, 1.2], hang: 'top', fabric: 'cotton', weight: 180, stiff: 30,
+    stretch: 96, thickness: 2, friction: 60, airDrag: 100, turbulence: 25, damping: .6, passes: 2, detail: 14, selfCollision: 'on', finish: 'velvet', color: '#8a1f2b' }, 'Cloth');
+  SceneEd.add('cloth-flag', { type: 'cloth', name: 'Flag', size: [1.5, .9], hang: 'left', fabric: 'canvas', weight: 220, stiff: 24,
+    stretch: 98, thickness: 3, friction: 60, airDrag: 100, turbulence: 45, damping: .6, passes: 2, detail: 14, selfCollision: 'off', color: '#9b3226' }, 'Cloth flag');
   SceneEd.add('joint', { type: 'joint', kind: 'hinge', a: '', b: '' }, 'Joint');
   SceneEd.add('robot', { type: 'robot', grip: 0, color: '#e8762b' }, 'Robot arm');
   const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -337,14 +407,28 @@ const SimWorld = (() => {
   const PHYS = [['', 'As it is'], ['falls', 'Falls and tumbles'], ['driven', 'Moves as keyed, and pushes'], ['fixed', 'Stays put, things land on it'], ['none', 'Takes no part']];
   const props = () => SceneEd.layer?.p?.objects;
   SceneEd.extras.push({
-    rerender: (P, k) => ['phys', 'kind', 'hang', 'motor', 'limit', 'shape'].includes(k) && (OWN.includes(P.type) || 'phys' === k || k === 'shape'),
+    rerender: (P, k) => ['phys', 'kind', 'hang', 'motor', 'limit', 'shape', 'fabric'].includes(k) && (OWN.includes(P.type) || 'phys' === k || k === 'shape'),
+    click(b) {
+      if (b.dataset.clothPreset == null) return false; const P = SceneEd.selected, spec = FABRICS[P?.fabric]; if (P?.type !== 'cloth' || !spec) return false;
+      for (const k of ['weight', 'stiff', 'stretch', 'thickness', 'friction', 'airDrag', 'damping']) P[k] = spec[k];
+      P.passes = 2; SceneEd.record(); return true;
+    },
     inspector(P) {
       const t = P.type || 'group';
       if (t === 'cloth') return `<div class="hd">Cloth</div>
         <div class="vec"><div class="vh"><span>Size m</span></div><div class="v3"><input data-k="size" data-i="0" type="number" step=".05" title="Width" value="${+(P.size?.[0] ?? 1.6)}"><input data-k="size" data-i="1" type="number" step=".05" title="Height" value="${+(P.size?.[1] ?? 1.2)}"><span></span></div></div>
         <label class="f wide"><span>Held</span>${opt('hang', P.hang || 'top', HANGS)}</label>
-        ${numIn('weight', num(P.weight, 250), 10, 'Weight g/m²')}${numIn('stiff', num(P.stiff, 30), 5, 'Stiffness %')}${numIn('detail', num(P.detail, 24), 1, 'Detail per m')}
-        <p class="note">It hangs from where it is held, falls and drapes over what is under it, and the world's wind blows it (none blows under a studio sky). Key its place to carry it.</p>`;
+        <label class="f wide"><span>Pin to root prop</span><select data-k="pinTo"><option value="">Own transform</option>
+          ${(props() || []).filter(x => x !== P && !x.hidden && !OWN.includes(x.type)).map(x =>
+            `<option value="${esc(x.id || x.name || '')}"${P.pinTo === (x.id || x.name) || P.pinTo === x.name ? ' selected' : ''}>${esc(x.name || x.type)}</option>`).join('')}</select></label>
+        <label class="f wide"><span>Fabric surface</span>${opt('fabric', P.fabric || '', [['', 'Use chosen Finish'], ...Object.entries(FABRICS).map(([k, f]) => [k, f.label])])}</label>
+        ${FABRICS[P.fabric] ? '<button class="tb small" data-cloth-preset>Apply fabric physics preset</button>' : ''}
+        ${numIn('weight', num(P.weight, 250), 10, 'Weight g/m²')}${numIn('stiff', num(P.stiff, 30), 5, 'Bend stiffness %')}${numIn('stretch', num(P.stretch, 97), 1, 'Stretch resistance %')}
+        ${numIn('thickness', num(P.thickness, 6), .5, 'Collision radius mm')}${numIn('friction', num(P.friction, feelOf(P).friction * 100), 5, 'Contact friction %')}
+        ${numIn('airDrag', num(P.airDrag, 100), 5, 'Air resistance %')}${numIn('turbulence', num(P.turbulence, 0), 5, 'Turbulent wind %')}${numIn('damping', num(P.damping, .48012), .1, 'Damping / s')}
+        ${numIn('detail', num(P.detail, 24), 1, 'Detail per m')}${numIn('passes', num(P.passes, 1), 1, 'Constraint passes')}
+        <label class="f wide"><span>Fold contacts</span>${opt('selfCollision', P.selfCollision === true ? 'on' : P.selfCollision || 'off', [['off', 'Off: faster'], ['on', 'On: vertex self-contact']])}</label>
+        <p class="note">Pins move with keyed position and rotation, or follow a selected rigid prop's root (not individual bones). Gravity and wind drive the actual cloth mesh. It collides with the floor and nearby physical props. More detail and passes improve folds but cost playback time. Fold contacts are approximate; thin or coarse cloth can still clip. Place cloth at the root of the scene.</p>`;
       if (t === 'joint') { const kind = P.kind || 'hinge', hinge = kind === 'hinge', slide = kind === 'slider';
         return `<div class="hd">Joint</div>
         <label class="f wide"><span>Kind</span>${opt('kind', kind, JOINTS)}</label>

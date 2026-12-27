@@ -470,7 +470,9 @@ const Dynamics = (() => {
         if (i + 2 < nx) link(k, k + 2, bend, 2); if (j + 2 < ny) link(k, k + 2 * nx, bend, 2); }
       const links = kinds.flat();
       const c = { nx, ny, n, x, v, w, p: new Float64Array(n * 3), links: Float64Array.from(links), thick: o.thick ?? .008, friction: o.friction ?? .5,
-        drag: o.drag ?? 1, pin: o.pin || null, pinned: [], user: o.user, lift: o.lift ?? 1 };
+        drag: clamp(o.drag ?? 1, 0, 4), turbulence: clamp(o.turbulence ?? 0, 0, 1), damping: clamp(o.damping ?? .48012, 0, 8),
+        passes: clamp(Math.round(o.passes ?? 1), 1, 4), selfCollision: o.selfCollision === true,
+        pin: o.pin || null, pinned: [], user: o.user, lift: o.lift ?? 1 };
       for (let k = 0; k < n; k++) if (!w[k]) c.pinned.push(k, k % nx, Math.floor(k / nx));
       W.cloths.push(c); return c;
     };
@@ -551,7 +553,11 @@ const Dynamics = (() => {
       // joints twice: a light body held far from its middle turns on the first pass and is pulled home on the second
       for (let it = 0; it < W.jointPasses; it++) for (const j of W.joints) joint(j, h, t, it);
       for (const c of W.contacts) touch(c, h);
-      for (const c of W.cloths) { clothLinks(c, h); clothTouch(c, h); }
+      for (const c of W.cloths) {
+        for (let pass = 0; pass < c.passes; pass++) clothLinks(c, h);
+        if (c.selfCollision) clothSelfTouch(c);
+        clothTouch(c, h);
+      }
       for (const b of W.bodies) {
         if (b.keyed && b.k0 && !b.letGo) { b.v = mul(sub(b.x, b.px), 1 / h); const dq = qmul(b.q, qconj(b.pq)); b.w = mul([dq[0], dq[1], dq[2]], (dq[3] < 0 ? -2 : 2) / h); continue; }
         if (!moving(b) || b.asleep) continue;
@@ -715,13 +721,26 @@ const Dynamics = (() => {
         if (!w[k]) continue;
         const i = k % nx, j = (k / nx) | 0, a = j * nx + Math.max(0, i - 1), b2 = j * nx + Math.min(nx - 1, i + 1), cc = Math.max(0, j - 1) * nx + i, d2 = Math.min(ny - 1, j + 1) * nx + i;
         const tu = [x[b2 * 3] - x[a * 3], x[b2 * 3 + 1] - x[a * 3 + 1], x[b2 * 3 + 2] - x[a * 3 + 2]], tv = [x[d2 * 3] - x[cc * 3], x[d2 * 3 + 1] - x[cc * 3 + 1], x[d2 * 3 + 2] - x[cc * 3 + 2]];
-        const nn = norm(cross(tu, tv)), rel = [wd[0] - v[k * 3], wd[1] - v[k * 3 + 1], wd[2] - v[k * 3 + 2]], vn = dot(rel, nn);
+        const nn = norm(cross(tu, tv)), rel = [wd[0] - v[k * 3], wd[1] - v[k * 3 + 1], wd[2] - v[k * 3 + 2]];
+        // A coherent turbulent airflow field perturbs the pressure on different folds, rather than directly
+        // modifying any vertex position. No wind means no gusts. Deterministic in position and world time.
+        const gustStrength = c.turbulence * len(wd);
+        if (gustStrength) {
+          const xx = x[k * 3], yy = x[k * 3 + 1], zz = x[k * 3 + 2];
+          rel[0] += gustStrength * .25 * Math.sin(3.1 * yy + 1.4 * zz + 5.2 * t);
+          rel[1] += gustStrength * .32 * Math.sin(4.6 * xx + 2.1 * zz - 6.2 * t);
+          rel[2] += gustStrength * (.60 * Math.sin(5.5 * xx - 3 * yy - 7.1 * t) + .23 * Math.sin(11.8 * yy + 1.9 * xx + 12.4 * t));
+        }
+        const vn = dot(rel, nn);
         // pushed along its normal by the wind it meets, and dragged a little along it
         // a flat sheet square to the wind: half the air's density (1.2 kg/m³) times a drag coefficient of 1.2
         const f = .72 * area * c.drag * w[k] * c.lift;
-        v[k * 3] += h * (g[0] + f * (nn[0] * vn * Math.abs(vn) + .08 * rel[0] * len(rel)));
-        v[k * 3 + 1] += h * (g[1] + f * (nn[1] * vn * Math.abs(vn) + .08 * rel[1] * len(rel)));
-        v[k * 3 + 2] += h * (g[2] + f * (nn[2] * vn * Math.abs(vn) + .08 * rel[2] * len(rel)));
+        // Integrate quadratic air drag analytically under a locally constant wind.
+        // Even light silk in a strong gust cannot gain more relative air speed in a step.
+        const normalDrag = f * h * Math.abs(vn), alongDrag = .08 * f * h * len(rel);
+        const nGain = normalDrag / (1 + normalDrag), aGain = alongDrag / (1 + alongDrag);
+        for (let d = 0; d < 3; d++) v[k * 3 + d] += h * g[d] + nn[d] * vn * nGain
+          + (rel[d] - nn[d] * vn * nGain) * aGain;
         x[k * 3] += v[k * 3] * h; x[k * 3 + 1] += v[k * 3 + 1] * h; x[k * 3 + 2] += v[k * 3 + 2] * h;
       }
       if (c.pin) for (let m = 0; m < c.pinned.length; m += 3) { const k = c.pinned[m], q = c.pin(c.pinned[m + 1], c.pinned[m + 2], t); x[k * 3] = q[0]; x[k * 3 + 1] = q[1]; x[k * 3 + 2] = q[2]; }
@@ -736,6 +755,35 @@ const Dynamics = (() => {
         const s = (l - rest) / (l * (ws + links[m + 3] * ih));
         x[a * 3] += wa * s * dx; x[a * 3 + 1] += wa * s * dy; x[a * 3 + 2] += wa * s * dz;
         x[b * 3] -= wb * s * dx; x[b * 3 + 1] -= wb * s * dy; x[b * 3 + 2] -= wb * s * dz;
+      }
+    }
+    // A broad-phase spatial grid keeps distant folds apart without a quadratic all-pairs search.
+    // Adjacent vertices in the woven mesh must not repel each other; only nonlocal folds collide.
+    // Contact uses particle radii (not a full swept triangle solver). Very coarse fabric can still clip.
+    function clothSelfTouch(c) {
+      const { x, w, n, nx } = c, diam = Math.max(1e-4, c.thick * 2), d2 = diam * diam;
+      const cells = new Map(), hash = (a, b, z) => (Math.imul(a, 73856093) ^ Math.imul(b, 19349663) ^ Math.imul(z, 83492791)) >>> 0;
+      // Insertion in vertex order makes this deterministic, even when two folds exactly overlap.
+      for (let k = 0; k < n; k++) {
+        const k3 = k * 3, i = k % nx, j = Math.floor(k / nx);
+        const a = Math.floor(x[k3] / diam), b = Math.floor(x[k3 + 1] / diam), z = Math.floor(x[k3 + 2] / diam);
+        for (let dz = -1; dz <= 1; dz++) for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+          const bucket = cells.get(hash(a + dx, b + dy, z + dz)); if (!bucket) continue;
+          for (const m of bucket) {
+            const m3 = m * 3, ws = w[k] + w[m]; if (!ws) continue;
+            if (Math.abs(i - m % nx) <= 2 && Math.abs(j - Math.floor(m / nx)) <= 2) continue;
+            let ux = x[k3] - x[m3], uy = x[k3 + 1] - x[m3 + 1], uz = x[k3 + 2] - x[m3 + 2];
+            const dd = ux * ux + uy * uy + uz * uz; if (dd >= d2) continue;
+            const d = Math.sqrt(dd);
+            if (d > 1e-10) { ux /= d; uy /= d; uz /= d; }
+            else { ux = 0; uy = 0; uz = (k + m) % 2 ? 1 : -1; }
+            const sep = (diam - d) / ws;
+            x[k3] += ux * sep * w[k]; x[k3 + 1] += uy * sep * w[k]; x[k3 + 2] += uz * sep * w[k];
+            x[m3] -= ux * sep * w[m]; x[m3 + 1] -= uy * sep * w[m]; x[m3 + 2] -= uz * sep * w[m];
+          }
+        }
+        const key = hash(Math.floor(x[k3] / diam), Math.floor(x[k3 + 1] / diam), Math.floor(x[k3 + 2] / diam));
+        let bucket = cells.get(key); if (!bucket) cells.set(key, bucket = []); bucket.push(k);
       }
     }
     // each point of the cloth against the ground and the bodies near it: it pushes them and they push it
@@ -776,8 +824,8 @@ const Dynamics = (() => {
       }
     }
     function clothSpeed(c, h) {
-      const { x, v, p, n, w } = c;
-      for (let k = 0; k < n * 3; k++) v[k] = w[(k / 3) | 0] ? (x[k] - p[k]) / h * .9995 : (x[k] - p[k]) / h;
+      const { x, v, p, n, w } = c, damp = Math.exp(-c.damping * h);
+      for (let k = 0; k < n * 3; k++) v[k] = w[(k / 3) | 0] ? (x[k] - p[k]) / h * damp : (x[k] - p[k]) / h;
     }
     // ----- resting: a group of bodies touching each other that has hardly moved for half a second sleeps until
     // something touches it -----

@@ -730,12 +730,30 @@ const World = (() => {
   // props that move by themselves: keyed, spinning, bobbing, playing a clip, or alive (cars, people, crowds, effects)
   const animated = list => JSON.stringify(list || []).match(/"(keys|spin|bob|clip|poseKeys|actions|plan|screens)"|"type":"(car|person|crowd|fx|rain|blockclouds|blocky|toon|whale|orbit)"/);
   const node = (n, sp) => { n.position.set(sp.x[0] * M, sp.x[1] * M, sp.x[2] * M); n.quaternion.set(sp.q[0], sp.q[1], sp.q[2], sp.q[3]); if (sp.s) n.scale.setScalar(sp.s); };
-  function buildProps(list, t) {
-    const root = new T.Group();
-    for (const P of Array.isArray(list) ? list : []) { const n = buildPart(P, t); if (!n) continue;
-      // where the simulation has it (see simworld.js): a prop that fell, or cloth and arms drawn where they are
-      const sp = World.simPose?.(P, t); if (sp) { node(n, sp); }
-      root.add(n); }
+  // Retain stable, time-independent prop subtrees when a camera or another
+  // prop moves. Unknown/custom animated kinds deliberately stay on the rebuild path.
+  const stableKinds = new Set(['box', 'cylinder', 'sphere', 'cone', 'torus', 'capsule', 'truss', 'label', 'model', 'group']);
+  function stableProp(P) {
+    if (!P || !stableKinds.has(P.type) || P.act || P.road != null || P.face === 'travel' || (custom[P.type] && P.type !== 'model')) return false;
+    if (P.keys || P.spin || P.bob || P.clip || P.poseKeys || P.actions || P.plan || P.screens) return false;
+    return !Array.isArray(P.children) || P.children.every(stableProp);
+  }
+  function buildProps(list, t, B = null) {
+    const root = new T.Group(), next = new Map();
+    const arr = Array.isArray(list) ? list : [];
+    for (let i = 0; i < arr.length; i++) {
+      const P = arr[i]; if (!P || P.hidden) continue;
+      // Physics has the last word, even for an otherwise static primitive.
+      const sp = World.simPose?.(P, t);
+      const key = B && !sp && stableProp(P) ? JSON.stringify(P) + '#' + World.version : null;
+      const old = key !== null && B.propCache?.get(i);
+      const n = old && old.key === key ? old.node : buildPart(P, t);
+      if (!n) continue;
+      if (sp) node(n, sp);
+      if (key !== null) next.set(i, { key, node: n });
+      root.add(n);
+    }
+    if (B) B.propCache = next;
     return root;
   }
 
@@ -1084,6 +1102,9 @@ const World = (() => {
   // Set the world up as it is at T: its sky, light, ground, props and the 3D layers in it. What films it is separate.
   function stage(L, o, t, k = 1) {
     const Rr = renderer, B = worldFor(L), U = B.uniforms, lk = look(o), cam = camera(t, o, L), ground = -(+o.eye || 1.7) * M;
+    // An editor can reuse its own camera-only view, but another draw may have
+    // changed this scene's guides, props or layers in the meantime.
+    B.stageRevision = (B.stageRevision || 0) + 1;
     // what moves by itself in the world moves on world time, slowed or sped by its speed
     const tl = t; t = worldTime(L, t); void tl;
     const sun = sunDir(o), elev = clamp(sun.y * 4 + .15, 0, 1);
@@ -1096,6 +1117,7 @@ const World = (() => {
     B.sky.position.copy(cam.position);
     // the light: the sun, and the sky all round
     B.sun.color.copy(lk.sunTint); B.sun.intensity = 3.2 * lk.light * (o.sunPower ?? 100) / 100;
+    B.sun.castShadow = B.sun.intensity > .0001;
     const stage = new T.Vector3(cam.userData.target.x, ground, cam.userData.target.z);
     B.sun.position.copy(stage).addScaledVector(sun, 20000); B.sun.target.position.copy(stage); B.sun.target.updateMatrixWorld();
     B.hemi.color.copy(lk.zen).lerp(lk.hor, .5); B.hemi.groundColor.copy(lin(o.ground === 'ocean' ? o.water : o.groundColor)).multiplyScalar(.6); B.hemi.intensity = .5 + .4 * lk.power;
@@ -1132,10 +1154,14 @@ const World = (() => {
     // (people who look at the camera look again when it moves)
     const objKey = JSON.stringify(o.objects || []), eyed = objKey.includes('"eyes":"');
     const pkey = objKey + (animated(o.objects) ? '@' + t : '') + (World.simTag?.(o, t) ?? '') + (eyed ? '|' + cam.position.toArray().map(v => Math.round(v)).join() : '') + '#' + World.version;
-    if (B.propsKey !== pkey && B.hold !== true) { if (B.props) { B.scene.remove(B.props); B.props.traverse(n => { if (n.isLight) n.dispose?.(); }); }
+    if ((B.propsKey !== pkey || !B.props) && B.hold !== true) {
+      const previous = B.props;
       // what the props see while they are built: the camera and the world, for a person's eyes (people.js)
       World.stageCtx = { cam, o, t };
-      try { B.props = buildProps(o.objects, t); } finally { World.stageCtx = null; }
+      try { B.props = buildProps(o.objects, t, B); } finally { World.stageCtx = null; }
+      // Reused nodes have already moved to the new root. Dispose lights only
+      // in the discarded subtrees (not those in retained imported models).
+      if (previous) { B.scene.remove(previous); previous.traverse(n => { if (n.isLight) n.dispose?.(); }); }
       B.propsKey = pkey; B.scene.add(B.props); }
     B.props.position.set(0, ground, 0);
     // guides (camera props) show only in the scene editor's own views

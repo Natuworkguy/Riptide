@@ -8,6 +8,13 @@ const SceneEd = (() => {
   const r3 = v => Math.round(v * 1000) / 1000;
   let L = null, wrap = null, canvas = null, g2 = null, cam = null, orbit = null, gizmo = null, grid = null, box = null;
   let selId = null, view = 'free', dirty = true, raf = 0, playing = false, lastT = 0, holding = false, B = null;
+  // Distinguish a moved viewing camera from an edited/animated scene. Camera-only
+  // frames can keep the staged geometry and its shadow maps. Edits, a seek, a
+  // newly loaded asset or a render by another view invalidate that reusable frame.
+  let needsStage = true, stagedView = null, shadowFrame = -1, lastPr = 0, lowPreview = false;
+  let orbiting = false, motionUntil = 0, inspectorPending = false, lastFooter = 0;
+  const requestDraw = (restage = true) => { dirty = true; needsStage ||= restage; };
+  const movingView = () => { motionUntil = performance.now() + 160; requestDraw(false); };
   const SPEED_LOCK_KEY = 'riptide.ghostSpeedLock', WHEEL_STEP_MS = 180;
   const ghost = { keys: new Set(), look: null, speed: 1, wheelAt: 0, wantLock: false,
     speedLock: (() => { try { return localStorage.getItem(SPEED_LOCK_KEY) === '1'; } catch { return false; } })() };   // the ghost view: fly the viewport camera, WASD/QE and drag to look
@@ -69,7 +76,7 @@ const SceneEd = (() => {
   const sel = () => found()?.P || null;
   const nameOf = P => P.name || (P.type === 'camera' ? 'Camera' : P.type === 'model' ? 'Model' : P.type === 'light' ? `${P.light === 'spot' ? 'Spot' : 'Point'} light` : P.type === 'truss' ? 'Lattice' : P.type === 'label' ? 'Screen'
     : (P.type || 'group')[0].toUpperCase() + (P.type || 'group').slice(1));
-  const touch = (record = false) => { dirty = true; if (record) { refresh(); } };
+  const touch = (record = false) => { requestDraw(); if (record) { refresh(); } };
 
   // ----- building the workspace, once -----
   function build() {
@@ -88,16 +95,22 @@ const SceneEd = (() => {
     document.body.appendChild(wrap);
     canvas = wrap.querySelector('canvas'); g2 = canvas.getContext('2d');
     cam = new T.PerspectiveCamera(40, 1, 5, 4e6);
-    orbit = new T.OrbitControls(cam, canvas); orbit.enableDamping = false; orbit.addEventListener('change', () => { dirty = true; });
+    orbit = new T.OrbitControls(cam, canvas); orbit.enableDamping = false; orbit.addEventListener('change', movingView);
+    orbit.addEventListener('start', () => { orbiting = true; movingView(); });
+    orbit.addEventListener('end', () => { orbiting = false; movingView(); });
     gizmo = new T.TransformControls(cam, canvas); gizmo.setSize(.9); tidyGizmo(gizmo);
     gizmo.addEventListener('dragging-changed', e => { orbit.enabled = !e.value; holding = e.value; if (B) B.hold = e.value;
-      if (!e.value) { if (snap && gizmo.mode === 'translate') drop(); writeBack(); refresh(); renderInsp(); } });
-    gizmo.addEventListener('objectChange', () => { writeBack(); dirty = true; renderInsp(true); });
-    gizmo.addEventListener('change', () => { dirty = true; });
+      if (!e.value) { inspectorPending = false; if (snap && gizmo.mode === 'translate') drop(); writeBack(); refresh(); renderInsp(); requestDraw(); } });
+    gizmo.addEventListener('objectChange', () => { writeBack(); requestDraw(); inspectorPending = true; });
+    gizmo.addEventListener('change', () => requestDraw(false));
     grid = new T.GridHelper(40 * M, 40, 0x6f7480, 0x3a3d45); grid.material.transparent = true; grid.material.opacity = .45;
     box = new T.Box3Helper(new T.Box3(), 0x5b98ff); box.material.depthTest = false; box.material.transparent = true; box.material.opacity = .85; box.renderOrder = 3;
     wrap.addEventListener('click', onClick);
-    wrap.querySelector('.scrub').addEventListener('input', e => { time = +e.target.value; hear(true); render(); dirty = true; footer(); });
+    // Scrubbing the scene previously rendered the hidden composition synchronously
+    // for every input event, then rendered the scene again in its animation frame.
+    const scrub = wrap.querySelector('.scrub');
+    scrub.addEventListener('input', e => { time = +e.target.value; hear(true); requestDraw(); footer(); });
+    scrub.addEventListener('change', () => { render(); requestDraw(); });
     wrap.querySelector('.insp').addEventListener('change', onInsp);
     wrap.querySelector('.insp').addEventListener('input', e => { if (e.target.type === 'color' || e.target.type === 'range') onInsp(e, false); });
     let down = null;
@@ -116,7 +129,7 @@ const SceneEd = (() => {
       if (locked()) { dx = e.movementX; dy = e.movementY; }
       else { if (!ghost.look) return; dx = e.clientX - ghost.look[0]; dy = e.clientY - ghost.look[1]; ghost.look = [e.clientX, e.clientY]; }
       const eu = new T.Euler().setFromQuaternion(cam.quaternion, 'YXZ');
-      eu.y -= dx * .004; eu.x = Math.max(-1.55, Math.min(1.55, eu.x - dy * .004)); eu.z = 0; cam.quaternion.setFromEuler(eu); dirty = true; });
+      eu.y -= dx * .004; eu.x = Math.max(-1.55, Math.min(1.55, eu.x - dy * .004)); eu.z = 0; cam.quaternion.setFromEuler(eu); movingView(); });
     canvas.addEventListener('wheel', e => { if (view !== 'ghost') return; e.preventDefault(); e.stopImmediatePropagation();
       // Speed lock: trackpads and Magic Mice send floods of uneven, momentum-carried deltas; with it on, the scroll
       // changes the speed by one fixed step at a steady pace (at most one step every WHEEL_STEP_MS), whatever the delta
@@ -134,14 +147,14 @@ const SceneEd = (() => {
     canvas.addEventListener('pointerup', e => { ghost.look = null; if (looking()) { down = null; return; } if (down && Math.hypot(e.clientX - down[0], e.clientY - down[1]) < 4 && !gizmo.dragging && gizmo.axis == null) pick(e); down = null; });
     addEventListener('keydown', onKey, true);
     addEventListener('keyup', e => { ghost.keys.delete(e.code); }, true);
-    addEventListener('blur', () => ghost.keys.clear());
-    new ResizeObserver(() => { dirty = true; }).observe(wrap.querySelector('.vp'));
+    addEventListener('blur', () => { ghost.keys.clear(); orbiting = false; });
+    new ResizeObserver(() => requestDraw(false)).observe(wrap.querySelector('.vp'));
   }
 
   function open(layer) {
     if (!World.remote?.on && !World.gl()) return noWebGL();
     if (!wrap) build();
-    L = layer; World.ensureIds(objs()); selId = null; view = 'free'; orbit.enabled = true; ghost.keys.clear(); ghost.look = null; wrap.hidden = false; hint();
+    L = layer; stagedView = null; needsStage = true; shadowFrame = -1; lowPreview = false; orbiting = false; motionUntil = 0; inspectorPending = false; World.ensureIds(objs()); selId = null; view = 'free'; orbit.enabled = true; ghost.keys.clear(); ghost.look = null; wrap.hidden = false; hint();
     // start where the film camera stands, looking where it looks
     const o = state(L, time), film = World.camera(time, o); cam.position.copy(film.position); cam.fov = film.fov; orbit.target.copy(film.userData.target);
     // a camera prop films here: stand in front of it with a wider view of the same framing, so its own guide is
@@ -152,7 +165,7 @@ const SceneEd = (() => {
     orbit.update();
     wrap.querySelector('.nm').textContent = L.name;
     for (const x of extras) x.mount?.(wrap.querySelector('.extras'));
-    renderTree(); renderInsp(); footer(); tools(); dirty = true; cancelAnimationFrame(raf); loop();
+    renderTree(); renderInsp(); footer(); tools(); requestDraw(); cancelAnimationFrame(raf); loop();
   }
   // Neither this tab nor the server can draw: say why, and what fixes it.
   function noWebGL() {
@@ -165,7 +178,7 @@ const SceneEd = (() => {
             : '• Or turn on hardware acceleration in this browser\'s settings, then reload.',
     ].join('\n'));
   }
-  function close(force = false) { if (!wrap || wrap.hidden || (pinned && !force)) return; unlockCursor(); stopPlay(); gizmo.detach(); wrap.hidden = true; cancelAnimationFrame(raf); L = null; refresh(); }
+  function close(force = false) { if (!wrap || wrap.hidden || (pinned && !force)) return; unlockCursor(); stopPlay(); gizmo.detach(); wrap.hidden = true; cancelAnimationFrame(raf); L = null; stagedView = null; lowPreview = false; orbiting = false; inspectorPending = false; refresh(); }
 
   // ----- the viewport -----
   function loop() {
@@ -174,14 +187,26 @@ const SceneEd = (() => {
     if (view === 'ghost') fly(); else if (view === 'walk') walk();
     if (take) { if (!looking() || !playing) toggleTake(); else recordTick(); }
     // the sound plays along: voices said for its people, music, everything on the audio tracks
-    if (playing) { const now = performance.now(); time += (now - lastT) / 1000; lastT = now; let wrapped = false; if (time > S.dur) { if (loop_) { time = 0; wrapped = true; } else { stopPlay(); time = S.dur; } } hear(wrapped); footer(); dirty = true; }
-    const vp = wrap.querySelector('.vp'), w = vp.clientWidth, h = vp.clientHeight, pr = Math.min(2, devicePixelRatio || 1);
-    if (canvas.width !== Math.round(w * pr) || canvas.height !== Math.round(h * pr)) { canvas.width = Math.round(w * pr); canvas.height = Math.round(h * pr); dirty = true; }
+    const now = performance.now();
+    if (playing) { time += (now - lastT) / 1000; lastT = now; let wrapped = false; if (time > S.dur) { if (loop_) { time = 0; wrapped = true; } else { stopPlay(); time = S.dur; } } hear(wrapped);
+      if (wrapped || now - lastFooter > 80) { footer(); lastFooter = now; } requestDraw(); }
+    // Draw at reduced internal resolution only while the user is moving in
+    // the free preview. A final full-resolution redraw is automatic on rest.
+    const moving = orbiting || holding || playing || now < motionUntil;
+    if (lowPreview && !moving) requestDraw(false);
+    const pr = Math.min(2, devicePixelRatio || 1);
+    if (pr !== lastPr) requestDraw(false);
+    if (stagedView && (stagedView.version !== World.version || stagedView.t !== time || stagedView.staged.B.stageRevision !== stagedView.revision)) requestDraw();
     // drawn on the server, a picture that is still clearing up asks for itself again
     const keep = !World.remote?.on && extras.some(x => x.busy?.());
-    if (!dirty && !keep) return;
-    dirty = false;
-    draw(w, h, pr);
+    if (!dirty && !keep) return; // avoid recalculating pane layout on idle frames
+    const vp = wrap.querySelector('.vp'), w = vp.clientWidth, h = vp.clientHeight; lastPr = pr;
+    if (!w || !h) return;
+    if (canvas.width !== Math.round(w * pr) || canvas.height !== Math.round(h * pr)) { canvas.width = Math.round(w * pr); canvas.height = Math.round(h * pr); }
+    if (inspectorPending) { inspectorPending = false; renderInsp(true); }
+    const restage = needsStage || keep;
+    dirty = false; needsStage = false;
+    draw(w, h, pr, restage, moving);
   }
   const loop_ = true;
   // ----- the ghost view: a viewing aid only; it moves the viewport's own camera, never the film camera -----
@@ -194,7 +219,7 @@ const SceneEd = (() => {
     const fast = K.has('ShiftLeft') || K.has('ShiftRight') ? 4 : 1;
     v.normalize().multiplyScalar(4 * M * ghost.speed * fast * dt);
     const up = v.y; v.y = 0; v.applyQuaternion(cam.quaternion); v.y += up;   // forward follows the look, Q/E go straight down/up
-    cam.position.add(v); dirty = true;
+    cam.position.add(v); movingView();
   }
   // ----- the walk view: the viewport's camera as a person's eyes, 1.7 m up, walking on the ground and on what is
   // there, stepping up onto anything up to knee high, stopped by walls and props, falling off edges, jumping -----
@@ -210,7 +235,7 @@ const SceneEd = (() => {
     const now = performance.now(); let left = Math.min(.25, (now - (walker.t || now)) / 1000); walker.t = now;
     // in steps of a 60th of a second at most, so it walks and falls the same however fast the screen draws
     while (left > 1e-4) { const dt = Math.min(1 / 60, left); left -= dt; walkStep(dt); }
-    dirty = true;
+    requestDraw();
   }
   function walkStep(dt) {
     const K = ghost.keys, eye = 1.7 * M, feet = cam.position.clone(); feet.y -= eye;
@@ -270,7 +295,7 @@ const SceneEd = (() => {
       keys: { at: k.map(x => ({ t: x.t, v: x.at, ease: 'linear' })), turn: k.map(x => ({ t: x.t, v: x.turn, ease: 'linear' })) } };
     objs().push(P); World.ensureIds(objs());
     if (Array.isArray(o.shots) && o.shots.length) { o.shots.push({ t: Math.round(from * 1000) / 1000, cam: P.id }); o.shots.sort((a, b) => a.t - b.t); } else o.defaultCam = P.id;
-    refresh(); renderTree(); renderInsp(); dirty = true;
+    refresh(); renderTree(); renderInsp(); requestDraw();
     status(`${P.name}: ${k.length} keys over ${(k.at(-1).t - k[0].t).toFixed(1)} s, filming from ${from.toFixed(1)} s`);
   }
   function setView(v) {
@@ -283,8 +308,8 @@ const SceneEd = (() => {
     if (view === 'walk') startWalk();
     for (const x of extras) x.view?.(view);
     if (looking()) lockCursor(); else unlockCursor();
-    orbit.enabled = view === 'free'; if (view !== 'free') gizmo.detach();
-    hint(); tools(); dirty = true;
+    orbiting = false; orbit.enabled = view === 'free'; if (view !== 'free') gizmo.detach();
+    hint(); tools(); requestDraw();
   }
   // The ghost view hides the cursor and keeps it in the middle (the Pointer Lock API), so looking can turn past 360°.
   function locked() { return document.pointerLockElement === canvas; }
@@ -298,14 +323,26 @@ const SceneEd = (() => {
   function hint() { wrap.querySelector('.vp .hint').textContent = take ? '● Recording the camera · R to stop' : view === 'walk' ? `Walk · WASD to walk · Space to jump · Shift to run · ${locked() || ghost.wantLock ? 'move the mouse' : 'drag'} to look · R records it as a camera · Esc to leave` : pinned && view !== 'ghost' ? 'Drag to look around · right-drag to pan · scroll to zoom · F frames what is picked' : view === 'ghost'
     ? `Ghost view · WASD to fly · Q/E down/up · ${locked() || ghost.wantLock ? 'move the mouse' : 'drag'} to look · Shift for speed · scroll to change speed (${ghost.speed.toFixed(1)}×) · R records it as a camera · Esc to leave`
     : 'Drag to orbit · right-drag to pan · scroll to zoom · click a prop to pick it'; }
-  function draw(w, h, pr) {
+  function draw(w, h, pr, restage = true, moving = false) {
     World.showGuides = view !== 'film' && !extras.some(x => x.helpers && !x.helpers());
     const remote = !!World.remote?.on && S.layers.includes(L), guides = World.showGuides;
-    const o = state(L, time), staged = World.stage(L, o, time); World.showGuides = false; B = staged.B; B.hold = holding; gnd = staged.ground;
+    const R = World.renderer, tracing = extras.some(x => x.tracing?.());
+    // Only our own last stage can be reused: render(), exports and the
+    // model tools also stage worlds, so an identity/time check alone is not safe.
+    const reuse = !restage && !remote && view !== 'film' && view !== 'walk' && !tracing && !holding && !playing
+      && stagedView?.layer === L && stagedView.t === time && stagedView.version === World.version
+      && stagedView.staged.B.stageRevision === stagedView.revision && stagedView.guides === guides
+      && R?.info.render.frame === shadowFrame;
+    const o = reuse ? stagedView.o : state(L, time);
+    let staged;
+    try { staged = reuse ? stagedView.staged : World.stage(L, o, time); }
+    finally { World.showGuides = false; }
+    B = staged.B; B.hold = holding; gnd = staged.ground;
+    stagedView = { layer: L, t: time, o, staged, revision: B.stageRevision, version: World.version, guides };
     // what a module changes in the built world for this frame only (things reacting to the walker, in play.js)
     for (const x of extras) x.staged?.(B, view, cam);
-    if (remote) { B.scene.updateMatrixWorld(true); return drawRemote(o, staged, guides); }
-    const R = World.renderer, film = view === 'film', W = canvas.width, H = canvas.height;
+    if (remote) { lowPreview = false; shadowFrame = -1; B.scene.updateMatrixWorld(true); return drawRemote(o, staged, guides); }
+    const film = view === 'film', W = canvas.width, H = canvas.height;
     let camera = cam;
     if (film) camera = staged.cam; else { cam.aspect = W / H; cam.updateProjectionMatrix(); }
     // what is picked: the gizmo on it and a box round it, in the free view
@@ -319,10 +356,20 @@ const SceneEd = (() => {
     for (const x of helpers) B.scene.add(x);
     // the frame: as filmed (in the film view, or with a mode such as path tracing), else lit plainly and fast
     const fw = film ? Math.round(Math.min(W, H * S.w / S.h)) : W, fh = film ? Math.round(fw * S.h / S.w) : H;
-    if (R.domElement.width !== fw || R.domElement.height !== fh) R.setSize(fw, fh, false);
-    const special = extras.find(x => x.render?.(L, o, time, B, camera, fw, fh, film));
-    if (!special) { if (film) World.shoot(B, camera, o, time, fw, fh); else R.render(B.scene, camera); }
-    for (const x of helpers) B.scene.remove(x);
+    const ratio = !film && !tracing && !shooting && moving && W * H > 320 * 240
+      ? Math.max(.5, Math.min(.78, 1 / pr)) : 1;
+    const rw = Math.max(1, Math.round(fw * ratio)), rh = Math.max(1, Math.round(fh * ratio));
+    lowPreview = ratio < 1;
+    if (R.domElement.width !== rw || R.domElement.height !== rh) R.setSize(rw, rh, false);
+    // The light and shadow casters have not changed in a camera-only frame.
+    // Restore the renderer's setting even if a plug-in's draw throws.
+    const auto = R.shadowMap.autoUpdate;
+    try {
+      if (reuse && !shooting) R.shadowMap.autoUpdate = false;
+      const special = extras.find(x => x.render?.(L, o, time, B, camera, rw, rh, film));
+      if (!special) { if (film) World.shoot(B, camera, o, time, rw, rh); else R.render(B.scene, camera); }
+      shadowFrame = R.info.render.frame;
+    } finally { R.shadowMap.autoUpdate = auto; for (const x of helpers) B.scene.remove(x); }
     g2.fillStyle = '#0d0e11'; g2.fillRect(0, 0, W, H);
     g2.drawImage(R.domElement, (W - fw) / 2, (H - fh) / 2, fw, fh);
   }
@@ -340,7 +387,7 @@ const SceneEd = (() => {
   }
   function drawRemote(o, staged, guides) {
     const spec = viewSpec(o, staged, guides), film = view === 'film', W = canvas.width, H = canvas.height, { w: fw, h: fh } = spec;
-    const v = World.remote.sceneView(spec, () => { dirty = true; });
+    const v = World.remote.sceneView(spec, () => { requestDraw(); });
     g2.fillStyle = '#0d0e11'; g2.fillRect(0, 0, W, H);
     if (v.img) g2.drawImage(v.img, (W - fw) / 2, (H - fh) / 2, fw, fh);
     else { g2.fillStyle = 'rgba(255,255,255,.5)'; g2.font = '13px system-ui, sans-serif'; g2.textAlign = 'center'; g2.fillText('Drawing on Riptide\'s server…', W / 2, H / 2); }
@@ -383,7 +430,7 @@ const SceneEd = (() => {
   }
   function save(oc) {
     const fw = oc.width, fh = oc.height;
-    dirty = true;   // put the grid and handles back
+    requestDraw();   // put the grid and handles back
     const name = `${(typeof projectName !== 'undefined' && projectName) || 'Untitled'} - ${L.name} ${time.toFixed(2)}s.png`;
     oc.toBlob(blob => { if (!blob) return status('Could not make the screenshot');
       const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(blob), download: name }); a.click();
@@ -398,7 +445,7 @@ const SceneEd = (() => {
   // snapping: what was moved comes down (or up) onto the highest surface under it, else the ground; lights and
   // cameras stay where they are put
   function drop() {
-    const n = gizmo.object; if (!n || !B || sel()?.type === 'light' || sel()?.type === 'camera' || cameraPart(n)) return;
+    const n = gizmo.object; if (!n || !B || sel()?.type === 'light' || sel()?.type === 'camera' || sel()?.type === 'cloth' || cameraPart(n)) return;
     // the gizmo on a bone (a pose) or an edit's points: nothing to drop
     if (n.isBone || (n.userData.partId == null && n.userData.layerId == null)) return;
     n.updateMatrixWorld(true);
@@ -426,7 +473,7 @@ const SceneEd = (() => {
     if (id && e.altKey) { const f = World.findPart(objs(), id); if (f?.parent) id = f.parent.id; }
     select(id);
   }
-  function select(id) { selId = id; if (!id) gizmo.detach(); renderTree(); renderInsp(); dirty = true; }
+  function select(id) { selId = id; if (!id) gizmo.detach(); renderTree(); renderInsp(); requestDraw(); }
 
   // ----- what the gizmo moved, into the prop: its value, or its key at the playhead -----
   function setVal(P, prop, v) {
@@ -526,7 +573,7 @@ const SceneEd = (() => {
     else if (k === 'at') { const j = +i.dataset.i; if (j === 0) vals.x = r3(v * M + S.w / 2); else if (j === 1) vals.y = r3(S.h / 2 - (v * M + gnd)); else vals.z = r3(-v * M); }
     else if (k === 'turn') vals[['rotX', 'rotY', 'rotation'][+i.dataset.i]] = v;
     else return;
-    setLayer(Y, vals); dirty = true; refresh();
+    setLayer(Y, vals); requestDraw(); refresh();
   }
   function renderInsp(valuesOnly = false) {
     const el = wrap.querySelector('.insp'), P = sel(), Y = selLayer();
@@ -555,15 +602,14 @@ const SceneEd = (() => {
       <label class="f"><span>Colour</span><input data-k="color" type="color" value="${P.color || '#ffffff'}"></label>${num('power', P.power ?? 100, 5, 'Power')}${P.light === 'spot' ? num('angle', P.angle ?? 35, 1, 'Cone °') + num('soft', P.soft ?? 40, 5, 'Soft %') : ''}`;
     if (!['group', 'light', 'label', 'model', 'camera', 'person', 'fx', 'liquid', 'softbox'].includes(t)) {
       const fins = [...World.FINISHES, ...(World.extraFinishes?.() || [])];
-      h += `<label class="f wide"><span>Finish</span><select data-k="finish">${fins.map(f => `<option value="${esc(f)}"${(P.finish || dflt.finish || 'plastic') === f ? ' selected' : ''}>${esc(World.finishName?.(f) || f)}</option>`).join('')}</select></label>
-        <label class="f"><span>Colour</span><input data-k="color" type="color" value="${P.color || dflt.color || '#' + World.lin(World.FINISH_LOOKS[P.finish || 'plastic']?.color || '#cccccc').getHexString(T.SRGBColorSpace)}"></label>${World.materialProps(P) ? '' : num('glow', P.glow || 0, .1, 'Glow')}`;
+      h += (t === 'cloth' && P.fabric ? '' : `<label class="f wide"><span>Finish</span><select data-k="finish">${fins.map(f => `<option value="${esc(f)}"${(P.finish || dflt.finish || 'plastic') === f ? ' selected' : ''}>${esc(World.finishName?.(f) || f)}</option>`).join('')}</select></label>`) + `<label class="f"><span>Colour</span><input data-k="color" type="color" value="${P.color || dflt.color || '#' + World.lin(World.FINISH_LOOKS[P.finish || 'plastic']?.color || '#cccccc').getHexString(T.SRGBColorSpace)}"></label>${World.materialProps(P) || (t === 'cloth' && P.fabric) ? '' : num('glow', P.glow || 0, .1, 'Glow')}`;
     }
     if (World.materialProps(P)) {
       h += '<div class="hd">Surface</div>' + Object.entries(World.MATERIAL_FIELDS).map(([k, spec]) => matControl(P, k, spec)).join('');
       h += '<p class="note">Drag to see the finish change on this object.' + (pinned ? '' : ' Use ◆ and the shot scrubber to animate each control.') + '</p>';
     }
     if (!pinned) h += vec('spin', P.spin || [0, 0, 0], 'Spin °/s', 1).replace(/<button class="key[^>]*>◆<\/button>/, '') + num('bob', P.bob || 0, .01, 'Bob m');
-    h += `<div class="acts"><button class="tb small" data-act="dup" title="Ctrl D">Duplicate</button><button class="tb small" data-act="wrap">Group it</button>
+    h += `<div class="acts"><button class="tb small" data-act="dup" title="Ctrl D">Duplicate</button>${t === 'cloth' ? '' : '<button class="tb small" data-act="wrap">Group it</button>'}
       ${t === 'group' && P.children?.length ? '<button class="tb small" data-act="ungroup">Ungroup</button>' : ''}<button class="tb small" data-act="del" title="Delete">Delete</button></div>`;
     for (const x of extras) h += x.inspector?.(P) || '';
     el.innerHTML = h;
@@ -572,7 +618,7 @@ const SceneEd = (() => {
     const i = e.target, k = i.dataset.k, Y = selLayer(); if (Y && k) { if (record) onLayerInsp(Y, i); return; }
     const P = sel(); if (!P) return;
     // a module's own controls (a character's list of acts): it changes the prop itself
-    if (!k) { if (extras.some(x => x.input?.(i, P))) { dirty = true; if (record) { refresh(); renderInsp(); } } return; }
+    if (!k) { if (extras.some(x => x.input?.(i, P))) { requestDraw(); if (record) { refresh(); renderInsp(); } } return; }
     let v = i.type === 'number' ? +i.value : i.value;
     if (i.dataset.i != null) { const idx = +i.dataset.i;
       const base = k === 'at' ? cur(P, 'at', P.at || [0, 0, 0]) : k === 'turn' ? cur(P, 'turn', P.turn || [0, 0, 0]) : k === 'scale' ? [].concat(cur(P, 'scale', P.scale ?? 1)) : (P[k] || (k === 'offset' ? [0, 1.5, 4] : k === 'size' ? [...(World.partDefaults?.[P.type]?.(P)?.size || [1, 1, 1])] : [0, 0, 0]));
@@ -582,13 +628,13 @@ const SceneEd = (() => {
       if (!Number.isFinite(value)) return;
       setVal(P, k, value);
       i.closest('.mat-tune').querySelector('output').textContent = value.toFixed(2);
-      dirty = true; if (record) { refresh(); updateMaterialControls(); } return;
+      requestDraw(); if (record) { refresh(); updateMaterialControls(); } return;
     }
     if (['at', 'turn', 'scale'].includes(k)) setVal(P, k, k === 'scale' && v.every(x => x === v[0]) ? v[0] : v);
     else if (k === 'name') { if (v) P.name = v; else delete P.name; renderTree(); }
     else P[k] = v;
     if (k === 'finish' || k === 'light' || (P.type === 'liquid' && (k === 'from' || k === 'kind')) || (P.type === 'structure' && k === 'build') || (P.type === 'blocky' && ['hold', 'holdLeft', 'hat', 'skin'].includes(k)) || (P.type === 'person' && (k === 'body' || k === 'gesture')) || (P.type === 'toon' && ['build', 'outfit', 'style'].includes(k)) || (P.type === 'camera' && k === 'follow') || (P.type === 'scenery' && k === 'kind') || extras.some(x => x.rerender?.(P, k))) renderInsp();
-    dirty = true; if (record) refresh();
+    requestDraw(); if (record) refresh();
   }
 
   // ----- actions -----
@@ -599,10 +645,10 @@ const SceneEd = (() => {
     // in front of where the view looks, standing on the ground
     const tgt = orbit.target, up = P.type === 'light' ? 2.5 : P.turn && P.type === 'truss' ? .5 : (P.size?.[1] || .5) / 2;
     P.at = [r3(tgt.x / M), r3(up), r3(tgt.z / M)];
-    const host = sel()?.type === 'group' ? (sel().children ||= []) : objs();
+    const host = P.type !== 'cloth' && sel()?.type === 'group' ? (sel().children ||= []) : objs();
     // a second camera is Camera 2, so a cut list and the default camera can tell them apart
     if (P.type === 'camera') { let n = 0; const walk = list => { for (const Q of list || []) { if (Q.type === 'camera') n++; walk(Q.children); } }; walk(objs()); if (n) P.name = `Camera ${n + 1}`; }
-    host.push(P); World.ensureIds(objs()); selId = P.id; renderTree(); renderInsp(); dirty = true; refresh();
+    host.push(P); World.ensureIds(objs()); selId = P.id; renderTree(); renderInsp(); requestDraw(); refresh();
   }
   function act(a, btn) {
     const f = found();
@@ -617,26 +663,26 @@ const SceneEd = (() => {
     if (!f) return;
     if (a === 'dup') { const c = clone(f.P); if (Array.isArray(c.at)) c.at = [c.at[0] + .3, c.at[1], c.at[2]]; f.list.splice(f.list.indexOf(f.P) + 1, 0, c); World.ensureIds(objs()); selId = c.id; }
     if (a === 'del') { f.list.splice(f.list.indexOf(f.P), 1); selId = null; gizmo.detach(); }
-    if (a === 'wrap') { const g = { type: 'group', name: 'Group', at: f.P.at || [0, 0, 0], children: [f.P] }; f.P.at = [0, 0, 0]; f.list.splice(f.list.indexOf(f.P), 1, g); World.ensureIds(objs()); selId = g.id; }
+    if (a === 'wrap' && f.P.type !== 'cloth') { const g = { type: 'group', name: 'Group', at: f.P.at || [0, 0, 0], children: [f.P] }; f.P.at = [0, 0, 0]; f.list.splice(f.list.indexOf(f.P), 1, g); World.ensureIds(objs()); selId = g.id; }
     if (a === 'ungroup') { const at = f.P.at || [0, 0, 0]; const kids = f.P.children.map(c => ({ ...c, at: (c.at || [0, 0, 0]).map((v, i) => +v + (+at[i] || 0)) }));
       f.list.splice(f.list.indexOf(f.P), 1, ...kids); selId = kids[0]?.id || null; }
-    renderTree(); renderInsp(); dirty = true; refresh();
+    renderTree(); renderInsp(); requestDraw(); refresh();
   }
   function onClick(e) {
     const b = e.target.closest('button, .row'); if (!b || !wrap.contains(b)) return;
     if (b.dataset.tool) { gizmo.setMode(b.dataset.tool); tools(); return; }
     if (b.dataset.view) { setView(b.dataset.view); return; }
-    if (b.dataset.eye) { const f = World.findPart(objs(), b.dataset.eye); if (f) { f.P.hidden = !f.P.hidden; if (!f.P.hidden) delete f.P.hidden; renderTree(); dirty = true; refresh(); } return; }
+    if (b.dataset.eye) { const f = World.findPart(objs(), b.dataset.eye); if (f) { f.P.hidden = !f.P.hidden; if (!f.P.hidden) delete f.P.hidden; renderTree(); requestDraw(); refresh(); } return; }
     if (b.dataset.key) { const P = sel(); if (!P) return; const k = b.dataset.key, t = Math.round(wt() * 1000) / 1000;
       P.keys ||= {}; const ks = (P.keys[k] ||= []), at = ks.findIndex(x => Math.abs(x.t - t) < .005);
       const now = isMaterialField(k) ? World.materialValue(P, k, t) : cur(P, k, k === 'scale' ? [].concat(P.scale ?? 1) : P[k] || [0, 0, 0]);
       const v = !Array.isArray(now) ? r3(+now) : k === 'scale' && (now.length === 1 || now.every(x => r3(x) === r3(now[0]))) ? r3(now[0]) : now.map(r3);
       if (at >= 0) ks.splice(at, 1); else { ks.push({ t, v, ease: 'easeInOut' }); ks.sort((a, b) => a.t - b.t); }
       if (!ks.length) delete P.keys[k];
-      renderTree(); renderInsp(); dirty = true; refresh(); return; }
+      renderTree(); renderInsp(); requestDraw(); refresh(); return; }
     if (b.dataset.act) { act(b.dataset.act, b); return; }
     if (b.dataset.id) select(b.dataset.id);
-    const x = extras.find(x => x.click?.(b)); if (x) dirty = true;
+    const x = extras.find(x => x.click?.(b)); if (x) requestDraw();
   }
   function tools() { for (const b of wrap.querySelectorAll('[data-tool]')) b.classList.toggle('on', b.dataset.tool === gizmo.mode);
     for (const b of wrap.querySelectorAll('[data-view]')) b.classList.toggle('on', b.dataset.view === view); }
@@ -658,9 +704,9 @@ const SceneEd = (() => {
     else if (k === 's' && !mod) gizmo.setMode('scale');
     else if (mod && k === 'd') act('dup');
     else if (k === 'delete' || k === 'backspace' || k === 'x' && !mod) act('del');
-    else if (k === 'h' && !mod && sel()) { const P = sel(); P.hidden = !P.hidden; if (!P.hidden) delete P.hidden; renderTree(); dirty = true; refresh(); }
+    else if (k === 'h' && !mod && sel()) { const P = sel(); P.hidden = !P.hidden; if (!P.hidden) delete P.hidden; renderTree(); requestDraw(); refresh(); }
     else if (k === 'f' && selId) { const n = findNode(selId); if (n) { const b3 = new T.Box3().setFromObject(n), c = b3.getCenter(new T.Vector3()), r = Math.max(30, b3.getSize(new T.Vector3()).length());
-      cam.position.sub(orbit.target).setLength(r * 1.6).add(c); orbit.target.copy(c); orbit.update(); dirty = true; } }
+      cam.position.sub(orbit.target).setLength(r * 1.6).add(c); orbit.target.copy(c); orbit.update(); requestDraw(); } }
     else if (k === ' ') playing ? stopPlay() : startPlay();
     else if (mod && (k === 'z' || k === 'y')) { undoRedo(k === 'y' || e.shiftKey ? 1 : -1); relink(); }
     else used = false;
@@ -675,22 +721,22 @@ const SceneEd = (() => {
   function hear(force) { if (typeof syncAudio === 'function') syncAudio(force); }
   // after an undo the project is a new copy: the same world in it (or the one given), what was picked if it is still there
   function relink(layer) { if (!L) return; L = layer || S.layers.find(x => x.id === L.id) || (S.model?.id === L.id ? S.model : L);
-    if (selId && !isLay(selId) && !World.findPart(objs(), selId)) { selId = null; gizmo.detach(); } renderTree(); renderInsp(); dirty = true; }
+    if (selId && !isLay(selId) && !World.findPart(objs(), selId)) { selId = null; gizmo.detach(); } renderTree(); renderInsp(); requestDraw(); }
   // Model mode: the editor pinned under the main bar, its own bar in place of the header
   function pin(on) { if (!wrap) build(); pinned = !!on; wrap.classList.toggle('pinned', pinned); wrap.querySelector('.outl .hd').textContent = pinned ? 'Parts' : 'Scene'; if (L) hint(); }
 
-  return { open, close, get layer() { return L; }, get open_() { return !!L; }, get playing() { return playing && !!L; }, redraw() { dirty = true; }, extras, refreshUI() { if (L) { renderTree(); renderInsp(); dirty = true; } },
+  return { open, close, get layer() { return L; }, get open_() { return !!L; }, get playing() { return playing && !!L; }, redraw() { requestDraw(); }, extras, refreshUI() { if (L) { renderTree(); renderInsp(); requestDraw(); } },
     select, get selected() { return sel(); }, get selectedId() { return selId; },
     // for tools that work in the viewport
     get api() { return { cam: view === 'film' ? null : cam, canvas, gizmo, orbit, B, findNode, view }; },
     setView: v => setView(v), add: (kind, spec, label) => { if (spec) ADD.push([kind, label || kind, spec]); }, get time() { return wt(); },
-    record() { refresh(); renderTree(); renderInsp(); dirty = true; },
+    record() { refresh(); renderTree(); renderInsp(); requestDraw(); },
     pin, relink, get pinned() { return pinned; }, get wrap() { return wrap; }, get ground() { return gnd; },
     get kinds() { return ADD.map(([k, l]) => [k, l]); }, addKind: kind => add(kind),
     get drop() { return snap; }, set drop(v) { snap = !!v; wrap?.querySelector('[data-act="snap"]')?.classList.toggle('on', snap); },
     frame(id) { const n = id ? findNode(id) : B?.props; if (!n || !cam) return; const b3 = new T.Box3().setFromObject(n); if (b3.isEmpty()) return;
       const c = b3.getCenter(new T.Vector3()), r = Math.max(30, b3.getSize(new T.Vector3()).length());
-      cam.position.sub(orbit.target).setLength(r * 1.6).add(c); orbit.target.copy(c); orbit.update(); dirty = true; },
+      cam.position.sub(orbit.target).setLength(r * 1.6).add(c); orbit.target.copy(c); orbit.update(); requestDraw(); },
     // where a new prop goes: on the ground, where the view looks
     spot() { const t = orbit?.target; return t ? [r3(t.x / M), 0, r3(t.z / M)] : [0, 0, 0]; } };
 })();

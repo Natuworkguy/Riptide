@@ -1,0 +1,12 @@
+/* Film desk: a small storyboard workspace with genuine scene and audio links. */
+.fd-wrap{z-index:180}.fd-modal{width:min(860px,94vw);max-height:90vh;display:flex;flex-direction:column;padding:0;overflow:hidden}
+.fd-head,.fd-modal footer{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:18px 22px;border-bottom:1px solid #454545}
+.fd-head h2{margin:0 0 4px}.fd-head p,.fd-section small{margin:0;color:#a8a8a8;font-size:12px}
+.fd-content{overflow:auto;padding:12px 22px}.fd-section{padding:14px 0;border-bottom:1px solid #454545}.fd-section:last-child{border:0}
+.fd-section>header,.fd-shot>header,.fd-cast>header{display:flex;gap:8px;align-items:center;margin-bottom:10px}.fd-section>header>div,.fd-shot>header>strong,.fd-cast>header>b{flex:1}
+.fd-section h3{margin:0 0 5px}.fd-modal label{display:flex;flex-direction:column;gap:5px;font-size:12px;color:#c7c7c7;margin:7px 0}
+.fd-modal input:not([type=checkbox]),.fd-modal select,.fd-modal textarea{width:100%;min-width:0;background:#252525;color:#eaeaea;border:1px solid #4e4e4e;border-radius:7px;padding:7px}
+.fd-modal textarea{resize:vertical}.fd-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(135px,1fr));gap:10px}.fd-shot,.fd-prop,.fd-cast{border:1px solid #454545;border-radius:10px;background:#292929;padding:12px;margin:10px 0}
+.fd-modal footer{border-top:1px solid #454545;border-bottom:0;flex-shrink:0}.fd-status{color:#e7bb72;font-size:12px;max-width:60%}
+.fd-jump{display:flex;justify-content:space-between;width:100%;padding:10px;border:1px solid #454545;margin:5px 0;background:#292929;color:inherit;border-radius:7px;text-align:left;cursor:pointer}.fd-jump:hover{background:#363636}.fd-warn{color:#e7bb72!important}
+@media(max-width:620px){.fd-grid{grid-template-columns:1fr 1fr}.fd-modal{max-height:94vh}.fd-head,.fd-modal footer,.fd-content{padding:12px}.fd-head p{display:none}}

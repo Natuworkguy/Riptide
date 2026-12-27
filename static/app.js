@@ -7008,7 +7008,7 @@ const Keep = (() => {
   addEventListener('pagehide', () => { clearTimeout(timer); keepSteps(true); const d = db; save().finally(() => { d?.then(x => x.close()).catch(() => {}); if (db === d) db = null; }); });
   document.addEventListener('visibilitychange', () => { if (document.hidden) { clearTimeout(timer); save(); } });
   return { later, save, restore, list, forget, start() { ready = true; },
-    stop() { ready = false; clearTimeout(timer); clearTimeout(stepsT); }, get on() { return on; } };
+    stop() { keepSteps(true); ready = false; clearTimeout(timer); clearTimeout(stepsT); }, get on() { return on; } };
 })();
 // a promise, or what to use instead if it takes longer than MS
 const within = (ms, p, instead) => Promise.race([Promise.resolve(p).catch(() => instead), new Promise(ok => setTimeout(() => ok(instead), ms))]);

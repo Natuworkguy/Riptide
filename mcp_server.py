@@ -5356,6 +5356,26 @@ async def export_epub(path: str, title: str | None = None, author: str | None = 
 
 
 @mcp.tool()
+async def shape_land(layer: str | int | None = None, start: str | None = None, across: float | None = None, seed: int | None = None,
+                     strokes: list[dict] | None = None, snow_line: float | None = None, height_map: str | None = None,
+                     high: float | None = None, low: float | None = None, probe: list[list[float]] | None = None) -> dict:
+    """A world's own land, sculpted and painted (its ground becomes Shaped land). START begins again from hills,
+    flat, mountains, dunes or island, ACROSS metres wide (SEED changes the start's shapes). STROKES are brush strokes:
+    {tool: raise | lower | smooth | flatten | paint, at: [x, z] or points: [[x, z], ...], size (metres across),
+    strength (1 to 100), repeat (times over the same place), level (flatten's height, metres), paint (grass, rock,
+    sand, snow, dirt or auto)}; places are metres from the middle. Unpainted land is rock where steep and snow above
+    SNOW_LINE metres (0: none). HEIGHT_MAP is a grey picture file (black LOW, white HIGH metres). PROBE gives the
+    height at places [[x, z], ...]. Says the land's lowest and highest. One step of undo."""
+    a = {"layer": layer, "start": start, "across": across, "seed": seed, "strokes": strokes, "snow_line": snow_line,
+         "high": high, "low": low, "probe": probe}
+    if height_map:
+        data, name = _file_b64(height_map, 30e6)
+        kind = {"jpg": "jpeg", "jpeg": "jpeg", "webp": "webp"}.get(name.rsplit(".", 1)[-1].lower(), "png")
+        a["height_map"] = f"data:image/{kind};base64,{data}"
+    return await acall("shape_land", {k: v for k, v in a.items() if v is not None}, timeout=120)
+
+
+@mcp.tool()
 async def undo() -> dict:
     """Undo the last change in the editor."""
     return await acall("undo")

@@ -217,7 +217,7 @@ mark{background:#fff2a8;color:inherit}aside.note{font-size:.88em;margin:.5em 0;b
   // ----- for agents -----
   Object.assign(LIVE.ops, {
     export_epub: async a => { const opt = { ...(S.epub || {}), ...(a || {}) }; delete opt.time; const r = await write({ ...opt, time: a?.time != null ? Math.max(0, Math.min(S.dur, beatTime(a.time))) : time });
-      S.epub = { title: r.title, author: opt.author || '', language: opt.language || S.epub?.language, cover: opt.cover !== false }; let bin = ''; for (let i = 0; i < r.bytes.length; i += 0x8000) bin += String.fromCharCode.apply(null, r.bytes.subarray(i, i + 0x8000));
+      S.epub = { title: r.title, author: opt.author || '', language: opt.language || S.epub?.language, cover: opt.cover !== false }; let bin = ''; for (let i = 0; i < r.bytes.length; i += 4096) bin += String.fromCharCode.apply(null, r.bytes.subarray(i, i + 4096));
       return { ok: true, epub: btoa(bin), title: r.title, chapters: r.chapters, pictures: r.pictures, headings: r.headings, words: r.words, bytes: r.bytes.length }; },
   });
   return { write, open, chapters };

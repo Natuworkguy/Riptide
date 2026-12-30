@@ -224,7 +224,8 @@ const SceneEd = (() => {
   // ----- the walk view: the viewport's camera as a person's eyes, 1.7 m up, walking on the ground and on what is
   // there, stepping up onto anything up to knee high, stopped by walls and props, falling off edges, jumping -----
   const walker = { vy: 0, onGround: false, t: 0 };
-  const solids = () => [B?.props, ...(B?.members || [])].filter(Boolean);
+  // what can be stood on: props, members, and what a module lays down to walk on (B.solid: shaped land)
+  const solids = () => [B?.props, ...(B?.members || []), ...(B?.solid || [])].filter(Boolean);
   // the floor under a point: the ground, or the top of whatever is under it, looking down from STEP above it
   function floorAt(p, step) {
     const ray = new T.Raycaster(new T.Vector3(p.x, p.y + step, p.z), new T.Vector3(0, -1, 0), 0, step + 50 * M);
@@ -616,7 +617,7 @@ const SceneEd = (() => {
   }
   function onInsp(e, record = true) {
     const i = e.target, k = i.dataset.k, Y = selLayer(); if (Y && k) { if (record) onLayerInsp(Y, i); return; }
-    const P = sel(); if (!P) return;
+    const P = sel(); if (!P) { if (!k && extras.some(x => x.worldInput?.(i))) { requestDraw(); if (record) { refresh(); renderInsp(); } } return; }
     // a module's own controls (a character's list of acts): it changes the prop itself
     if (!k) { if (extras.some(x => x.input?.(i, P))) { requestDraw(); if (record) { refresh(); renderInsp(); } } return; }
     let v = i.type === 'number' ? +i.value : i.value;

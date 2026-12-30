@@ -490,6 +490,10 @@ const Design = (() => {
           return bullet + (() => {
           // styled words from px: each stretch a tspan in its own look (start: where these letters start in the text)
           const styled = (ln, start, px, g) => { const out = Marks.segs(o, start, ln.length).map(sg => { const text = ln.slice(sg.a, sg.b); c.font = f0; const lm = Marks.lineScale(o, F, mk[i]), y2 = r2(yy + Marks.baseShift(c, o, sg.st, lm)), x0 = px; c.font = sg.st ? Marks.fontOf(o, sg.st) : f0; if ('letterSpacing' in c) c.letterSpacing = (sg.st?.track != null ? +sg.st.track : +o.spacing || 0) + 'px';
+            // a picture in the words (marks.js, inlinepics.js): an image standing on the line, drawn with the highlights
+            if (sg.st?.pic && text.includes(Marks.PIC)) { const P = Marks.picSize(o, sg.st), src = S.assets?.[sg.st.pic]?.src;
+              for (const ch of text) { if (ch === Marks.PIC) { if (src) hls.push(`<image x="${r2(px)}" y="${r2(+y2 - P.h)}" width="${r2(P.w)}" height="${r2(P.h)}" preserveAspectRatio="none" href="${escA(src)}"/>`); px += P.w; } else px += c.measureText(ch).width + (ch === ' ' ? g : 0); }
+              return ''; }
             const t2 = (g ? text.split(/( )/) : [text]).map(piece => { if (!piece) return ''; const at = px; px += c.measureText(piece).width + (piece === ' ' ? g : 0);
               return piece === ' ' && g ? '' : `<tspan x="${r2(at)}" y="${y2}"${looks(sg.st)}>${scT(piece, sg.st ? Marks.sizeOf(o, sg.st) * (Marks.RISE[sg.st.pos] ? Marks.SMALL : 1) : o.size)}</tspan>`; }).join('');
             // a highlight: a box behind the stretch, as the editor draws it

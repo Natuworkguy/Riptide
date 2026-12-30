@@ -62,6 +62,8 @@ const Letters = (() => {
         c.save(); c.translate(x + px + cw / 2 + (+o.ltX || 0) * r, y + dy + lift); if (r && +o.ltTurn) c.rotate((+o.ltTurn) * r * Math.PI / 180); if (sc !== 1) c.scale(sc, sc);
         c.globalAlpha = base * a; if (st?.highlight) Marks.hl(c, o, st, -cw / 2 - .5, -lift, cw + 1);
         if (font) { c.font = font; c.fillStyle = st?.fill ? resolveColor(st.fill) : fill0; }
+        // a picture in the words (marks.js) comes in as a letter does
+        if (st?.pic && ch === Marks.PIC) { Marks.picDraw(c, o, st, ch, -cw / 2, Marks.baseOf(c, c.font)); c.restore(); continue; }
         if (strokeOn) c.strokeText(ch, -cw / 2, 0); c.fillText(ch, -cw / 2, 0); if (st) Marks.deco(c, o, st, -cw / 2, 0, cw); c.restore();
       }
     });

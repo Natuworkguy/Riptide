@@ -98,7 +98,7 @@ const Docx = (() => {
   // ----- a paragraph as one look and its words -----
   function paragraph(p, C, counters, tableP = {}) {
     const pPr = kid(p, 'pPr'), own = pLook(pPr), sty = C.chain(own.style || C.normal), P = { ...C.defP, ...tableP, ...sty.p, ...own };
-    const base = { ...C.defR, ...sty.r }, runs = [], pics = [], cmIds = []; let brk = false;
+    const base = { ...C.defR, ...sty.r }, runs = [], pics = [], inl = [], cmIds = []; let brk = false;
     // Word's page number, page count and date fields as fields (fields.js); others as the words they last showed
     const FW = { PAGE: '{page}', NUMPAGES: '{pages}', SECTIONPAGES: '{pages}', DATE: '{date}', CREATEDATE: '{date}', SAVEDATE: '{date}', PRINTDATE: '{date}' };
     // numbered captions (SEQ) and page cross-references (PAGEREF, to a bookmark, set right once the pages are laid)
@@ -133,12 +133,18 @@ const Docx = (() => {
         if (C.fn.has(wid)) { let id = [...C.notes].find(([, q]) => q.wid === wid)?.[0]; if (!id) { do id = 'w' + Math.random().toString(36).slice(2, 7); while (C.notes.has(id) || Footnotes.notes()[id]); C.notes.set(id, { wid, words: C.fn.get(wid) }); }
           runs.push({ t: `{note:${id}}`, R: runs.length ? runs[runs.length - 1].R : base }); } continue; }
       if (c.localName === 'r') { const rs = att(kid(kid(c, 'rPr'), 'rStyle'), 'val'), R = { ...base, ...(rs ? C.chain(rs).r : {}), ...rLook(kid(c, 'rPr'), C.T) }; let t = '';
-        for (const x of c.children) { if (x.localName === 't' || (x.localName === 'delText' && tcCur?.k === 'del')) t += x.textContent; else if (x.localName === 'softHyphen') t += '\u00AD'; else if (x.localName === 'tab') t += '\t'; else if (x.localName === 'br') { if (att(x, 'type') === 'page') brk = true; else t += '\n'; } else if (x.localName === 'drawing') pics.push(x); else if (x.localName === 'sym') t += '•'; }
+        for (const x of c.children) { if (x.localName === 't' || (x.localName === 'delText' && tcCur?.k === 'del')) t += x.textContent; else if (x.localName === 'softHyphen') t += '\u00AD'; else if (x.localName === 'tab') t += '\t'; else if (x.localName === 'br') { if (att(x, 'type') === 'page') brk = true; else t += '\n'; } else if (x.localName === 'drawing') { // a picture in the line (wp:inline) goes in the words (inlinepics.js), where it stands
+          if (kid(x, 'inline') && typeof Marks !== 'undefined') { if (t) { runs.push({ t: R.caps ? t.toUpperCase() : t, R, ...(tcCur ? { tc: tcCur } : {}) }); t = ''; } runs.push({ t: Marks.PIC, R, inl: inl.push(x) - 1 }); } else pics.push(x); } else if (x.localName === 'sym') t += '•'; }
         const cs = rs && C.cstyle?.(rs); if (cs && t.trim()) C.used.set(cs.name, cs.look);
         if (t) runs.push({ t: R.caps ? t.toUpperCase() : t, R, cs: cs?.name, ...(tcCur ? { tc: tcCur } : {}) }); }
       else if (['hyperlink', 'ins', 'smartTag', 'sdt', 'sdtContent', 'fldSimple', 'customXml'].includes(c.localName)) walk(c);
     } };
     walk(p); C.fc = fc && fc.on && fc.token ? fc : null;
+    // a picture in the line stays in the words when there are words with it and it is no taller than a few lines;
+    // alone in its paragraph, or big, it is a picture of its own under the words, as before
+    if (inl.length) { const words = runs.some(r => r.inl == null && r.t.trim()), szPx = (base.pt || 11) * 4 / 3;
+      for (let k = runs.length - 1; k >= 0; k--) { const r = runs[k]; if (r.inl == null) continue; const e = inl[r.inl].getElementsByTagNameNS('*', 'extent')[0], h = +(e?.getAttribute('cy') || 0) * EMU;
+        if (!words || !(h > 0) || h > szPx * 4) { pics.unshift(inl[r.inl]); runs.splice(k, 1); } } }
     // its mark, for a list item
     let prefix = '', lvl = null;
     if (P.num && P.num.id !== '0' && C.nums.get(P.num.id)) { lvl = C.nums.get(P.num.id).get(P.num.lvl) || { fmt: 'bullet', text: '•', start: 1, p: {} };
@@ -158,12 +164,13 @@ const Docx = (() => {
       if ((r.R.color || '#000000') !== (main.color || '#000000')) m.fill = r.R.color || '#000000'; if (r.R.font && r.R.font !== main.font) m.font = r.R.font;
       if (r.R.underline) m.underline = true; if (r.R.strike) m.strike = true; if (r.R.pos) m.pos = r.R.pos; if (r.R.highlight) m.highlight = r.R.highlight; if (Math.abs((r.R.tracking || 0) - (main.tracking || 0)) > .05) m.track = Math.round((r.R.tracking || 0) * 100) / 100; if (r.R.pt && Math.abs(r.R.pt - (main.pt || 11)) > .25 && !r.R.pos) m.size = Math.round(r.R.pt * 4 / 3 * 100) / 100;
       if (r.cs) m.cs = r.cs;
+      if (r.inl != null) { m.pic = 'inl:' + r.inl; delete m.size; }
       if (Object.keys(m).length && t) marks.push({ a: text.length, b: text.length + t.length, ...m }); text += t; }
     // raised and lowered letters may be set smaller by hand too; they are not another size of the paragraph
     // words in sizes of their own are kept as styled words, so a paragraph that mixes sizes is one layer as it is
     const mixed = false;
     const bms = [...p.getElementsByTagNameNS('*', 'bookmarkStart')].map(b => att(b, 'name')).filter(Boolean);
-    return { text, marks, mark: prefix.trim(), R: main, P: LP, style: own.style || C.normal, styleName: sty.name || '', pics, brk, mixed, empty: !runs.length, cmIds, bms, tc: tcs.length ? Changes.fromWord(tcs) : null };
+    return { text, marks, mark: prefix.trim(), R: main, P: LP, style: own.style || C.normal, styleName: sty.name || '', pics, inl, brk, mixed, empty: !runs.length, cmIds, bms, tc: tcs.length ? Changes.fromWord(tcs) : null };
   }
   async function picture(dr, C, cache) {
     const blip = dr.getElementsByTagNameNS('*', 'blip')[0], rid = blip?.getAttribute('r:embed'), ext = dr.getElementsByTagNameNS('*', 'extent')[0];
@@ -199,6 +206,9 @@ const Docx = (() => {
       TextStyles.define(n, { font: R.font || C.T.minor, weight: R.bold ? 700 : 400, size: Math.round(pt * 4 / 3 * 100) / 100, lineh: lineHPct(P, pt), spacing: R.tracking || 0, italic: !!R.italic, tcase: R.smallCaps && !R.caps ? 'small' : 'none', align: P.align === 'both' ? 'justify' : P.align || 'left' });
       return n; };
     const text = async (para, x, w, nm) => {
+      // its pictures in the words: in Media, as tall as in Word
+      for (const m of para.marks || []) if (String(m.pic || '').startsWith('inl:')) { const q = await picture(para.inl[+m.pic.slice(4)], C, cache);
+        if (q?.id) { pics++; m.pic = q.id; m.size = Math.round(q.h / Marks.PIC_H * 100) / 100; } else delete m.pic; }
       const R = para.R, pt = R.pt || 11, size = Math.round(pt * 4 / 3 * 100) / 100, p = { text: para.text || ' ', size, weight: R.bold ? 700 : 400, italic: !!R.italic, ...(R.smallCaps && !R.caps ? { tcase: 'small' } : {}), font: R.font || C.T.minor, fill: R.color || '#000000',
         align: para.P.align || 'left', lineh: lineHPct(para.P, pt), wrapW: Math.max(20, Math.round(w)), spacing: R.tracking || 0, x: 0, y: 0, ...(C.hyph ? { hyph: true } : {}), ...(para.marks?.length ? { marks: para.marks } : {}), ...(para.tc?.length ? { tc: para.tc, tcSeen: para.text || ' ' } : {}), ...(para.listProps || {}),
         // tab stops from where its words start, Word's own measured from the margin (tabs.js)
@@ -223,7 +233,7 @@ const Docx = (() => {
         if (!page) newPage();
         // a list item (lists.js): its mark hangs out to the left of its words, which keep their own edge as they wrap
         const hang = para.P.hanging || 18, item = para.mark ? { ...para, listProps: { list: 'custom', listMark: para.mark, listIndent: Math.round(hang * 100) / 100 }, tabOff: indent - M.l } : { ...para, tabOff: first - M.l };
-        if (!para.empty) { const t = await text(item, para.mark ? indent - hang : first, para.mark ? w + hang : w - (para.P.first || 0) + (para.P.hanging || 0), para.text.split('\n')[0].replace(/\{[^{}]*\}/g, '').replace(/\s+/g, ' ').trim().slice(0, 40) || 'Text'); const pg0 = page, ft = footOf(para, t.p.size); fit(before + t.h, ft); if (page !== pg0) { before = 0; footH = 0; } y += before;
+        if (!para.empty) { const t = await text(item, para.mark ? indent - hang : first, para.mark ? w + hang : w - (para.P.first || 0) + (para.P.hanging || 0), para.text.split('\n')[0].replace(/\{[^{}]*\}/g, '').replace(/\uFFFC/g, '').replace(/\s+/g, ' ').trim().slice(0, 40) || 'Text'); const pg0 = page, ft = footOf(para, t.p.size); fit(before + t.h, ft); if (page !== pg0) { before = 0; footH = 0; } y += before;
           const TL = lay(t, y); if (para.cmIds.length) pinned.push([TL, para.cmIds]); for (const b of para.bms) marked.set(b, TL); y += t.h; footH += page !== pg0 ? footOf(para, t.p.size) : ft;
           if (para.P.under) { const u = para.P.under; y += u.gap; put('path', { x: page._ox + indent + w / 2, y: page._oy + y, w, h: 1, vb: `0 0 ${w} 1`, pathd: `M0 0.5 L${w} 0.5`, pfill: false, stroke: u.c, strokeWidth: u.w, cap: 'butt' }, 'Rule'); y += u.w; }
           y += after; }
@@ -385,6 +395,15 @@ const Docx = (() => {
   }
   // the project's character styles used in the text, each with a Word style id
   let CS = new Map(), FN = new Map(), PS = new Map(), CM = new Map(), CMN = [], BM = new Map(), BMS = new Set();
+  // pictures in the words (inlinepics.js), written as Word's own pictures in the line: each picture's file once
+  let IM = new Map(), DP = 0;
+  const IMG_EXT = { 'image/png': 'png', 'image/jpeg': 'jpeg', 'image/gif': 'gif', 'image/bmp': 'bmp', 'image/webp': 'webp' };
+  function inlinePic(o, st) {
+    const a = S.assets?.[st.pic], m = /^data:([^;,]+);base64,/.exec(String(a?.src || '')); if (!m || !IMG_EXT[m[1]]) return '';
+    if (!IM.has(st.pic)) IM.set(st.pic, { rid: `rIdPic${IM.size + 1}`, file: `media/picture${IM.size + 1}.${IMG_EXT[m[1]]}`, src: a.src, name: a.name || 'Picture' });
+    const q = IM.get(st.pic), z = Marks.picSize(o, st), cx = Math.round(z.w * 9525), cy = Math.round(z.h * 9525), n = 7000 + ++DP;
+    return `<w:r><w:drawing><wp:inline distT="0" distB="0" distL="0" distR="0"><wp:extent cx="${cx}" cy="${cy}"/><wp:docPr id="${n}" name="${X(q.name)}"/><a:graphic xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:pic xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:nvPicPr><pic:cNvPr id="${n}" name="${X(q.name)}"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip r:embed="${q.rid}"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="${cx}" cy="${cy}"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r>`;
+  }
   // the layers page cross-references point to, each with a bookmark of its own
   const bmIds = groups => { const m = new Map(); if (typeof Fields === 'undefined') return m;
     for (const g of groups) for (const it of g.items) for (const f of it.fields || []) if (f.kind === 'page of' && f.arg != null && !m.has(f.arg)) { const T = Fields.target(f.arg, it.L); if (T) m.set(f.arg, T.id); }
@@ -476,6 +495,8 @@ const Docx = (() => {
         for (let j = 0; j + 1 < xs.length; j++) { const a = xs[j], b = xs[j + 1], piece = line.slice(a, b), st = segsOf.find(g => g.a - start <= a && g.b - start >= b)?.st, rp = st ? rOf(st) : rPr;
           body += at(a);
           const fq = FL.find(f => f.a - start === a && f.b - start === b), fk = fq?.kind, tgt = fk === 'page of' ? BM.get(fq.arg) : null, ins = fk === 'count' ? ` SEQ ${String(fq.arg || 'Figure').replace(/[^A-Za-z0-9_]/g, '') || 'Figure'} \\* ARABIC ` : tgt ? ` PAGEREF _Rt${tgt} \\h ` : { page: ' PAGE ', pages: ' NUMPAGES ', date: ' DATE \\@ "MMMM d, yyyy" ' }[fk];
+          // a picture in the words, as Word's own picture in the line
+          if (st?.pic && piece.includes(Marks.PIC)) { body += [...piece].map(ch => ch === Marks.PIC ? inlinePic(o, st) : `<w:r>${rp}<w:t xml:space="preserve">${X(ch)}</w:t></w:r>`).join(''); continue; }
           const r1 = piece === '\t' ? `<w:r>${rp}<w:tab/></w:r>` : `<w:r>${rp}<w:t xml:space="preserve">${(typeof Hyph !== 'undefined' ? Hyph.soft(piece) : String(piece)).split('\u00AD').map(X).join('</w:t><w:softHyphen/><w:t xml:space="preserve">')}</w:t></w:r>`;
           // a footnote's number (footnotes.js): Word's own footnote, numbered by Word
           if (fk === 'note' && fq.id) { if (!FN.has(fq.id)) FN.set(fq.id, FN.size + 1); body += `<w:r><w:rPr><w:vertAlign w:val="superscript"/></w:rPr><w:${NK}Reference w:id="${FN.get(fq.id)}"/></w:r>`; continue; }
@@ -492,11 +513,11 @@ const Docx = (() => {
         const nl = k < lines.length - 1 ? (changes || []).find(c => c.a <= lineAt - 1 && c.b >= lineAt) : null, mk = nl ? `<w:rPr><w:${nl.k} w:id="${50000 + ++RV}" w:author="${X(nl.who || 'Someone')}" w:date="${Changes.day(nl.when)}"/></w:rPr>` : '';
         ps.push(`<w:p><w:pPr>${o.tstyle && PS.has(o.tstyle) ? `<w:pStyle w:val="${PS.get(o.tstyle)}"/>` : ''}${k === 0 ? brk : ''}${line.includes('\t') && caseOnly(o).includes('\t') ? tabsXml(o) : ''}<w:spacing w:after="${k === lines.length - 1 ? 160 : Math.round((+o.paraGap || 0) * 15)}" w:line="${Math.round((o.lineh ?? 110) / 117 * 240)}" w:lineRule="auto"/><w:jc w:val="${jc}"/>${mk}</w:pPr>${body}</w:p>`); });
     }));
-    return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>${ps.join('')}<w:sectPr>${notePr()}<w:pgSz w:w="12240" w:h="15840"/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440" w:header="720" w:footer="720" w:gutter="0"/></w:sectPr></w:body></w:document>`;
+    return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing"><w:body>${ps.join('')}<w:sectPr>${notePr()}<w:pgSz w:w="12240" w:h="15840"/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440" w:header="720" w:footer="720" w:gutter="0"/></w:sectPr></w:body></w:document>`;
   }
   function write(t = time) {
     const groups = typeof Changes !== 'undefined' ? Changes.inWord(() => reading(t)) : reading(t); if (!groups.length) throw new Error('there is no text to write'); RV = 0;
-    BM = bmIds(groups); BMS = new Set(BM.values()); CS = csIds(groups); FN = new Map(); PS = psIds(groups); CM = cmAnchors(groups, t); NK = noteSet().place === 'end' ? 'endnote' : 'footnote';
+    BM = bmIds(groups); BMS = new Set(BM.values()); IM = new Map(); DP = 0; CS = csIds(groups); FN = new Map(); PS = psIds(groups); CM = cmAnchors(groups, t); NK = noteSet().place === 'end' ? 'endnote' : 'footnote';
     const files = [
       ['[Content_Types].xml', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>'],
       ['_rels/.rels', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>'],
@@ -516,6 +537,10 @@ const Docx = (() => {
     const rels = [files.some(f => f[0] === 'word/settings.xml') && '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/settings" Target="settings.xml"/>', (CS.size || PS.size) && '<Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>',
       FN.size && `<Relationship Id="rId3" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/${NK}s" Target="${NK}s.xml"/>`,
       CMN.length && '<Relationship Id="rId4" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/comments" Target="comments.xml"/><Relationship Id="rId5" Type="http://schemas.microsoft.com/office/2011/relationships/commentsExtended" Target="commentsExtended.xml"/>'].filter(Boolean);
+    // the pictures in the words: their files, their types and Word's links to them
+    for (const q of IM.values()) { const b64 = q.src.slice(q.src.indexOf(',') + 1), bin = atob(b64), u = new Uint8Array(bin.length); for (let k = 0; k < bin.length; k++) u[k] = bin.charCodeAt(k);
+      files.push([`word/${q.file}`, u]); rels.push(`<Relationship Id="${q.rid}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="${q.file}"/>`);
+      const ext = q.file.split('.').pop(); if (!files[0][1].includes(`Extension="${ext}"`)) files[0][1] = files[0][1].replace('</Types>', `<Default Extension="${ext}" ContentType="image/${ext}"/></Types>`); }
     if (rels.length) files.push(['word/_rels/document.xml.rels', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${rels.join('')}</Relationships>`]);
     return { bytes: Cad.zip(files), pages: groups.length, paragraphs: groups.reduce((s, g) => s + g.items.length, 0) };
   }

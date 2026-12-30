@@ -11,7 +11,18 @@
 // editor, in pictures and video, and written to SVG, slide decks and Word documents; decks and Word documents
 // bring their own styled words in. The layer's own Word gap and Changing words draw it in one look.
 const Marks = (() => {
-  const KEYS = ['weight', 'italic', 'fill', 'font', 'underline', 'strike', 'pos', 'highlight', 'size', 'track'];
+  const KEYS = ['weight', 'italic', 'fill', 'font', 'underline', 'strike', 'pos', 'highlight', 'size', 'track', 'pic'];
+  // a picture in the words: one mark character (PIC) whose stretch holds pic, a picture of the project's media; it
+  // stands on the baseline PIC_H of its stretch's size tall (a little taller than a capital), as wide as the picture's
+  // own shape makes it, and moves with the words round it as they wrap. A bigger size makes the line it is on taller.
+  const PIC = '\uFFFC', PIC_H = .8;
+  const picSize = (o, st) => { const h = sizeOf(o, st) * PIC_H, a = typeof S !== 'undefined' && S.assets?.[st.pic]; return { w: a && a.w > 0 && a.h > 0 ? h * a.w / a.h : h, h }; };
+  // how wide letters of one stretch draw: its pictures at their own width, the rest in its font
+  function runW(c, o, st, text) { if (!st?.pic || !text.includes(PIC)) return measure(c, text); let w = 0, rest = '';
+    for (const ch of text) { if (ch === PIC) w += picSize(o, st).w; else rest += ch; } return w + (rest ? measure(c, rest) : 0); }
+  // a stretch's pictures drawn from x on baseline y
+  function picDraw(c, o, st, text, x, y) { const { w, h } = picSize(o, st), im = typeof imageFor === 'function' ? imageFor(st.pic) : null; let px = x;
+    for (const ch of text) { if (ch === PIC) { if (im?.complete && im.naturalWidth) c.drawImage(im, px, y - h, w, h); px += w; } else px += measure(c, ch); } }
   // raised and lowered letters: this much of the size, their baseline moved by RISE of the size (as decks do)
   const SMALL = .6, RISE = { sup: .3, sub: -.25 };
   const pick = m => { const s = {}; for (const k of KEYS) if (m[k] != null && m[k] !== '') s[k] = m[k]; return s; };
@@ -59,7 +70,7 @@ const Marks = (() => {
   // how wide letters start..start+s.length draw, each stretch in its own font
   function width(c, o, s, start) {
     if (!s) return 0; const f0 = c.font, l0 = c.letterSpacing; let w = 0;
-    for (const g of segs(o, start, s.length)) { use(c, o, g.st, f0); w += measure(c, s.slice(g.a, g.b)); }
+    for (const g of segs(o, start, s.length)) { use(c, o, g.st, f0); w += runW(c, o, g.st, s.slice(g.a, g.b)); }
     c.font = f0; if (l0 != null) c.letterSpacing = l0; return w;
   }
   const widths = (c, o, lines) => { const st = starts(lines); return lines.map((l, i) => width(c, o, l, st[i])); };
@@ -114,14 +125,15 @@ const Marks = (() => {
     // highlights first, so no letter is under the next stretch's
     if (ss.some(s => s.st?.highlight)) { let px = x;
       for (const s of ss) { use(c, o, s.st, f0); const text = ln.slice(s.a, s.b), x0 = px;
-        for (const piece of g ? text.split(/( )/) : [text]) if (piece) px += measure(c, piece) + (piece === ' ' ? g : 0);
+        for (const piece of g ? text.split(/( )/) : [text]) if (piece) px += runW(c, o, s.st, piece) + (piece === ' ' ? g : 0);
         hl(c, o, s.st, x0, y, px - x0 - (/ $/.test(text) ? measure(c, ' ') + g : 0)); } c.font = f0; if (l0 != null) c.letterSpacing = l0; }
     let px = x;
     ss.forEach((s, si) => {
       use(c, o, s.st, f0); c.fillStyle = s.st?.fill ? resolveColor(s.st.fill) : fill0;
       const text = ln.slice(s.a, s.b), x0 = px, yy = y + lift[si];
-      for (const piece of g ? text.split(/( )/) : [text]) { if (!piece) continue; const w = measure(c, piece);
-        if (piece !== ' ') { if (o.strokeWidth > 0) c.strokeText(piece, px, yy); c.fillText(piece, px, yy); }
+      for (const piece of g ? text.split(/( )/) : [text]) { if (!piece) continue; const w = runW(c, o, s.st, piece);
+        if (s.st?.pic && piece.includes(PIC)) picDraw(c, o, s.st, piece, px, yy + baseOf(c, c.font));
+        else if (piece !== ' ') { if (o.strokeWidth > 0) c.strokeText(piece, px, yy); c.fillText(piece, px, yy); }
         px += w + (piece === ' ' ? g : 0); }
       deco(c, o, s.st, x0, yy, px - x0 - (/ $/.test(text) ? measure(c, ' ') + g : 0));
     });
@@ -131,8 +143,8 @@ const Marks = (() => {
   function prefixes(c, o, line, start) {
     const f0 = c.font, l0 = c.letterSpacing, out = []; let px = 0;
     for (const s of segs(o, start, line.length)) { use(c, o, s.st, f0); const font = c.font; const text = line.slice(s.a, s.b); let pre = '';
-      for (const ch of text) { const x = measure(c, pre); pre += ch; out.push([ch, px + x, measure(c, pre) - x, font, s.st]); }
-      px += measure(c, text); }
+      for (const ch of text) { const x = runW(c, o, s.st, pre); pre += ch; out.push([ch, px + x, runW(c, o, s.st, pre) - x, font, s.st]); }
+      px += runW(c, o, s.st, text); }
     c.font = f0; if (l0 != null) c.letterSpacing = l0; return out;
   }
   // the stretches after the text changed from was to now: the letters kept keep their looks, and what was typed takes
@@ -141,7 +153,9 @@ const Marks = (() => {
     if (!marks?.length || was === now) return marks; was = String(was); now = String(now);
     let p = 0; while (p < was.length && p < now.length && was[p] === now[p]) p++;
     let s = 0; while (s < was.length - p && s < now.length - p && was[was.length - 1 - s] === now[now.length - 1 - s]) s++;
-    const per = letters(marks, was.length), ins = now.length - p - s, like = p > 0 ? per[p - 1] : per[was.length - s] ?? null;
+    const per = letters(marks, was.length), ins = now.length - p - s, like0 = p > 0 ? per[p - 1] : per[was.length - s] ?? null;
+    // (letters typed next to a picture take the look round it, never the picture)
+    const like = like0?.pic ? (({ pic, size, ...r }) => Object.keys(r).length ? r : null)(like0) : like0;
     return stretches([...per.slice(0, p), ...new Array(ins).fill(like), ...per.slice(was.length - s)]);
   }
   // set or take off one part of the look over letters a..b; on toggles: every letter already so turns it off
@@ -149,7 +163,7 @@ const Marks = (() => {
     const n = String(L.p.text).length; a = Math.max(0, Math.min(n, a)); b = Math.max(a, Math.min(n, b)); if (a === b) return false;
     const per = letters(L.p.marks, n);
     for (let i = a; i < b; i++) { const st = { ...(per[i] || {}) };
-      if (key === null) { per[i] = null; continue; }
+      if (key === null) { per[i] = per[i]?.pic ? { pic: per[i].pic, ...(per[i].size ? { size: per[i].size } : {}) } : null; continue; }
       if (value == null || same(value, base)) delete st[key]; else st[key] = value;
       per[i] = Object.keys(st).length ? st : null; }
     L.p.marks = stretches(per); if (!L.p.marks.length) delete L.p.marks; return true;
@@ -247,5 +261,5 @@ const Marks = (() => {
         const r = styleText(L, a); commit(); refresh(); return { ok: true, layer: L.id, ...r }; },
     });
   });
-  return { KEYS, SMALL, RISE, rise, dy, baseShift, lineScale, sizeOf, baseOf, hl, hlH, on, segs, look, fontOf, starts, width, widths, wrap, drawLine, deco, rules, prefixes, shift, apply, toggle, letters, stretches, fonts, bar, key, styleText };
+  return { KEYS, PIC, PIC_H, picSize, runW, picDraw, SMALL, RISE, rise, dy, baseShift, lineScale, sizeOf, baseOf, hl, hlH, on, segs, look, fontOf, starts, width, widths, wrap, drawLine, deco, rules, prefixes, shift, apply, toggle, letters, stretches, fonts, bar, key, styleText };
 })();

@@ -5846,6 +5846,43 @@ async def replace_part(track: str, start: float, end: float, path: str) -> dict:
 
 
 @mcp.tool()
+async def picture_in_text(layer: str, picture: str | None = None, path: str | None = None, after: str | None = None,
+                          before: str | None = None, at: int | None = None, size: float | None = None,
+                          list: bool = False, remove: int | None = None) -> dict:
+    """Put a picture right into a text layer's words, as a letter is: an icon before a heading, a logo in a sentence, a
+    flag beside a name. It stands on the line's baseline, a little taller than a capital, and moves with the words as
+    they wrap and as words are typed before it. PICTURE is one in Media (its name), or PATH a picture file to add.
+    Where: AFTER the first place some words are (a space goes between), BEFORE them, or AT a letter index; else at
+    the end. SIZE in px makes it bigger or smaller (it is 0.8 of that tall), and its line grows to fit. LIST gives
+    the pictures in the layer (where each is); REMOVE takes out the one at that letter index. It shows in the
+    editor, pictures, video, SVG, web pages and Word documents (Word's own pictures in the line, read back in too)."""
+    args: dict = {"layer": layer}
+    if list:
+        args["list"] = True
+    elif remove is not None:
+        args["remove"] = remove
+    else:
+        if path:
+            p = os.path.abspath(os.path.expanduser(path))
+            ext = os.path.splitext(p)[1].lower()
+            if ext not in IMAGE_TYPES:
+                raise RiptideError(f"Not a picture I can use: {ext or 'no extension'}. Use one of {', '.join(IMAGE_TYPES)}")
+            if not os.path.isfile(p):
+                raise RiptideError(f"No such file: {p}")
+            with open(p, "rb") as f:
+                args["src"] = f"data:{IMAGE_TYPES[ext]};base64," + base64.b64encode(f.read()).decode()
+            args["name"] = os.path.basename(p)
+        elif picture:
+            args["picture"] = picture
+        else:
+            raise RiptideError("Give picture (one in Media, by name) or path (a picture file)")
+        for k, v in (("after", after), ("before", before), ("at", at), ("size", size)):
+            if v is not None:
+                args[k] = v
+    return await acall("picture_in_text", args, timeout=120)
+
+
+@mcp.tool()
 async def undo() -> dict:
     """Undo the last change in the editor."""
     return await acall("undo")

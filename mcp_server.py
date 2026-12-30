@@ -5661,6 +5661,29 @@ async def package_project(path: str, media: bool = True, fonts: bool = True, wor
 
 
 @mcp.tool()
+async def brushes(action: Literal["list", "from_picture", "load", "set", "delete"] = "list", layer: str | None = None,
+                  picture_file: str | None = None, light_paints: bool | None = None, brush_file: str | None = None,
+                  tip: str | None = None, name: str | None = None, spacing: float | None = None, angle: float | None = None,
+                  turn_with_stroke: bool | None = None, turn_at_random: float | None = None, scatter: float | None = None,
+                  size_varies: float | None = None) -> dict:
+    """Brushes of the user's own for paint_pixels. from_picture makes one from a picture LAYER or a PICTURE_FILE
+    (its dark parts paint; LIGHT_PAINTS for the light ones); load reads the picture brushes in a BRUSH_FILE (.abr,
+    the brush files painting programs save); set changes TIP's SPACING (times its size between stamps), ANGLE
+    (degrees), TURN_WITH_STROKE, TURN_AT_RANDOM (degrees either way), SCATTER (times its size off the line) and
+    SIZE_VARIES (0 to 1); delete removes TIP; list gives them all. Paint with one by giving its tip ("b:<id>") in a
+    paint_pixels brush or erase step. Strokes keep the settings they were painted with."""
+    a = {"action": action, "layer": layer, "light_paints": light_paints, "tip": tip, "name": name, "spacing": spacing, "angle": angle,
+         "turn_with_stroke": turn_with_stroke, "turn_at_random": turn_at_random, "scatter": scatter, "size_varies": size_varies}
+    if picture_file:
+        a["picture"] = base64.b64encode(open(os.path.expanduser(picture_file), "rb").read()).decode()
+        a["name"] = name or os.path.splitext(os.path.basename(picture_file))[0]
+    if brush_file:
+        a["file"] = base64.b64encode(open(os.path.expanduser(brush_file), "rb").read()).decode()
+        a["name"] = os.path.basename(brush_file)
+    return await acall("brushes", {k: v for k, v in a.items() if v is not None})
+
+
+@mcp.tool()
 async def undo() -> dict:
     """Undo the last change in the editor."""
     return await acall("undo")

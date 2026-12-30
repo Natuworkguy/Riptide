@@ -199,6 +199,10 @@ const Pixels = (() => {
   // Spray (a mist of dots) and Marker (a flat chisel held at 45°, thin one way and wide the other). Everything random
   // in them is worked out from where the paint lands, so a stroke replays exactly the same.
   const TIPS = [['round', 'Round'], ['pencil', 'Pencil'], ['chalk', 'Chalk'], ['spray', 'Spray'], ['marker', 'Marker']];
+  // with brushes of the user's own (brushes.js: window.BRUSH_TIPS gives list() and get(value) for each)
+  const allTips = () => [...TIPS, ...(window.BRUSH_TIPS?.list() || [])];
+  // a stroke with an own brush keeps the brush's settings as they were, so changing them later leaves it as painted
+  const fixOp = op => { if (op && typeof op.tip === 'string' && op.tip.startsWith('b:') && !op.bs && window.BRUSH_TIPS?.settings) { const b = window.BRUSH_TIPS.settings(op.tip); if (b) op.bs = b; } return op; };
   const hash3 = (a, b, c) => { let h = (Math.imul(a | 0, 374761393) + Math.imul(b | 0, 668265263) + Math.imul(c | 0, 2246822519)) | 0; h = Math.imul(h ^ (h >>> 13), 1274126177); return ((h ^ (h >>> 16)) >>> 0) / 4294967296; };
   const rngAt = (x, y, i) => { let s = hash3(Math.round(x * 8), Math.round(y * 8), i) * 4294967296 >>> 0 || 1; return () => (s = Math.imul(s ^ (s >>> 15), 2246822519) ^ (s + 0x9e3779b9), ((s >>> 0) % 1000003) / 1000003); };
   // the paper: a tile of grain, its see-through-ness how much paint the bumps take (Pencil catches more of it than Chalk)
@@ -231,14 +235,21 @@ const Pixels = (() => {
   }
   function strokeSheet(op, w, h) {
     const s = canvasOf(w, h), g = s.getContext('2d'), size = Math.max(1, op.size || 20), hard = (op.hardness ?? 80) / 100, col = op.do === 'erase' ? '#000000' : op.color || '#000000';
-    let P = op.points || []; const pressed = P.some(q => q.length > 2), tips = new Map(), kind = TIPS.some(([k]) => k === op.tip) ? op.tip : 'round';
+    let P = op.points || []; const pressed = P.some(q => q.length > 2), tips = new Map(), kind = allTips().some(([k]) => k === op.tip) ? op.tip : 'round';
+    // a brush of the user's own: its picture stamped along, spaced, turned, scattered and sized as it says
+    const own = window.BRUSH_TIPS?.get(kind, op.bs) || null;
     // a point with no pressure in a pressed stroke takes the one before it
     if (pressed) { let last = P.find(q => q.length > 2)[2]; P = P.map(q => q.length > 2 ? (last = q[2], q) : [q[0], q[1], last]); }
-    const make = (k, v) => kind === 'marker' ? chisel(k, col) : kind === 'chalk' ? roughTip(k, col, v) : tip(k, kind === 'pencil' ? .92 : hard, col);
+    const make = (k, v) => own ? own.tip(k, col) : kind === 'marker' ? chisel(k, col) : kind === 'chalk' ? roughTip(k, col, v) : tip(k, kind === 'pencil' ? .92 : hard, col);
     const tipOf = (sz, v = 0) => { const k = Math.max(1, Math.round(sz * 2) / 2), key = k + ':' + v; let t = tips.get(key); if (!t) { t = make(k, v); tips.set(key, t); } return t; };
     let stamp = 0;
-    const put = (x, y, pr) => {
-      const sz = pressed ? size * wide(pr) : size; stamp++;
+    const put = (x, y, pr, dir = 0) => {
+      let sz = pressed ? size * wide(pr) : size; stamp++;
+      if (own) {
+        const rnd = rngAt(x, y, stamp); sz *= 1 - own.jitter * rnd(); const a = rnd() * Math.PI * 2, d = own.scatter * size * rnd();
+        const T = tipOf(sz), ang = (own.angle || 0) * Math.PI / 180 + (own.follow ? dir : 0) + (own.spin ? (rnd() - .5) * 2 * own.spin * Math.PI / 180 : 0);
+        g.save(); g.translate(x + Math.cos(a) * d, y + Math.sin(a) * d); g.rotate(ang); g.drawImage(T, -T.width / 2, -T.height / 2); g.restore(); return;
+      }
       if (kind === 'spray') {
         // a mist: dots spread over the brush, more of them towards its middle
         const rnd = rngAt(x, y, stamp), R = sz / 2, dots = Math.round(6 + sz * .6), dr = Math.max(.5, sz * .022);
@@ -250,11 +261,15 @@ const Pixels = (() => {
     };
     // the stroke, and its mirror copies, on the one sheet (so where they cross is one stroke, not two)
     for (const Q of symSets(P, op.sym)) {
-      if (Q.length) put(Q[0][0], Q[0][1], Q[0][2] ?? 1);
+      if (Q.length) put(Q[0][0], Q[0][1], Q[0][2] ?? 1, Q.length > 1 ? Math.atan2(Q[1][1] - Q[0][1], Q[1][0] - Q[0][0]) : 0);
+      // an own brush is spaced along the line as it says, the rest close enough to read as one line
+      let left = 0;
       for (let i = 1; i < Q.length; i++) {
-        const [ax, ay, ap = 1] = Q[i - 1], [bx, by, bp = 1] = Q[i], L = Math.hypot(bx - ax, by - ay);
-        const step = Math.max(1, (pressed ? size * wide(Math.min(ap, bp)) : size) * (kind === 'spray' ? .25 : kind === 'chalk' ? .16 : .12)), n = Math.floor(L / step);
-        for (let k = 1; k <= n; k++) put(ax + (bx - ax) * k / n, ay + (by - ay) * k / n, ap + (bp - ap) * k / n);
+        const [ax, ay, ap = 1] = Q[i - 1], [bx, by, bp = 1] = Q[i], L = Math.hypot(bx - ax, by - ay), dir = Math.atan2(by - ay, bx - ax);
+        const step = Math.max(1, (pressed ? size * wide(Math.min(ap, bp)) : size) * (own ? own.spacing : kind === 'spray' ? .25 : kind === 'chalk' ? .16 : .12));
+        if (own) { let t = step - left; for (; t <= L; t += step) { const f = t / L; put(ax + (bx - ax) * f, ay + (by - ay) * f, ap + (bp - ap) * f, dir); } left = L - (t - step); continue; }
+        const n = Math.floor(L / step);
+        for (let k = 1; k <= n; k++) put(ax + (bx - ax) * k / n, ay + (by - ay) * k / n, ap + (bp - ap) * k / n, dir);
       }
     }
     // pencil and chalk: only the paper's bumps take the paint
@@ -473,7 +488,7 @@ const Pixels = (() => {
   }
   // one step added to a layer's paint, drawn at once
   function add(L, op) {
-    const id = paintable(L), A = S.assets[id]; A.paint.push(op); SIG.delete(A.paint);
+    const id = paintable(L), A = S.assets[id]; A.paint.push(fixOp(op)); SIG.delete(A.paint);
     const im = IMG[id];
     if (im?._sig && ready(im._base)) { const [w, h] = sizeOf(im); SLOTS_NOW = slotsFor(id); try { SEL.set(id, apply(im.getContext('2d', { willReadFrequently: true }), op, SEL.get(id) || null, w, h)); } finally { SLOTS_NOW = null; } im._sig = sigOf(A.paint); }
     return A;
@@ -505,7 +520,7 @@ const Pixels = (() => {
     const a = canvasOf(w, h); a.getContext('2d').putImageData(img, 0, 0); m.alpha = a; return a;
   }
   function addMask(L, op) {
-    const P = ensureMask(L); P.paint.push(op); SIG.delete(P.paint);
+    const P = ensureMask(L); P.paint.push(fixOp(op)); SIG.delete(P.paint);
     const m = MASKS.get(L.id);
     if (m && m.cv.width === P.w && m.cv.height === P.h) { SLOTS_NOW = slotsFor('m' + L.id); try { SEL.set('m' + L.id, apply(m.cv.getContext('2d', { willReadFrequently: true }), op, SEL.get('m' + L.id) || null, P.w, P.h)); } finally { SLOTS_NOW = null; } m.sig = sigOf(P.paint); m.alpha = null; }
     return P;
@@ -690,7 +705,7 @@ const Pixels = (() => {
     const c2 = bar.querySelector('[data-color2]'); if (c2) { c2.hidden = tool.gradTo !== 'color'; if (document.activeElement !== c2) c2.value = tool.color2; }
     bar.querySelectorAll('[data-tone]').forEach(b => b.classList.toggle('on', b.dataset.tone === tool.tone));
     bar.querySelectorAll('[data-focus]').forEach(b => b.classList.toggle('on', b.dataset.focus === tool.focus));
-    for (const [k, list] of [['tip', TIPS], ['sym', SYM], ['persp', PERSP], ['crange', CRANGES]]) { const b = bar.querySelector(`[data-pmenu="${k}"] span`); if (b) b.textContent = (list.find(([v]) => v === (tool[k] || list[0][0])) || list[0])[1]; }
+    for (const [k, list] of [['tip', allTips()], ['sym', SYM], ['persp', PERSP], ['crange', CRANGES]]) { const b = bar.querySelector(`[data-pmenu="${k}"] span`); if (b) b.textContent = (list.find(([v]) => v === (tool[k] || list[0][0])) || list[0])[1]; }
     const sl = bar.querySelector('[data-src]'); if (sl) sl.textContent = tool.src ? 'Copying from the spot you ⌥-clicked' : '⌥-click where to copy from';
     bar.querySelector('[data-act="press"]')?.classList.toggle('on', !!tool.press);
     for (const k of ['size', 'hard', 'opacity', 'tol', 'strength', 'smooth', 'symN', 'fuzz']) {
@@ -718,8 +733,11 @@ const Pixels = (() => {
     if (b.dataset.focus) { tool.focus = keep.focus = b.dataset.focus; sync(); return paintOver(); }
     // Tip and Mirror: a short menu each, so the bar stays small over the picture
     if (b.dataset.saved != null) return savedMenu(b);
-    if (b.dataset.pmenu) { const k = b.dataset.pmenu, list = k === 'tip' ? TIPS : k === 'sym' ? SYM : k === 'crange' ? CRANGES : PERSP;
-      UI.menu(b, list.map(([value, label]) => ({ value, label })), tool[k] || list[0][0], v => { tool[k] = keep[k] = v; sync(); paintOver();
+    if (b.dataset.pmenu) { const k = b.dataset.pmenu, list = k === 'tip' ? allTips() : k === 'sym' ? SYM : k === 'crange' ? CRANGES : PERSP;
+      const more = k === 'tip' ? (window.BRUSH_TIPS?.menu?.(tool.tip) || []) : [];
+      UI.menu(b, [...list.map(([value, label]) => ({ value, label, ...(String(value).startsWith('b:') ? { group: 'Your brushes' } : {}) })), ...more], tool[k] || list[0][0], async v => {
+        const m = more.find(x => x.value === v); if (m) { const got = await m.run(); if (got) { tool.tip = keep.tip = got; sync(); } return; }
+        tool[k] = keep[k] = v; sync(); paintOver();
         if (k === 'crange') { if (v === 'sampled') status('Click a colour in the picture to select it everywhere; ⇧-click adds another, ⌥-click takes one away'); else rangeSelect(layerOf(), null); }
         if (k === 'persp' && v !== 'off') status('Perspective: a stroke runs straight toward the point it heads for. Drag a ring to move its point; hold ⇧ to draw freely'); }); return; }
     act(b.dataset.act);
@@ -1006,13 +1024,13 @@ const Pixels = (() => {
     if ((STROKING.has(d.mode) || d.mask) && tool.smooth > 0) { const p0 = srcAt(L, e), q = d.points[d.points.length - 1], p = p0 && d.persp ? (d.dir ? snapTo(d, p0) : null) : p0; if (p && Math.hypot(p[0] - q[0], p[1] - q[1]) >= 1) d.points.push(q.length > 2 ? [r1(p[0]), r1(p[1]), q[2]] : [r1(p[0]), r1(p[1])]); }
     if (d.mask) {
       const P = L.pmask, op = { do: 'brush', points: d.points, size: Math.round(tool.size), hardness: Math.round(tool.hard), opacity: Math.round(tool.opacity), color: tool.color, ...(d.sym ? { sym: d.sym } : {}), ...(tool.tip && tool.tip !== 'round' ? { tip: tool.tip } : {}) };
-      P.paint.push(op); SIG.delete(P.paint); const m = MASKS.get(L.id); if (m) { m.sig = sigOf(P.paint); m.alpha = null; }
+      P.paint.push(fixOp(op)); SIG.delete(P.paint); const m = MASKS.get(L.id); if (m) { m.sig = sigOf(P.paint); m.alpha = null; }
       refresh(); sync(); return paintOver();
     }
     if (d.hold) clearInterval(d.hold);
     if (STROKING.has(d.mode)) {
       const A = S.assets[d.id], op = strokeOp(d, true);
-      A.paint.push(op); SIG.delete(A.paint); const im = IMG[d.id]; if (im) im._sig = sigOf(A.paint);
+      A.paint.push(fixOp(op)); SIG.delete(A.paint); const im = IMG[d.id]; if (im) im._sig = sigOf(A.paint);
       refresh(); sync(); return paintOver();
     }
     if (d.mode === 'gradient') {
@@ -1133,7 +1151,7 @@ const Pixels = (() => {
         if (op.do === 'select' && op.kind === 'range') { op.range ||= 'sampled'; if (!CRANGES.some(([k]) => k === op.range)) throw new Error(`range is ${CRANGES.map(([k]) => k).join(', ')}`);
           if (op.range === 'sampled' && !(op.at?.length || op.colors?.length)) throw new Error('A sampled colour range needs at: [[x, y], ...] points to take the colours from, or colors: ["#rrggbb", ...]'); }
         if (op.do === 'gradient' && !([op.a, op.b].every(q => Array.isArray(q) && q.length === 2 && q.every(Number.isFinite)))) throw new Error('A gradient step needs a: [x, y] where it starts and b: [x, y] where it ends');
-        if (op.tip != null && !TIPS.some(([k]) => k === op.tip)) throw new Error(`tip is ${TIPS.map(([k]) => k).join(', ')}`);
+        if (op.tip != null && !allTips().some(([k]) => k === op.tip)) throw new Error(`tip is ${allTips().map(([k]) => k).join(', ')}`);
         if ((op.do === 'clone' || op.do === 'heal') && !(Array.isArray(op.from) && op.from.length === 2 && op.from.every(Number.isFinite)))
           throw new Error(`A ${op.do} step needs from: [dx, dy], how far the spot to copy from is from where the stroke goes`);
         if (op.do === 'select' && !['rect', 'ellipse', 'lasso', 'wand', 'subject', 'range'].includes(op.kind)) throw new Error('A select step needs kind: rect, ellipse, lasso, wand, subject or range');
@@ -1172,6 +1190,6 @@ const Pixels = (() => {
   });
 
   // steps of paint already drawn on a painted picture (by a brush somewhere else, such as on a model in 3D), kept
-  function keepOps(id, ops) { const A = S.assets[id]; if (!A?.paint) return; A.paint.push(...ops); SIG.delete(A.paint); const im = IMG[id]; if (im) im._sig = sigOf(A.paint); }
+  function keepOps(id, ops) { const A = S.assets[id]; if (!A?.paint) return; A.paint.push(...ops.map(fixOp)); SIG.delete(A.paint); const im = IMG[id]; if (im) im._sig = sigOf(A.paint); }
   return { enter, enterMask, end, rasterize, toLayer, apply, maskAlpha, fillAround, keep: keepOps, get tool() { return tool ? { id: tool.id, mode: tool.mode, target: tool.target } : null } };
 })();

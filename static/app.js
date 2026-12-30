@@ -1402,6 +1402,8 @@ function renderScene(c, t, scale = 1, opt = {}) {
       drawFrame(c, G, t); c.save(); opened.add(G.id);
       if (G.p.clip !== false) { frameBox(c, G, t); c.setTransform(base); c.clip(); }
     }
+    // what a module draws over a group's own layers, inside its frame's clip and on its sheet (weave.js)
+    if (L.type === 'group' && window.GROUP_DRAWN?.length && visibleAt(L, t)) for (const f of window.GROUP_DRAWN) f(c, L, t, base);
     if (L.type === 'group' && opened.has(L.id)) { opened.delete(L.id); c.restore(); }
     if (stack.length && stack[stack.length - 1].G === L) { const top = stack.pop(); c = top.prev; groupStyles(c, top.sh, L, t, base, top); }
     if (!visibleAt(L, t) || isMatte(i)) return;

@@ -5905,6 +5905,21 @@ async def deblur_picture(layer: str, kind: Literal["shake", "focus"] = "shake", 
 
 
 @mcp.tool()
+async def weave(group: str, at: list[float] | list[list[float]] | None = None, clear: bool = False) -> dict:
+    """Weave the shapes of a group over and under each other where they cross, as links of a chain or rings through
+    each other. AT is a point on the canvas [x, y] (or a list of them) where two of the group's shapes cross: the one
+    underneath there comes up over the other in that crossing only; a point on a crossing already woven puts it back.
+    CLEAR puts the whole group back to its plain order. Each crossing keeps its over and under as the group moves,
+    turns and scales, in pictures, video, PDFs and SVG. Returns the crossings woven."""
+    args: dict = {"group": group}
+    if clear:
+        args["clear"] = True
+    if at is not None:
+        args["at"] = at
+    return await acall("weave", args, timeout=120)
+
+
+@mcp.tool()
 async def undo() -> dict:
     """Undo the last change in the editor."""
     return await acall("undo")

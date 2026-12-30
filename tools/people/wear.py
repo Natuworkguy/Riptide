@@ -33,18 +33,18 @@ def buttons(X,ys,xo=.0,r=.55,zmin=0):
         A,B=grid([ring(r,-.1),ring(r,.05),ring(r*.86,.10),ring(r*.6,.05),ring(.01,.05)]);out.append((A,outward(A,B,p-n),2))
     return out
 def shirt(): top('shirt','woven',neck(7.5,.3),88.5,52.5,lambda Y:I(Y,[88,100,112,125,138,146],[1.14,1.22,1.23,1.15,1.05,1.0]),lambda s:I(s,[-5,3,25,46,50,53],[1.05,1.22,1.33,1.42,1.12,1.10]),.14,length=1.03,bend=.2,extra=lambda X,TT:[(*collar(X,TT),0)]+buttons(X,[137,128.5,120,111.5,103,94.5]))
-def sweater(): top('sweater','wool',neck(8.3,.5),90,53.5,lambda Y:I(Y,[89,94,97,112,125,138,146],[1.03,1.05,1.24,1.24,1.15,1.05,1.0]),lambda s:I(s,[-5,3,25,46,49,54],[1.08,1.34,1.46,1.52,1.12,1.06]),.34,gap=.5,off=.9,size=1.08,length=1.05,bend=.4,layer=2)
+def sweater(): top('sweater','wool',neck(8.3,.5),90,53.5,lambda Y:I(Y,[89,94,97,112,125,138,146],[1.03,1.05,1.24,1.24,1.15,1.05,1.0]),lambda s:I(s,[-5,3,25,46,49,54],[1.03,1.12,1.28,1.44,1.12,1.06]),.34,gap=.5,off=.9,size=1.08,length=1.05,bend=.4,layer=2)
 def hood(X,TT):
     l=ringloop(X,TT,np.array([0,144,0]));q=even(X[l],96);c=q.mean(0);a=np.arctan2(q[:,0],q[:,2])%(2*np.pi);o=np.argsort(a);q=q[o];a=a[o];u=np.minimum(a,2*np.pi-a)/np.pi;d=(q-c)*[1,0,1];d/=np.linalg.norm(d,axis=1,keepdims=True);b=sm_(u,.12,.95);rows=[]
     for k in range(17):
         t=k/16*np.pi*1.62-.25;R=1.05+2.0*b;hx=(1-np.cos(t))*R*(.8+1.35*b)-.35;hy=np.sin(t)*(1.4+1.5*b)-(np.clip(t-1.6,0,9)**1.35)*(.55+3.3*b);w=1+.10*np.sin(a*9+k*.4)*b;rows.append(q+d*(hx*w)[:,None]+np.array([0,1.,0])*(hy+.35*np.sin(a*5+1.3)*b)[:,None])
     A,B=grid(rows);return A,outward(A,B,c+np.array([0,1.,0]))
 def sm_(v,a,b): t=np.clip((v-a)/(b-a),0,1);return t*t*(3-2*t)
-def hoodie(): top('hoodie','fleece',neck(9.3,1.4,back=.8),89,54,lambda Y:I(Y,[88,93,96,112,125,138,146],[1.05,1.07,1.30,1.32,1.20,1.07,1.02]),lambda s:I(s,[-5,3,25,46,50,55],[1.10,1.42,1.55,1.62,1.14,1.08]),.4,gap=.55,off=1.0,size=1.08,length=1.06,bend=.35,layer=2,extra=lambda X,TT:[(*hood(X,TT),0)])
+def hoodie(): top('hoodie','fleece',neck(8.5,.5,back=.6),89,54,lambda Y:I(Y,[88,93,96,112,125,138,146],[1.05,1.07,1.30,1.32,1.20,1.07,1.02]),lambda s:I(s,[-5,3,25,46,50,55],[1.05,1.20,1.38,1.54,1.14,1.08]),.4,gap=.55,off=1.0,size=1.08,length=1.06,bend=.35,layer=2,extra=lambda X,TT:[(*hood(X,TT),0)])
 def jacket():
     def ex(X,TT):
         l=ringloop(X,TT,np.array([0,144,0]));return []
-    top('jacket','leather',neck(8.8,1.2),92,54,lambda Y:I(Y,[88,93,96,112,125,138,146],[1.10,1.13,1.24,1.25,1.18,1.08,1.03]),lambda s:I(s,[-5,3,25,46,50,55],[1.12,1.40,1.48,1.50,1.16,1.12]),.4,gap=.85,off=1.2,size=1.08,length=1.05,bend=.5,layer=3,front=np.where((z>0)&(y>85),ax-(2.6+.02*(y-92)),99))
+    top('jacket','leather',neck(8.8,1.2),92,54,lambda Y:I(Y,[88,93,96,112,125,138,146],[1.10,1.13,1.24,1.25,1.18,1.08,1.03]),lambda s:I(s,[-5,3,25,46,50,55],[1.08,1.24,1.36,1.44,1.16,1.12]),.4,gap=.85,off=1.2,size=1.08,length=1.05,bend=.5,layer=3,front=np.where((z>0)&(y>85),ax-(2.6+.02*(y-92)),99))
 def pants(name,kind,ease,hem,waist=101,length=1.035,thick=.2,gap=.3,size=1.0,bend=.35,hips=1.03,off=.5,layer=1):
     f=np.minimum.reduce([waist-y,y-hem,np.where(wa>.5,-1,99)]);X,TT=body_region(f,off,size);R0=eased(lambda Y:I(Y,[80,90,98,102],[hips,hips,1.0,1.0]),1,lambda s:I(s,[-10,0,15,42,60,85],ease))
     R=lambda X:(lambda Q:np.c_[Q[:,0],np.where(Q[:,1]<78,78-(78-Q[:,1])*length,Q[:,1]),Q[:,2]])(R0(X));X=drape(X,TT,R,gap,hold=X[:,1]>waist-3,bend=bend,friction=.7);X=crisp(smooth(X,TT,1,.25),TT,CR);pack(name,X,TT,kind,thick,layer=layer)

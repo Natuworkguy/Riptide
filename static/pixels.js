@@ -202,6 +202,7 @@ const Pixels = (() => {
   // with brushes of the user's own (brushes.js: window.BRUSH_TIPS gives list() and get(value) for each)
   const allTips = () => [...TIPS, ...(window.BRUSH_TIPS?.list() || [])];
   // a stroke with an own brush keeps the brush's settings as they were, so changing them later leaves it as painted
+  const withBand = op => tool && tool.band && tool.band !== 'whole' && op && BANDED.has(op.do) && !op.band && !onMask() ? { ...op, band: tool.band, bandSize: Math.round(tool.bandSize || 6) } : op;
   const fixOp = op => { if (op && typeof op.tip === 'string' && op.tip.startsWith('b:') && !op.bs && window.BRUSH_TIPS?.settings) { const b = window.BRUSH_TIPS.settings(op.tip); if (b) op.bs = b; } return op; };
   const hash3 = (a, b, c) => { let h = (Math.imul(a | 0, 374761393) + Math.imul(b | 0, 668265263) + Math.imul(c | 0, 2246822519)) | 0; h = Math.imul(h ^ (h >>> 13), 1274126177); return ((h ^ (h >>> 16)) >>> 0) / 4294967296; };
   const rngAt = (x, y, i) => { let s = hash3(Math.round(x * 8), Math.round(y * 8), i) * 4294967296 >>> 0 || 1; return () => (s = Math.imul(s ^ (s >>> 15), 2246822519) ^ (s + 0x9e3779b9), ((s >>> 0) % 1000003) / 1000003); };
@@ -414,7 +415,36 @@ const Pixels = (() => {
   const copyOf = (m, w, h) => { const o = canvasOf(w, h); o.getContext('2d').drawImage(m, 0, 0); return o; };
   function slotsFor(key, fresh) { if (fresh || !SLOTS.has(key)) SLOTS.set(key, new Map()); return SLOTS.get(key); }
   const savedNames = paint => { const out = []; for (const op of paint || []) { if (op.do === 'savesel' && op.name && !out.includes(op.name)) out.push(op.name); if (op.do === 'delsel') { const i = out.indexOf(op.name); if (i >= 0) out.splice(i, 1); } } return out; };
+  // ----- texture and tone apart (what retouchers call frequency separation) -----
+  // A brush, clone, heal, light and dark or soften stroke can work on only the picture's tone (its broad colour and
+  // light: blotches, shadows, uneven skin) or only its texture (the fine detail on top: pores, grain, fibres), the
+  // other left exactly as it was. The two are parted at Detail size: the tone is the picture blurred that much, the
+  // texture what the blur took away. The stroke runs on that one part, and only the change it made goes back.
+  const BANDED = new Set(['brush', 'clone', 'heal', 'tone', 'focus']);
+  function blurred(src, w, h, r) {
+    // the edges carried on outward first, so the blur doesn't pull in nothing round the picture
+    const m = Math.ceil(r * 3), big = canvasOf(w + m * 2, h + m * 2), g = big.getContext('2d');
+    g.drawImage(src, m, m); g.drawImage(src, 0, 0, 1, h, 0, m, m, h); g.drawImage(src, w - 1, 0, 1, h, m + w, m, m, h);
+    g.drawImage(big, 0, m, w + m * 2, 1, 0, 0, w + m * 2, m); g.drawImage(big, 0, m + h - 1, w + m * 2, 1, 0, m + h, w + m * 2, m);
+    const o = canvasOf(w, h), og = o.getContext('2d', { willReadFrequently: true }); og.filter = `blur(${r}px)`; og.drawImage(big, -m, -m); og.filter = 'none'; return og.getImageData(0, 0, w, h).data;
+  }
+  function bandApply(c, op, sel, w, h) {
+    const r = Math.max(1, Math.min(60, +op.bandSize || 6)), orig = c.getImageData(0, 0, w, h), O = orig.data, low = blurred(c.canvas, w, h, r), N = w * h * 4;
+    const part = new Uint8ClampedArray(N);
+    if (op.band === 'tone') for (let i = 0; i < N; i += 4) { part[i] = low[i]; part[i + 1] = low[i + 1]; part[i + 2] = low[i + 2]; part[i + 3] = 255; }
+    else for (let i = 0; i < N; i += 4) { part[i] = O[i] - low[i] + 128; part[i + 1] = O[i + 1] - low[i + 1] + 128; part[i + 2] = O[i + 2] - low[i + 2] + 128; part[i + 3] = 255; }
+    const t = canvasOf(w, h), tg = t.getContext('2d', { willReadFrequently: true }); tg.putImageData(new ImageData(part, w, h), 0, 0);
+    // a coloured brush on the texture would paint flat grey into it; there it paints the colour's own difference from grey
+    apply0(tg, { ...op, band: undefined }, sel, w, h);
+    const after = tg.getImageData(0, 0, w, h).data;
+    for (let i = 0; i < N; i += 4) { const a = O[i + 3]; if (!a) continue; O[i] += after[i] - part[i]; O[i + 1] += after[i + 1] - part[i + 1]; O[i + 2] += after[i + 2] - part[i + 2]; }
+    c.putImageData(orig, 0, 0);
+  }
   function apply(c, op, sel, w, h) {
+    if (op.band && op.band !== 'whole' && BANDED.has(op.do)) { bandApply(c, op, sel, w, h); return sel; }
+    return apply0(c, op, sel, w, h);
+  }
+  function apply0(c, op, sel, w, h) {
     const a = (op.opacity ?? 100) / 100;
     switch (op.do) {
       case 'savesel': if (SLOTS_NOW && sel && op.name) SLOTS_NOW.set(String(op.name), copyOf(sel, w, h)); return sel;
@@ -549,7 +579,7 @@ const Pixels = (() => {
   }
   // one step added to a layer's paint, drawn at once
   function add(L, op) {
-    const id = paintable(L), A = S.assets[id]; A.paint.push(fixOp(op)); SIG.delete(A.paint);
+    const id = paintable(L), A = S.assets[id]; A.paint.push(fixOp(withBand(op))); SIG.delete(A.paint);
     const im = IMG[id];
     if (im?._sig && ready(im._base)) { const [w, h] = sizeOf(im); SLOTS_NOW = slotsFor(id); try { SEL.set(id, apply(im.getContext('2d', { willReadFrequently: true }), op, SEL.get(id) || null, w, h)); } finally { SLOTS_NOW = null; } im._sig = sigOf(A.paint); }
     return A;
@@ -636,7 +666,7 @@ const Pixels = (() => {
   const bar = Object.assign(document.createElement('div'), { id: 'pixbar', hidden: true }); stage.append(bar);
   let tool = null;   // { id, mode, color, size, hard, opacity, tol, drag, hover }
   const layerOf = () => tool && S.layers.find(l => l.id === tool.id) || null;
-  const keep = { mode: 'brush', color: '#e8553d', size: 24, dark: 50, hard: 80, opacity: 100, smooth: 0, press: true, tol: 32, liq: 'push', strength: 50, tone: 'dodge', focus: 'blur', grad: 'linear', gradTo: 'clear', color2: '#ffffff', sym: 'off', symN: 6, tip: 'round', persp: 'off', vps: {}, fuzz: 40, crange: 'sampled' };
+  const keep = { mode: 'brush', color: '#e8553d', size: 24, dark: 50, band: 'whole', bandSize: 6, hard: 80, opacity: 100, smooth: 0, press: true, tol: 32, liq: 'push', strength: 50, tone: 'dodge', focus: 'blur', grad: 'linear', gradTo: 'clear', color2: '#ffffff', sym: 'off', symN: 6, tip: 'round', persp: 'off', vps: {}, fuzz: 40, crange: 'sampled' };
   function place() {
     const r = cv.getBoundingClientRect(), s = stage.getBoundingClientRect(), dpr = devicePixelRatio || 1;
     Object.assign(over.style, { left: r.left - s.left + 'px', top: r.top - s.top + 'px', width: r.width + 'px', height: r.height + 'px' });
@@ -741,6 +771,8 @@ const Pixels = (() => {
       <div class="grp" data-show="tone" data-pic><div class="seg">${TONE.map(([k, l]) => `<button class="tb small" data-tone="${k}">${l}</button>`).join('')}</div></div>
       <div class="grp" data-show="focus" data-pic><div class="seg">${FOCUS.map(([k, l]) => `<button class="tb small" data-focus="${k}">${l}</button>`).join('')}</div></div>
       <div class="grp" data-show="clone heal" data-pic><span class="lab" data-src></span></div>
+      <div class="grp" data-show="brush clone heal tone focus" data-pic><span class="lab">Work on</span><div class="seg">${[['whole', 'All of it', 'The whole picture'], ['tone', 'Tone', 'Only the broad colour and light (blotches, shadows), the fine detail kept'], ['texture', 'Texture', 'Only the fine detail (pores, grain), the colour and light kept']].map(([k, l, t]) => `<button class="tb small" data-band="${k}" title="${t}">${l}</button>`).join('')}</div></div>
+      <div class="grp" data-show="brush clone heal tone focus" data-pic data-bandsize><span class="lab">Detail size</span><input type="range" min="1" max="60" step="1" data-set="bandSize" title="Detail finer than this is texture, broader is tone"><span class="val" data-val="bandSize"></span></div>
       ${range('Size', 'size', 1, 400, 'brush erase liquify clone heal redeye tone focus')}${range('Darken', 'dark', 0, 100, 'redeye')}${range('Strength', 'strength', 1, 100, 'liquify tone focus')}${range('Hardness', 'hard', 0, 100, 'brush erase clone heal')}${range('Smoothing', 'smooth', 0, 100, 'brush erase clone heal tone focus liquify')}<div class="grp" data-show="brush erase"><button class="tb small" data-act="press" title="With a pen or a stylus, pressing harder paints a wider line">Pen pressure</button></div>${range('Opacity', 'opacity', 1, 100, 'brush erase bucket gradient clone heal')}${range('Tolerance', 'tol', 0, 100, 'bucket wand')}
       <div class="grp" data-show="range"><span class="lab">Range</span><button class="tb small pmenu" data-pmenu="crange"><span></span><em>▾</em></button></div>${range('Fuzziness', 'fuzz', 0, 100, 'range')}
       <div class="grp" data-show="sel"><button class="tb small pmenu" data-saved title="Keep this selection under a name, and bring back one kept before">Saved<em>▾</em></button><button class="tb small" data-act="invert" title="Select what is not selected (⇧⌘I)">Invert</button><button class="tb small" data-act="deselect" title="Select nothing (⌘D)">Deselect</button>
@@ -766,18 +798,20 @@ const Pixels = (() => {
     const c2 = bar.querySelector('[data-color2]'); if (c2) { c2.hidden = tool.gradTo !== 'color'; if (document.activeElement !== c2) c2.value = tool.color2; }
     bar.querySelectorAll('[data-tone]').forEach(b => b.classList.toggle('on', b.dataset.tone === tool.tone));
     bar.querySelectorAll('[data-focus]').forEach(b => b.classList.toggle('on', b.dataset.focus === tool.focus));
+    bar.querySelectorAll('[data-band]').forEach(b => b.classList.toggle('on', b.dataset.band === (tool.band || 'whole')));
     for (const [k, list] of [['tip', allTips()], ['sym', SYM], ['persp', PERSP], ['crange', CRANGES]]) { const b = bar.querySelector(`[data-pmenu="${k}"] span`); if (b) b.textContent = (list.find(([v]) => v === (tool[k] || list[0][0])) || list[0])[1]; }
     const sl = bar.querySelector('[data-src]'); if (sl) sl.textContent = tool.src ? 'Copying from the spot you ⌥-clicked' : '⌥-click where to copy from';
     bar.querySelector('[data-act="press"]')?.classList.toggle('on', !!tool.press);
-    for (const k of ['size', 'hard', 'opacity', 'tol', 'strength', 'smooth', 'symN', 'fuzz']) {
+    for (const k of ['size', 'hard', 'opacity', 'tol', 'strength', 'smooth', 'symN', 'fuzz', 'dark', 'bandSize']) {
       const el = bar.querySelector(`[data-set="${k}"]`); if (el && document.activeElement !== el) el.value = tool[k];
-      const v = bar.querySelector(`[data-val="${k}"]`); if (v) v.textContent = k === 'size' ? `${Math.round(tool[k])} px` : k === 'symN' ? `${Math.round(tool[k])}` : `${Math.round(tool[k])}%`;
+      const v = bar.querySelector(`[data-val="${k}"]`); if (v) v.textContent = k === 'size' || k === 'bandSize' ? `${Math.round(tool[k])} px` : k === 'symN' ? `${Math.round(tool[k])}` : `${Math.round(tool[k])}%`;
     }
     const has = !!selection(layerOf());
     const rop = refining(); bar.querySelectorAll('[data-refinebar]').forEach(g => { g.hidden = !rop; });
     if (rop) for (const k of REFINE) { const el = bar.querySelector(`[data-rf="${k}"]`); if (el && document.activeElement !== el) el.value = +rop[k] || 0; const v = bar.querySelector(`[data-rfval="${k}"]`); if (v) v.textContent = `${Math.round(+rop[k] || 0)}${k === 'contrast' ? '%' : ' px'}`; }
     bar.querySelectorAll('[data-show]').forEach(g => { const w = g.dataset.show.split(' '); g.hidden = !(w.includes(tool.mode) || (w.includes('sel') && (has || SELECTING.has(tool.mode)))); });
     bar.querySelectorAll('[data-pic]').forEach(g => { if (onMask()) g.hidden = true; });
+    const bs = bar.querySelector('[data-bandsize]'); if (bs && (tool.band || 'whole') === 'whole') bs.hidden = true;
     const sn = bar.querySelector('[data-symn]'); if (sn && tool.sym !== 'radial') sn.hidden = true;
     bar.querySelectorAll('[data-mask]').forEach(g => { if (!onMask()) g.hidden = true; else if (!g.dataset.show) g.hidden = false; });
     bar.querySelectorAll('[data-act="invert"],[data-act="deselect"],[data-act="clear"],[data-act="copy"],[data-act="around"],[data-act="words"]').forEach(b => b.disabled = !has && b.dataset.act !== 'copy');
@@ -791,6 +825,7 @@ const Pixels = (() => {
     if (b.dataset.grad) { tool.grad = keep.grad = b.dataset.grad; sync(); return paintOver(); }
     if (b.dataset.gradto) { tool.gradTo = keep.gradTo = b.dataset.gradto; sync(); return paintOver(); }
     if (b.dataset.tone) { tool.tone = keep.tone = b.dataset.tone; sync(); return paintOver(); }
+    if (b.dataset.band) { tool.band = keep.band = b.dataset.band; sync(); return paintOver(); }
     if (b.dataset.focus) { tool.focus = keep.focus = b.dataset.focus; sync(); return paintOver(); }
     // Tip and Mirror: a short menu each, so the bar stays small over the picture
     if (b.dataset.saved != null) return savedMenu(b);
@@ -1093,7 +1128,7 @@ const Pixels = (() => {
     if (d.hold) clearInterval(d.hold);
     if (STROKING.has(d.mode)) {
       const A = S.assets[d.id], op = strokeOp(d, true);
-      A.paint.push(fixOp(op)); SIG.delete(A.paint); const im = IMG[d.id]; if (im) im._sig = sigOf(A.paint);
+      A.paint.push(fixOp(withBand(op))); SIG.delete(A.paint); const im = IMG[d.id]; if (im) im._sig = sigOf(A.paint);
       refresh(); sync(); return paintOver();
     }
     if (d.mode === 'gradient') {
@@ -1214,6 +1249,9 @@ const Pixels = (() => {
         if (op.do === 'select' && op.kind === 'range') { op.range ||= 'sampled'; if (!CRANGES.some(([k]) => k === op.range)) throw new Error(`range is ${CRANGES.map(([k]) => k).join(', ')}`);
           if (op.range === 'sampled' && !(op.at?.length || op.colors?.length)) throw new Error('A sampled colour range needs at: [[x, y], ...] points to take the colours from, or colors: ["#rrggbb", ...]'); }
         if (op.do === 'gradient' && !([op.a, op.b].every(q => Array.isArray(q) && q.length === 2 && q.every(Number.isFinite)))) throw new Error('A gradient step needs a: [x, y] where it starts and b: [x, y] where it ends');
+        if (op.band_size != null) { op.bandSize = op.band_size; delete op.band_size; }
+        if (op.band != null) { if (!['whole', 'tone', 'texture'].includes(op.band)) throw new Error('band is whole, tone or texture');
+          if (!BANDED.has(op.do)) throw new Error(`band works with brush, clone, heal, tone and focus steps, not ${op.do}`); op.bandSize = Math.max(1, Math.min(60, +op.bandSize || 6)); }
         if (op.do === 'redeye') { if (!(Array.isArray(op.at) && op.at.length === 2 && op.at.every(Number.isFinite))) throw new Error('A redeye step needs at: [x, y], the middle of the red pupil');
           op.size = Math.max(4, Math.min(800, +op.size || 40)); op.darken = Math.max(0, Math.min(100, op.darken ?? 50)); imageFor(L.p.asset);
           if (!redAt(L, op.at, op.size)) throw new Error(`No red pupil within ${op.size / 2} px of ${JSON.stringify(op.at)}: give at the middle of the red, and a size that takes in the whole eye`); }

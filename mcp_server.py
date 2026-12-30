@@ -5785,6 +5785,20 @@ async def stepped_motion(layer: str, fps: str | int | None = None, wobble: float
 
 
 @mcp.tool()
+async def extend_picture(layer: str, top: int = 0, right: int = 0, bottom: int = 0, left: int = 0,
+                         shape: Literal["16:9", "9:16", "1:1", "4:5", "3:2", "2:3"] | None = None,
+                         at: Literal["middle", "top", "bottom", "left", "right"] = "middle", fill: bool = True) -> dict:
+    """Give a picture layer more room round it: TOP, RIGHT, BOTTOM and LEFT in the picture's own pixels, or SHAPE to
+    grow it to that shape with the picture AT the middle, top, bottom, left or right. The new edge is built from the
+    picture itself, square by square from the bits that fit best, its colours eased to meet the picture where they
+    touch; it carries on what is there (grass, sand, a wall) and adds nothing new. FILL false leaves it clear. The
+    picture's own part stays exactly as it was and where it was on the canvas; one undo step."""
+    args: dict = {"layer": layer, "top": top, "right": right, "bottom": bottom, "left": left, "at": at, "fill": fill}
+    if shape: args["shape"] = shape
+    return await acall("extend_picture", args, timeout=900)
+
+
+@mcp.tool()
 async def undo() -> dict:
     """Undo the last change in the editor."""
     return await acall("undo")

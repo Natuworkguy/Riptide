@@ -73,7 +73,10 @@ float beardOf(vec3 p,vec4 m){vec3 a=mir(p);
  return clamp(max(max(line*under,tash*1.2)*jaw,side)*low,0.,1.);}
 
 // ----- hands: the creases over each joint, the knuckles, the cords and veins of the back, the lines of the palm -----
-uniform vec3 jt[30];
+uniform vec3 jt[30];uniform float soft;
+float seg2(vec2 p,vec2 a,vec2 b){vec2 e=b-a,q=p-a;return length(q-e*clamp(dot(q,e)/dot(e,e),0.,1.));}
+// the lines time leaves: from the nose round the mouth, and down from its corners
+float folds(vec3 a){float n=.14*vn(a*vec3(1.3,1.1,1.));float d=min(seg2(a.xy+n,vec2(2.25,158.6),vec2(3.15,156.9)),seg2(a.xy+n,vec2(3.15,156.9),vec2(3.75,155.)));float m=seg2(a.xy+n,vec2(3.0,155.2),vec2(3.25,153.1));return (exp(-d*d/.075)*(.6+.5*vn(a*2.1))+.5*exp(-m*m/.05))*smoothstep(8.5,10.5,a.z);}
 float handOf(vec3 p,out vec2 tint){
  int S=p.x>0.?0:1;vec3 back=pts[4+S],mid=pts[S],al=pts[6+S],ac=normalize(cross(al,back));tint=vec2(0.);vec3 hq=p-mid;float far=length(hq);if(far>15.)return 0.;
  float h=0.,front=dot(vN,back),B=smoothstep(-.1,.45,front),F=smoothstep(.1,-.45,front);
@@ -135,18 +138,21 @@ void main(){
  float aged=spots(s+13.,1.1,.4,.1,.35)*(.6+.4*vn(s*6.));mel+=age*aged*.18*sun;
  float bump_=spots(s+51.,1.5,.22*spotty,.05,.13);hem+=bump_*.35;
  // the fine salt and pepper of real skin: vessels and pigment cells
- float grain=vn(s*17.)*.5+vn(s*31.)*.35;mel*=1.+.045*grain;hem*=1.+.10*vn(s*13.+4.);
+ float grain=vn(s*17.)*.5+vn(s*31.)*.35;mel*=1.+.10*grain;hem*=1.+.22*vn(s*13.+4.)+.16*vn(s*5.3+2.);
+ if(isFace){float blotch=smoothstep(.12,.55,fbm(s*2.7+40.));hem+=(.05+.09*age)*blotch*(blob(a,vec3(4.4,158.4,11.),vec3(3.,2.6,5.))+.8*blob(a,vec3(.8,159.3,14.6),vec3(1.8,1.4,2.))+.4*blob(a,vec3(0.,153.,13.),vec3(2.2,1.3,2.)));
+  float pore=spots(s,.115,.9,.022,.048)*(blob(a,vec3(.6,159.6,14.6),vec3(1.9,1.8,2.6))+.8*blob(a,vec3(3.2,159.,12.6),vec3(2.4,2.,3.2)));mel*=1.+.16*pore*poreAmt;hem*=1.+.20*pore*poreAmt;
+  float fo=folds(a);mel*=1.+.16*age*fo;hem+=.10*age*fo;mel*=1.+age*.12*blob(a,vec3(2.8,161.,12.),vec3(1.8,.8,2.2));}
  // Pigment and blood take their share of each colour; what is left comes back.
  vec3 c=vec3(.93,.82,.71)*exp(-mel*vec3(1.,1.42,1.86)-hem*vec3(.13,1.18,1.02));
  float rough=rough0+(isFace?0.:.05);
  if(isFace){
   lip=lipOf(m);float ring=smoothstep(-.16,.0,LD(m))*(1.-lip);
   float in_=1.-smoothstep(0.,.42,m.a*2.);
-  vec3 L=vec3(.86,.62,.56)*exp(-(mel*.62+.10)*vec3(1.,1.36,1.62)-(blood*.8+.52+.22*in_)*vec3(.18,1.28,1.05));
+  float red=mix(.20,.46,soft)*(1.-.45*age);vec3 L=vec3(.86,.64,.57)*exp(-(mel*mix(.80,.64,soft)+.10)*vec3(1.,1.36,1.62)-(blood*.8+red+.22*in_)*vec3(.18,1.28,1.05));
   float cr=vn(vec3(p.x*9.,p.y*1.6,p.z*2.)+seed);L*=1.+.10*cr+.05*fine;
   c=mix(c,L,lip*.96);c*=1.-.05*ring;
   vec3 K=lipColor.rgb*(1.+.10*cr);c=mix(c,K,lipColor.a*smoothstep(.12,.6,lip));
-  rough=mix(rough,.40,lip);
+  rough=mix(rough,mix(.50,.40,soft),lip);rough+=.05*vn(s*3.1)+.05*grain*(1.-lip);
   // shine: the forehead, nose and chin; the cheeks and temples drier
   float shine=.9*blob(a,vec3(0.,167.2,12.5),vec3(4.,1.9,4.))+blob(a,vec3(0.,160.8,15.),vec3(1.2,2.6,2.6))+.55*blob(a,vec3(0.,152.7,13.5),vec3(1.4,1.,2.))+.5*blob(a,vec3(4.6,160.7,11.),vec3(1.7,.9,2.5));
   rough-=(.04+.13*oil)*clamp(shine,0.,1.)*(1.-lip);
@@ -180,13 +186,13 @@ void main(){
   float w=vn(vec3(p.x*.35,p.y*1.1,seed))*.35;
   float fore=blob(a,vec3(0.,167.4,12.),vec3(4.2,2.,4.));
   float ln=0.;for(int i=0;i<4;i++){float y=165.9+float(i)*.95+w+.10*cos(p.x*.7+float(i));float d=(p.y-y)/.055;ln+=exp(-d*d)*(.55+.45*vn(vec3(p.x*.9,float(i)*7.,seed)));}
-  h-=fore*ln*(.03+.40*age);
+  h-=fore*ln*(.03+.85*age);h-=folds(a)*1.05*age*age+folds(a)*.10;h-=age*.10*(abs(vn(s*vec3(2.2,5.,2.2)))+abs(vn(s*vec3(5.,2.4,3.)+9.)))*(1.-lip);
   // crow's feet: fans out from the outer corner of each eye
   vec2 e=vec2(a.x-4.65,p.y-162.2);float r=length(e),th=atan(e.y,e.x);float fan=pow(.5+.5*cos(th*9.+vn(s*1.7)*1.4),6.);
-  h-=smoothstep(.15,.6,r)*smoothstep(2.4,.7,r)*smoothstep(-.1,.5,e.x)*fan*(.02+.34*age);
+  h-=smoothstep(.15,.6,r)*smoothstep(2.4,.7,r)*smoothstep(-.1,.5,e.x)*fan*(.02+.75*age);
   // under the eyes
-  if(isFace){float g=m.g*2.;float u=smoothstep(162.6,161.6,p.y)*(1.-smoothstep(4.4,5.,a.x));h-=u*(exp(-pow((g-.55)/.06,2.))*(.03+.14*age)+exp(-pow((g-.95)/.09,2.))*.20*age)*(.7+.3*vn(s*2.));
-   h+=u*blob(a,vec3(3.,161.,12.),vec3(1.5,.5,2.))*.5*age;
+  if(isFace){float g=m.g*2.;float u=smoothstep(162.6,161.6,p.y)*(1.-smoothstep(4.4,5.,a.x));h-=u*(exp(-pow((g-.55)/.06,2.))*(.03+.30*age)+exp(-pow((g-.95)/.09,2.))*.45*age)*(.7+.3*vn(s*2.));
+   h+=u*blob(a,vec3(3.,161.,12.),vec3(1.5,.5,2.))*.9*age;
    // tiny crossing lines of the lids
    h-=(1.-smoothstep(.5,1.1,g))*.02*(abs(sin(p.y*31.+3.*vn(s*3.)))+abs(sin(p.x*17.+p.y*22.)));}
   // lips: soft pleats running into the mouth, a ridge round the edge
@@ -233,7 +239,7 @@ void main(){vec3 px=dFdx(vP),py=dFdy(vP);float e=1./size;
     });
     const bc = colour(hair.beardColor || Human.hair?.COLORS[Human.hair.colorOf(W)] || Human.hair?.colorOf(W), '#3a2a20'), lip = colour(mk.lips, '#a03038'), sh = colour(mk.shadow, '#6b4a3a'), bl = colour(mk.blush, '#d06a60');
     const U = { mask: { value: maskMap() }, isFace: { value: true }, seed: { value: L.seed }, melanin: { value: L.melanin }, blood: { value: L.blood }, freckle: { value: L.freckle * 1.6 }, age: { value: L.age }, poreAmt: { value: L.pores }, oil: { value: L.oil }, flush: { value: L.flush }, mottle: { value: L.mottle }, spotty: { value: L.spotty }, beard: { value: Math.max(num(hair.shadow, 0) / 100, whole ? .62 : 0) }, beardColor: { value: bc },
-      lipColor: { value: new T.Vector4(lip.r, lip.g, lip.b, mk.lips ? num(mk.lipsAmount, 80) / 100 : 0) }, shadowColor: { value: new T.Vector4(sh.r, sh.g, sh.b, mk.shadow ? num(mk.shadowAmount, 50) / 100 : 0) }, blushColor: { value: new T.Vector4(bl.r, bl.g, bl.b, mk.blush ? num(mk.blushAmount, 50) / 100 : 0) }, pts: { value: pts }, jt: { value: jt }, rough0: { value: .56 }, shift: { value: new T.Vector2() }, tall: { value: null }, size: { value: SIZE } };
+      lipColor: { value: new T.Vector4(lip.r, lip.g, lip.b, mk.lips ? num(mk.lipsAmount, 80) / 100 : 0) }, shadowColor: { value: new T.Vector4(sh.r, sh.g, sh.b, mk.shadow ? num(mk.shadowAmount, 50) / 100 : 0) }, blushColor: { value: new T.Vector4(bl.r, bl.g, bl.b, mk.blush ? num(mk.blushAmount, 50) / 100 : 0) }, pts: { value: pts }, jt: { value: jt }, soft: { value: clamp(.5 + .5 * num(W.fem, 0), 0, 1) }, rough0: { value: .56 }, shift: { value: new T.Vector2() }, tall: { value: null }, size: { value: SIZE } };
     const mat = f => new T.ShaderMaterial({ vertexShader: VERT, fragmentShader: f, uniforms: U, depthTest: false, depthWrite: false, side: T.DoubleSide, blending: T.NoBlending, toneMapped: false });
     const M = { c: mat(COLOUR), h: mat(HEIGHT), s: mat(SLOPE) }, scene = new T.Scene(), cam = new T.Camera(), mesh = new T.Mesh(g, M.c); mesh.frustumCulled = false; scene.add(mesh);
     const was = { t: R.getRenderTarget(), a: R.autoClear, s: R.shadowMap.autoUpdate }; R.autoClear = false; R.shadowMap.autoUpdate = false;

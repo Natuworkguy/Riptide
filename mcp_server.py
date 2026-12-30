@@ -5602,6 +5602,24 @@ async def draw_in_3d(layer: str | None = None, action: Literal["add", "list", "d
 
 
 @mcp.tool()
+async def stop_motion(action: Literal["take", "make"] = "take", count: int | None = None, every: float | None = None,
+                      fps: float | None = None, hold: int | None = None, at: float | None = None,
+                      picture_files: list[str] | None = None, mirror: bool | None = None) -> dict:
+    """Stop motion and time-lapse as a frame-by-frame picture layer covering the frame, from AT seconds (the
+    playhead when left out). ACTION take takes COUNT pictures from the camera of the computer the editor runs on,
+    one every EVERY seconds (a time-lapse) or as fast as it can; make builds the layer from PICTURE_FILES (paths to
+    PNG or JPEG files, in order). FPS is the frames a second the pictures play at (12 when left out), HOLD how many
+    frames each is held (1, 2 or 3: shooting on ones, twos or threes). Each picture can be painted on afterwards."""
+    a = {"action": action, "count": count, "every": every, "fps": fps, "hold": hold, "at": at, "mirror": mirror}
+    if picture_files:
+        import base64
+        a["pictures"] = [base64.b64encode(open(f, "rb").read()).decode() for f in picture_files]
+        a["action"] = "make"
+    timeout = 60 + (count or 1) * ((every or 0) + 1)
+    return await acall("stop_motion", {k: v for k, v in a.items() if v is not None}, timeout=timeout)
+
+
+@mcp.tool()
 async def undo() -> dict:
     """Undo the last change in the editor."""
     return await acall("undo")

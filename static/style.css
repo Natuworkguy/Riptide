@@ -1744,3 +1744,19 @@ label.pt-p{grid-template-columns:110px 1fr}
 .meterpop .mspec .sg{stroke:rgba(255,255,255,.08);stroke-width:1}
 .meterpop .mspec .st{fill:var(--dim);font-size:8px;text-anchor:middle}
 .meterpop .mspec .sl{text-anchor:start}
+/* stop motion and time-lapse (stopmotion.js) */
+.modal.stopmo{width:min(760px,calc(100vw - 32px))}
+.stopmo .sm-view{position:relative;background:#111;border-radius:6px;overflow:hidden;aspect-ratio:16/9;margin-bottom:12px}
+.stopmo .sm-view video,.stopmo .sm-view canvas{position:absolute;inset:0;width:100%;height:100%;object-fit:fill}
+.stopmo .sm-view canvas{pointer-events:none}
+.stopmo .sm-none{position:absolute;inset:0;display:flex;align-items:center;padding:24px;color:var(--dim);line-height:1.5}
+.stopmo .sm-strip{display:flex;gap:6px;min-height:0;margin-bottom:12px;overflow:hidden}
+.stopmo .sm-strip:empty{display:none}
+.stopmo .sm-strip img{height:44px;border-radius:3px;border:1px solid #3a3a3a}
+.stopmo .sm-grid2{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px 16px;margin-bottom:12px}
+.stopmo .sm-grid2 label{display:flex;align-items:center;justify-content:space-between;gap:10px;color:var(--dim);font-size:12px}
+.stopmo .sm-grid2 select,.stopmo .sm-grid2 input[type=number]{width:58%;height:30px;background:var(--field);color:inherit;border:1px solid var(--line-2);border-radius:var(--r);padding:0 8px;font:inherit}
+.stopmo .sm-grid2 .sm-check{justify-content:flex-start}
+.stopmo .sm-count{margin:0 0 12px}
+.stopmo .mbtns{justify-content:flex-start;flex-wrap:wrap;gap:8px;margin-top:4px}
+.stopmo .sm-gap{flex:1}

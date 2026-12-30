@@ -5241,6 +5241,22 @@ async def baseline_grid(step: float | None = None, start: float | None = None, s
 
 
 @mcp.tool()
+async def patch_layer(layer: str | int | None = None, name: str | None = None, preset: str | None = None,
+                      add: list[dict] | None = None, set: list[dict] | None = None, join: list[dict] | None = None,
+                      remove: str | None = None, knobs: list[float] | None = None) -> dict:
+    """A patch layer: live visuals made by joining boxes, run on the graphics card every frame (made if LAYER is left
+    out, named NAME). PRESET starts from tunnel (feedback), kaleid, glitch (what is under it) or field. ADD boxes,
+    each {op, as: a name to join it by, inputs: [boxes], params: {"P.x": ...}, layer: for a Layer box}; the kinds
+    and their numbers are in the answer (sources noise, osc, shape, gradient, solid, layer, under, feedback; effects
+    colour, invert, threshold, posterize, blur, edges, kaleid, mirror, transform, pixelate, scroll, wave; combine mix,
+    blend, displace, mask). SET [{box, params, knobs: {"P.x": "u1"}}] changes numbers or makes them follow Knob 1 to
+    4; JOIN [{from, to, slot}] joins boxes (to "out" for the picture); REMOVE takes a box out; KNOBS sets the four
+    knobs (0 to 1), which can be keyed. One step of undo."""
+    a = {"layer": layer, "name": name, "preset": preset, "add": add, "set": set, "join": join, "remove": remove, "knobs": knobs}
+    return await acall("patch_layer", {k: v for k, v in a.items() if v is not None})
+
+
+@mcp.tool()
 async def undo() -> dict:
     """Undo the last change in the editor."""
     return await acall("undo")

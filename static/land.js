@@ -3,10 +3,10 @@
 // In the scene editor, with no prop picked, the Land tools raise, lower, smooth and flatten it with a soft round
 // brush dragged over it, and paint it grass, rock, sand, snow or dirt. Unpainted land colours itself: rock where it
 // is steep, snow above the snow line, the world's ground colour elsewhere. A grey picture (a height map) can shape
-// it in one go, and Plant grows fir trees, leafy trees, bushes or rocks over it as thickly as it is painted, the
-// same every time and never on a cliff. Walking in the walk view goes up and down it. Heights are kept in the
-// project, every 5 cm.
-// Agents use shape_land.
+// it in one go, a water level fills the hollows with a lake or the sea (sandy shores just above it), and Plant grows
+// fir trees, leafy trees, bushes or rocks over it as thickly as it is painted, the same every time and never on a
+// cliff. Walking in the walk view goes up and down it. Heights are kept in the project, every 5 cm. Agents use
+// shape_land.
 const Land = (() => {
   const T = window.RiptideThree; if (!T || typeof World === 'undefined') return null;
   const M = World.M, N = 128, Q = .05, R = N + 1;              // a grid of N by N squares; heights kept as whole steps of 5 cm
@@ -52,14 +52,14 @@ const Land = (() => {
     for (const [k] of PLANTS) { G[k] = new Uint8Array(K.length); if (d?.g?.[k]) G[k].set(unb64(d.g[k])); }
     if (d?.h) { const q = new Int16Array(unb64(d.h).buffer); H = Float32Array.from(q, v => v * Q); if (d.k) K.set(unb64(d.k)); if (d.a) A.set(unb64(d.a)); }
     else H = start(d?.start || 'hills', size, d?.seed || 1);
-    c = { sig, size, H, K, A, G, snow: d?.snow ?? 0 }; LIVE_.set(L.id, c); return c;
+    c = { sig, size, H, K, A, G, snow: d?.snow ?? 0, water: d?.water ?? null }; LIVE_.set(L.id, c); return c;
   }
   // keep the land in the project (one step of undo)
   function save(L, c) {
     const q = Int16Array.from(c.H, v => clamp(Math.round(v / Q), -32767, 32767));
     const v = ((L.p.land?.v || 0) + 1);
     const g = {}; for (const [k] of PLANTS) if (c.G[k].some(x => x)) g[k] = b64(c.G[k]);
-    L.p.land = { ...(L.p.land || {}), size: c.size, h: b64(new Uint8Array(q.buffer)), k: b64(c.K), a: b64(c.A), g, v, snow: c.snow };
+    L.p.land = { ...(L.p.land || {}), size: c.size, h: b64(new Uint8Array(q.buffer)), k: b64(c.K), a: b64(c.A), g, v, snow: c.snow, water: c.water };
     c.sig = v + '|' + c.size;
   }
   const at = (c, x, z) => { // the height at a place (metres), between the grid's points
@@ -71,10 +71,13 @@ const Land = (() => {
   function colours(c, geo, o) {
     const nrm = geo.attributes.normal.array, col = geo.attributes.color.array, grass = World.lin(o.groundColor || '#4f6b2f'), mats = Object.fromEntries(Object.entries(COL).map(([k, v]) => [k, World.lin(v)]));
     const MAT = [null, grass, mats.rock, mats.sand, mats.snow, mats.dirt], tmp = new T.Color(), rock = mats.rock, snow = mats.snow, sline = +c.snow || 0;
+    const wl = c.water, sand = mats.sand, wet = World.lin('#4a4434');
     for (let i = 0; i < c.H.length; i++) {
       const s = 1 - nrm[i * 3 + 1], h = c.H[i], jit = 1 + ((i * 2654435761 >>> 0) % 1000 / 1000 - .5) * .1;
       tmp.copy(grass).lerp(rock, sm(.18, .4, s));
       if (sline > 0) tmp.lerp(snow, sm(sline - 4, sline + 6, h) * (1 - sm(.45, .7, s)));
+      // by the water: a sandy shore a metre or so up from it, and the ground under it dark and wet
+      if (wl != null) { tmp.lerp(sand, (1 - sm(wl + .3, wl + 1.4, h)) * (1 - sm(.3, .55, s)) * sm(wl - 1.5, wl - .2, h)); tmp.lerp(wet, (1 - sm(wl - 2.5, wl - .1, h)) * .75); }
       const k = c.K[i]; if (k && c.A[i]) tmp.lerp(MAT[k] || grass, c.A[i] / 255);
       col[i * 3] = tmp.r * jit; col[i * 3 + 1] = tmp.g * jit; col[i * 3 + 2] = tmp.b * jit;
     }
@@ -92,7 +95,26 @@ const Land = (() => {
     far.rotation.x = -Math.PI / 2; far.position.y = (lo - .3) * M; far.receiveShadow = true;
     const g = new T.Group(); g.add(mesh, far); g.userData.land = true;
     const pl = plants(c); if (pl) g.add(pl);
+    if (c.water != null) g.add(waterMesh(c, o));
     return g;
+  }
+  // a lake or the sea at the water level: smooth enough to mirror the sky, with small waves running over it
+  let ripples = null;
+  function rippleMap() {
+    if (ripples) return ripples;
+    const W = 256, cv = document.createElement('canvas'); cv.width = cv.height = W; const g = cv.getContext('2d'), im = g.createImageData(W, W), hgt = new Float32Array(W * W), r = World.rng(31);
+    const waves = Array.from({ length: 14 }, () => ({ fx: Math.round((r() - .5) * 14), fy: Math.round((r() - .5) * 14), ph: r() * 6.28, a: .3 + r() }));
+    for (let y = 0; y < W; y++) for (let x = 0; x < W; x++) { let v = 0; for (const w of waves) v += w.a * Math.sin((w.fx * x + w.fy * y) / W * 6.2832 + w.ph); hgt[y * W + x] = v; }
+    for (let y = 0; y < W; y++) for (let x = 0; x < W; x++) {
+      const dx = hgt[y * W + (x + 1) % W] - hgt[y * W + (x + W - 1) % W], dy = hgt[((y + 1) % W) * W + x] - hgt[((y + W - 1) % W) * W + x], n = Math.hypot(dx, dy, 2), i = (y * W + x) * 4;
+      im.data[i] = (-dx / n * .5 + .5) * 255; im.data[i + 1] = (-dy / n * .5 + .5) * 255; im.data[i + 2] = (2 / n * .5 + .5) * 255; im.data[i + 3] = 255; }
+    g.putImageData(im, 0, 0); ripples = new T.CanvasTexture(cv); ripples.wrapS = ripples.wrapT = T.RepeatWrapping; return ripples;
+  }
+  function waterMesh(c, o) {
+    const tex = rippleMap().clone(); tex.needsUpdate = true; tex.repeat.set(c.size / 11, c.size / 11);
+    const mat = new T.MeshStandardMaterial({ color: World.lin(o.water || '#0b4a46'), roughness: .06, metalness: .1, transparent: true, opacity: .86, normalMap: tex, normalScale: new T.Vector2(.2, .2) });
+    const m = new T.Mesh(new T.PlaneGeometry(c.size * M * 6, c.size * M * 6), mat); m.rotation.x = -Math.PI / 2; m.position.y = c.water * M; m.receiveShadow = true; m.userData.water = true;
+    return m;
   }
   // the plants: scattered over each square as thick as painted, the same every time, none on cliffs (but rocks)
   function plants(c, countOnly = false) {
@@ -127,10 +149,11 @@ const Land = (() => {
     const geo = mesh.geometry, p = geo.attributes.position.array; for (let i = 0; i < c.H.length; i++) p[i * 3 + 1] = c.H[i] * M;
     geo.attributes.position.needsUpdate = true; geo.computeVertexNormals(); colours(c, geo, o); geo.computeBoundingSphere(); geo.computeBoundingBox();
   }
-  World.stageHooks.push(({ L, B, o, ground }) => {
+  World.stageHooks.push(({ L, B, o, ground, t }) => {
     const on = o.ground === 'land' && L; const c = on ? data(L) : null;
-    const m = World.rebuild(B, 'shapedLand', on ? [L.id, c.sig, o.groundColor, c.snow].join('|') : null, () => build(c, o));
+    const m = World.rebuild(B, 'shapedLand', on ? [L.id, c.sig, o.groundColor, c.snow, c.water, o.water].join('|') : null, () => build(c, o));
     if (m) { m.position.set(0, ground, 0); B.solid = [m]; } else if (B.solid) B.solid = B.solid.filter(x => !x.userData.land);
+    const lake = m?.children.find(x => x.userData.water); if (lake) { const wind = Math.max(.3, +o.wind || 2); lake.material.normalMap.offset.set(t * .012 * wind, t * .007 * wind); }
     if (m && brush.live && brush.L === L) { update(m.children[0], c, o); brush.live = false; }
   });
   World.heights = World.heights || {}; World.heights.land = (x, z, o, L) => L ? at(data(L), x, z) : 0;
@@ -191,7 +214,8 @@ const Land = (() => {
         ${brush.tool === 'plant' ? `<label class="f"><span>Plant</span><select data-landk="plant">${[...PLANTS.map(([v, t]) => [v, t]), ['none', 'Clear what grows']].map(([v, t]) => `<option value="${v}"${brush.plant === v ? ' selected' : ''}>${t}</option>`).join('')}</select></label><p class="note">They grow where you let go, thicker with each stroke, never on cliffs (but rocks).</p>` : ''}
         ${brush.tool === 'paint' ? `<label class="f"><span>Paint</span><select data-landk="paint">${[...MATS, ['auto', 'Back to its own colour']].map(([v, t]) => `<option value="${v}"${brush.paint === v ? ' selected' : ''}>${t}</option>`).join('')}</select></label>` : ''}
         <p class="note">Drag on the land; Alt-drag to look round; [ and ] size; Esc to stop.</p>`;
-      h += `<label class="f"><span>Snow line m</span><input type="number" min="0" step="5" data-landk="snow" value="${c.snow || 0}" title="0: no snow"></label>
+      h += `<label class="f"><span>Water m</span><input type="number" step=".5" data-landk="water" value="${c.water ?? ''}" placeholder="none" title="A lake or the sea at this height; empty for none"></label>
+        <label class="f"><span>Snow line m</span><input type="number" min="0" step="5" data-landk="snow" value="${c.snow || 0}" title="0: no snow"></label>
         <label class="f"><span>Start again</span><select data-landk="start">${STARTS.map(([v, t]) => `<option value="${v}"${(d.start || 'hills') === v ? ' selected' : ''}>${t}</option>`).join('')}</select></label>
         <label class="f"><span>Across m</span><input type="number" min="20" max="4000" step="10" data-landk="across" value="${c.size}"></label>
         <div class="acts"><button class="tb small" data-land="restart">Start again</button><button class="tb small" data-land="heightmap">From a height map…</button></div>`;
@@ -210,6 +234,7 @@ const Land = (() => {
       else if (k === 'paint') brush.paint = i.value;
       else if (k === 'plant') brush.plant = i.value;
       else if (k === 'snow') { const c = data(L); c.snow = Math.max(0, +i.value || 0); save(L, c); commit(); }
+      else if (k === 'water') { const c = data(L); c.water = String(i.value).trim() === '' ? null : +i.value; save(L, c); commit(); }
       else if (k === 'start') { L.p.land = { ...(L.p.land || {}), start: i.value }; }
       else if (k === 'across') { const c = data(L); c.size = clamp(+i.value || 400, 20, 4000); save(L, c); commit(); }
       return true;
@@ -242,6 +267,7 @@ const Land = (() => {
       if (a.start || a.across) remake(L, a.start || L.p.land?.start || 'hills', clamp(+a.across || L.p.land?.size || 400, 20, 4000), a.seed);
       const c = data(L);
       if (a.snow_line != null) { c.snow = Math.max(0, +a.snow_line || 0); save(L, c); }
+      if (a.water_level !== undefined) { c.water = a.water_level === null || a.water_level === 'none' ? null : +a.water_level; save(L, c); }
       if (a.height_map) { const im = new Image(); im.src = a.height_map; await im.decode(); fromPicture(L, im, +a.high || 60, +a.low || 0); }
       for (const s of [].concat(a.strokes || [])) {
         brush.tool = s.tool; brush.size = clamp(+s.size || 24, 1, 400); brush.strength = clamp(+s.strength || 50, 1, 100); brush.paint = s.paint || 'grass'; brush.plant = s.plant || 'firs';
@@ -255,7 +281,8 @@ const Land = (() => {
       let lo = Infinity, hi = -Infinity; for (const v of c.H) { lo = Math.min(lo, v); hi = Math.max(hi, v); }
       const probe = (a.probe || []).map(p => +at(c, +p[0], +p[1]).toFixed(2));
       const grown = plants(c, true)?.userData.plants || null;
-      return { ok: true, world: L.name, across_m: c.size, lowest_m: +lo.toFixed(2), highest_m: +hi.toFixed(2), snow_line_m: c.snow || 0, ...(grown ? { growing: grown } : {}), ...(probe.length ? { heights_m: probe } : {}), note: 'Places are metres from the middle: [x, z], z toward the camera at the start' };
+      let under = 0; if (c.water != null) for (const v of c.H) if (v < c.water) under++;
+      return { ok: true, world: L.name, across_m: c.size, lowest_m: +lo.toFixed(2), highest_m: +hi.toFixed(2), snow_line_m: c.snow || 0, water_level_m: c.water, ...(c.water != null ? { under_water: `${Math.round(under / c.H.length * 100)}%` } : {}), ...(grown ? { growing: grown } : {}), ...(probe.length ? { heights_m: probe } : {}), note: 'Places are metres from the middle: [x, z], z toward the camera at the start' };
     },
   });
   return { data, at, start, stroke, brush, save, remake, fromPicture, STARTS };

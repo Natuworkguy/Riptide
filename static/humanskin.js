@@ -71,7 +71,30 @@ float beardOf(vec3 p,vec4 m){vec3 a=mir(p);
  float side=smoothstep(5.,6.6,a.x)*smoothstep(164.5,160.5,p.y)*smoothstep(1.2,3.,p.z)*smoothstep(8.5,6.5,p.z);
  float under=1.-.75*blob(a,vec3(1.6,154.1,13.5),vec3(.8,.5,1.5));
  return clamp(max(max(line*under,tash*1.2)*jaw,side)*low,0.,1.);}
-`;
+
+// ----- hands: the creases over each joint, the knuckles, the cords and veins of the back, the lines of the palm -----
+uniform vec3 jt[30];
+float handOf(vec3 p,out vec2 tint){
+ int S=p.x>0.?0:1;vec3 back=pts[4+S],mid=pts[S],al=pts[6+S],ac=normalize(cross(al,back));tint=vec2(0.);vec3 hq=p-mid;float far=length(hq);if(far>15.)return 0.;
+ float h=0.,front=dot(vN,back),B=smoothstep(-.1,.45,front),F=smoothstep(.1,-.45,front);
+ for(int f=0;f<5;f++){int o=S*15+f*3;vec3 a=jt[o],b=jt[o+1],c=jt[o+2],bk=f==0?pts[20+S]:back;
+  for(int k=1;k<3;k++){vec3 j=k==1?b:c,d=k==1?normalize(normalize(b-a)+normalize(c-b)):normalize(c-b),q=p-j;float s_=dot(q,d);vec3 r=q-s_*d;float l=length(r);if(l>1.35||abs(s_)>1.3)continue;
+   float up=dot(vN,bk),lat=dot(r,cross(d,bk)),near_=1.-smoothstep(1.05,1.3,l),bb=smoothstep(0.,.5,up)*near_,pp=smoothstep(0.,-.5,up)*near_,w=.10*vn(p*2.3+float(o+k));
+   float arch=s_+sign(s_)*.30*lat*lat+w,z=arch/(k==1?.50:.34),env=exp(-z*z);float lines=pow(.5+.5*cos(arch*(k==1?26.:31.)+2.2*vn(p*vec3(3.1))),2.6);
+   h-=bb*env*lines*(k==1?.42:.28)*(.55+.6*vn(p*4.1+7.));h+=bb*env*.10;tint.x+=bb*env*.55;
+   float e1=(s_+w*.6)/.045,e2=(s_-.24+w)/.04;h-=pp*(.40*exp(-e1*e1)+(k==1?.24:0.)*exp(-e2*e2));tint.x+=pp*.25*exp(-e1*e1);}
+  if(f>0){vec3 q=p-a;float l=length(q-dot(q,back)*back);float g=exp(-l*l/.55)*B;h+=g*.75;tint.x+=g*.45;h-=g*.13*(.5+.5*cos(dot(q,al)*17.+3.*vn(p*2.)))*(.6+.6*vn(p*5.));
+   vec3 w=mix(a,mid-al*8.5,.82),ab=w-a;float t=clamp(dot(q,ab)/dot(ab,ab),0.,1.);vec3 e=q-ab*t;e-=dot(e,back)*back;float dd=length(e);h+=B*.55*exp(-dd*dd/.045)*smoothstep(0.,.18,t)*smoothstep(1.,.55,t);}
+  vec3 tp=c+normalize(c-b)*1.6;tint.x+=.35*exp(-dot(p-tp,p-tp)/1.2);}
+ float u=dot(hq,al),v=dot(hq,ac)*(S==0?1.:-1.),area=smoothstep(1.2,-.4,u)*smoothstep(-10.5,-7.5,u);
+ // veins wander toward the wrist
+ vec3 vp=vec3(v*.62+.35*vn(p*.5+3.),u*.17,seed);float ve=abs(vn(vp*1.25)-.02)/.15;float vein=exp(-ve*ve)*B*area*(.55+.3*age);h+=vein*.36;tint.y+=vein;
+ // skin of the back: a fine net
+ h-=B*area*.055*(abs(sin(u*21.+v*9.+3.*vn(p*2.)))+abs(sin(u*17.-v*13.+3.*vn(p*2.+5.))));
+ float n1=.12*vn(p*1.3),l1=(u+1.7-.085*(v+1.)*(v+1.)+n1)/.06,l2=(u+3.2+.20*v+.05*v*v+n1)/.06,rr=length(vec2(u+6.6,(v-3.9)*1.05))-4.3+n1,l3=rr/.07;float g1=smoothstep(3.6,2.,abs(v+.4));
+ float pl=max(max(exp(-l1*l1)*g1,exp(-l2*l2)*g1),exp(-l3*l3)*smoothstep(-9.,-7.,u)*step(v,3.6));h-=F*area*(.55*pl+.10*pow(abs(vn(p*vec3(3.,2.,3.))),.5));tint.x+=F*area*pl*.5;
+ return h;
+}`;
   const COLOUR = COMMON + `uniform float rough0;
 void main(){
  vec4 m=isFace?texture2D(mask,vU):vec4(0.,1.,0.,1.);vec3 p=vP,a=mir(p),s=p+seed*vec3(3.1,1.7,2.3);
@@ -98,8 +121,9 @@ void main(){
  // the body: palms and soles pale and pink, knuckles, elbows and knees deeper
  if(!isFace){
   float palm=0.,joint=0.;
-  for(int i=0;i<4;i++){float d=length(p-pts[i]);if(i<2)palm=max(palm,(1.-smoothstep(9.,13.,d))*smoothstep(.1,.6,dot(vN,normalize(pts[4+i]))));}
-  for(int i=8;i<24;i++){float d=length(p-pts[i]);joint=max(joint,exp(-d*d/(i<16?.5:9.)));}
+  for(int i=0;i<4;i++){float d=length(p-pts[i]);if(i<2)palm=max(palm,(1.-smoothstep(9.,13.,d))*smoothstep(.1,.6,-dot(vN,normalize(pts[4+i]))));}
+  for(int i=8;i<20;i++){float d=length(p-pts[i]);joint=max(joint,exp(-d*d/(i<16?.5:9.)));}
+  vec2 ht;handOf(p,ht);hem+=.20*ht.x;mel*=1.+.10*ht.y;hem-=.05*ht.y;
   palm=max(palm,smoothstep(3.2,1.2,p.y)*smoothstep(-.5,-.9,vN.y));
   mel=mix(mel*(1.+.22*joint),mel*.42+.02,palm);hem+=.12*joint+.18*palm;
  }
@@ -169,7 +193,7 @@ void main(){
   h+=lip*(.11*pl-.10*exp(-pow(vn(vec3(bend*7.5,p.y*.6,seed+9.))/.09,2.)));
   if(isFace)h+=.10*exp(-pow((LD(m)+.02)/.055,2.));
  }
- if(!isFace){float joint=0.;for(int i=8;i<16;i++)joint=max(joint,1.-smoothstep(.2,.95,length(p-pts[i])));h-=joint*.12*pow(.5+.5*cos(dot(p,normalize(pts[6]))*13.+2.*vn(s*2.)),3.);
+ if(!isFace){vec2 ht;h+=handOf(p,ht);
   h-=.02*spots(s,.16,.8,.02,.05);}
  h-=.05*spots(s+51.,1.5,.22*spotty,.05,.13)*-1.;
  gl_FragColor=vec4(h,0.,0.,1.);
@@ -187,6 +211,8 @@ void main(){vec3 px=dFdx(vP),py=dFdy(vP);float e=1./size;
     const tone = clamp(num(s.tone, 8 + 80 * d.u() ** 1.3), 0, 100), m = tone / 100;
     return { tone, melanin: .10 + 2.35 * m ** 1.55, blood: (.20 + .16 * (1 - m)) * (1 + num(s.redness, 0) / 100), freckle: num(s.freckles, d.u() < .22 && m < .45 ? 55 * d.u() : 0) / 100, age: clamp((num(W.age, 28) - 25) / 50, 0, 1), pores: num(s.pores, 50 - 14 * f) / 50, oil: num(s.shine, 35) / 100, flush: num(s.blush, 45) / 45, mottle: num(s.mottle, 50) / 50, spotty: num(s.spots, 40) / 50, seed: (+W.seed || 0) % 97 };
   }
+  // the way a thumb's nail faces: between the back of the hand and across from it, square to the thumb
+  function thumbBack(back, a, b, c) { const d = c.clone().sub(b).normalize(), bend = d.clone().sub(b.clone().sub(a).normalize()); bend.addScaledVector(d, -bend.dot(d)).normalize(); if (bend.dot(back) < 0) bend.negate(); const n = back.clone().addScaledVector(d, -back.dot(d)).normalize().add(bend).normalize(); return n; }
   const packs = new Map();
   const SIZE = 2048;
   function draw(W) {
@@ -195,17 +221,18 @@ void main(){vec3 px=dFdx(vP),py=dFdy(vP);float e=1./size;
     const R = World.renderer; if (!R) return null;
     const { A, H } = Human.data, g = keep('bakeGeo', () => { const g = new T.BufferGeometry(); g.setAttribute('position', new T.BufferAttribute(new Float32Array(H.drawn * 3), 3)); const uv = new Float32Array(H.drawn * 2); for (let i = 0; i < uv.length; i++) uv[i] = A.uv[i] / 65535; g.setAttribute('uv', new T.BufferAttribute(uv, 2)); g.setAttribute('rest', new T.BufferAttribute(Human.spread(A.pos, 3), 3)); g.setAttribute('restN', new T.BufferAttribute(Human.spread(Human.normalsOf(A.pos), 3), 3)); return g; });
     // the places on the body that differ: hands, their palms' way, the fingers' knuckles, elbows and knees
-    const J = n => new T.Vector3(...H.joints[H.boneAt[n]]), pts = Array.from({ length: 24 }, () => new T.Vector3(0, -999, 0));
+    const J = n => new T.Vector3(...H.joints[H.boneAt[n]]), pts = Array.from({ length: 24 }, () => new T.Vector3(0, -999, 0)), jt = Array.from({ length: 30 }, () => new T.Vector3());
     ['Left', 'Right'].forEach((s, i) => {
       const w = J(s + 'Hand'), m = J(s + 'HandMiddle1'), ix = J(s + 'HandIndex1'), pk = J(s + 'HandPinky1'), across = ix.clone().sub(pk), palm = m.clone().sub(w).cross(across).normalize(); if (i === 0) palm.negate();
-      if (palm.dot(J(s + 'HandThumb3').sub(ix)) < 0 && 0) palm.negate();
-      pts[i].copy(m); pts[4 + i].copy(palm); pts[6 + i].copy(m).sub(w).normalize();
-      ['Index', 'Middle', 'Ring', 'Pinky'].forEach((f, k) => pts[8 + i * 4 + k].copy(J(s + 'Hand' + f + '2')).addScaledVector(palm, -.75));
+      // (PALM is the way the back of the hand faces)
+      pts[i].copy(m); pts[4 + i].copy(palm); pts[20 + i].copy(thumbBack(palm, J(s + 'HandThumb1'), J(s + 'HandThumb2'), J(s + 'HandThumb3')));
+      ['Thumb', 'Index', 'Middle', 'Ring', 'Pinky'].forEach((f, k) => { for (let a = 0; a < 3; a++) jt[i * 15 + k * 3 + a].copy(J(s + 'Hand' + f + (a + 1))); }); pts[6 + i].copy(m).sub(w).normalize();
+      ['Index', 'Middle', 'Ring', 'Pinky'].forEach((f, k) => pts[8 + i * 4 + k].copy(J(s + 'Hand' + f + '2')).addScaledVector(palm, .75));
       pts[16 + i].copy(J(s + 'ForeArm')).add(new T.Vector3(i ? -2 : 2, -1, -4.5)); pts[18 + i].copy(J(s + 'Leg')).add(new T.Vector3(0, 0, 6)); 
     });
     const bc = colour(hair.beardColor || Human.hair?.COLORS[Human.hair.colorOf(W)] || Human.hair?.colorOf(W), '#3a2a20'), lip = colour(mk.lips, '#a03038'), sh = colour(mk.shadow, '#6b4a3a'), bl = colour(mk.blush, '#d06a60');
     const U = { mask: { value: maskMap() }, isFace: { value: true }, seed: { value: L.seed }, melanin: { value: L.melanin }, blood: { value: L.blood }, freckle: { value: L.freckle * 1.6 }, age: { value: L.age }, poreAmt: { value: L.pores }, oil: { value: L.oil }, flush: { value: L.flush }, mottle: { value: L.mottle }, spotty: { value: L.spotty }, beard: { value: Math.max(num(hair.shadow, 0) / 100, whole ? .62 : 0) }, beardColor: { value: bc },
-      lipColor: { value: new T.Vector4(lip.r, lip.g, lip.b, mk.lips ? num(mk.lipsAmount, 80) / 100 : 0) }, shadowColor: { value: new T.Vector4(sh.r, sh.g, sh.b, mk.shadow ? num(mk.shadowAmount, 50) / 100 : 0) }, blushColor: { value: new T.Vector4(bl.r, bl.g, bl.b, mk.blush ? num(mk.blushAmount, 50) / 100 : 0) }, pts: { value: pts }, rough0: { value: .56 }, shift: { value: new T.Vector2() }, tall: { value: null }, size: { value: SIZE } };
+      lipColor: { value: new T.Vector4(lip.r, lip.g, lip.b, mk.lips ? num(mk.lipsAmount, 80) / 100 : 0) }, shadowColor: { value: new T.Vector4(sh.r, sh.g, sh.b, mk.shadow ? num(mk.shadowAmount, 50) / 100 : 0) }, blushColor: { value: new T.Vector4(bl.r, bl.g, bl.b, mk.blush ? num(mk.blushAmount, 50) / 100 : 0) }, pts: { value: pts }, jt: { value: jt }, rough0: { value: .56 }, shift: { value: new T.Vector2() }, tall: { value: null }, size: { value: SIZE } };
     const mat = f => new T.ShaderMaterial({ vertexShader: VERT, fragmentShader: f, uniforms: U, depthTest: false, depthWrite: false, side: T.DoubleSide, blending: T.NoBlending, toneMapped: false });
     const M = { c: mat(COLOUR), h: mat(HEIGHT), s: mat(SLOPE) }, scene = new T.Scene(), cam = new T.Camera(), mesh = new T.Mesh(g, M.c); mesh.frustumCulled = false; scene.add(mesh);
     const was = { t: R.getRenderTarget(), a: R.autoClear, s: R.shadowMap.autoUpdate }; R.autoClear = false; R.shadowMap.autoUpdate = false;
@@ -226,7 +253,7 @@ void main(){vec3 px=dFdx(vP),py=dFdy(vP);float e=1./size;
     });
     R.setClearColor(wasClear, wasA); R.setRenderTarget(was.t); R.autoClear = was.a; R.shadowMap.autoUpdate = was.s; tall.dispose(); fill.dispose(); for (const m of Object.values(M)) m.dispose();
     const pack = { ...out, L }; packs.set(key, pack);
-    if (packs.size > 14) { const k = packs.keys().next().value, o = packs.get(k); packs.delete(k); for (const p of ['face', 'body']) { o[p].color.dispose(); o[p].slope.dispose(); } o.gone = true; }
+    if (packs.size > 14) { const k = packs.keys().next().value, o = packs.get(k); packs.delete(k); for (const p of ['face', 'body']) { o[p].color.dispose(); o[p].slope.dispose(); o[p].flat?.map.dispose(); o[p].flat?.rough.dispose(); } o.gone = true; }
     return pack;
   }
 
@@ -416,12 +443,20 @@ void RE_Direct_Eye(const in IncidentLight light,const in vec3 pos,const in vec3 
     const polish = W.nails?.color ? colour(W.nails.color) : null, long = .10 + num(W.nails?.length, 0) / 100 * .7, L0 = kit.skin?.L || lookOf(W), m = L0.melanin, bed = new T.Color(.80 * Math.exp(-m * .32), .50 * Math.exp(-m * .52), .42 * Math.exp(-m * .62));
     for (const s of ['Left', 'Right']) for (const f of ['Thumb', 'Index', 'Middle', 'Ring', 'Pinky']) {
       const b3 = H.boneAt[s + 'Hand' + f + '3'], J3 = S.J[b3], J2 = S.J[H.boneAt[s + 'Hand' + f + '2']], P3 = byBone[b3]; if (!P3) continue; const pts = P3.map(pt), d2 = J3.clone().sub(J2).normalize();
-      let tip = pts[0], far = -1; for (const p of pts) { const l = p.clone().sub(J3).dot(d2); if (l > far) { far = l; tip = p; } } const cen = pts.filter(p => p.clone().sub(J3).dot(d2) > far * .55).reduce((a, p) => a.add(p), V(0, 0, 0)).multiplyScalar(1 / Math.max(1, pts.filter(p => p.clone().sub(J3).dot(d2) > far * .55).length)), d = cen.clone().sub(J3).normalize();
-      // the back of the finger is away from the way it curls
-      const J1 = S.J[H.boneAt[s + 'Hand' + f + '1']], d1 = J2.clone().sub(J1).normalize(), curl = d2.clone().sub(d1).add(d.clone().sub(d2)), n = curl.addScaledVector(d, -curl.dot(d)).normalize().negate(), side = d.clone().cross(n).normalize(), loc = pts.map(p => { const q = p.clone().sub(J3); return [q.dot(side), q.dot(d), q.dot(n)]; });
+      // the way the finger points at its end, and the way its back faces
+      let far = 0; for (const p of pts) far = Math.max(far, p.clone().sub(J3).dot(d2)); const tipPts = pts.filter(p => p.clone().sub(J3).dot(d2) > far * .55), cen = tipPts.reduce((a, p) => a.add(p), V(0, 0, 0)).multiplyScalar(1 / Math.max(1, tipPts.length)), d = cen.clone().sub(J3).normalize().lerp(d2, .5).normalize();
+      const hd = S.J[H.boneAt[s + 'Hand']], of = q => S.J[H.boneAt[s + 'Hand' + q + '1']], back = of('Middle').clone().sub(hd).cross(of('Pinky').clone().sub(of('Index'))).multiplyScalar(s === 'Left' ? 1 : -1).normalize();
+      const n = f === 'Thumb' ? thumbBack(back, S.J[H.boneAt[s + 'HandThumb1']], J2, J3) : back.clone(); n.addScaledVector(d, -n.dot(d)).normalize(); const side = d.clone().cross(n).normalize(), at = new Map(P3.map((q, i) => { const v = pts[i].clone().sub(J3); return [q, [v.dot(side), v.dot(d), v.dot(n)]]; })), loc = [...at.values()];
+      const tris = []; for (let i = 0; i < A.idx.length; i += 3) { const q = at.get(A.of[A.idx[i]]), r = q && at.get(A.of[A.idx[i + 1]]), t = r && at.get(A.of[A.idx[i + 2]]); if (t) tris.push([q, r, t]); }
       let end = 0, w = 0; for (const q of loc) end = Math.max(end, q[1]); for (const q of loc) if (q[1] > end - 1.3 && q[1] < end - .4) w = Math.max(w, Math.abs(q[0])); const Ln = f === 'Thumb' ? 1.45 : f === 'Pinky' ? 1.0 : 1.2, hw = w * .80, U = 10, R = 14, base = pos.length / 3;
-      const high = (x, y) => { let a = 0, c = 0; for (const q of loc) if (q[2] > -.1) { const e = Math.exp(-((q[0] - x) ** 2 + (q[1] - y) ** 2) / .05); a += e * q[2]; c += e; } return c > 1e-6 ? a / c : 0; };
-      const y0 = end - Ln - .10, row = []; for (let j = 0; j <= R; j++) { const v = j / R, ww = hw * Math.sqrt(1 - Math.max(0, 1 - v / .3) ** 2.4) * (1 - .10 * sm(.75, 1, v)), y = y0 + (Ln + long) * v - .0; for (let i = 0; i <= U; i++) { const u = i / U * 2 - 1, yy = y - .10 * u * u * sm(.7, 1, v), x = u * ww, on = Math.min(yy, end - .18), h = high(x * .85, on) - .16 * u * u * hw / .6 + .025 + .03 * sm(0, .25, v) - .05 * Math.max(0, yy - end + .2); row.push(J3.clone().addScaledVector(side, x).addScaledVector(d, yy).addScaledVector(n, h)); const edge = sm(.86, .90, v - .03 * u * u), moon = (1 - sm(.16, .26, v + .12 * u * u)) * .35, c = polish || bed.clone().lerp(new T.Color(.80, .74, .66), Math.max(moon, edge * .85)); col.push(c.r, c.g, c.b); si.push(b3, 0, 0, 0); sw.push(1, 0, 0, 0); } }
+      // how high the finger's back stands at a place, off its own surface
+      const top = (x, y) => { let z = -9; for (const [q, r, t] of tris) { const D = (r[1] - t[1]) * (q[0] - t[0]) + (t[0] - r[0]) * (q[1] - t[1]); if (Math.abs(D) < 1e-9) continue; const a = ((r[1] - t[1]) * (x - t[0]) + (t[0] - r[0]) * (y - t[1])) / D, b = ((t[1] - q[1]) * (x - t[0]) + (q[0] - t[0]) * (y - t[1])) / D; if (a > -.02 && b > -.02 && a + b < 1.02) z = Math.max(z, a * q[2] + b * r[2] + (1 - a - b) * t[2]); } return z; };
+      // a smooth curved plate through it: across and along, no lumps
+      const fitTo = (() => { const M_ = Array.from({ length: 5 }, () => new Float64Array(6)), P_ = []; for (let i = -4; i <= 4; i++) for (let j = 0; j <= 7; j++) { const x = i / 4 * hw, y = end - Ln - .1 + (Ln - .12) * j / 7, z = top(x, y); if (z > -5 && z > -.1) P_.push([x, y - end, z]); }
+        for (const [x, y, z] of P_) { const r = [1, x, x * x, y, y * y]; for (let i = 0; i < 5; i++) { for (let j = 0; j < 5; j++) M_[i][j] += r[i] * r[j]; M_[i][5] += r[i] * z; } } for (let i = 0; i < 5; i++) M_[i][i] += 1e-4;
+        for (let i = 0; i < 5; i++) { let k = i; for (let j = i + 1; j < 5; j++) if (Math.abs(M_[j][i]) > Math.abs(M_[k][i])) k = j; [M_[i], M_[k]] = [M_[k], M_[i]]; for (let j = 0; j < 5; j++) if (j !== i) { const q = M_[j][i] / M_[i][i]; for (let c = i; c < 6; c++) M_[j][c] -= q * M_[i][c]; } }
+        const C = M_.map((r, i) => r[5] / r[i]); C[2] = clamp(C[2], -.9 / hw, -.15 / hw); const f = (x, y) => C[0] + C[1] * x + C[2] * x * x + C[3] * (y - end) + C[4] * (y - end) ** 2; const over = P_.map(([x, y, z]) => Math.abs(x) < hw * .8 ? z - f(x, y + end) : 0).sort((p, q) => q - p); return { f, up: over[Math.floor(P_.length * .06)] || 0 }; })(), high = (x, y) => fitTo.f(x, y) + fitTo.up;
+      const y0 = end - Ln - .10, row = []; for (let j = 0; j <= R; j++) { const v = j / R, ww = hw * Math.sqrt(1 - Math.max(0, 1 - v / .3) ** 2.4) * (1 - .10 * sm(.75, 1, v)), y = y0 + (Ln + long) * v - .0; for (let i = 0; i <= U; i++) { const u = i / U * 2 - 1, yy = y - .10 * u * u * sm(.7, 1, v), x = u * ww, on = Math.min(yy, end - .18), h = high(x * .92, on) + .012 + .028 * sm(0, .3, v) * (1 - u * u * .6) - .05 * Math.max(0, yy - end + .2); row.push(J3.clone().addScaledVector(side, x).addScaledVector(d, yy).addScaledVector(n, h)); const edge = sm(.86, .90, v - .03 * u * u), moon = (1 - sm(.16, .26, v + .12 * u * u)) * .35, c = polish || bed.clone().lerp(new T.Color(.80, .74, .66), Math.max(moon, edge * .85)); col.push(c.r, c.g, c.b); si.push(b3, 0, 0, 0); sw.push(1, 0, 0, 0); } }
       for (const p of row) pos.push(p.x * Human.CM, p.y * Human.CM, p.z * Human.CM); const flip = side.clone().cross(d).dot(n) < 0; for (let j = 0; j < R; j++) for (let i = 0; i < U; i++) { const a = base + j * (U + 1) + i, b = a + U + 1; if (flip) idx.push(a, b, a + 1, b, b + 1, a + 1); else idx.push(a, a + 1, b, b, a + 1, b + 1); }
     }
     const geo = new T.BufferGeometry(); geo.setAttribute('position', new T.Float32BufferAttribute(pos, 3)); geo.setAttribute('color', new T.Float32BufferAttribute(col, 3)); geo.setAttribute('skinIndex', new T.Uint16BufferAttribute(si, 4)); geo.setAttribute('skinWeight', new T.Float32BufferAttribute(sw, 4)); geo.setIndex(idx); geo.computeVertexNormals();

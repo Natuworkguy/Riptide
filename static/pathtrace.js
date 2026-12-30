@@ -72,7 +72,8 @@ const PathTrace = (() => {
     try {
       const sk = JSON.stringify(o) + '|' + World.version + '|' + B.propsKey + '|' + (B.members || []).map(m => m.matrixWorld.elements.join()).join() + '|' + t;
       const ck = [c.position.toArray(), c.quaternion.toArray(), c.fov, W, H].join();
-      if (sk !== sceneKey) { p.setScene(B.scene, c); sceneKey = sk; camKey = ck; }
+      // (made people are drawn by shaders of their own: plain meshes stand in for them here)
+      if (sk !== sceneKey) { const back = typeof Human !== 'undefined' && Human?.solid ? Human.solid(B.scene, B.scene, 14000) : null; try { p.setScene(B.scene, c); } finally { back?.(); } sceneKey = sk; camKey = ck; }
       else if (ck !== camKey) { p.setCamera(c); camKey = ck; }
       const until = performance.now() + budgetMs;
       do { p.renderSample(); } while (p.samples < samples && performance.now() < until);

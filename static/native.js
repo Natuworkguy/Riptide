@@ -48,6 +48,8 @@ const Native = (() => {
     const roots = [B.props, ...(B.members || [])].filter(Boolean);
     if (!roots.length || !T.GLTFExporter) return null;
     const hidden = [];
+    // made people go as plain meshes, posed as they stand (humansolid.js)
+    const back = roots.map(r => typeof Human !== 'undefined' && Human?.solid ? Human.solid(r, null, 24000) : null);
     for (const r of roots) r.traverse(n => {
       if (n.visible && (n.userData.guide || n.userData.bulb || n.isPoints || n.material?.isShaderMaterial)) { n.visible = false; hidden.push(n); } });
     let count = 0; for (const r of roots) r.traverse(n => { if (n.isMesh && n.visible) count++; });
@@ -55,7 +57,7 @@ const Native = (() => {
       if (!count) return null;
       const bin = await new T.GLTFExporter().parseAsync(roots, { binary: true, onlyVisible: true });
       return b64(new Uint8Array(bin));
-    } finally { for (const n of hidden) n.visible = true; }
+    } finally { for (const n of hidden) n.visible = true; for (const f of back) f?.(); }
   }
   function b64(bytes) { let s = ''; for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000)); return btoa(s); }
 

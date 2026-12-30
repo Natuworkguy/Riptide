@@ -4715,14 +4715,18 @@ async def remove_fillers(words: list[str] | None = None, repeats: bool = True) -
 
 
 @mcp.tool()
-async def audio_levels(at: list[float] | None = None) -> dict:
+async def audio_levels(at: list[float] | None = None, spectrum: bool = False) -> dict:
     """How loud the mix is, measured as the export will write it (every track and clip with its levels, fades,
     ducking and clean-up, then the export loudness and limiter): the whole mix's loudness in LUFS, its loudest three
     seconds, its peak in dB, and where the limiter has to hold peaks down (where the mix would clip; bring those
-    parts down or set a quieter export loudness). AT gives the left and right peaks and the loudness at those times."""
+    parts down or set a quieter export loudness). AT gives the left and right peaks and the loudness at those times.
+    SPECTRUM adds how strong each third of an octave is (25 Hz to 20 kHz, in dB against a full-scale tone), over the
+    whole mix and at each AT time: too much low rumble, a harsh peak, missing treble."""
     a = {}
     if at:
         a["at"] = at
+    if spectrum:
+        a["spectrum"] = True
     return await acall("audio_levels", a, timeout=300)
 
 

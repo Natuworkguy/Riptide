@@ -1818,3 +1818,10 @@ label.pt-p{grid-template-columns:110px 1fr}
 .prompter .pr-band{position:absolute;left:0;right:0;top:30%;height:1.6em;margin-top:-.2em;background:rgba(120,160,255,.14);border-top:1px solid rgba(120,160,255,.35);border-bottom:1px solid rgba(120,160,255,.35);pointer-events:none;font-size:34px}
 .prompter .pr-edit{height:260px;resize:vertical;background:var(--field);color:inherit;border:1px solid var(--line-2);border-radius:8px;padding:12px;font:inherit;font-size:15px;line-height:1.5}
 .prompter .pr-bot label{display:flex;align-items:center;gap:8px;color:var(--dim);font-size:12px;margin-right:8px}
+/* record a part again (punchin.js) */
+.modal.punch{width:min(480px,calc(100vw - 32px))}
+.punch .ff{display:flex;align-items:center;gap:10px;margin:12px 0}
+.punch .ff label{width:70px;flex:none;color:var(--dim)}
+.punch .ff input{width:120px;height:30px;background:var(--field);color:inherit;border:1px solid var(--line-2);border-radius:var(--r);padding:0 8px;font:inherit}
+.punch .seg{display:flex;gap:4px}
+.punch .mbtns{margin-top:14px}

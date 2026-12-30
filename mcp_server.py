@@ -5836,6 +5836,16 @@ async def remove_dust(layer: str, sensitivity: Literal["low", "normal", "high"] 
 
 
 @mcp.tool()
+async def replace_part(track: str, start: float, end: float, path: str) -> dict:
+    """Punch in: put a new recording (an audio file at PATH) in place of START..END seconds on a sound track (its name
+    or id), as one step of undo. What was there is cut out round it (a clip across it becomes two) with short fades at
+    the joins, and the new sound is cut to exactly that length, from its own start. Use it to mend a fluffed sentence
+    in a voice-over without recording the whole take again. Returns the track's clips afterwards."""
+    src, name = _audio_src(path)
+    return await acall("replace_part", {"track": track, "from": start, "to": end, "src": src, "name": os.path.splitext(name)[0]}, timeout=300)
+
+
+@mcp.tool()
 async def undo() -> dict:
     """Undo the last change in the editor."""
     return await acall("undo")

@@ -44,7 +44,7 @@ const Human = (() => {
     for (let i = 0; i < n; i++) c[i] = d.g() * vary * (i ? .72 : .3);
     c[0] += f * 1.2; // the scans' first way of differing runs from big, heavy-browed faces to small, soft ones
     for (let i = 0; i < n; i++) c[i] = clamp(c[i], -2.4, 2.4);
-    const lean = f > 0 ? { jawWidth: -1.1, chinWidth: -.7, browRidge: -1.1, noseSize: -.5, noseWidth: -.4, upperLip: .5, lowerLip: .4, eyeSize: 1.7, cheekbones: .3 } : { jawWidth: .5, browRidge: .5, chinWidth: .4, eyeSize: .8 };
+    const lean = f > 0 ? { jawWidth: -1.1, chinWidth: -.7, browRidge: -1.1, noseSize: -.5, noseWidth: -.4, upperLip: .5, lowerLip: .4, eyeSize: 1.35, cheekbones: .3 } : { jawWidth: .5, browRidge: .5, chinWidth: .4, eyeSize: .8 };
     for (const [k, v] of Object.entries(lean)) { const w = D.H.controls.face[k]; for (let i = 0; i < n; i++) c[i] += w[i] * v * Math.abs(f); }
     // lips thin and noses and ears go on growing with the years
     const yrs = clamp((num(W.age, 28) - 35) / 40, 0, 1.2); if (yrs) for (const [k, v] of Object.entries({ upperLip: -1.5, lowerLip: -1.2, noseLength: .5, noseSize: .35, earSize: .8 })) { const w = D.H.controls.face[k]; if (w) for (let i = 0; i < n; i++) c[i] += w[i] * v * yrs; }
@@ -128,15 +128,17 @@ const Human = (() => {
   // bone's bind. TURN holds each bone's turn from the scan's stance to the rest.
   const frame = (dir, up) => { const a = dir.clone().normalize(), b = up.clone().addScaledVector(a, -up.dot(a)).normalize(); return new T.Matrix4().makeBasis(a, b, a.clone().cross(b)); };
   const between = (d0, u0, d1, u1) => new T.Quaternion().setFromRotationMatrix(frame(d1, u1).multiply(frame(d0, u0).transpose()));
-  function rest(J) {
-    const { H } = D, at = n => J[H.boneAt[n]], I = () => new T.Quaternion(), R = H.bones.map(I);
+  // a wide skirt holds the arms out a little
+  const fullOf = W => { const o = W && Human.wear?.outfit(W); return o ? { pleats: .12, skirt: .02, dress: .03 }[o.top.kind === 'dress' ? 'dress' : o.bottom.kind] || 0 : 0; };
+  function rest(J, W) {
+    const { H } = D, full = fullOf(W), at = n => J[H.boneAt[n]], I = () => new T.Quaternion(), R = H.bones.map(I);
     for (const [s, g] of [['Left', 1], ['Right', -1]]) {
       const u = at(s + 'ForeArm').clone().sub(at(s + 'Arm')), f = at(s + 'Hand').clone().sub(at(s + 'ForeArm')), hinge = u.clone().cross(f).normalize(), X = V3(-1, 0, 0);
       const set = (re, q) => H.bones.forEach((b, i) => { if (re.test(b)) R[i].copy(q); });
       // an arm held out lifts its shoulder; let down, the shoulder settles
       set(RegExp(`^${s}Shoulder`), I().setFromAxisAngle(V3(0, 0, 1), -g * .21));
-      set(RegExp(`^${s}Arm`), between(u, hinge, V3(g * .125, -1, 0), X));
-      set(RegExp(`^${s}ForeArm`), between(f, hinge, V3(g * .05, -1, .3), X));
+      set(RegExp(`^${s}Arm`), between(u, hinge, V3(g * (.125 + full), -1, 0), X));
+      set(RegExp(`^${s}ForeArm`), between(f, hinge, V3(g * (.05 + full * 1.2), -1, .3), X));
       const across = at(s + 'HandIndex1').clone().sub(at(s + 'HandPinky1')), hd = at(s + 'HandMiddle1').clone().sub(at(s + 'Hand'));
       set(RegExp(`^${s}Hand`), between(hd, across, V3(g * .02, -1, .2), V3(0, 0, 1)));
       const th = at(s + 'Leg').clone().sub(at(s + 'UpLeg')), sh = at(s + 'Foot').clone().sub(at(s + 'Leg'));
@@ -151,8 +153,8 @@ const Human = (() => {
     return { R, at: at0 };
   }
   const CM = .01;
-  function bones(J) {
-    const { H } = D, { R, at } = rest(J), list = [], inverse = [];
+  function bones(J, W) {
+    const { H } = D, { R, at } = rest(J, W), list = [], inverse = [];
     for (let i = 0; i < H.bones.length; i++) {
       const b = new T.Bone(); b.name = 'mixamorig' + H.bones[i]; const p = H.parent[i];
       b.position.copy(at[i]).multiplyScalar(CM); if (p >= 0) { b.position.sub(at[p].clone().multiplyScalar(CM)); list[p].add(b); }
@@ -208,7 +210,7 @@ const Human = (() => {
   const made = new Map();
   const keyOf = W => JSON.stringify(W || {});
   function build(W) {
-    const { H, A } = D, S = shape(W), B = bones(S.J), g = new T.Group(), all = geometry(S), kit = { S, B, W, mats: {} };
+    const { H, A } = D, S = shape(W), B = bones(S.J, W), g = new T.Group(), all = geometry(S), kit = { S, B, W, mats: {} };
     g.name = 'Person'; g.add(B.list[0]);
     const sk = new T.Skeleton(B.list, B.inverse), u = H.bones.map((b, i) => { const kid = H.parent.findIndex((p, k) => p === i && !/Twist/.test(H.bones[k])); return kid < 0 ? V3(0, 1, 0) : S.J[kid].clone().sub(S.J[i]).normalize(); });
     kit.axes = { R: B.R, u };
@@ -226,7 +228,7 @@ const Human = (() => {
     g.traverse(n => { if (n.isMesh) n.userData.keep = true; });
     const at = n => B.at[H.boneAt[n]].clone().multiplyScalar(CM), sh = at('LeftArm'), el = at('LeftForeArm'), hd = at('LeftHand');
     let top = 0; for (let i = 1; i < S.P.length; i += 3) top = Math.max(top, S.P[i]);
-    return { group: g, tall: (top + B.at[0].y - S.J[0].y) * CM, armRest: Math.atan2(el.x - sh.x, sh.y - el.y) * 180 / Math.PI, elbowRest: Math.atan2(hd.z - el.z, el.y - hd.y) * 180 / Math.PI, legs: null, human: kit };
+    return { group: g, tall: (top + B.at[0].y - S.J[0].y) * CM, armRest: Math.atan2(el.x - sh.x, sh.y - el.y) * 180 / Math.PI - fullOf(W) * 57, elbowRest: Math.atan2(hd.z - el.z, el.y - hd.y) * 180 / Math.PI, legs: null, human: kit };
   }
   // what else goes on them (skin, eyes, hair, clothes): each a function given the group and its kit
   const PARTS_OF = [];

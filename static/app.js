@@ -2812,7 +2812,7 @@ function renderProps() {
         else if (COLORS.includes(k)) { const linked = !L.keys[k]?.length && varName(L.p[k]);
           const cv = v || (NOCOLOR.includes(k) ? '' : o.fill); field = `<button class="swatch${linked ? ' linked' : ''}" data-color="${k}"><i style="background:${cv || 'transparent'}"></i><span>${linked ? '--' + linked : cv ? cv.toUpperCase() : 'None'}</span></button>`; }
         else if (typeof FLAGS !== 'undefined' && FLAGS.has(k)) field = `<button class="switch ${v ? 'on' : ''}" data-cmd="${k}"><span>${v ? 'On' : 'Off'}</span><i></i></button>`;
-        else if (k === 'text' || k === 'retype' || k === 'pathd' || k === 'cdata') field = `<textarea data-p="${k}" rows="2" spellcheck="false"${k === 'pathd' ? ' class="mono"' : ''}>${esc(v)}</textarea>`;
+        else if (k === 'text' || k === 'retype' || k === 'pathd' || k === 'cdata' || window.TEXT_AREAS?.has(k)) field = `<textarea data-p="${k}" rows="${window.TEXT_AREAS?.get(k) || 2}" spellcheck="false"${k === 'pathd' ? ' class="mono"' : ''}>${esc(v)}</textarea>`;
         else if (TEXT_P.includes(k)) field = `<input type="text" data-p="${k}" value="${esc(v ?? '')}" spellcheck="false"${k === 'words' ? ' placeholder="make it | ask Flash | ship it"' : k === 'wordTimes' ? ' placeholder="1.25, 1.75 or 2:1, 2:3"' : k === 'fit' || k === 'follow' ? ' placeholder="a layer\'s name"' : ''}>`;
         else if (k === 'pfill') field = `<button class="switch ${v ? 'on' : ''}" data-cmd="pfill"><span>${v ? 'On' : 'Off'}</span><i></i></button>`;
         // any weight, typed, dragged or keyed; the named ones a click away

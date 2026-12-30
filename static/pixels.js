@@ -12,7 +12,7 @@
 const Pixels = (() => {
   const clamp = (v, a, b) => v < a ? a : v > b ? b : v, r1 = v => Math.round(v * 10) / 10;
   const TOOLS = [['brush', 'Brush', 'B'], ['erase', 'Eraser', 'E'], ['bucket', 'Bucket', 'G'], ['gradient', 'Gradient', 'G'], ['rect', 'Rectangle', 'M'], ['ellipse', 'Ellipse', 'M'], ['lasso', 'Lasso', 'L'], ['wand', 'Wand', 'W'], ['subject', 'Subject', 'K'], ['range', 'Colour range', 'Y'], ['liquify', 'Liquify', 'Q'],
-    ['clone', 'Clone', 'S'], ['heal', 'Heal', 'J'], ['tone', 'Light and dark', 'O'], ['focus', 'Soften, sharpen and smudge', 'R']];
+    ['clone', 'Clone', 'S'], ['heal', 'Heal', 'J'], ['redeye', 'Red eye', 'J'], ['tone', 'Light and dark', 'O'], ['focus', 'Soften, sharpen and smudge', 'R']];
   // brushes that work on what is already there: copy from another spot, mend it to match, lighten or darken, soften or sharpen
   const RETOUCH = new Set(['clone', 'heal', 'tone', 'focus']), STROKING = new Set(['brush', 'erase', 'liquify', ...RETOUCH]);
   const TONE = [['dodge', 'Lighten'], ['burn', 'Darken']], FOCUS = [['blur', 'Soften'], ['sharpen', 'Sharpen'], ['smudge', 'Smudge']];
@@ -440,6 +440,7 @@ const Pixels = (() => {
       case 'fill': { const s = canvasOf(w, h), g = s.getContext('2d'); g.fillStyle = op.color || '#000000'; g.fillRect(0, 0, w, h); lay(c, s, sel, a, 'source-over'); return sel; }
       case 'clear': { if (!sel) return sel; const s = canvasOf(w, h); s.getContext('2d').drawImage(sel, 0, 0); lay(c, s, null, 1, 'destination-out'); return sel; }
       case 'liquify': liquify(c, op, w, h); return sel;
+      case 'redeye': redEye(c, op, sel, w, h); return sel;
       case 'clone': case 'heal': case 'tone': case 'focus': if (op.do === 'focus' && op.mode === 'smudge') smudge(c, op, sel, w, h); else retouch(c, op, sel, w, h); return sel;
       case 'fillaround': {
         const im = patchOf(op.px); if (!ready(im)) { WAIT = true; return sel; }
@@ -460,6 +461,66 @@ const Pixels = (() => {
     }
     return sel;
   }
+  // ----- red eye: a flash's red in a pupil, found round where it was clicked, put back to the eye's own dark -----
+  // how red a pixel is against its other two colours, 0 to 1
+  const redness = (r, g, b) => r < 40 ? 0 : Math.max(0, r - Math.max(g, b)) / r;
+  // the red patch round (cx, cy): its reddest spot within the circle of reach R, grown through the red up to twice as
+  // far; an RGBA block bw x bh. A mask 0 to 1 and how red its reddest part is, or null when there is no pupil there
+  function redPatch(d, bw, bh, cx, cy, R) {
+    const N = bw * bh, s = new Float32Array(N), F = R * 2; let best = -1, bs = 0;
+    const hist = new Float64Array(64); let cnt = 0;
+    for (let y = 0; y < bh; y++) for (let x = 0; x < bw; x++) { const i = y * bw + x, q = Math.hypot(x - cx, y - cy); if (q > F) continue;
+      const v = s[i] = redness(d[i * 4], d[i * 4 + 1], d[i * 4 + 2]); hist[Math.min(63, v * 64 | 0)]++; cnt++;
+      if (q <= R) { const sc = v * (1 - .5 * q / R); if (sc > bs) { bs = sc; best = i; } } }
+    if (best < 0 || s[best] < .3) return null;
+    // the cut that best parts the red from the rest round it (the two groups as far apart as they can be), so a brown iris
+    // round a red pupil, or a face round it, stays out
+    let sum = 0; for (let k = 0; k < 64; k++) sum += (k + .5) * hist[k];
+    let wB = 0, sB = 0, bestV = -1, cutK = 32; for (let k = 0; k < 63; k++) { wB += hist[k]; sB += (k + .5) * hist[k]; const wF = cnt - wB; if (!wB || !wF) continue;
+      const mB = sB / wB, mF = (sum - sB) / wF, v = wB * wF * (mB - mF) ** 2; if (v > bestV) { bestV = v; cutK = k + 1; } }
+    const top = s[best], cut = Math.max(.18, Math.min(top * .8, cutK / 64)), inside = new Uint8Array(N), stack = [best]; inside[best] = 1; let n = 0, x0 = bw, y0 = bh, x1 = 0, y1 = 0, edge = false;
+    while (stack.length) { const i = stack.pop(), x = i % bw, y = (i - x) / bw; n++; if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y;
+      if (Math.hypot(x - cx, y - cy) > F - 1.5) edge = true;
+      for (const j of [x > 0 ? i - 1 : -1, x < bw - 1 ? i + 1 : -1, y > 0 ? i - bw : -1, y < bh - 1 ? i + bw : -1]) if (j >= 0 && !inside[j] && s[j] >= cut && Math.hypot(j % bw - cx, (j - j % bw) / bw - cy) <= F) { inside[j] = 1; stack.push(j); } }
+    // red that runs on past twice the circle is not a pupil (lips, a red shirt, a red wall)
+    if (n < 4 || edge) return null;
+    // the light caught in the eye, left out by the red, is taken in too: the patch closed over small gaps (grown two pixels
+    // and shrunk back), then what of its box can't be reached from the box's edge
+    const X0 = Math.max(0, x0 - 3), Y0 = Math.max(0, y0 - 3), X1 = Math.min(bw - 1, x1 + 3), Y1 = Math.min(bh - 1, y1 + 3);
+    const step = (a, keep) => { const o = new Uint8Array(N); for (let y = Y0; y <= Y1; y++) for (let x = X0; x <= X1; x++) { let all = true, any = false;
+      for (let v = -1; v <= 1; v++) for (let u = -1; u <= 1; u++) { const X = x + u, Y = y + v, on = X >= X0 && Y >= Y0 && X <= X1 && Y <= Y1 && a[Y * bw + X]; if (on) any = true; else all = false; }
+      o[y * bw + x] = keep ? +all : +any; } return o; };
+    const shut = step(step(inside, 0), 0), reach = new Uint8Array(N), st = [];
+    for (let y = Y0; y <= Y1; y++) for (let x = X0; x <= X1; x++) if ((x === X0 || x === X1 || y === Y0 || y === Y1) && !shut[y * bw + x]) { reach[y * bw + x] = 1; st.push(y * bw + x); }
+    while (st.length) { const i = st.pop(), x = i % bw, y = (i - x) / bw;
+      for (const [xx, yy] of [[x - 1, y], [x + 1, y], [x, y - 1], [x, y + 1]]) { if (xx < X0 || xx > X1 || yy < Y0 || yy > Y1) continue; const j = yy * bw + xx; if (!shut[j] && !reach[j]) { reach[j] = 1; st.push(j); } } }
+    const whole = new Uint8Array(N); for (let y = Y0; y <= Y1; y++) for (let x = X0; x <= X1; x++) whole[y * bw + x] = +!reach[y * bw + x];
+    const back = step(step(whole, 1), 1), m = new Float32Array(N); for (let i = 0; i < N; i++) if (inside[i] || back[i]) m[i] = 1;
+    // a soft edge: two small box blurs over a patch one pixel bigger
+    const blur = a => { const o = new Float32Array(N); for (let y = 0; y < bh; y++) for (let x = 0; x < bw; x++) { let t = 0, k = 0; for (let v = -1; v <= 1; v++) for (let u = -1; u <= 1; u++) { const X = x + u, Y = y + v; if (X < 0 || Y < 0 || X >= bw || Y >= bh) continue; t += a[Y * bw + X]; k++; } o[y * bw + x] = t / k; } return o; };
+    const grow = new Float32Array(N); for (let i = 0; i < N; i++) grow[i] = m[i]; for (let y = Y0; y <= Y1; y++) for (let x = X0; x <= X1; x++) if (m[y * bw + x]) for (const j of [y * bw + x - 1, y * bw + x + 1, (y - 1) * bw + x, (y + 1) * bw + x]) if (j >= 0 && j < N) grow[j] = Math.max(grow[j], .5);
+    const soft = blur(grow); for (let i = 0; i < N; i++) soft[i] = Math.max(m[i], Math.min(1, soft[i]));
+    return { m: soft, hard: m, s, top, n };
+  }
+  function redEye(c, op, sel, w, h) {
+    const [ax, ay] = op.at || [], R = Math.max(2, (+op.size || 24) / 2); if (!Number.isFinite(ax) || !Number.isFinite(ay)) return;
+    const bx = Math.max(0, Math.floor(ax - 2 * R - 3)), by = Math.max(0, Math.floor(ay - 2 * R - 3)), bw = Math.min(w, Math.ceil(ax + 2 * R + 4)) - bx, bh = Math.min(h, Math.ceil(ay + 2 * R + 4)) - by; if (bw < 2 || bh < 2) return;
+    const im = c.getImageData(bx, by, bw, bh), d = im.data, P = redPatch(d, bw, bh, ax - bx, ay - by, R); if (!P) return;
+    const dark = Math.max(0, Math.min(100, op.darken ?? 50)) / 100, out = new ImageData(bw, bh), o = out.data;
+    for (let i = 0; i < bw * bh; i++) { const a = P.m[i]; if (!a) continue; const r = d[i * 4], gg = d[i * 4 + 1], b = d[i * 4 + 2];
+      // the red drops to the other two's level: all of it inside the pupil (a pink rim round the light in the eye too), and
+      // on its soft edge as much as the pixel is red; then the red part darkens, the light in the eye kept
+      const k = Math.min(1, P.s[i] / Math.max(.2, P.top * .6)), r2 = r - Math.max(0, r - (gg + b) / 2) * (P.hard[i] ? 1 : k), f = 1 - dark * k * .85;
+      o[i * 4] = r2 * f; o[i * 4 + 1] = gg * f; o[i * 4 + 2] = b * f; o[i * 4 + 3] = Math.round(a * 255 * (d[i * 4 + 3] / 255)); }
+    const sh = canvasOf(w, h); sh.getContext('2d').putImageData(out, bx, by); lay(c, sh, sel, 1, 'source-over');
+  }
+  // whether a click at AT with the circle SIZE finds a red pupil on the layer's picture as it is now
+  function redAt(L, at, size) {
+    const im = imageFor(L.p.asset); if (!ready(im)) return false; const R = Math.max(2, size / 2), c = canvasOf(Math.ceil(R * 4 + 8), Math.ceil(R * 4 + 8)), g = c.getContext('2d', { willReadFrequently: true });
+    const bx = Math.floor(at[0] - 2 * R - 3), by = Math.floor(at[1] - 2 * R - 3); g.drawImage(im, -bx, -by); const d = g.getImageData(0, 0, c.width, c.height).data;
+    return !!redPatch(d, c.width, c.height, at[0] - bx, at[1] - by, R);
+  }
+
   // the picture with its paint, kept until the paint changes
   const SIG = new WeakMap(), SEL = new Map();
   const sigOf = list => { let s = SIG.get(list); if (s == null) { s = list.length + ':' + hash(JSON.stringify(list)); SIG.set(list, s); } return s; };
@@ -575,7 +636,7 @@ const Pixels = (() => {
   const bar = Object.assign(document.createElement('div'), { id: 'pixbar', hidden: true }); stage.append(bar);
   let tool = null;   // { id, mode, color, size, hard, opacity, tol, drag, hover }
   const layerOf = () => tool && S.layers.find(l => l.id === tool.id) || null;
-  const keep = { mode: 'brush', color: '#e8553d', size: 24, hard: 80, opacity: 100, smooth: 0, press: true, tol: 32, liq: 'push', strength: 50, tone: 'dodge', focus: 'blur', grad: 'linear', gradTo: 'clear', color2: '#ffffff', sym: 'off', symN: 6, tip: 'round', persp: 'off', vps: {}, fuzz: 40, crange: 'sampled' };
+  const keep = { mode: 'brush', color: '#e8553d', size: 24, dark: 50, hard: 80, opacity: 100, smooth: 0, press: true, tol: 32, liq: 'push', strength: 50, tone: 'dodge', focus: 'blur', grad: 'linear', gradTo: 'clear', color2: '#ffffff', sym: 'off', symN: 6, tip: 'round', persp: 'off', vps: {}, fuzz: 40, crange: 'sampled' };
   function place() {
     const r = cv.getBoundingClientRect(), s = stage.getBoundingClientRect(), dpr = devicePixelRatio || 1;
     Object.assign(over.style, { left: r.left - s.left + 'px', top: r.top - s.top + 'px', width: r.width + 'px', height: r.height + 'px' });
@@ -646,7 +707,7 @@ const Pixels = (() => {
       for (const [q, f] of [[dr.from, true], [dr.to, false]]) { g.beginPath(); g.arc(q[0], q[1], 4 * d * u, 0, Math.PI * 2); g.fillStyle = f ? '#fff' : '#000'; g.fill(); g.strokeStyle = f ? '#000' : '#fff'; g.lineWidth = 1.5 * d * u; g.stroke(); }
       g.restore();
     }
-    if (tool.hover && STROKING.has(tool.mode)) {
+    if (tool.hover && (STROKING.has(tool.mode) || tool.mode === 'redeye')) {
       const [x, y] = tool.hover, r = tool.size / 2 * scaleOf(L) * k;
       g.lineWidth = 1.5 * d; g.strokeStyle = 'rgba(0,0,0,.7)'; g.beginPath(); g.arc(x * k, y * k, Math.max(2, r) + d, 0, Math.PI * 2); g.stroke();
       g.strokeStyle = '#fff'; g.beginPath(); g.arc(x * k, y * k, Math.max(2, r), 0, Math.PI * 2); g.stroke();
@@ -680,7 +741,7 @@ const Pixels = (() => {
       <div class="grp" data-show="tone" data-pic><div class="seg">${TONE.map(([k, l]) => `<button class="tb small" data-tone="${k}">${l}</button>`).join('')}</div></div>
       <div class="grp" data-show="focus" data-pic><div class="seg">${FOCUS.map(([k, l]) => `<button class="tb small" data-focus="${k}">${l}</button>`).join('')}</div></div>
       <div class="grp" data-show="clone heal" data-pic><span class="lab" data-src></span></div>
-      ${range('Size', 'size', 1, 400, 'brush erase liquify clone heal tone focus')}${range('Strength', 'strength', 1, 100, 'liquify tone focus')}${range('Hardness', 'hard', 0, 100, 'brush erase clone heal')}${range('Smoothing', 'smooth', 0, 100, 'brush erase clone heal tone focus liquify')}<div class="grp" data-show="brush erase"><button class="tb small" data-act="press" title="With a pen or a stylus, pressing harder paints a wider line">Pen pressure</button></div>${range('Opacity', 'opacity', 1, 100, 'brush erase bucket gradient clone heal')}${range('Tolerance', 'tol', 0, 100, 'bucket wand')}
+      ${range('Size', 'size', 1, 400, 'brush erase liquify clone heal redeye tone focus')}${range('Darken', 'dark', 0, 100, 'redeye')}${range('Strength', 'strength', 1, 100, 'liquify tone focus')}${range('Hardness', 'hard', 0, 100, 'brush erase clone heal')}${range('Smoothing', 'smooth', 0, 100, 'brush erase clone heal tone focus liquify')}<div class="grp" data-show="brush erase"><button class="tb small" data-act="press" title="With a pen or a stylus, pressing harder paints a wider line">Pen pressure</button></div>${range('Opacity', 'opacity', 1, 100, 'brush erase bucket gradient clone heal')}${range('Tolerance', 'tol', 0, 100, 'bucket wand')}
       <div class="grp" data-show="range"><span class="lab">Range</span><button class="tb small pmenu" data-pmenu="crange"><span></span><em>▾</em></button></div>${range('Fuzziness', 'fuzz', 0, 100, 'range')}
       <div class="grp" data-show="sel"><button class="tb small pmenu" data-saved title="Keep this selection under a name, and bring back one kept before">Saved<em>▾</em></button><button class="tb small" data-act="invert" title="Select what is not selected (⇧⌘I)">Invert</button><button class="tb small" data-act="deselect" title="Select nothing (⌘D)">Deselect</button>
         <button class="tb small" data-act="fill" title="Fill the selection with the colour">Fill</button><button class="tb small" data-act="clear" title="Clear what is selected (⌫)">Delete</button>
@@ -937,6 +998,8 @@ const Pixels = (() => {
       tool.src = keep.src = [r1(p[0]), r1(p[1])]; tool.from = keep.from = null; sync(); return status('Now paint where it should go');
     }
     if ((m === 'clone' || m === 'heal') && !tool.src) return status('⌥-click the spot to copy from first');
+    if (m === 'redeye' && !onMask()) { const at = [r1(p[0]), r1(p[1])]; if (!redAt(L, at, tool.size)) return status('No red pupil in the circle there: click in the middle of the red, with the circle round the eye');
+      add(L, { do: 'redeye', at, size: Math.round(tool.size), darken: Math.round(tool.dark ?? 50) }); refresh(); sync(); return paintOver(); }
     if (m === 'bucket') { addTo(L, { do: 'bucket', at: [r1(p[0]), r1(p[1])], color: tool.color, tolerance: tool.tol, opacity: tool.opacity }); refresh(); sync(); return paintOver(); }
     if (m === 'range' && !onMask()) return rangeSelect(L, [r1(p[0]), r1(p[1])], sm);
     if (m === 'wand' && !onMask()) { add(L, { do: 'select', kind: 'wand', at: [r1(p[0]), r1(p[1])], tolerance: tool.tol, ...(sm ? { mode: sm } : {}) }); refresh(); sync(); return paintOver(); }
@@ -1078,7 +1141,7 @@ const Pixels = (() => {
     if (k === 'Backspace' || k === 'Delete') { stop(); return act('clear'); }
     if (k === '[' || k === ']') { stop(); tool.size = keep.size = clamp(tool.size * (k === ']' ? 1.2 : 1 / 1.2), 1, 400); sync(); return paintOver(); }
     if (k.toLowerCase() === 'g') { stop(); tool.mode = keep.mode = tool.mode === 'bucket' ? 'gradient' : 'bucket'; sync(); return paintOver(); }
-    const pick = { b: 'brush', e: 'erase', l: 'lasso', w: 'wand', k: 'subject', y: 'range', q: 'liquify', s: 'clone', j: 'heal', o: 'tone', r: 'focus' }[k.toLowerCase()];
+    const pick = { b: 'brush', e: 'erase', l: 'lasso', w: 'wand', k: 'subject', y: 'range', q: 'liquify', s: 'clone', j: tool.mode === 'heal' ? 'redeye' : 'heal', o: 'tone', r: 'focus' }[k.toLowerCase()];
     if (pick && (!onMask() || MASK_TOOLS.has(pick))) { stop(); tool.mode = keep.mode = pick; sync(); return paintOver(); }
     if (k.toLowerCase() === 'm') { stop(); tool.mode = keep.mode = tool.mode === 'rect' ? 'ellipse' : 'rect'; sync(); return paintOver(); }
   }, true);
@@ -1113,7 +1176,7 @@ const Pixels = (() => {
   COMMANDS.push({ group: 'Image', label: 'Turn into a picture (to paint on it)', keys: [], run: async () => {
     const L = cur(); try { const P = await rasterize(L); refresh(); status(`${P.name} is a picture now: paint on it with Paint and select`); } catch (e) { status(e.message); } } });
   const findL = ref => { const L = S.layers.find(l => l.id === +ref) || S.layers.find(l => l.name === String(ref)); if (!L) throw new Error(`No layer ${JSON.stringify(ref)}`); return L; };
-  const OPS = new Set(['brush', 'erase', 'bucket', 'gradient', 'select', 'deselect', 'invert', 'refine', 'fill', 'clear', 'liquify', 'clone', 'heal', 'tone', 'focus', 'savesel', 'loadsel', 'delsel']);
+  const OPS = new Set(['brush', 'erase', 'bucket', 'gradient', 'select', 'deselect', 'invert', 'refine', 'fill', 'clear', 'liquify', 'clone', 'heal', 'tone', 'focus', 'savesel', 'loadsel', 'delsel', 'redeye']);
   const STEP_NAMES = { save_selection: 'savesel', load_selection: 'loadsel', forget_selection: 'delsel' };
   let filled = null;
   Object.assign(LIVE.ops, {
@@ -1147,10 +1210,13 @@ const Pixels = (() => {
           imageFor(L.p.asset); filled = await fillWithPicture(L, blob, s.fit === 'stretch' ? 'stretch' : 'cover'); n++; continue; }
         if (op.do === 'fill_from_words') { if (!String(s.prompt || '').trim()) throw new Error('A fill_from_words step needs prompt');
           imageFor(L.p.asset); filled = await fillFromWords(L, s.prompt, s.maker); n++; continue; }
-        if (!OPS.has(op.do)) throw new Error(`Unknown step "${op.do}": brush, erase, bucket, gradient, liquify, clone, heal, tone, focus, select, deselect, invert, refine, fill, clear, fill_around, fill_with_picture, fill_from_words, copy_to_layer, save_selection, load_selection or forget_selection`);
+        if (!OPS.has(op.do)) throw new Error(`Unknown step "${op.do}": brush, erase, bucket, gradient, liquify, clone, heal, tone, focus, select, deselect, invert, refine, fill, clear, redeye, fill_around, fill_with_picture, fill_from_words, copy_to_layer, save_selection, load_selection or forget_selection`);
         if (op.do === 'select' && op.kind === 'range') { op.range ||= 'sampled'; if (!CRANGES.some(([k]) => k === op.range)) throw new Error(`range is ${CRANGES.map(([k]) => k).join(', ')}`);
           if (op.range === 'sampled' && !(op.at?.length || op.colors?.length)) throw new Error('A sampled colour range needs at: [[x, y], ...] points to take the colours from, or colors: ["#rrggbb", ...]'); }
         if (op.do === 'gradient' && !([op.a, op.b].every(q => Array.isArray(q) && q.length === 2 && q.every(Number.isFinite)))) throw new Error('A gradient step needs a: [x, y] where it starts and b: [x, y] where it ends');
+        if (op.do === 'redeye') { if (!(Array.isArray(op.at) && op.at.length === 2 && op.at.every(Number.isFinite))) throw new Error('A redeye step needs at: [x, y], the middle of the red pupil');
+          op.size = Math.max(4, Math.min(800, +op.size || 40)); op.darken = Math.max(0, Math.min(100, op.darken ?? 50)); imageFor(L.p.asset);
+          if (!redAt(L, op.at, op.size)) throw new Error(`No red pupil within ${op.size / 2} px of ${JSON.stringify(op.at)}: give at the middle of the red, and a size that takes in the whole eye`); }
         if (op.tip != null && !allTips().some(([k]) => k === op.tip)) throw new Error(`tip is ${allTips().map(([k]) => k).join(', ')}`);
         if ((op.do === 'clone' || op.do === 'heal') && !(Array.isArray(op.from) && op.from.length === 2 && op.from.every(Number.isFinite)))
           throw new Error(`A ${op.do} step needs from: [dx, dy], how far the spot to copy from is from where the stroke goes`);
@@ -1173,7 +1239,7 @@ const Pixels = (() => {
       const P = ensureMask(L); let n = 0;
       for (const s of a.steps || []) {
         const op = { ...s }; if ('show' in op) { op.color = op.show ? '#ffffff' : '#000000'; delete op.show; }
-        if (op.do === 'erase' || op.do === 'copy_to_layer') throw new Error(`On a mask, paint black to hide and white to show: "${op.do}" isn't a mask step`);
+        if (op.do === 'erase' || op.do === 'copy_to_layer' || op.do === 'redeye') throw new Error(`On a mask, paint black to hide and white to show: "${op.do}" isn't a mask step`);
         if (!OPS.has(op.do)) throw new Error(`Unknown step "${op.do}": brush, bucket, gradient, select, deselect, invert, fill or clear`);
         if (op.do === 'gradient') { if (![op.a, op.b].every(q => Array.isArray(q) && q.length === 2 && q.every(Number.isFinite))) throw new Error('A gradient step needs a: [x, y] where it starts and b: [x, y] where it ends');
           op.color ||= '#000000'; op.color2 ||= op.color === '#ffffff' ? '#000000' : '#ffffff'; }

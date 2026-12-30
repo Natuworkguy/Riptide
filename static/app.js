@@ -2332,10 +2332,16 @@ cv.addEventListener('pointermove', e => {
         for (const off of [-half, 0, half]) for (const t of ts) { const d = t - (v + off); if (Math.abs(d) <= tol && (!r || Math.abs(d) < Math.abs(r.d))) r = { d, at: t }; }
         return r; };
       let nx = me.x + dx, ny = me.y + dy;
-      const bx = best(nx, hx, tx), by = best(ny, hy, ty);
+      let bx = best(nx, hx, tx), by = best(ny, hy, ty);
+      // an even gap to the layers either side (spacing.js), when it is nearer than an edge
+      const sp = typeof Spacing !== 'undefined' ? Spacing.snap(me, nx, ny, mine, tol) : null;
+      const gx = sp?.x && (!bx || Math.abs(sp.x.d) < Math.abs(bx.d)) ? sp.x : null, gy = sp?.y && (!by || Math.abs(sp.y.d) < Math.abs(by.d)) ? sp.y : null;
+      if (gx) bx = null; if (gy) by = null;
       if (bx) { nx += bx.d; dx += bx.d; } if (by) { ny += by.d; dy += by.d; }
+      if (gx) { nx += gx.d; dx += gx.d; } if (gy) { ny += gy.d; dy += gy.d; }
       const hits = (v, half, ts) => [...new Set(ts.filter(t => [-half, 0, half].some(off => Math.abs(t - (v + off)) < .5)).map(Math.round))];
       snapGuides = { x: bx ? hits(nx, hx, tx) : [], y: by ? hits(ny, hy, ty) : [] };
+      if (typeof Spacing !== 'undefined') Spacing.show([...(gx?.marks || []), ...(gy?.marks || [])]);
     }
     for (const m of drag.members) moveWorld(m.L, Math.round(m.x + dx), Math.round(m.y + dy));
   } else resizeTo(drag, px, py, e);

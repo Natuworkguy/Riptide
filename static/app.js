@@ -5060,7 +5060,7 @@ function exportFrame(o) {
   const k = o.aspect === 'canvas' ? W / S.w : (o.fit === 'fit' ? Math.min : Math.max)(W / S.w, H / S.h);
   return { W, H, k, opt: { dx: (W - S.w * k) / 2, dy: (H - S.h * k) / 2, frame: true, transparent: !!o.alpha } };
 }
-const alphaOK = (o, still) => still ? o.img !== 'jpeg' : ['webm', 'mov', 'png'].includes(o.format) || !!window.SEQ_WRITERS?.[o.format];
+const alphaOK = (o, still) => still ? o.img !== 'jpeg' : ['webm', 'mov', 'png'].includes(o.format) || !!window.SEQ_WRITERS?.[o.format] || !!window.ANIM_WRITERS?.[o.format]?.alpha;
 // resolution presets set the short side of the frame (1080p = 1920×1080 landscape, 1080×1920 portrait, 1080×1080 square)
 const RES = [[0, 'Original'], [480, '480p'], [720, '720p'], [1080, '1080p'], [1440, '1440p'], [2160, '4K'], [4320, '8K']];
 const resScale = res => res ? res / Math.min(S.w, S.h) : 1;
@@ -5096,15 +5096,16 @@ function exportDialog() {
     const o = { ...exportOpts }, mk = (S.markers || []).slice().sort((a, b) => a.t - b.t);
     const still = () => S.mode === 'image' || o.format === 'still';
     // still and frame-sequence kinds a module writes itself (window.STILL_WRITERS, window.SEQ_WRITERS, keyed by kind)
-    const SW = Object.entries(window.STILL_WRITERS || {}), QW = Object.entries(window.SEQ_WRITERS || {});
-    const fields = () => [S.mode === 'image' ? null : ['format', 'Format', [['mp4', 'MP4'], ['webm', 'WebM'], ['mov', 'MOV'], ['gif', 'GIF'], ['png', 'PNG seq.'], ...QW.map(([k, W]) => [k, W.label]), ['still', 'Still']]],
+    // and moving pictures in one file a module writes itself (window.ANIM_WRITERS: label, ext, alpha, quality, begin)
+    const SW = Object.entries(window.STILL_WRITERS || {}), QW = Object.entries(window.SEQ_WRITERS || {}), AW = Object.entries(window.ANIM_WRITERS || {});
+    const fields = () => [S.mode === 'image' ? null : ['format', 'Format', [['mp4', 'MP4'], ['webm', 'WebM'], ['mov', 'MOV'], ['gif', 'GIF'], ['png', 'PNG seq.'], ...QW.map(([k, W]) => [k, W.label]), ...AW.map(([k, W]) => [k, W.label]), ['still', 'Still']]],
       still() ? ['img', 'Image type', [['png', 'PNG'], ['jpeg', 'JPEG'], ['webp', 'WebP'], ...SW.map(([k, W]) => [k, W.label])]] : null,
       still() && !['png', ...SW.map(([k]) => k)].includes(o.img) ? ['q', 'Quality', [[.7, 'Low'], [.85, 'Medium'], [.95, 'High'], [1, 'Max']]] : null,
       still() ? null : ['fps', 'Frame rate', [[24, '24'], [25, '25'], [30, '30'], [60, '60']]],
       ['res', 'Resolution', RES],
       ['aspect', 'Frame', ASPECTS],
       o.aspect !== 'canvas' ? ['fit', 'Fit', [['fill', 'Fill (crop)'], ['fit', 'Fit (bars)']]] : null,
-      still() || o.format === 'gif' || o.format === 'png' || o.format === 'mov' || window.SEQ_WRITERS?.[o.format] ? null : ['quality', 'Quality', [['draft', 'Draft'], ['standard', 'Standard'], ['high', 'High'], ['max', 'Maximum']]],
+      still() || o.format === 'gif' || o.format === 'png' || o.format === 'mov' || window.SEQ_WRITERS?.[o.format] || (window.ANIM_WRITERS?.[o.format] && !window.ANIM_WRITERS[o.format].quality) ? null : ['quality', 'Quality', [['draft', 'Draft'], ['standard', 'Standard'], ['high', 'High'], ['max', 'Maximum']]],
       still() ? null : ['range', 'Range', [['all', 'Whole timeline'], ['markers', 'Between markers'], ['shot', 'Current shot']]]].filter(Boolean);
     const resolveRange = () => {
       if (o.range === 'shot') return currentExportShot(o.fps);
@@ -5189,9 +5190,19 @@ const save1 = (blob, name) => { const a = Object.assign(document.createElement('
 async function runExport(o, say = () => {}, progress = () => {}) {
   const keep = time, sel0 = sel, F = exportFrame(o), { W, H } = F, alpha = !!o.alpha && alphaOK(o, false);
   const oc = document.createElement('canvas'); oc.width = W; oc.height = H; const octx = oc.getContext('2d');
-  const frames = o.frames, ext = { mp4: 'mp4', webm: 'webm', mov: 'mov', gif: 'gif', png: 'zip' }[o.format] || 'zip', SQ = window.SEQ_WRITERS?.[o.format];
+  const frames = o.frames, ext = { mp4: 'mp4', webm: 'webm', mov: 'mov', gif: 'gif', png: 'zip' }[o.format] || 'zip', SQ = window.SEQ_WRITERS?.[o.format], AQ = window.ANIM_WRITERS?.[o.format];
   sel = null;
   try {
+    // a moving picture in one file a module writes itself, frame by frame, no server needed
+    if (AQ) {
+      say('Loading fonts…'); await Fonts.ready(S.layers); const w = await AQ.begin({ W, H, fps: o.fps, alpha, quality: o.quality, loops: o.loops || 0 });
+      for (let f = 0; f < frames; f++) {
+        time = o.first == null ? o.start + f / o.fps : (o.first + f) / o.fps; await seekVideos(time); renderScene(octx, time, F.k, { ...F.opt, transparent: alpha, fps: o.fps });
+        await w.add(oc); const p = (f + 1) / frames; progress(p); say(`Rendering ${Math.round(p * 100)}%`); if (f % 10 === 0) { render(); placeHead(); }
+      }
+      say('Packing…'); const blob = await w.finish();
+      return { blob, name: `${projectName}${o.tag ? '-' + o.tag : ''}${o.number ? `-shot-${String(o.number).padStart(2, '0')}` : ''}.${AQ.ext}`, W, H, alpha, kept: w.frames };
+    }
     // a kind of frame a module writes itself: every frame written here and packed into one zip, no server needed
     if (SQ) {
       say('Loading fonts…'); await Fonts.ready(S.layers); const files = [], pad = String(Math.max(1, frames - 1)).length;
@@ -5233,7 +5244,7 @@ async function runExport(o, say = () => {}, progress = () => {}) {
 // the window is open; each version keeps its settings and the stretch of film it was given when it was added.
 const EXPORT_QUEUE = [];
 const FORMAT_NAMES = { mp4: 'MP4', webm: 'WebM', mov: 'MOV', gif: 'GIF', png: 'PNG frames' };
-setTimeout(() => { for (const [k, W] of Object.entries(window.SEQ_WRITERS || {})) FORMAT_NAMES[k] ||= W.name || k.toUpperCase(); });
+setTimeout(() => { for (const [k, W] of [...Object.entries(window.SEQ_WRITERS || {}), ...Object.entries(window.ANIM_WRITERS || {})]) FORMAT_NAMES[k] ||= W.name || k.toUpperCase(); });
 function queueLabel(o) {
   const F = exportFrame(o), p = EXPORT_PRESETS.find(x => x[0] === o.preset)?.[1] || (o.preset && o.preset !== 'custom' ? o.preset : null);
   const span = o.range === 'markers' ? 'between markers' : o.range === 'shot' ? `shot ${o.number}` : 'whole timeline';

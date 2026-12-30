@@ -5455,6 +5455,32 @@ async def form_field(layer: str | int | None = None, kind: str | None = None, na
 
 
 @mcp.tool()
+async def export_animation(path: str, format: Literal["apng", "webp"] = "apng", fps: Literal[10, 12, 15, 24, 25, 30, 60] = 24,
+                           resolution: int = 480, aspect: Literal["canvas", "16:9", "9:16", "1:1", "4:5"] = "canvas",
+                           fit: Literal["fill", "fit"] = "fill", start: float = 0, end: float | None = None,
+                           transparent: bool = False, quality: Literal["draft", "standard", "high", "max"] = "high",
+                           loops: int = 0) -> dict:
+    """Write the film (or START to END seconds) as one moving picture that plays by itself in browsers, chats and
+    design programs: FORMAT apng (an animated PNG, every frame exact) or webp (an animated WebP, far smaller, at
+    QUALITY). RESOLUTION is the short side in pixels (0 the canvas's size), ASPECT and FIT another frame shape,
+    TRANSPARENT keeps see-through parts, LOOPS how many times it plays (0 for ever). Made in the editor, no server
+    needed; frames that change nothing are held, not repeated. PATH is the file, or a folder to write into."""
+    out = await acall("export_animation", {"format": format, "fps": fps, "resolution": resolution, "aspect": aspect, "fit": fit,
+                                           "start": start, "end": end, "transparent": transparent, "quality": quality, "loops": loops}, timeout=600)
+    ext = ".webp" if out.get("format") == "webp" else ".png"
+    target = os.path.expanduser(path)
+    if os.path.isdir(target) or not target.lower().endswith(ext):
+        os.makedirs(target, exist_ok=True)
+        target = os.path.join(target, "animation" + ext)
+    else:
+        os.makedirs(os.path.dirname(os.path.abspath(target)), exist_ok=True)
+    with open(target, "wb") as f:
+        f.write(base64.b64decode(out.pop("file")))
+    out["file"] = os.path.abspath(target)
+    return out
+
+
+@mcp.tool()
 async def undo() -> dict:
     """Undo the last change in the editor."""
     return await acall("undo")

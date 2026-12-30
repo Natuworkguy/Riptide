@@ -5202,6 +5202,19 @@ async def book_index(terms: list | None = None, add: list | None = None, remove:
 
 
 @mcp.tool()
+async def render_pass(layer: str | int | None = None, pass_: str | None = None, prop: str | None = None,
+                      near: float | None = None, far: float | None = None, make: bool | list[str] = False) -> dict:
+    """Film the 3D world LAYER (the first if left out) as a render pass for compositing, through the same camera:
+    PASS_ "depth" (near white, far black, over what is in view, or between NEAR and FAR metres), "facing" (each
+    surface's normal as colour), "props" (each prop a flat colour of its own, the set dark grey), "matte" (white
+    where PROP shows, or every prop when PROP is empty, black elsewhere and where anything stands in front), or
+    "picture" to film it as usual. Pictures, videos and image sequences export it as they would the picture. MAKE
+    copies the world once for each pass (true for all four, or a list), hidden and lined up with it. One step of undo."""
+    a = {"layer": layer, "pass": pass_, "prop": prop, "near": near, "far": far, "make": make or None}
+    return await acall("render_pass", {k: v for k, v in a.items() if v is not None})
+
+
+@mcp.tool()
 async def undo() -> dict:
     """Undo the last change in the editor."""
     return await acall("undo")

@@ -1072,6 +1072,8 @@ function drawContent(c, L, o, t) {
   if (L.type === 'speedlines') return drawSpeedLines(c, o, t);
   if (L.type === 'particles') return Particles.draw(c, o, t - lin(L), [o.fill, o.fill2, o.mid1].map(v => resolveColor(v || o.fill)));
   if (L.type === 'through') return drawThrough(c, o, t);
+  // text a module sets its own way (window.TEXT_DRAWERS: each draws and says true, or leaves it)
+  if (L.type === 'text' && window.TEXT_DRAWERS) for (const f of window.TEXT_DRAWERS) if (f(c, L, o, t)) return;
   if (L.type === 'text' && o.words) {
     setFont(c, o); c.textAlign = 'left'; c.textBaseline = 'middle';
     const q = wordLine(c, o, t), lh = lineH(o), base = c.globalAlpha;
@@ -1357,6 +1359,8 @@ function placeholder3d(c, L, o) {
 function bounds(L, t) {
   const o = state(L, t);
   if (L.type === 'camera') return { o, w: 0, h: 0 };
+  // and its box (window.TEXT_BOUNDS: each gives { w, h } or nothing)
+  if (L.type === 'text' && window.TEXT_BOUNDS) for (const f of window.TEXT_BOUNDS) { const r = f(L, o, t); if (r) return { o, ...r }; }
   if (L.type === 'text' && o.words) { setFont(ctx, o); return { o, w: Math.max(10, wordLine(ctx, o, t).W), h: lineH(o) }; }
   // in columns (columns.js): as wide as all of them, as tall as the tallest
   if (L.type === 'text' && !o.words) { const oc = textLayout(L, o, t); if (oc._cols || oc._run) { setFont(ctx, oc); const ls = caseText(oc).split('\n'), Y = lineYs(oc, ls); return { o, w: Math.max(10, Y.w), h: Y.h }; } }

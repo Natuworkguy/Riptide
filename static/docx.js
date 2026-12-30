@@ -75,7 +75,12 @@ const Docx = (() => {
     // the document's tab stop every so far (Word's own is half an inch)
     const sx = await zip.xml('word/settings.xml'), dt = sx?.getElementsByTagNameNS('*', 'defaultTabStop')[0], defTab = dt ? +(dt.getAttribute('w:val') || 720) * TW : 720 * TW;
     const hyph = !!sx?.getElementsByTagNameNS('*', 'autoHyphenation')[0] && sx.getElementsByTagNameNS('*', 'autoHyphenation')[0].getAttribute('w:val') !== 'false' && sx.getElementsByTagNameNS('*', 'autoHyphenation')[0].getAttribute('w:val') !== '0';
-    return { T, defR, defP, chain, normal: normal || 'Normal', nums, rels, zip, defTab, hyph };
+    // a character style (named looks for words) by its id, with its look as styled words have it (marks.js)
+    const cstyle = id => { const s = styles.get(id); if (!s || s.type !== 'character' || /^(DefaultParagraphFont|Hyperlink|FollowedHyperlink)$/.test(id)) return null; const r = chain(id).r, look = {};
+      if (r.bold != null) look.weight = r.bold ? 700 : 400; if (r.italic != null) look.italic = !!r.italic; if (r.color) look.fill = r.color; if (r.font) look.font = r.font; if (r.underline) look.underline = true; if (r.strike) look.strike = true;
+      if (r.pos) look.pos = r.pos; if (r.highlight) look.highlight = r.highlight; if (r.tracking) look.track = Math.round(r.tracking * 10) / 10; if (r.pt) look.size = Math.round(r.pt * 4 / 3 * 100) / 100;
+      return { name: String(s.name || id).slice(0, 40), look }; };
+    return { T, defR, defP, chain, cstyle, used: new Map(), normal: normal || 'Normal', nums, rels, zip, defTab, hyph };
   }
   const roman = n => { const v = [[1000, 'm'], [900, 'cm'], [500, 'd'], [400, 'cd'], [100, 'c'], [90, 'xc'], [50, 'l'], [40, 'xl'], [10, 'x'], [9, 'ix'], [5, 'v'], [4, 'iv'], [1, 'i']]; let s = ''; for (const [k, r] of v) while (n >= k) { s += r; n -= k; } return s; };
   const mark = (fmt, n) => fmt === 'bullet' ? '' : fmt === 'lowerLetter' ? String.fromCharCode(96 + ((n - 1) % 26) + 1) : fmt === 'upperLetter' ? String.fromCharCode(64 + ((n - 1) % 26) + 1) : fmt === 'lowerRoman' ? roman(n) : fmt === 'upperRoman' ? roman(n).toUpperCase() : String(n);
@@ -98,7 +103,8 @@ const Docx = (() => {
       if (c.localName === 'fldSimple' && fieldOf(att(c, 'instr'))) { const r = [...c.children].find(x => x.localName === 'r'); runs.push({ t: fieldOf(att(c, 'instr')), R: r ? lookOf(r) : base }); continue; }
       if (c.localName === 'r') { const rs = att(kid(kid(c, 'rPr'), 'rStyle'), 'val'), R = { ...base, ...(rs ? C.chain(rs).r : {}), ...rLook(kid(c, 'rPr'), C.T) }; let t = '';
         for (const x of c.children) { if (x.localName === 't') t += x.textContent; else if (x.localName === 'softHyphen') t += '\u00AD'; else if (x.localName === 'tab') t += '\t'; else if (x.localName === 'br') { if (att(x, 'type') === 'page') brk = true; else t += '\n'; } else if (x.localName === 'drawing') pics.push(x); else if (x.localName === 'sym') t += '•'; }
-        if (t) runs.push({ t: R.caps ? t.toUpperCase() : t, R }); }
+        const cs = rs && C.cstyle?.(rs); if (cs && t.trim()) C.used.set(cs.name, cs.look);
+        if (t) runs.push({ t: R.caps ? t.toUpperCase() : t, R, cs: cs?.name }); }
       else if (['hyperlink', 'ins', 'smartTag', 'sdt', 'sdtContent', 'fldSimple', 'customXml'].includes(c.localName)) walk(c);
     } };
     walk(p);
@@ -117,6 +123,7 @@ const Docx = (() => {
       if (!!r.R.bold !== !!main.bold) m.weight = r.R.bold ? 700 : 400; if (!!r.R.italic !== !!main.italic) m.italic = !!r.R.italic;
       if ((r.R.color || '#000000') !== (main.color || '#000000')) m.fill = r.R.color || '#000000'; if (r.R.font && r.R.font !== main.font) m.font = r.R.font;
       if (r.R.underline) m.underline = true; if (r.R.strike) m.strike = true; if (r.R.pos) m.pos = r.R.pos; if (r.R.highlight) m.highlight = r.R.highlight; if (Math.abs((r.R.tracking || 0) - (main.tracking || 0)) > .05) m.track = Math.round((r.R.tracking || 0) * 100) / 100; if (r.R.pt && Math.abs(r.R.pt - (main.pt || 11)) > .25 && !r.R.pos) m.size = Math.round(r.R.pt * 4 / 3 * 100) / 100;
+      if (r.cs) m.cs = r.cs;
       if (Object.keys(m).length && t) marks.push({ a: text.length, b: text.length + t.length, ...m }); text += t; }
     // raised and lowered letters may be set smaller by hand too; they are not another size of the paragraph
     // words in sizes of their own are kept as styled words, so a paragraph that mixes sizes is one layer as it is
@@ -217,6 +224,7 @@ const Docx = (() => {
       }
     }
     if (!pages.length) newPage();
+    if (typeof CharStyles !== 'undefined') for (const [n, look] of C.used) if (!CharStyles.all().some(x => x.name === n)) CharStyles.define(n, look);
     const W = gap + pages.length * (PW + gap);
     // the canvas grows to hold the pages where they were laid (never moving what was there)
     if (empty) { S.w = Math.min(8192, Math.round(W)); S.h = Math.min(8192, Math.round(PH + 2 * gap)); } else { S.w = Math.min(8192, Math.max(S.w, Math.round(W))); S.h = Math.min(8192, Math.round(top0 + PH + gap)); }
@@ -312,13 +320,28 @@ const Docx = (() => {
       return `<w:tr><w:trPr>${r < Y.head ? '<w:tblHeader/>' : ''}<w:trHeight w:val="${tw(Y.ys[r + 1] - Y.ys[r])}"/></w:trPr>${cells}</w:tr>`; }).join('');
     return `<w:tbl><w:tblPr><w:tblW w:w="${tw(Y.W)}" w:type="dxa"/>${borders}<w:tblLayout w:type="fixed"/><w:tblCellMar><w:top w:w="${pad}" w:type="dxa"/><w:left w:w="${pad}" w:type="dxa"/><w:bottom w:w="${pad}" w:type="dxa"/><w:right w:w="${pad}" w:type="dxa"/></w:tblCellMar><w:tblLook w:val="04A0" w:firstRow="${Y.head ? 1 : 0}" w:lastRow="0" w:firstColumn="0" w:lastColumn="0" w:noHBand="${band ? 0 : 1}" w:noVBand="1"/></w:tblPr><w:tblGrid>${Y.xs.slice(1).map((x, i) => `<w:gridCol w:w="${tw(x - Y.xs[i])}"/>`).join('')}</w:tblGrid>${rows}</w:tbl>`;
   }
+  // the project's character styles used in the text, each with a Word style id
+  let CS = new Map();
+  const csIds = groups => { const m = new Map(), taken = new Set();
+    for (const g of groups) for (const it of g.items) for (const sg of it.segments || []) { const n = sg.st?.cs; if (!n || m.has(n) || !CharStylesLook(n)) continue;
+      let id = ('Rt' + String(n).replace(/[^A-Za-z0-9]/g, '')).slice(0, 30) || 'RtStyle', k = 2; while (taken.has(id)) id = id.replace(/\d*$/, '') + k++; taken.add(id); m.set(n, id); }
+    return m; };
+  const CharStylesLook = n => typeof CharStyles !== 'undefined' ? CharStyles.all().find(x => x.name === n)?.look : null;
+  function stylesXml() {
+    const one = (n, id) => { const l = CharStylesLook(n) || {}, c = l.fill ? (resolveColor(l.fill) || '#000000').replace('#', '').slice(0, 6) : null;
+      const r = [l.font ? `<w:rFonts w:ascii="${X(l.font)}" w:hAnsi="${X(l.font)}"/>` : '', l.weight != null ? ((+l.weight || 400) >= 600 ? '<w:b/>' : '<w:b w:val="0"/>') : '', l.italic ? '<w:i/>' : '', l.strike ? '<w:strike/>' : '',
+        l.track != null ? `<w:spacing w:val="${Math.round(+l.track * 15)}"/>` : '', c ? `<w:color w:val="${c}"/>` : '', +l.size > 0 ? `<w:sz w:val="${Math.round(+l.size * .75 * 2)}"/>` : '', l.underline ? '<w:u w:val="single"/>' : '',
+        l.highlight ? `<w:shd w:val="clear" w:color="auto" w:fill="${(resolveColor(l.highlight) || '#ffff00').replace('#', '').slice(0, 6).toUpperCase()}"/>` : '', l.pos === 'sup' ? '<w:vertAlign w:val="superscript"/>' : l.pos === 'sub' ? '<w:vertAlign w:val="subscript"/>' : ''].join('');
+      return `<w:style w:type="character" w:customStyle="1" w:styleId="${id}"><w:name w:val="${X(n)}"/><w:uiPriority w:val="1"/><w:qFormat/><w:rPr>${r}</w:rPr></w:style>`; };
+    return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:styles xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/><w:qFormat/></w:style>${[...CS].map(([n, id]) => one(n, id)).join('')}</w:styles>`;
+  }
   function documentXml(groups) {
     const ps = [];
     groups.forEach((g, gi) => g.items.forEach(({ L, o, text, segments, fields, table }, i) => {
       if (table) { if (gi > 0 && i === 0) ps.push('<w:p><w:pPr><w:pageBreakBefore/></w:pPr></w:p>'); ps.push(tableXml(o), '<w:p><w:pPr><w:spacing w:after="160"/></w:pPr></w:p>'); return; }
       const jc = { center: 'center', right: 'right', justify: 'both' }[o.align] || 'left', sz = Math.max(2, Math.round(o.size * .75 * 2)), col = (resolveColor(o.fill) || '#000000').replace('#', '').slice(0, 6);
       const rOf = st => { const f = st?.font || o.font || 'Inter', w = st?.weight ?? o.weight, it = st?.italic ?? o.italic, szs = +st?.size > 0 ? Math.round(+st.size * 0.75 * 2) : sz, c2 = st?.fill ? (resolveColor(st.fill) || '#000000').replace('#', '').slice(0, 6) : col;
-        return `<w:rPr><w:rFonts w:ascii="${X(f)}" w:hAnsi="${X(f)}"/>${(+w || 400) >= 600 ? '<w:b/>' : ''}${it ? '<w:i/>' : ''}${o.tcase === 'small' ? '<w:smallCaps/>' : ''}${st?.strike ? '<w:strike/>' : ''}${st?.track != null ? `<w:spacing w:val="${Math.round(+st.track * 15)}"/>` : ''}<w:color w:val="${c2}"/><w:sz w:val="${szs}"/>${st?.underline ? '<w:u w:val="single"/>' : ''}${st?.highlight ? `<w:shd w:val="clear" w:color="auto" w:fill="${(resolveColor(st.highlight) || '#ffff00').replace('#', '').slice(0, 6).toUpperCase()}"/>` : ''}${st?.pos === 'sup' ? '<w:vertAlign w:val="superscript"/>' : st?.pos === 'sub' ? '<w:vertAlign w:val="subscript"/>' : ''}</w:rPr>`; };
+        return `<w:rPr>${st?.cs && CS.has(st.cs) ? `<w:rStyle w:val="${CS.get(st.cs)}"/>` : ''}<w:rFonts w:ascii="${X(f)}" w:hAnsi="${X(f)}"/>${(+w || 400) >= 600 ? '<w:b/>' : ''}${it ? '<w:i/>' : ''}${o.tcase === 'small' ? '<w:smallCaps/>' : ''}${st?.strike ? '<w:strike/>' : ''}${st?.track != null ? `<w:spacing w:val="${Math.round(+st.track * 15)}"/>` : ''}<w:color w:val="${c2}"/><w:sz w:val="${szs}"/>${st?.underline ? '<w:u w:val="single"/>' : ''}${st?.highlight ? `<w:shd w:val="clear" w:color="auto" w:fill="${(resolveColor(st.highlight) || '#ffff00').replace('#', '').slice(0, 6).toUpperCase()}"/>` : ''}${st?.pos === 'sup' ? '<w:vertAlign w:val="superscript"/>' : st?.pos === 'sub' ? '<w:vertAlign w:val="subscript"/>' : ''}</w:rPr>`; };
       const rPr = rOf(null), segsOf = segments || [];
       const brk = gi > 0 && i === 0 ? '<w:pageBreakBefore/>' : '';
       const lines = (text ?? caseOnly(o)).split('\n');
@@ -340,6 +363,7 @@ const Docx = (() => {
   }
   function write(t = time) {
     const groups = reading(t); if (!groups.length) throw new Error('there is no text to write');
+    CS = csIds(groups);
     const files = [
       ['[Content_Types].xml', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>'],
       ['_rels/.rels', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>'],
@@ -348,9 +372,12 @@ const Docx = (() => {
     // Hyphenate on a text (hyph.js): Word's own hyphenation turned on, with the soft hyphens in the words as its breaks
     if (S.layers.some(L => L.type === 'text' && L.p.hyph)) {
       files[0][1] = files[0][1].replace('</Types>', '<Override PartName="/word/settings.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.settings+xml"/></Types>');
-      files.push(['word/_rels/document.xml.rels', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/settings" Target="settings.xml"/></Relationships>'],
-        ['word/settings.xml', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:settings xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:autoHyphenation/><w:consecutiveHyphenLimit w:val="2"/><w:doNotHyphenateCaps/></w:settings>']);
+      files.push(['word/settings.xml', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:settings xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:autoHyphenation/><w:consecutiveHyphenLimit w:val="2"/><w:doNotHyphenateCaps/></w:settings>']);
     }
+    // character styles, by name in Word's Styles too
+    if (CS.size) { files[0][1] = files[0][1].replace('</Types>', '<Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/></Types>'); files.push(['word/styles.xml', stylesXml()]); }
+    const rels = [files.some(f => f[0] === 'word/settings.xml') && '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/settings" Target="settings.xml"/>', CS.size && '<Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>'].filter(Boolean);
+    if (rels.length) files.push(['word/_rels/document.xml.rels', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${rels.join('')}</Relationships>`]);
     return { bytes: Cad.zip(files), pages: groups.length, paragraphs: groups.reduce((s, g) => s + g.items.length, 0) };
   }
   function save() {

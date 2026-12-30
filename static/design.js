@@ -555,7 +555,14 @@ const Design = (() => {
         if (G.p.clip !== false) { const id = 'c' + ++n; defs.push(`<clipPath id="${id}"><path transform="${tr}" d="${R.d}"/></clipPath>`); put('open:' + G.id, `<g clip-path="url(#${id})">`); open.set(G.id, true); }
         else open.set(G.id, false);
       }
-      if (L.type === 'group') { if (open.get(L.id)) put('close:' + L.id, '</g>'); open.delete(L.id); return; }
+      if (L.type === 'group') {
+        // a woven group (weave.js): each crossing's layer once more on top, inside the crossing's mask
+        if (typeof Weave !== 'undefined' && Weave.zonesOf(L).length && visibleAt(L, t) && (!want || want.has(L.id))) Weave.zonesOf(L).forEach((z, j) => {
+          const ki = S.layers.findIndex(l => l.id === z.kid), K = S.layers[ki]; if (!K || K.parent !== L.id || !visibleAt(K, t)) return; const ko = state(K, t);
+          const el = vectorable(K, ko) ? vector(K, ko, Math.min(1, ko.opacity) * Math.max(0, Math.min(1, state(L, t).opacity))) : picture(K, ki); if (!el) return;
+          const id = 'w' + ++n; defs.push(`<mask id="${id}" maskUnits="userSpaceOnUse" x="0" y="0" width="${S.w}" height="${S.h}"><image transform="${fm(Weave.gm(L, t))}" x="${r2(z.x)}" y="${r2(z.y)}" width="${r2(z.w)}" height="${r2(z.h)}" preserveAspectRatio="none" href="${z.mask}"/></mask>`);
+          put('weave:' + L.id + ':' + j, `<g mask="url(#${id})">${el}</g>`); });
+        if (open.get(L.id)) put('close:' + L.id, '</g>'); open.delete(L.id); return; }
       if (want && !want.has(L.id)) return;
       if (!visibleAt(L, t) || isMatte(i) || L.type === 'camera') return;
       if (L.type === 'adjust') { skipped.push(L.name); return; }

@@ -1767,3 +1767,8 @@ label.pt-p{grid-template-columns:110px 1fr}
 .simp .simp-row input[type=range]{flex:1}
 .simp .simp-v{width:28px;text-align:right;color:inherit;font-weight:500}
 .simp .simp-count{margin:4px 0 14px}
+/* package for someone else (package.js) */
+.modal.pkg{width:min(480px,calc(100vw - 32px))}
+.pkg .pkg-row{display:flex;align-items:flex-start;gap:10px;margin-bottom:12px;line-height:1.4}
+.pkg .pkg-row input{margin-top:2px}
+.pkg .pkg-note{margin:6px 0 14px}

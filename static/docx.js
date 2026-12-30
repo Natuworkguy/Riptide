@@ -190,16 +190,25 @@ const Docx = (() => {
         const mar = kid(tblPr, 'tblCellMar'), side = n => { const e = kid(mar, n) || kid(mar, n === 'left' ? 'start' : n === 'right' ? 'end' : n); return e ? +att(e, 'w') * TW : null; };
         const pad = side('left') ?? 108 * TW, padR = side('right') ?? pad, padT = side('top') ?? 0, padB = side('bottom') ?? 0;
         const line = el => { if (!el) return null; const v = att(el, 'val'); if (!v || v === 'none' || v === 'nil') return null; const c = att(el, 'color'); return { c: c && c !== 'auto' ? '#' + c.toLowerCase() : '#000000', w: Math.max(1, +(att(el, 'sz') || 4) / 8 * 4 / 3) }; };
+        // every row measured first: a table that fits on a page and looks as one table layer can show it comes in as one
+        const rowsIn = [], tb0 = kid(tblPr, 'tblBorders'), tEdge = (tb0 && ['insideH', 'top', 'insideV', 'left'].map(n => line(kid(tb0, n))).find(Boolean)) || (borders && !tb0 ? { c: '#000000', w: 1 } : null);
         for (const tr of kids(el, 'tr')) {
           const cells = []; let ci = 0;
-          for (const tc of kids(tr, 'tc')) { const tcPr = kid(tc, 'tcPr'), span = +(att(kid(tcPr, 'gridSpan'), 'val') || 1), x = M.l + cw.slice(0, ci).reduce((a, b) => a + b, 0), w = cw.slice(ci, ci + span).reduce((a, b) => a + b, 0); ci += span;
+          for (const tc of kids(tr, 'tc')) { const tcPr = kid(tc, 'tcPr'), span = +(att(kid(tcPr, 'gridSpan'), 'val') || 1), x = M.l + cw.slice(0, ci).reduce((a, b) => a + b, 0), w = cw.slice(ci, ci + span).reduce((a, b) => a + b, 0), c0 = ci; ci += span;
+            const vmEl = kid(tcPr, 'vMerge'), vm = vmEl ? (att(vmEl, 'val') === 'restart' ? 'restart' : 'continue') : null;
             const shd = att(kid(tcPr, 'shd'), 'fill'), paras = kids(tc, 'p').map(p => paragraph(p, C, counters, tsty.p)).filter(q => !q.empty);
             let at = 0; const cm = paras.flatMap(q => { const ms = (q.marks || []).map(m => ({ ...m, a: m.a + at, b: m.b + at })); at += q.text.length + 1; return ms; });
             const t = paras.length ? await text({ ...paras[0], text: paras.map(q => q.text).join('\n'), marks: cm }, x + pad, w - pad - padR, (paras[0].text || 'Cell').slice(0, 40)) : null;
             const tb = kid(tcPr, 'tcBorders'), own = tb ? ['top', 'left', 'bottom', 'right'].map(n => line(kid(tb, n) || kid(tb, n === 'left' ? 'start' : n === 'right' ? 'end' : n))).find(Boolean) : null;
             const after = paras.length ? paras[paras.length - 1].P.after ?? 0 : 0;
-            cells.push({ x, w, t, after, edge: own || (borders ? { c: '#000000', w: 1 } : null), shd: shd && shd !== 'auto' ? '#' + shd.toLowerCase() : null }); }
-          const rh = Math.max(12, ...cells.map(c => c.t ? padT + c.t.h + c.after + padB + 1 : 0)); fit(rh);
+            cells.push({ x, w, t, after, c0, span, vm, text: paras.map(q => q.text).join('\n'), edge: own || tEdge, shd: shd && shd !== 'auto' ? '#' + shd.toLowerCase() : null }); }
+          const rh = Math.max(12, ...cells.map(c => c.t ? padT + c.t.h + c.after + padB + 1 : 0));
+          rowsIn.push({ cells, rh, head: !!kid(kid(tr, 'trPr'), 'tblHeader') });
+        }
+        const whole = typeof Table !== 'undefined' ? asTable(rowsIn, cols.length, cw, pad, PH - M.t - M.b) : null;
+        if (whole) { fit(whole.h); put('table', { ...whole.p, x: page._ox + M.l + whole.w / 2, y: page._oy + y + whole.h / 2, w: whole.w, h: whole.h }, `Table ${tables}`); y += whole.h; }
+        else for (const { cells, rh } of rowsIn) {
+          fit(rh);
           for (const c of cells) { if (c.shd || c.edge) put('rect', { x: page._ox + c.x + c.w / 2, y: page._oy + y + rh / 2, w: c.w, h: rh, radius: 0, fill: c.shd || '#ffffff00', stroke: c.edge?.c || '#000000', strokeWidth: c.edge ? c.edge.w : 0 }, 'Cell');
             if (c.t) lay(c.t, y + padT); }
           y += rh;
@@ -219,6 +228,33 @@ const Docx = (() => {
     return { pages: pages.length, page_size: [Math.round(PW), Math.round(PH)], text_layers: made.filter(L => L.type === 'text').length, pictures: pics, tables, mixed_paragraphs: mixed, frames: pages.map(F => F.name) };
   }
 
+  // a Word table as one table layer (table.js) when it fits on a page and its cells look as one table can: one fill
+  // for the header and one or two for the rows in turn, one line round every cell or none, one font and one colour of
+  // words for each; else null, and it comes in cell by cell
+  function asTable(rowsIn, n, cw, pad, room) {
+    const H = rowsIn.reduce((a, r) => a + r.rh, 0); if (!rowsIn.length || !n || H > room) return null;
+    const R = rowsIn.map(() => Array(n).fill('')), all = [];
+    for (let r = 0; r < rowsIn.length; r++) for (const c of rowsIn[r].cells) {
+      if (c.vm === 'continue') { if (c.span > 1) return null; R[r][c.c0] = '^'; continue; }
+      R[r][c.c0] = String(c.text).replace(/^[<^]$/, m => m + ' '); for (let k = 1; k < c.span; k++) R[r][c.c0 + k] = '<'; all.push({ ...c, r });
+    }
+    const fillOf = c => (c.shd || '#ffffff').toLowerCase(), first = new Set(all.filter(c => c.r === 0).map(fillOf)), rest = new Set(all.filter(c => c.r > 0).map(fillOf));
+    let head = 0; while (head < rowsIn.length - 1 && rowsIn[head].head) head++;
+    if (!head && rowsIn.length > 1 && first.size === 1 && !rest.has([...first][0])) head = 1;
+    const role = c => c.r < head ? 'h' : (c.r - head) % 2 ? 'b2' : 'b1', fills = {}, inks = {}, fonts = new Set(), sizes = [], edges = new Set(), aligns = {};
+    for (const c of all) { (fills[role(c)] ||= new Set()).add(fillOf(c)); edges.add(c.edge ? `${c.edge.c}|${c.edge.w}` : 'none');
+      if (c.t && c.text.trim()) { (inks[c.r < head ? 'h' : 'b'] ||= new Set()).add(String(c.t.p.fill || '#000000').toLowerCase()); fonts.add(c.t.p.font); sizes.push(+c.t.p.size || 14.67); aligns[c.t.p.align || 'left'] = (aligns[c.t.p.align || 'left'] || 0) + 1; } }
+    if (!Object.values(fills).every(x => x.size === 1) || !Object.values(inks).every(x => x.size === 1) || fonts.size > 1 || edges.size > 1) return null;
+    const one = k => [...(fills[k] || [])][0], body = one('b1') || '#ffffff', band = one('b2') && one('b2') !== body ? one('b2') : '', [lc, lw] = [...edges][0] === 'none' ? ['#000000', 0] : [...edges][0].split('|');
+    const nums = all.filter(c => c.r >= head && c.t && Table.NUM.test(c.text.trim())), talign = Object.entries(aligns).sort((x, y) => y[1] - x[1])[0]?.[0] || 'left';
+    const r2 = v => Math.round(v * 100) / 100, W = cw.reduce((a, b) => a + b, 0);
+    const out = { w: W, h: H, p: { tcells: Table.write(R), thead: head, tfill: body, tband: band, theadFill: one('h') || body,
+      ttext: [...(inks.b || ['#000000'])][0], theadText: [...(inks.h || inks.b || ['#000000'])][0], tline: lc, tlineW: +lw, tgrid: +lw > 0 ? 'all' : 'none',
+      tcols: cw.map(r2).join(' '), tpad: r2(pad), tsize: r2(sizes.sort((x, y) => x - y)[sizes.length >> 1] || 14.67), font: [...fonts][0] || 'Inter',
+      talign: talign === 'both' || talign === 'justify' ? 'left' : talign, tnum: nums.length > 0 && nums.every(c => c.t.p.align === 'right'), tradius: 0 } };
+    // as tall as the table layer draws it (its cells keep their room above and below the words too)
+    out.h = Math.max(H, Table.layout({ ...DEFAULTS, ...out.p, w: W, h: H }).H); return out.h > room ? null : out;
+  }
   // ----- writing text as a Word document -----
   const X = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
   function reading(t) {

@@ -711,6 +711,8 @@ const World = (() => {
       else mat = materialProps(P) ? partMaterial(P, t) : finish(P.finish, P.color, P.glow, P);
       // a picture it wears (texpaint.js)
       if (P.tex && typeof TexPaint !== 'undefined') mat = TexPaint.material(P, mat);
+      // another layer's picture, live, as a screen shows it (livepic.js)
+      if (P.texLayer != null && World.livePicture) mat = World.livePicture(P, mat, t);
       const g = custom[P.type] ? custom[P.type](P, t) : partGeometry(P);
       if (g?.isObject3D) { g.traverse(x => { if (x.isMesh) { x.castShadow = x.receiveShadow = !x.userData.noShadow; x.userData.partId = P.id; } }); node.add(g); }
       else if (g) { const mesh = new T.Mesh(g, mat); mesh.scale.setScalar(M); mesh.castShadow = mesh.receiveShadow = P.type !== 'label'; mesh.userData.partId = P.id; node.add(mesh); }

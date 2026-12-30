@@ -38,6 +38,8 @@ const Slides = (() => {
     'patKind', 'patAsset', 'patSize', 'patMark', 'patAngle', 'patX', 'patY', 'patScrollX', 'patScrollY']);
   const same = (a, b) => a === b || (a == null && b == null) || (typeof a === 'object' && JSON.stringify(a) === JSON.stringify(b));
   function plain(L, o, t) {
+    // tab stops with leader dots: a deck's tab stops take none, so it goes in as it looks
+    if (L.type === 'text' && typeof Tabs !== 'undefined' && Tabs.on(o) && Tabs.stops(o).some(q => q.lead)) return false;
     if (!SHAPES.has(L.type) || o.sgrad === 'along' || (o.salign === 'out' && +o.strokeWidth > 0) || maskOn(L) || L.pmask?.paint?.length || transitionAt(L, t) || R3D.wants(L) || L.mbend) return false;
     for (const k in L.p) if (!SAFE.has(k) && !same(L.p[k], DEFAULTS[k])) return false;
     for (const k in L.keys) if (L.keys[k]?.length && !SAFE.has(k)) return false;

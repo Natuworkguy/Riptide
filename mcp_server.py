@@ -4980,6 +4980,38 @@ async def play_action(name: str, layers: list[str | int] | None = None) -> dict:
 
 
 @mcp.tool()
+async def table(layer: str | int | None = None, name: str | None = None, rows: list[list[str]] | None = None, csv: str | None = None,
+                header_rows: int | None = None, lines: Literal["all", "rows", "header", "outer", "none"] | None = None,
+                columns: list[float] | None = None, fill: str | None = None, header_fill: str | None = None, bands: str | None = None,
+                text_colour: str | None = None, header_text: str | None = None, line_colour: str | None = None, line_width: float | None = None,
+                padding: float | None = None, text_size: float | None = None, font: str | None = None,
+                align: Literal["left", "center", "right"] | None = None, numbers_right: bool | None = None, corners: float | None = None,
+                grow: float | None = None, x: float | None = None, y: float | None = None, width: float | None = None, height: float | None = None) -> dict:
+    """Make a table layer (rows and columns of words), or change LAYER. ROWS is a list of rows of cell texts, or CSV is
+    comma, tab or semicolon separated text. A cell that is only < joins the one on its left, only ^ the one above.
+    HEADER_ROWS are bold on HEADER_FILL; BANDS colours every other row ('' for none); LINES draws all cell lines, the
+    rows only, the line under the header, the outside or none; COLUMNS gives their widths as shares ([2, 1, 1]), or each
+    fits its words; NUMBERS_RIGHT puts numbers at the right of their cells. Words wrap and rows grow to fit them; the
+    table is at least HEIGHT tall. GROW is seconds to show the rows one after another. Returns the cells as they are."""
+    a = {"layer": layer, "name": name, "rows": rows, "csv": csv, "header_rows": header_rows, "lines": lines, "columns": columns, "fill": fill,
+         "header_fill": header_fill, "bands": bands, "text_colour": text_colour, "header_text": header_text, "line_colour": line_colour,
+         "line_width": line_width, "padding": padding, "text_size": text_size, "font": font, "align": align, "numbers_right": numbers_right,
+         "corners": corners, "grow": grow, "x": x, "y": y, "width": width, "height": height}
+    return await acall("table", {k: v for k, v in a.items() if v is not None})
+
+
+@mcp.tool()
+async def table_cell(layer: str | int, row: int | None = None, column: int | None = None, text: str | None = None,
+                     add_row: int | None = None, add_column: int | None = None, delete_row: int | None = None,
+                     delete_column: int | None = None) -> dict:
+    """Read or set one cell of the table LAYER (ROW and COLUMN count from 0; give TEXT to set it), or put an empty row
+    or column in at ADD_ROW or ADD_COLUMN, or take out DELETE_ROW or DELETE_COLUMN. One step of undo."""
+    a = {"layer": layer, "row": row, "column": column, "text": text, "add_row": add_row, "add_column": add_column,
+         "delete_row": delete_row, "delete_column": delete_column}
+    return await acall("table_cell", {k: v for k, v in a.items() if v is not None})
+
+
+@mcp.tool()
 async def check_edit() -> dict:
     """Look the cut over for what an editor would fix before it goes out: gaps where only the background shows,
     flash frames (a clip on screen under a quarter second), transitions longer than their clip, clips that run past

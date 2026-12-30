@@ -90,6 +90,14 @@ Think of Riptide as one app: a free, open source replacement for Figma, Blender,
   Next picks each text layer that has the words in turn, Replace changes the picked one and goes on, and Replace all
   changes every one at once, one step of undo. It looks in a layer's Text, its keyed texts, its Changing words and
   its Retype, and styled words keep their looks; agents use find_replace
+- Tables (Add: Table, or Table from a spreadsheet… for a .csv or .xlsx file): rows and columns of words as one
+  layer. Its Cells are typed in its panel a row to a line, the cells split by a tab (as pasted from a spreadsheet)
+  or by |; a cell that is only < joins the one on its left, and one that is only ^ joins the one above. Double-click
+  a cell to type in it (Tab goes to the next one), and right-click it to put rows and columns in or take them out.
+  Header rows are bold on their own fill, Bands colour every other row, Lines draws all the cell lines, the rows, the
+  line under the header, the outside or none, Columns gives their widths as shares ("2 1 1") or each fits its
+  words, and numbers sit at the right. Words wrap in their cells and rows grow to fit them. Grow in shows the rows
+  one after another. Agents use table and table_cell
 - Spelling (Edit: Check spelling…): words in text layers checked against an American English dictionary and the
   project's own words. Words it does not know get a wavy red line under them on the canvas while working, never in
   an export (View: Show spelling mistakes turns it off). Check spelling goes through them one by one, in context,
@@ -803,7 +811,7 @@ with its file so every piece cut from it keeps them), `get_transcript` (numbered
 `make_captions` with `source="speech"` (captions word for word as they are heard), `export_audio` (a clip's sound for
 speech to text, or the film's mix to listen to), `punch_in` (cut or push in closer on a time or a word, on a point),
 `reframe` (a new frame shape such as 9:16, keeping the subject in the middle, or following the person with the cut-out),
-`match_color` (grade one clip to match another), `read_edit` and `remake_edit` (read a finished edit's cuts, beats, moves and colours and rebuild it with other pictures and clips, to its music or another), `remake_shot` (change one shot of it, by values or in plain words), `remake_presets` (keep, share and open read edits), `roll_credits` and `make_credits` (credits that roll and tickers that crawl, steady to the pixel), `preflight` (a design checked before print), `check_spelling` and `fix_spelling` (words a dictionary does not know, with suggestions, changed or added to the project's words), `list_actions` and `play_action` (steps recorded once, played again on other layers), `check_edit` (gaps, flash frames, clips past their file's end, two
+`match_color` (grade one clip to match another), `read_edit` and `remake_edit` (read a finished edit's cuts, beats, moves and colours and rebuild it with other pictures and clips, to its music or another), `remake_shot` (change one shot of it, by values or in plain words), `remake_presets` (keep, share and open read edits), `roll_credits` and `make_credits` (credits that roll and tickers that crawl, steady to the pixel), `preflight` (a design checked before print), `check_spelling` and `fix_spelling` (words a dictionary does not know, with suggestions, changed or added to the project's words), `list_actions` and `play_action` (steps recorded once, played again on other layers), `table` and `table_cell` (tables of words as one layer), `check_edit` (gaps, flash frames, clips past their file's end, two
 clips' sound at once, captions near the edge) and `render_video` (render the film to a file on the server's computer, in
 Movies/Riptide Renders unless a folder is given, and give back its path).
 Speech to text plugs in: set `RIPTIDE_TRANSCRIBER` to any command that takes a WAV file's path and prints its words with

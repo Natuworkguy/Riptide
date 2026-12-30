@@ -121,7 +121,7 @@ const Fields = (() => {
   function addContents() {
     const F = [cur(), ...selLayers()].find(L => L && L.type === 'group' && L.p.frame) || null, w = F ? Math.max(200, Math.abs(+F.p.w || 600) * .8) : Math.min(900, S.w * .6);
     const cx = F ? +F.p.x : S.w / 2, cy = F ? +F.p.y : S.h / 2;
-    const L = makeLayer('text', { text: '{contents}', size: 22, weight: 400, align: 'left', wrapW: Math.round(w), tabs: `${Math.round(w)}r`, lineh: 160, x: cx, y: cy, fill: '#141413' }, 'Contents');
+    const L = makeLayer('text', { text: '{contents}', size: 22, weight: 400, align: 'left', wrapW: Math.round(w), tabs: `${Math.round(w)}r~.`, lineh: 160, x: cx, y: cy, fill: '#141413' }, 'Contents');
     if (F) L.parent = F.id; tidyGroups(); setSelection([L.id]); refresh(true); return L;
   }
   if (typeof COMMANDS !== 'undefined') COMMANDS.push({ group: 'Layer', label: 'Table of contents (headings and their page numbers)', keys: [], run: () => { const L = addContents(); status(`${L.name}: each heading on the pages with its page number, kept up to date`); } });

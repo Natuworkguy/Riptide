@@ -51,7 +51,7 @@ const Docx = (() => {
     if (kid(pPr, 'contextualSpacing')) o.ctx = on(kid(pPr, 'contextualSpacing'));
     const bot = kid(kid(pPr, 'pBdr'), 'bottom'); if (bot && att(bot, 'val') !== 'none' && att(bot, 'val') !== 'nil') { const c = att(bot, 'color'); o.under = { w: Math.max(1, +(att(bot, 'sz') || 4) / 8 * 4 / 3), gap: +(att(bot, 'space') || 1) * 4 / 3, c: c && c !== 'auto' ? '#' + c.toLowerCase() : '#000000' }; }
     // tab stops, from the left margin (tabs.js)
-    const tb = kid(pPr, 'tabs'); if (tb) o.tabs = kids(tb, 'tab').filter(q => !['clear', 'bar', 'num'].includes(att(q, 'val'))).map(q => ({ x: +att(q, 'pos') * TW, al: { right: 'right', end: 'right', center: 'center', decimal: 'decimal' }[att(q, 'val')] || 'left' }));
+    const tb = kid(pPr, 'tabs'); if (tb) o.tabs = kids(tb, 'tab').filter(q => !['clear', 'bar', 'num'].includes(att(q, 'val'))).map(q => ({ x: +att(q, 'pos') * TW, al: { right: 'right', end: 'right', center: 'center', decimal: 'decimal' }[att(q, 'val')] || 'left', lead: { dot: '.', hyphen: '-', underscore: '_', middleDot: '\u00b7', heavy: '_' }[att(q, 'leader')] || null }));
     const st = att(kid(pPr, 'pStyle'), 'val'); if (st) o.style = st;
     return o;
   }
@@ -150,7 +150,7 @@ const Docx = (() => {
       const R = para.R, pt = R.pt || 11, size = Math.round(pt * 4 / 3 * 100) / 100, p = { text: para.text || ' ', size, weight: R.bold ? 700 : 400, italic: !!R.italic, ...(R.smallCaps && !R.caps ? { tcase: 'small' } : {}), font: R.font || C.T.minor, fill: R.color || '#000000',
         align: para.P.align || 'left', lineh: lineHPct(para.P, pt), wrapW: Math.max(20, Math.round(w)), spacing: R.tracking || 0, x: 0, y: 0, ...(C.hyph ? { hyph: true } : {}), ...(para.marks?.length ? { marks: para.marks } : {}), ...(para.listProps || {}),
         // tab stops from where its words start, Word's own measured from the margin (tabs.js)
-        ...(String(para.text).includes('\t') && typeof Tabs !== 'undefined' ? { tabs: Tabs.text((para.P.tabs || []).map(q => ({ x: Math.round((q.x - (para.tabOff || 0)) * 100) / 100, al: q.al })).filter(q => q.x > 0)), tabW: Math.round(C.defTab * 100) / 100 } : {}) };
+        ...(String(para.text).includes('\t') && typeof Tabs !== 'undefined' ? { tabs: Tabs.text((para.P.tabs || []).map(q => ({ x: Math.round((q.x - (para.tabOff || 0)) * 100) / 100, al: q.al, lead: q.lead })).filter(q => q.x > 0)), tabW: Math.round(C.defTab * 100) / 100 } : {}) };
       await Fonts.ready([{ type: 'text', p, keys: {} }]);
       const ls = caseText(p).split('\n'), h = lineYs(p, ls).h;   // a line with bigger words of its own is taller
       return { p, h, x, w, nm };
@@ -247,9 +247,10 @@ const Docx = (() => {
     return out.filter(g => g.items.length);
   }
   // a layer's tab stops as Word's, from the margin, with its own every so far past them when it is not Word's half inch
-  const tabsXml = o => { if (typeof Tabs === 'undefined') return ''; const st = Tabs.stops(o).map(q => [q.x, q.al]), ev = Tabs.every(o);
+  const LEAD = { '.': 'dot', '-': 'hyphen', '_': 'underscore', '\u00b7': 'middleDot' };
+  const tabsXml = o => { if (typeof Tabs === 'undefined') return ''; const st = Tabs.stops(o).map(q => [q.x, q.al, q.lead]), ev = Tabs.every(o);
     if (Math.abs(ev - 48) > .5) { const last = st.length ? st[st.length - 1][0] : 0; for (let x = (Math.floor(last / ev) + 1) * ev; x < Math.max(960, last + ev * 8); x += ev) st.push([x, 'left']); }
-    return st.length ? `<w:tabs>${st.map(([x, al]) => `<w:tab w:val="${al}" w:pos="${Math.round(x * 15)}"/>`).join('')}</w:tabs>` : ''; };
+    return st.length ? `<w:tabs>${st.map(([x, al, ld]) => `<w:tab w:val="${al}"${LEAD[ld] ? ` w:leader="${LEAD[ld]}"` : ''} w:pos="${Math.round(x * 15)}"/>`).join('')}</w:tabs>` : ''; };
   function documentXml(groups) {
     const ps = [];
     groups.forEach((g, gi) => g.items.forEach(({ L, o, text, segments, fields }, i) => {

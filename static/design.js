@@ -491,8 +491,10 @@ const Design = (() => {
             if (sg.st?.highlight) { const hw = px - x0 - (/ $/.test(text) ? c.measureText(' ').width + g : 0); if (hw > 0) hls.push(`<rect x="${r2(x0)}" y="${r2(YS.ys[i] - Marks.hlH(o) / 2)}" width="${r2(hw)}" height="${r2(Marks.hlH(o))}" fill="${escA(col(sg.st.highlight))}"/>`); }
             return t2; }).join(''); c.font = f0; return out; };
           // a line with tabs: each piece between them at its tab stop (tabs.js)
-          if (typeof Tabs !== 'undefined' && Tabs.on(o, F)) return Tabs.runs(c, o, F, mk ? mk[i] : 0).parts.map(P => { const piece = ln.slice(P.a, Math.min(P.b, ln.length)); if (!piece) return '';
-            return mk ? styled(piece, mk[i] + P.a, x + P.x, 0) : `<tspan x="${r2(x + P.x)}" y="${yy}">${scT(piece)}</tspan>`; }).join('');
+          if (typeof Tabs !== 'undefined' && Tabs.on(o, F)) return Tabs.runs(c, o, F, mk ? mk[i] : 0).parts.map(P => { if (P.a > ln.length) return '';
+            const dots = P.fill ? Tabs.leaders(c, o, P).map(lx => `<tspan x="${r2(x + lx)}" y="${yy}">${escT(P.fill.ch)}</tspan>`).join('') : '';
+            const piece = ln.slice(P.a, Math.min(P.b, ln.length)); if (!piece) return dots;
+            return dots + (mk ? styled(piece, mk[i] + P.a, x + P.x, 0) : `<tspan x="${r2(x + P.x)}" y="${yy}">${scT(piece)}</tspan>`); }).join('');
           if (mk) return styled(ln, mk[i], x, g);
           // a justified line goes word by word, each where the editor puts it, so any reader shows the same spread
           if (g) { let at = 0; return ln.split(' ').map(wd => { const pre = F.slice(0, at); at += wd.length + 1; return wd ? `<tspan x="${r2(x + c.measureText(pre).width + g * (pre.match(/ /g) || []).length)}" y="${yy}">${scT(wd)}</tspan>` : ''; }).join(''); }

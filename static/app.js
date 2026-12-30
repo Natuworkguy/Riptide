@@ -6528,7 +6528,7 @@ const LIVE = (() => {
         beat: '{do: a pace, to: [x, z] m, speed?, act?: a gesture on the way, look?: [x,y,z] | "camera"} or {do: stand | turn | sit | dance | a gesture, for?: s, face?: degrees | [x, z] | "camera", look?}',
         figure_presets: Object.keys(PRESETS.Figure),
         moods: typeof People === 'undefined' ? undefined : Object.fromEntries(People.moodList()),
-        face: 'a real-looking person (body man, woman or rb-*) takes mood, moods [{t, mood}] and eyes ("camera", another person\'s id or name, or "ahead"); any beat takes mood; hands "still" keeps the hands down while talking',
+        face: 'a real-looking person (body human, man, woman or rb-*) takes mood, moods [{t, mood}] and eyes ("camera", another person\'s id or name, or "ahead"); any beat takes mood; hands "still" keeps the hands down while talking',
         note: 'direct_person gives a person, toon or blocky in a 3D world a plan of beats: no keyframes, feet planted at any pace; the 2D figure steps with its presets' },
     }),
     render_frame: async a => { const t = Math.max(0, Math.min(S.dur, beatTime(a.time ?? time))); await Reactive.ready(); await Fonts.ready(S.layers); await seekVideos(t);

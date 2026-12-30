@@ -5062,7 +5062,8 @@ async def render_video(format: Literal["mp4", "webm", "mov", "gif", "png"] | Non
                        aspect: Literal["canvas", "16:9", "9:16", "1:1", "4:5"] | None = None,
                        fit: Literal["fill", "fit"] | None = None, start: float | str | None = None,
                        end: float | str | None = None, audio: bool = True, transparent: bool | None = None,
-                       name: str | None = None, folder: str | None = None, preset: str | None = None) -> dict:
+                       name: str | None = None, folder: str | None = None, preset: str | None = None,
+                       burn_in: dict | None = None) -> dict:
     """Render the film to a video file, as the editor's Export does, and save it on the computer the Riptide server
     runs on: in folder (default the Riptide Renders folder in Movies, or in the home folder), named name (default the
     project's). resolution is the short side in pixels (1080 makes 1920×1080 wide or 1080×1920 tall; 0 is the canvas
@@ -5071,10 +5072,14 @@ async def render_video(format: Literal["mp4", "webm", "mov", "gif", "png"] | Non
     films. Left out: mp4, 1080, 30 fps, high, the canvas's shape, fill. preset takes the settings of one of Export's
     presets, by id or name (yt1080, yt4k, vertical, square, portrait, prores, webmalpha, web, gif, or one the person
     saved), and anything else given overrides it. For several versions (a master, a vertical cut, a web copy), call it
-    once for each with its own name. Returns the file's path."""
+    once for each with its own name. Returns the file's path.
+    burn_in draws over every frame, for review copies: {"text": {"on": true, "words": "Draft", "place": "across"
+    (or tl, tc, tr, bl, bc, br, c), "size": 6, "opacity": 25}, "picture": {"on": true, "asset": media id, "place": "tr",
+    "size": 12 (% of the width), "opacity": 80}, "timecode": {"on": true, "place": "bl"}, "frame": {"on": true,
+    "place": "bl"}, "name": {"on": true, "place": "tl"}} (any of them)."""
     a = {"format": format, "resolution": resolution, "fps": fps, "quality": quality, "aspect": aspect, "fit": fit,
          "start": start, "end": end, "audio": audio, "transparent": transparent, "name": name, "folder": folder,
-         "preset": preset}
+         "preset": preset, "burn_in": burn_in}
     return await acall("render_video", {k: v for k, v in a.items() if v is not None}, timeout=7200)
 
 

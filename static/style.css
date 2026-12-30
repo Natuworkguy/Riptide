@@ -1781,3 +1781,14 @@ label.pt-p{grid-template-columns:110px 1fr}
 .brs .brs-check{gap:8px}
 .brs .mbtns{justify-content:flex-start;margin-top:14px}
 .brs .brs-gap{flex:1}
+/* burn-in on export (burnin.js) */
+.modal.burn{width:min(720px,calc(100vw - 32px))}
+.burn .burn-row{display:flex;align-items:flex-start;gap:10px;margin-bottom:12px}
+.burn .burn-on{display:flex;align-items:center;gap:8px;flex:0 0 170px;height:30px}
+.burn .burn-f{display:flex;flex-wrap:wrap;align-items:center;gap:8px 10px;flex:1;min-width:0}
+.burn select,.burn .burn-words,.burn .burn-n input{height:30px;background:var(--field);color:inherit;border:1px solid var(--line-2);border-radius:var(--r);padding:0 8px;font:inherit}
+.burn .burn-words{flex:1 1 160px;min-width:0}
+.burn .burn-n{display:flex;align-items:center;gap:6px;color:var(--dim);font-size:12px}
+.burn .burn-n input{width:62px}
+.burn .mbtns{justify-content:flex-start;margin-top:14px}
+.burn .burn-gap{flex:1}

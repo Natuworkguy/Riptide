@@ -390,7 +390,7 @@ const AgentEdit = (() => {
     const fmt = a.format || P.format || 'mp4'; if (!['mp4', 'webm', 'mov', 'gif', 'png'].includes(fmt)) throw new Error('format is mp4, webm, mov, gif or png (a zip of frames)');
     const fps0 = a.fps ?? P.fps;
     const o = { format: fmt, fps: [24, 25, 30, 60].includes(+fps0) ? +fps0 : 30, res: a.resolution != null ? +a.resolution : P.res != null ? +P.res : 1080, quality: a.quality || P.quality || 'high',
-      aspect: a.aspect || P.aspect || 'canvas', fit: a.fit || P.fit || 'fill', alpha: a.transparent != null ? !!a.transparent : !!P.alpha };
+      aspect: a.aspect || P.aspect || 'canvas', fit: a.fit || P.fit || 'fill', alpha: a.transparent != null ? !!a.transparent : !!P.alpha, ...(a.burn_in || P.burn ? { burn: a.burn_in || P.burn } : {}) };
     const start = Math.max(0, tm(a.start) ?? 0), end = Math.min(S.dur, tm(a.end) ?? S.dur);
     if (!(end > start)) throw new Error('The end must come after the start');
     const frames = Math.max(1, Math.round((end - start) * o.fps)), F = exportFrame(o), alpha = o.alpha && alphaOK(o, false);
@@ -403,7 +403,7 @@ const AgentEdit = (() => {
       const { id } = await (await api('/api/export', { method: 'POST', headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ fps: o.fps, format: fmt, quality: o.quality, alpha }) })).json();
       for (let f = 0; f < frames; f++) {
-        time = start + f / o.fps; await seekVideos(time); renderScene(octx, time, F.k, { ...F.opt, transparent: alpha });
+        time = start + f / o.fps; await seekVideos(time); renderScene(octx, time, F.k, { ...F.opt, transparent: alpha }); overExport(octx, f, o, F.W, F.H);
         await api(`/api/export/${id}/frame/${f}`, { method: 'POST', body: await new Promise(r => oc.toBlob(r, 'image/png')) });
         if (lab) { btn.style.setProperty('--p', (f + 1) / frames * 100 + '%'); lab.textContent = `Rendering ${Math.round((f + 1) / frames * 100)}%`; }
       }

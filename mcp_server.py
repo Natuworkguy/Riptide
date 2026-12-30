@@ -3227,9 +3227,15 @@ async def paint_pixels(layer: str, steps: list[dict]) -> dict:
       picture, onto a new layer above in the same place); {"do": "save_selection", "name"} (keep what is selected
       under a name), {"do": "load_selection", "name", "mode": new|add|subtract|intersect} (bring it back, alone, with
       what is selected, taken from it, or only where both are), {"do": "forget_selection", "name"}; the answer's
-      "saved_selections" lists the names kept.
+      "saved_selections" lists the names kept; {"do": "fill_with_picture", "picture_file": path} (or "picture" as
+      base64) puts a picture made elsewhere into what is selected, covering its box ("fit": "stretch" stretches it);
+      {"do": "fill_from_words", "prompt"} fills it from a picture maker plugged into the editor (Riptide makes none).
     Brush, eraser and bucket stay inside the selection when there is one. Every step is kept as the picture's paint,
     so undo takes it back and the file itself is never changed. A layer that is not a picture: rasterize_layer first."""
+    for st in steps or []:
+        if isinstance(st, dict) and st.get("picture_file"):
+            with open(os.path.expanduser(st.pop("picture_file")), "rb") as f:
+                st["picture"] = base64.b64encode(f.read()).decode()
     return await acall("paint_pixels", {"layer": layer, "steps": steps}, timeout=300)
 
 

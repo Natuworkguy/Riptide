@@ -243,6 +243,7 @@ Think of Riptide as one app: a free, open source replacement for Figma, Blender,
   in any project, fitted to the canvas and starting at the playhead, its controls on the card. A setting with keys
   cannot be a control. Agents use `list_controls`, `set_control`, `add_control`, `save_template` and `add_template`.
 - Pattern fills (Gradient, Pattern, on any shape or text): dots in rows or staggered, stripes, checks, a grid,
+- Make a pattern: pick shapes, drawings, text or pictures and Make a pattern turns them into one tile that repeats without a seam (anything crossing its edge carried round), in a grid or in bricks by row or by column, with room between if wanted. The tile goes into Media and fills a new rectangle over the page as a Pattern fill at the shapes' own size; Remake the pattern brings it up to date after the shapes change. Agents use make_pattern.
   crosses, zigzags, waves, triangles, a honeycomb, or a picture from Media, repeated across the shape. Fill is the
   marks' colour and Fill 2 the ground (empty for clear). Tile sets the size of one repeat, Mark % the size of each
   mark, Pattern angle turns it, Pattern X and Y slide it, and Scroll X and Y move it on its own, pixels a second. All

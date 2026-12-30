@@ -5423,6 +5423,18 @@ async def export_game(path: str, layer: str | None = None, title: str | None = N
 
 
 @mcp.tool()
+async def make_pattern(layers: list[str | int] | None = None, layout: str = "grid", gap: float = 0, fill: str | int | None = None,
+                       hide_shapes: bool = True, name: str | None = None, remake: str | int | None = None) -> dict:
+    """Make LAYERS (shapes, drawings, text or pictures) into one tile of a pattern that repeats without a seam,
+    anything crossing the tile's edge carried round to the far side: LAYOUT grid, brickrow or brickcol, GAP pixels
+    between repeats. The tile goes into Media as a picture (NAME) and fills FILL (a layer with a fill), or a new
+    rectangle over the page, as a Pattern fill at the shapes' own size; HIDE_SHAPES hides the shapes it was made
+    from. REMAKE (a layer filled this way) brings its tile up to date after its shapes changed. One step of undo."""
+    a = {"layers": layers, "layout": layout, "gap": gap, "fill": fill, "hide_shapes": hide_shapes, "name": name, "remake": remake}
+    return await acall("make_pattern", {k: v for k, v in a.items() if v is not None})
+
+
+@mcp.tool()
 async def undo() -> dict:
     """Undo the last change in the editor."""
     return await acall("undo")

@@ -46,8 +46,8 @@ const TakeOut = (() => {
     for (let i = 0; i < n; i++) { const t = t0 + (t1 - t0) * i / (n - 1) - (i === n - 1 ? 1e-3 : 0), ct = clipT(V, t);
       await new Promise(res => { if (Math.abs(v.currentTime - ct) < .001 && v.readyState >= 2) return res(); const to = setTimeout(res, 3000); v.addEventListener('seeked', () => { clearTimeout(to); res(); }, { once: true }); v.currentTime = ct; });
       g.drawImage(v, 0, 0, w, h); const d = g.getImageData(0, 0, w, h).data; out.push({ t, rgba: new Uint8ClampedArray(d), im: Track.grey(d, w, h) }); progress?.(0.5 * (i + 1) / n); }
-    v.removeAttribute('src'); v.load();
-    return { list: out, W: w, H: h, srcW: v.videoWidth, srcH: v.videoHeight };
+    const srcW = v.videoWidth, srcH = v.videoHeight; v.removeAttribute('src'); v.load();
+    return { list: out, W: w, H: h, srcW, srcH };
   }
   const mul = (P, Q) => ({ a: P.a * Q.a - P.b * Q.b, b: P.a * Q.b + P.b * Q.a, tx: P.a * Q.tx - P.b * Q.ty + P.tx, ty: P.b * Q.tx + P.a * Q.ty + P.ty });
   const inv = M => { const d = M.a * M.a + M.b * M.b || 1, a = M.a / d, b = -M.b / d; return { a, b, tx: -(a * M.tx - b * M.ty), ty: -(b * M.tx + a * M.ty) }; };

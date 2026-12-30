@@ -1799,3 +1799,6 @@ label.pt-p{grid-template-columns:110px 1fr}
 .enl .enl-size{margin:14px 0 4px;color:var(--dim)}
 .enl .mbtns{margin-top:14px}
 .enl .seg{display:flex;gap:4px}
+/* a box dragged round the subject of a clip (rotoclip.js) */
+.roto-pick{position:absolute;z-index:40;cursor:crosshair}
+.roto-box{position:absolute;display:none;border:1.5px dashed #fff;outline:1px solid rgba(0,0,0,.6);background:rgba(80,140,255,.12)}

@@ -1710,3 +1710,12 @@ label.pt-p{grid-template-columns:110px 1fr}
 .pg-flags label{display:flex;gap:6px;align-items:center}
 .pg-warn{color:#ff8a7a;font-size:12px;margin:0 0 14px}
 .modal.pgrid .mbtns{flex-wrap:wrap;gap:8px}
+
+/* E-books */
+.modal.epubw{width:min(520px,calc(100vw - 32px))}
+.eb-note{color:var(--dim);font-size:12px;margin:0 0 14px;line-height:1.5}
+.eb-row{display:grid;grid-template-columns:110px 1fr;gap:10px;align-items:center;margin:0 0 10px;font-size:13px}
+.eb-row > span:first-child{color:var(--dim);font-size:12px}
+.eb-row .mfield{margin:0}
+.eb-flags{display:flex;flex-wrap:wrap;gap:12px 20px;margin:6px 0 16px;font-size:13px}
+.eb-flags label{display:flex;gap:6px;align-items:center}

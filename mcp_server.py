@@ -4728,6 +4728,143 @@ async def match_color(layer: str, to: str, amount: float = 1) -> dict:
     return await acall("match_color", {"id": layer, "to": to, "amount": amount}, timeout=180)
 
 
+def _media_arg(item: str) -> dict | str:
+    """A picture or clip for the editor: a file on this computer is sent to the Riptide server (its address there),
+    anything else is passed on as the name or id of media already in the project."""
+    p = os.path.abspath(os.path.expanduser(str(item)))
+    if not os.path.isfile(p):
+        return str(item)
+    ext = os.path.splitext(p)[1].lower()
+    kind = VIDEO_TYPES.get(ext) or IMAGE_TYPES.get(ext)
+    if not kind:
+        raise RiptideError(f"Not a picture or a video I can use: {os.path.basename(p)}")
+    if os.path.getsize(p) > 500e6:
+        raise RiptideError(f"{os.path.basename(p)} is over 500 MB")
+    return {"url": upload(p, os.path.basename(p)), "file": os.path.basename(p), "type": kind}
+
+
+@mcp.tool()
+async def read_edit(layer: str | int | None = None, path: str | None = None, sensitivity: float = 50) -> dict:
+    """Read a finished edit the way an editor would before remaking it: where it cuts, how long each shot holds,
+    which cuts land on the beat of its music (and the beats a minute), how the camera moves in each shot (push in,
+    pull out, pan, tilt, still, with or without shake, and by how much) and each shot's colours. LAYER is a video
+    clip in the project (an id or name; the picked one if left out), or PATH a video file on this computer, which
+    opens on a page of its own. sensitivity 0 to 100 finds softer cuts the higher it is. Returns the shots in order;
+    then remake_edit, or remake_presets to keep it as a preset. Words on screen and transitions are not read."""
+    must_pick()
+    a: dict = {"layer": layer, "sensitivity": sensitivity}
+    if path:
+        a["reference"] = await anyio.to_thread.run_sync(lambda: _media_arg(path))
+        if not isinstance(a["reference"], dict):
+            raise RiptideError(f"No such file: {path}")
+    return await acall("read_edit", {k: v for k, v in a.items() if v is not None}, timeout=1800)
+
+
+@mcp.tool()
+async def remake_edit(media: list[str], layer: str | int | None = None, path: str | None = None, preset: str | None = None,
+                      music: str | None = None, frame: Literal["same", "9:16", "4:5", "1:1", "16:9"] = "same",
+                      moves: Literal["as in the edit", "gentler", "bigger", "none"] = "as in the edit", look: bool = True,
+                      look_strength: float = .8, changes: str | None = None, name: str | None = None,
+                      maker: str | None = None, prompt: str | None = None, seconds: float | None = None,
+                      clip_sound: bool = False) -> dict:
+    """Rebuild a finished edit with your own pictures and clips, as a new page: the same cuts on the same beats, each
+    shot's camera move and colours, to the edit's own music or another piece. MEDIA are pictures and clips, files on
+    this computer or media already in the project (names or ids), used in turn, as many as you like; a clip used
+    again goes on from where it left off. The edit is LAYER (a video clip in the project), PATH (a video file here,
+    opened on a page of its own) or PRESET (one from remake_presets, read before or built in, such as "Every 2 beats,
+    pushing in"). MUSIC is "reference" (the edit's own, the default when it has any), "none", a sound in the project
+    or an audio file here: with other music, cuts that fell on the edit's beats move onto its beats, so the remake
+    takes its length. FRAME makes it another shape (the moves and the place of each picture follow). MOVES as in the
+    edit, gentler, bigger or none. LOOK takes each shot's colours from the edit, LOOK_STRENGTH of the way. CHANGES
+    are changes in plain words made straight after ("shot 3 uses photo-2.jpg and pushes in; swap shots 1 and 4").
+    MAKER is a shot maker plugged into the editor (window.SHOT_MAKERS), which makes each shot as a clip from the
+    edit's frame, the shot's picture and PROMPT; Riptide itself makes no video from a picture or a prompt, so without
+    one each shot is your picture or clip moving as the edit's camera did. SECONDS is a preset's length when it has
+    no music. CLIP_SOUND keeps your clips' own sound under the music. Returns the page, its size and length, and
+    each shot's start, end, picture and move; remake_shot then changes one shot alone. Words on screen and
+    transitions in the edit are not copied."""
+    must_pick()
+
+    def prep():
+        a: dict = {"layer": layer, "preset": preset, "frame": frame, "look": look, "look_strength": look_strength,
+                   "changes": changes, "name": name, "maker": maker, "prompt": prompt, "seconds": seconds,
+                   "clip_sound": clip_sound or None,
+                   "moves": {"as in the edit": None, "gentler": "gentler", "bigger": "bigger", "none": "none"}[moves]}
+        if path:
+            ref = _media_arg(path)
+            if not isinstance(ref, dict):
+                raise RiptideError(f"No such file: {path}")
+            a["reference"] = ref
+        a["media"] = [_media_arg(m) for m in media]
+        if music and os.path.isfile(os.path.abspath(os.path.expanduser(music))):
+            src, nm = _audio_src(music)
+            a["music"] = {"src": src, "name": nm}
+        else:
+            a["music"] = music
+        return a
+    a = await anyio.to_thread.run_sync(prep)
+    return await acall("remake_edit", {k: v for k, v in a.items() if v is not None}, timeout=3600)
+
+
+@mcp.tool()
+async def remake_shot(shot: int | None = None, media: str | None = None, clip: str | None = None,
+                      move: Literal["as in the edit", "still", "push in", "pull out", "pan left", "pan right", "tilt up", "tilt down"] | None = None,
+                      amount: float | None = None, look: bool | None = None, from_time: float | None = None,
+                      words: str | None = None) -> dict:
+    """Change one shot of the remake on the open page and leave the rest as they are. SHOT is its number (1 and up),
+    with MEDIA (another picture or clip, a file here or a name in the project), CLIP (a video file made elsewhere
+    for this shot, used as it is and held still), MOVE, AMOUNT (how big the move is, 1 as now), LOOK (take the
+    edit's colours or keep its own) and FROM_TIME (where in a clip the shot starts). Or WORDS, changes in plain
+    words: "shot 2 uses photo-4.jpg", "the last shot pulls out, gentler", "swap shots 3 and 5", "shot 1 keeps its
+    own colours", "every shot holds still". Returns what was done, what was not understood, and the shots."""
+    must_pick()
+
+    def prep():
+        a: dict = {"shot": shot, "move": {"as in the edit": "reference"}.get(move, move) if move else None, "amount": amount,
+                   "look": look, "from": from_time, "words": words}
+        if media:
+            a["media"] = _media_arg(media)
+            if isinstance(a["media"], dict):
+                a["clip"], a["move"] = a.pop("media"), a["move"] or "reference"
+        if clip:
+            c = _media_arg(clip)
+            if not isinstance(c, dict):
+                raise RiptideError(f"No such file: {clip}")
+            a["clip"] = c
+            a["move"] = a["move"] or "still"
+        return a
+    a = await anyio.to_thread.run_sync(prep)
+    return await acall("remake_shot", {k: v for k, v in a.items() if v is not None}, timeout=600)
+
+
+@mcp.tool()
+async def remake_presets(action: Literal["list", "save", "delete", "export", "import"] = "list", name: str | None = None,
+                         path: str | None = None) -> dict:
+    """Presets for remake_edit: the edits read before and the built-in ones (shots so many beats long, still,
+    pushing in, drifting or speeding up). save keeps the edit read last (read_edit or remake_edit) as NAME; delete
+    removes one; export writes NAME to PATH as a file to share; import adds the preset in the file at PATH. A preset
+    keeps the cuts, beats, moves and colours, not the edit's pictures or music."""
+    must_pick()
+    if action == "import":
+        if not path:
+            raise RiptideError("Give the path of the preset file")
+        p = os.path.abspath(os.path.expanduser(path))
+        if not os.path.isfile(p) or os.path.getsize(p) > 20e6:
+            raise RiptideError(f"No preset file at {p}")
+        with open(p, encoding="utf-8") as f:
+            return await acall("remake_presets", {"action": "import", "json": f.read()})
+    r = await acall("remake_presets", {k: v for k, v in {"action": action, "name": name}.items() if v is not None})
+    if action == "export":
+        if not path:
+            raise RiptideError("Give the path to write the preset file to")
+        p = os.path.abspath(os.path.expanduser(path))
+        with open(p, "w", encoding="utf-8") as f:
+            f.write(r.pop("json"))
+        r["path"] = p
+        r["message"] = f"wrote the preset {name} to {p}"
+    return r
+
+
 @mcp.tool()
 async def check_edit() -> dict:
     """Look the cut over for what an editor would fix before it goes out: gaps where only the background shows,

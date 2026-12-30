@@ -5269,6 +5269,36 @@ async def prop_screen(prop: str, layer: str | int | None = None, world: str | in
 
 
 @mcp.tool()
+async def colour_decision(layer: str | int, file: str | None = None, id: str | None = None, slope: list[float] | None = None,
+                          offset: list[float] | None = None, power: list[float] | None = None, saturation: float | None = None,
+                          save: str | None = None, off: bool = False) -> dict:
+    """A layer's colour decision (ASC CDL), the standard way a grade travels between programs: SLOPE, OFFSET and
+    POWER (three numbers each, red, green and blue) and SATURATION, run first in the layer's grade. FILE reads a .cc,
+    .ccc or .cdl (the correction named ID, or the first); SAVE writes the layer's as a .cc, .ccc or .cdl file at
+    that path (by its ending); OFF turns it off. Says the numbers as they stand. One step of undo."""
+    a = {"layer": layer, "id": id, "slope": slope, "offset": offset, "power": power, "saturation": saturation, "off": off or None}
+    if file:
+        p = os.path.abspath(os.path.expanduser(file))
+        if not os.path.isfile(p):
+            raise RiptideError(f"No such file: {p}")
+        with open(p, "r", encoding="utf-8", errors="replace") as f:
+            a["file_text"] = f.read(2_000_000)
+    if save:
+        ext = os.path.splitext(save)[1].lower().lstrip(".")
+        a["write"] = ext if ext in ("cc", "ccc", "cdl") else "cc"
+    out = await acall("colour_decision", {k: v for k, v in a.items() if v is not None})
+    if save:
+        target = os.path.abspath(os.path.expanduser(save))
+        if not os.path.splitext(target)[1]:
+            target += ".cc"
+        os.makedirs(os.path.dirname(target), exist_ok=True)
+        with open(target, "w", encoding="utf-8") as f:
+            f.write(out.pop("file_text"))
+        out["file"] = target
+    return out
+
+
+@mcp.tool()
 async def undo() -> dict:
     """Undo the last change in the editor."""
     return await acall("undo")

@@ -5,6 +5,14 @@
 if (typeof Human !== 'undefined' && Human) (() => {
   const T = window.RiptideThree, { clamp, mix } = Human, CM = Human.CM;
   const v = new T.Vector3(), n = new T.Vector3(), m = new T.Matrix4(), acc = new T.Vector3(), nacc = new T.Vector3();
+  // a hem or a cuff that was taken up is cut there, so the cloth ends in a clean line
+  function trimmed(mesh, idx, lists, used) {
+    const cut = mesh.material.userData.cloth?.trim?.value, R = mesh.geometry.attributes.rest; if (!cut || !(cut.x > 0 || cut.y < 900)) return;
+    const left = new Float32Array(used.size), at = new Map(), out = []; for (const [i, k] of used) left[k] = Human.wear.left(R.getX(i), R.getY(i), R.getZ(i), cut);
+    const between = (a, b) => { if (a > b) [a, b] = [b, a]; const key = a * 131072 + b; let k = at.get(key); if (k == null) { k = lists[0][0].length / 3; at.set(key, k); const f = left[a] / (left[a] - left[b]); for (const [L, n] of lists) if (L.length) for (let c = 0; c < n; c++) L.push(L[a * n + c] * (1 - f) + L[b * n + c] * f); } return k; };
+    for (let i = 0; i < idx.length; i += 3) { const p = []; for (let e = 0; e < 3; e++) { const a = idx[i + e], b = idx[i + (e + 1) % 3]; if (left[a] >= 0) p.push(a); if (left[a] >= 0 !== left[b] >= 0) p.push(between(a, b)); } for (let e = 2; e < p.length; e++) out.push(p[0], p[e - 1], p[e]); }
+    idx.length = 0; for (const k of out) idx.push(k);
+  }
   // a skinned mesh as it stands: its points moved by its bones, in the world
   function posed(mesh) {
     const g = mesh.geometry, P = g.attributes.position, N = g.attributes.normal, I = g.attributes.skinIndex, W = g.attributes.skinWeight, used = new Map(), idx = [], pos = [], nor = [], uv = [], col = [], src = g.index.array, sk = mesh.skeleton, U = g.attributes.uv, C = g.attributes.color, info = g.attributes.clothInfo;
@@ -12,6 +20,7 @@ if (typeof Human !== 'undefined' && Human) (() => {
     for (const i of src) { let k = used.get(i); if (k == null) { k = used.size; used.set(i, k); acc.set(0, 0, 0); nacc.set(0, 0, 0); v.fromBufferAttribute(P, i); n.fromBufferAttribute(N, i);
       for (let a = 0; a < 4; a++) { const w = W.getComponent(i, a); if (!w) continue; m.fromArray(B, I.getComponent(i, a) * 16); const e = m.elements; acc.x += (e[0] * v.x + e[4] * v.y + e[8] * v.z + e[12]) * w; acc.y += (e[1] * v.x + e[5] * v.y + e[9] * v.z + e[13]) * w; acc.z += (e[2] * v.x + e[6] * v.y + e[10] * v.z + e[14]) * w; nacc.x += (e[0] * n.x + e[4] * n.y + e[8] * n.z) * w; nacc.y += (e[1] * n.x + e[5] * n.y + e[9] * n.z) * w; nacc.z += (e[2] * n.x + e[6] * n.y + e[10] * n.z) * w; }
       nacc.normalize(); pos.push(acc.x, acc.y, acc.z); nor.push(nacc.x, nacc.y, nacc.z); if (U) uv.push(U.getX(i), U.getY(i)); if (C) col.push(C.getX(i), C.getY(i), C.getZ(i)); else if (info) { const o = .45 + .55 * info.getY(i); col.push(o, o, o); } } idx.push(k); }
+    trimmed(mesh, idx, [[pos, 3], [nor, 3], [uv, 2], [col, 3]], used);
     const o = new T.BufferGeometry(); o.setAttribute('position', new T.Float32BufferAttribute(pos, 3)); o.setAttribute('normal', new T.Float32BufferAttribute(nor, 3)); if (uv.length) o.setAttribute('uv', new T.Float32BufferAttribute(uv, 2)); if (col.length) o.setAttribute('color', new T.Float32BufferAttribute(col, 3)); o.setIndex(idx); return o;
   }
   // a drawn texture read back as pictures
@@ -35,8 +44,8 @@ if (typeof Human !== 'undefined' && Human) (() => {
       const h = mix(1, .34, lk); out.x += L[o + 8] * h; out.y += L[o + 9] * h; out.z += L[o + 10] * h; const ph = hh(g0 + .5) * 6.283 + (r - .5) * mix(2.6, .55, set.x), on = sm(wave.z, wave.z + .28, X) * Math.min(1, arc / 1.2), am = wave.x * on * (.75 + .5 * hh(g0 + 7.3)), s_ = arc * wave.y * 6.2832 * (.85 + .3 * hh(g0 + 3.1)) + ph; out.addScaledVector(q, am * Math.cos(s_)).addScaledVector(b, am * Math.sin(s_) * wave.w);
       const k = set.y * ((r2 > .955 ? 2.2 : 0) + 1) * sm(0, 1, X) * Math.min(1, arc * .5); out.addScaledVector(b, k * (Math.sin(arc * .55 + r * 40) + .5 * Math.sin(arc * 1.7 + r2 * 70))).addScaledVector(q, k * (Math.cos(arc * .47 + r2 * 55) + .4 * Math.sin(arc * 2.1 + r * 90) + .35));
       const w = sm(-4, -20, out.y) * sm(4, 16, arc); if (w > 0) { q.copy(out).applyMatrix4(chest); out.lerp(q, w); } return out; };
-    const pos = new Float32Array(take * (seg + 1) * 6), nor = new Float32Array(pos.length), col = new Float32Array(pos.length), idx = new Uint32Array(take * seg * 6), row = Array.from({ length: seg + 1 }, () => new T.Vector3()), base = U.hairColor.value, tipC = U.hairTip.value, rootC = U.hairRoot.value; let ii = 0;
-    for (let j = 0; j < take; j++) { const s = Math.floor(j * many / take), r = L[s * 12 + 6], shade = .74 + .52 * r; for (let i = 0; i <= seg; i++) row[i].copy(point(s, i / seg));
+    const pos = new Float32Array(take * (seg + 1) * 6), nor = new Float32Array(pos.length), col = new Float32Array(pos.length), idx = new Uint32Array(take * seg * 6), row = Array.from({ length: seg + 1 }, () => new T.Vector3()); let ii = 0;
+    for (let j = 0; j < take; j++) { const s = Math.floor(j * many / take), r = L[s * 12 + 6], dyed = !own && L[s * 12 + 11] > .5, base = dyed ? U.hairAccent.value : U.hairColor.value, tipC = dyed ? base : U.hairTip.value, rootC = dyed ? base : U.hairRoot.value, shade = .74 + .52 * r; for (let i = 0; i <= seg; i++) row[i].copy(point(s, i / seg));
       for (let i = 0; i <= seg; i++) { t.copy(row[Math.min(seg, i + 1)]).sub(row[Math.max(0, i - 1)]).normalize(); nx.copy(row[i]).multiply(q.set(1, .55, 1)).normalize(); b.crossVectors(t, nx).normalize(); nx.crossVectors(b, t); b.applyAxisAngle(t, (r - .5) * 1.6); const u = i / seg, w = wide * (1 - .75 * sm(1 - set.z, 1, u)), o = (j * (seg + 1) + i) * 6; for (const k of [0, 1]) { const g = k ? 1 : -1, z = o + k * 3; pos[z] = row[i].x + b.x * w * g; pos[z + 1] = row[i].y + b.y * w * g; pos[z + 2] = row[i].z + b.z * w * g; nor[z] = nx.x; nor[z + 1] = nx.y; nor[z + 2] = nx.z; const c0 = sm(0, .12, u), c1 = sm(.45, 1, u) * .8; col[z] = mix(mix(rootC.r, base.r, c0), tipC.r, c1) * shade; col[z + 1] = mix(mix(rootC.g, base.g, c0), tipC.g, c1) * shade; col[z + 2] = mix(mix(rootC.b, base.b, c0), tipC.b, c1) * shade; }
         if (i < seg) { const a = (j * (seg + 1) + i) * 2; idx[ii++] = a; idx[ii++] = a + 1; idx[ii++] = a + 2; idx[ii++] = a + 1; idx[ii++] = a + 3; idx[ii++] = a + 2; } } }
     const g = new T.BufferGeometry(); g.setAttribute('position', new T.BufferAttribute(pos, 3)); g.setAttribute('normal', new T.BufferAttribute(nor, 3)); g.setAttribute('color', new T.BufferAttribute(col, 3)); g.setIndex(new T.BufferAttribute(idx, 1)); return g;

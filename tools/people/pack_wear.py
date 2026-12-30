@@ -24,6 +24,14 @@ for n in ORDER:
     for k in range(K):
         r=np.sqrt((k+.5)/K);a=k*2.399963;q=t_*(r*np.cos(a))+b_*(r*np.sin(a))+NN*np.sqrt(1-r*r);o_=X+NN*.12;loc,ri,_=R.intersects_location(o_,q,multiple_hits=False);h=np.full(len(X),1e9);h[ri]=np.linalg.norm(loc-o_[ri],axis=1);ao+=np.where(h>14,1,(np.maximum(h,0)/14)**.5)
     ao/=K
+    # a posed piece keeps the thickness of its edges but not the strip behind them, which can come through the cloth
+    if po and 'own' in w and n!='pleats':
+        ow=w['own'];s_=int(np.argmax(ow!=np.arange(len(ow))));far=np.zeros(len(X),bool)
+        while s_<len(X) and ow[s_]!=s_:
+            m_=next(m for m in range(3,(len(X)-s_)//3+1) if np.array_equal(ow[s_:s_+m],ow[s_+m:s_+2*m]) and np.array_equal(ow[s_:s_+m],ow[s_+2*m:s_+3*m]));far[s_+2*m_:s_+3*m_]=1;s_+=3*m_
+        F=F[~far[F].any(1)]
+    # the turned under side of an edge is as open as the cloth beside it, so it never shows as a black line
+    e_=d<.05;ao[e_]=np.maximum(ao[e_],.92*ao[~e_][cKDTree(X[~e_]).query(X[e_],k=4)[1]].mean(1)) if e_.any() and (~e_).any() else ao[e_]
     # place along the nearest edge, for ribs and stitches
     s=np.zeros(len(X));n0=(lab==0)
     try:
@@ -34,11 +42,12 @@ for n in ORDER:
     if len(inner):
         tc=cKDTree(X);dc,ic=tc.query(PB,k=1);v=((X[ic]-PB)*NB).sum(1);lat=np.linalg.norm((X[ic]-PB)-v[:,None]*NB,axis=1);lim=9 if n in('skirt','pleats','dress') else 5;c=(d[ic]>1.7)&(v>(-1.6 if po else -.6))&(v<lim+(3 if po else 0))&(lat<(4 if po else 2.4))
         if po: tc=cKDTree(CU);dc,ic=tc.query(P,k=1);v=((CU[ic]-P)*N).sum(1);lat=np.linalg.norm((CU[ic]-P)-v[:,None]*N,axis=1);c&=(d[ic]>1.7)&(v>-.6)&(v<lim)&(lat<2.4)
-        if n in('hoodie','jacket','sweater','chunky','shirt','turtleneck','polo','blazer','cardigan'): c&=~((y>134)&(np.hypot(x,z+.6)<11.5))
+        if po: c&=~((y>134)&(np.hypot(x,z+.6)<(17 if n=='offshoulder' else 12.4)))
         if shoe: c=(y<(15.2 if n=='boots' else 6.0 if n=='sneakers' else 4.4))&(wl>.5)
         if po:
             nb=np.array([k for k in cKDTree(P).query(P,k=9)[1]])
             for _ in range(8): c=c|(c[nb].mean(1)>.62)
+            c&=~((y>134)&(np.hypot(x,z+.6)<(17 if n=='offshoulder' else 12.4)))
         cov=skinA[np.where(c)[0]]
     lo_,hi_=X.min(0),X.max(0);q=np.round((X-lo_)/(hi_-lo_)*65535).astype('<u2');assert len(X)<65536
     H['wears'][n]={'n':len(X),'t':len(F),'lo':lo_.round(4).tolist(),'hi':hi_.round(4).tolist(),'kind':str(w['kind']),'layer':int(w['layer']),'lift':float(w['lift']) if 'lift' in w else 0,

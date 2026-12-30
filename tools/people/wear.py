@@ -120,11 +120,24 @@ def lapels(X,TT):
     w=np.where(s<n1,8.4*np.clip(s/n1,0,1)**.62,np.where(s<n1+1.3,2.6,5.4-1.0*np.clip((s-n1-1.3)/16,0,1)));st=2.4*np.clip((s-n1-1)/6,0,1)
     return leaf(X,TT,q,w,lift=.55,stand=st)
 def blazer(): top('blazer','suiting',neck(8.4,.4,vee=27),86.5,53,lambda Y:I(Y,[86,92,103,112,125,138,146],[1.13,1.12,1.10,1.13,1.13,1.08,1.03]),lambda s:I(s,[-5,3,25,46,53],[1.08,1.20,1.26,1.28,1.24]),.3,gap=.75,off=1.1,size=1.05,length=1.0,bend=.55,layer=3,edge=3.2,iron=5,front=np.where((y<101)&(z>0),ax-6.2*np.clip((101-y)/14.5,0,1)**1.5+.0,99),extra=lambda X,TT:[(*lapels(X,TT),0)]+buttons(X,[110,102.5],r=.85))
-def cardigan(): top('cardigan','wool',neck(8.6,.8,vee=16),87,53.5,lambda Y:I(Y,[86,90,94,112,125,138,146],[1.05,1.08,1.22,1.22,1.15,1.06,1.02]),lambda s:I(s,[-5,3,25,46,49,54],[1.05,1.16,1.32,1.46,1.12,1.06]),.4,gap=.7,off=1.05,size=1.08,length=1.05,bend=.4,layer=3,front=np.where((z>0)&(y>85),ax-(2.2+.02*(y-87)),99))
+def cardigan(): top('cardigan','wool',neck(8.6,.8,vee=16),87,53.5,lambda Y:I(Y,[86,90,94,112,125,138,146],[1.05,1.08,1.22,1.22,1.15,1.06,1.02]),lambda s:I(s,[-5,3,25,46,49,54],[1.05,1.14,1.22,1.28,1.10,1.05]),.4,gap=.7,off=1.05,size=1.08,length=1.0,bend=.5,layer=3,iron=4,front=np.where((z>0)&(y>85),ax-(2.2+.02*(y-87)),99))
 def pants(name,kind,ease,hem,waist=101,length=1.035,thick=.2,gap=.3,size=1.0,bend=.35,hips=1.03,off=.5,layer=1):
     f=np.minimum.reduce([waist-y,y-hem,np.where(wa>.5,-1,99)]);X,TT=body_region(f,off,size);R0=eased(lambda Y:I(Y,[80,90,98,102],[hips,hips,1.0,1.0]),1,lambda s:I(s,[-10,0,15,42,60,85],ease))
     R=lambda X:(lambda Q:np.c_[Q[:,0],np.where(Q[:,1]<78,78-(78-Q[:,1])*length,Q[:,1]),Q[:,2]])(R0(X));X=drape(X,TT,R,gap,hold=X[:,1]>waist-3,bend=bend,friction=.7);X=crisp(smooth(X,TT,1,.25),TT,CR);pack(name,X,TT,kind,thick,layer=layer)
 def jeans(): pants('jeans','denim',[1.0,1.03,1.08,1.20,1.42,1.95],7.0)
+def openneck(X,TT,edge):
+    # the neckline of an open front, from one front edge round to the other
+    l=np.array(max(loops(TT),key=len));p=top.cut[l];on=(p[:,1]>128)&((np.abs(p[:,0])>edge(p[:,1])+.45)|(p[:,2]<0));k=int(np.argmin(on+0.*1));on=np.roll(on,-k);l=np.roll(l,-k);i=np.where(on)[0];g=np.split(i,np.where(np.diff(i)>1)[0]+1);i=max(g,key=len);q=X[l[i]]
+    if q[0,0]>q[-1,0]: q=q[::-1]
+    for _ in range(20): q[1:-1]=.5*q[1:-1]+.25*(q[:-2]+q[2:])
+    sl=np.r_[0,np.cumsum(np.linalg.norm(np.diff(q,axis=0),axis=1))];t=np.linspace(0,sl[-1],130);return np.stack([np.interp(t,sl,q[:,j]) for j in range(3)],1),t/sl[-1]
+def denimjacket():
+    ed=lambda yy:1.5+.012*(yy-92)
+    def ex(X,TT):
+        q,t=openneck(X,TT,ed);u=np.abs(t*2-1);W=5.6+1.5*u**3;return [(*leaf(X,TT,q,W,lift=.5,stand=2.0*(1-u**4)),0)]+buttons(X,[133,125,117,109,101],xo=3.0,r=.62)
+    top('denimjacket','denim',neck(8.0,.6),95,52.5,lambda Y:I(Y,[95,98,112,125,138,146],[1.13,1.20,1.22,1.18,1.08,1.03]),lambda s:I(s,[-5,3,25,46,50,53],[1.08,1.22,1.30,1.32,1.18,1.14]),.3,gap=.75,off=1.1,size=1.05,length=1.0,bend=.5,layer=3,iron=4,extra=ex,front=np.where((z>0)&(y>85),ax-ed(y),99))
+def vest(): top('vest','wool',neck(8.0,.6,vee=13),90,None,lambda Y:I(Y,[89,94,97,112,125,138,146],[1.05,1.08,1.18,1.20,1.17,1.08,1.03]),1,.34,gap=.62,off=1.0,size=1.05,length=1.0,bend=.4,layer=3,iron=1)
+def longskirt(): skirtlike('longskirt','woven',np.minimum.reduce([103-y,y-92,np.where(wa>.5,-1,99)]),92,20,.30,1.0,1,None,.15,hold_=lambda X:X[:,1]>100,size=1.25)
 def slim(): pants('slim','denim',[1.0,1.01,1.03,1.07,1.09,1.32],9.5,length=1.03)
 def trousers(): pants('trousers','woven',[1.02,1.08,1.16,1.32,1.58,2.0],9.0,length=.995,bend=.3,hips=1.06,thick=.16)
 def joggers(): pants('joggers','fleece',[1.04,1.14,1.24,1.38,1.50,1.22],9,length=1.05,hips=1.08,thick=.3,gap=.4)

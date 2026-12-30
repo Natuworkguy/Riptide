@@ -129,7 +129,7 @@ const Human = (() => {
   const frame = (dir, up) => { const a = dir.clone().normalize(), b = up.clone().addScaledVector(a, -up.dot(a)).normalize(); return new T.Matrix4().makeBasis(a, b, a.clone().cross(b)); };
   const between = (d0, u0, d1, u1) => new T.Quaternion().setFromRotationMatrix(frame(d1, u1).multiply(frame(d0, u0).transpose()));
   // a wide skirt holds the arms out a little
-  const fullOf = W => { const o = W && Human.wear?.outfit(W); return o ? { pleats: .12, skirt: .02, dress: .03 }[o.top.kind === 'dress' ? 'dress' : o.bottom.kind] || 0 : 0; };
+  const fullOf = W => { const o = W && Human.wear?.outfit(W), k = { pleats: .12, skirt: .02, dress: .03, sweater: .06, hoodie: .05, chunky: .04, shirt: .03, cardigan: .06, blazer: .04, jacket: .04, denimjacket: .05, vest: .05, tee: .04, longsleeve: .04, polo: .04, turtleneck: .03 }; return o ? Math.max(...[o.top.kind, o.bottom.kind, o.over.kind].map(n => k[n] || 0)) : 0; };
   function rest(J, W) {
     const { H } = D, full = fullOf(W), at = n => J[H.boneAt[n]], I = () => new T.Quaternion(), R = H.bones.map(I);
     for (const [s, g] of [['Left', 1], ['Right', -1]]) {
@@ -263,7 +263,7 @@ const Human = (() => {
   function drop(f) { for (const q of Object.values(f.geos)) q.dispose(); for (const m of Object.values(f.mats)) { m.userData.hair.hairMove.value.dispose(); m.dispose(); } }
   const q0 = new T.Quaternion(), va = new T.Vector3(), vb = new T.Vector3(), vc = new T.Vector3();
   function express(g, id, w) {
-    const kit = g.userData.human; if (!kit) return; const f = own(g, id), { H, A } = D, S = kit.S, key = JSON.stringify(Object.entries(w).filter(([, v]) => Math.abs(v) > .002).map(([k, v]) => [k, Math.round(v * 500)])); if (f.was === key) return; f.was = key;
+    const kit = g.userData.human; if (!kit) return; Human.wear?.sleeves?.(g); const f = own(g, id), { H, A } = D, S = kit.S, key = JSON.stringify(Object.entries(w).filter(([, v]) => Math.abs(v) > .002).map(([k, v]) => [k, Math.round(v * 500)])); if (f.was === key) return; f.was = key;
     const P = f.P; P.set(S.P); let any = false;
     for (const [n, v] of Object.entries(w)) { const e = H.exAt[n]; if (!e || Math.abs(v) < .002) continue; any = true; const s = v * e.max / 32767; for (let i = e.from, end = e.from + e.n; i < end; i++) { const q = A.exI[i] * 3; P[q] += A.exD[i * 3] * s; P[q + 1] += A.exD[i * 3 + 1] * s; P[q + 2] += A.exD[i * 3 + 2] * s; } }
     // lids slide over the ball rather than through it

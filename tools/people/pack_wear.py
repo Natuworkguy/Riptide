@@ -7,7 +7,7 @@ import trimesh
 mat_=D['mat'];tr=D['tri'];keep=np.isin(mat_,[0,1,20,2,3,8,10]);lo=tr.min(1)
 used_all=np.unique(tr[keep]);mapA=np.full(len(V),-1);mapA[used_all]=np.arange(len(used_all));skinA=mapA[used]  # point numbers as the people file has them
 assert len(used_all)==34522,len(used_all)
-ORDER='undertop undershorts tee fitted tank longsleeve shirt sweater chunky hoodie turtleneck polo offshoulder jacket blazer cardigan jeans slim trousers joggers shorts leggings skirt pleats dress sneakers boots loafers'.split()
+ORDER='undertop undershorts tee fitted tank longsleeve shirt sweater chunky hoodie turtleneck polo offshoulder jacket blazer cardigan denimjacket vest jeans slim trousers joggers shorts leggings skirt longskirt pleats dress sneakers boots loafers'.split()
 H={'wears':{}};ch=[]
 def put(n,a): a=np.ascontiguousarray(a);ch.append(a);return [str(a.dtype),list(a.shape)]
 limbs=np.where(wa>.5,np.where(x>0,1,2),0)
@@ -40,7 +40,7 @@ for n in ORDER:
     # what of the body is wholly under it
     inner=X[(d>1.6)|(lab>0)&(lab!=2)];cov=[]
     if len(inner):
-        tc=cKDTree(X);dc,ic=tc.query(PB,k=1);v=((X[ic]-PB)*NB).sum(1);lat=np.linalg.norm((X[ic]-PB)-v[:,None]*NB,axis=1);lim=9 if n in('skirt','pleats','dress') else 5;c=(d[ic]>1.7)&(v>(-1.6 if po else -.6))&(v<lim+(3 if po else 0))&(lat<(4 if po else 2.4))
+        tc=cKDTree(X);dc,ic=tc.query(PB,k=1);v=((X[ic]-PB)*NB).sum(1);lat=np.linalg.norm((X[ic]-PB)-v[:,None]*NB,axis=1);lim=9 if n in('skirt','longskirt','pleats','dress') else 5;c=(d[ic]>1.7)&(v>(-1.6 if po else -.6))&(v<lim+(3 if po else 0))&(lat<(4 if po else 2.4))
         if po: tc=cKDTree(CU);dc,ic=tc.query(P,k=1);v=((CU[ic]-P)*N).sum(1);lat=np.linalg.norm((CU[ic]-P)-v[:,None]*N,axis=1);c&=(d[ic]>1.7)&(v>-.6)&(v<lim)&(lat<2.4)
         if po: c&=~((y>134)&(np.hypot(x,z+.6)<(17 if n=='offshoulder' else 12.4)))
         if shoe: c=(y<(15.2 if n=='boots' else 6.0 if n=='sneakers' else 4.4))&(wl>.5)

@@ -980,6 +980,59 @@ const Pixels = (() => {
     const id = 'a' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
     S.assets[id] = { name, src, w: im.naturalWidth, h: im.naturalHeight }; im._src = src; IMG[id] = im; return id;
   }
+  // ----- dust spots: the small soft dark marks a dirty sensor leaves in smooth places (sky, walls), found and filled -----
+  // A spot is darker than what is round it by more than the picture's own grain there, small and roughly round, in a
+  // place smooth enough that it is not detail (hair, leaves, an edge). Each one is filled from what is round it.
+  function findSpots(pic, w, h, sens = 'normal') {
+    const k = Math.min(1, 2000 / Math.max(w, h)), W = Math.max(8, Math.round(w * k)), H = Math.max(8, Math.round(h * k));
+    const c = canvasOf(W, H), g = c.getContext('2d', { willReadFrequently: true }); g.drawImage(pic, 0, 0, W, H); const d = g.getImageData(0, 0, W, H).data, N = W * H;
+    const Y = new Float32Array(N); for (let i = 0; i < N; i++) Y[i] = d[i * 4] * .299 + d[i * 4 + 1] * .587 + d[i * 4 + 2] * .114;
+    const bm = (A, r) => Subject.boxMean(A, W, H, r), sm = bm(bm(Y, 1), 1), big = bm(bm(Y, 6), 6);
+    const sq = new Float32Array(N); for (let i = 0; i < N; i++) sq[i] = (sm[i] - big[i]) ** 2; const sd = bm(sq, 10);
+    const K = { low: 5.5, normal: 4, high: 3 }[sens] || 4, cand = new Uint8Array(N);
+    // the grain: what is typical of the picture's own small changes (the median), so a spot must stand well above it
+    const all = Float32Array.from(sd).sort(), grain = Math.sqrt(all[all.length >> 1]) || 1;
+    for (let i = 0; i < N; i++) { const dd = big[i] - sm[i]; if (dd > Math.max(5, K * grain)) cand[i] = 1; }
+    const lab = new Int32Array(N).fill(-1), spots = [], st = [];
+    for (let i = 0; i < N; i++) if (cand[i] && lab[i] < 0) {
+      let n = 0, x0 = W, y0 = H, x1 = 0, y1 = 0, sx = 0, sy = 0, depth = 0; st.push(i); lab[i] = spots.length;
+      while (st.length) { const q = st.pop(), x = q % W, y = (q - x) / W; n++; sx += x; sy += y; depth = Math.max(depth, big[q] - sm[q]); if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y;
+        for (const j of [x > 0 ? q - 1 : -1, x < W - 1 ? q + 1 : -1, q - W, q + W]) if (j >= 0 && j < N && cand[j] && lab[j] < 0) { lab[j] = spots.length; st.push(j); } }
+      const bw = x1 - x0 + 1, bh = y1 - y0 + 1, R = Math.max(bw, bh) / 2, round = n / (Math.PI * R * R);
+      spots.push({ n, cx: sx / n, cy: sy / n, R, ok: n >= 3 && bw <= 30 && bh <= 30 && round > .45 && Math.max(bw, bh) / Math.max(1, Math.min(bw, bh)) < 2.2, depth });
+    }
+    // in a smooth place: the grain just round it no more than the picture's usual
+    const out = [];
+    // (the picture just round it, in a ring, changes little: no edge or detail runs through it)
+    for (const sp of spots) { if (!sp.ok) continue; const rr = sp.R + 6, ring = [];
+      for (let a = 0; a < 16; a++) { const x = Math.round(sp.cx + Math.cos(a * Math.PI / 8) * rr), y = Math.round(sp.cy + Math.sin(a * Math.PI / 8) * rr); if (x < 0 || y < 0 || x >= W || y >= H) continue; ring.push(sm[y * W + x]); }
+      if (ring.length < 10) continue; const mean = ring.reduce((t, v) => t + v, 0) / ring.length, spread = Math.sqrt(ring.reduce((t, v) => t + (v - mean) ** 2, 0) / ring.length);
+      if (spread <= Math.max(3, grain * 3) && sp.depth < mean) out.push({ x: sp.cx / k, y: sp.cy / k, r: (sp.R + 1.5) / k, depth: Math.round(sp.depth) }); }
+    return out;
+  }
+  function removeDust(L, sens = 'normal') {
+    const id = paintable(L), pic = imageFor(id); if (!ready(pic)) throw new Error(`${L.name}'s picture is still loading`);
+    const [w, h] = sizeOf(pic), spots = findSpots(pic, w, h, sens); if (!spots.length) return { spots: [] };
+    const c = canvasOf(w, h), g = c.getContext('2d', { willReadFrequently: true }); g.drawImage(pic, 0, 0); const img = g.getImageData(0, 0, w, h), hole = new Uint8Array(w * h);
+    for (const s of spots) { const r = s.r + 1.5; for (let y = Math.max(0, Math.floor(s.y - r)); y <= Math.min(h - 1, Math.ceil(s.y + r)); y++) for (let x = Math.max(0, Math.floor(s.x - r)); x <= Math.min(w - 1, Math.ceil(s.x + r)); x++) if ((x - s.x) ** 2 + (y - s.y) ** 2 <= r * r) hole[y * w + x] = 1; }
+    const got = Inpaint.fill(img, hole, { seed: (S.assets[id].paint.length + 3) * 7919 }); if (!got) return { spots: [] };
+    // only the spots take the fill
+    const pc = canvasOf(got.img.width, got.img.height), pg = pc.getContext('2d', { willReadFrequently: true }); pg.putImageData(got.img, 0, 0);
+    const pd = pg.getImageData(0, 0, pc.width, pc.height); for (let y = 0; y < pc.height; y++) for (let x = 0; x < pc.width; x++) if (!hole[(got.y + y) * w + got.x + x]) pd.data[(y * pc.width + x) * 4 + 3] = 0; pg.putImageData(pd, 0, 0);
+    const px = pc.toDataURL('image/png'); PATCH.set(px, pc); add(L, { do: 'fillaround', at: [got.x, got.y], px });
+    return { spots: spots.map(s => ({ x: Math.round(s.x), y: Math.round(s.y), size: Math.round(s.r * 2) })) };
+  }
+  const dustCan = L => L?.type === 'image' && !!L.p.asset;
+  (window.LAYER_MENU ||= []).push(L => dustCan(L) ? [{ label: 'Take out dust spots', act: () => { try { const r = removeDust(L); refresh(); status(r.spots.length ? `Took out ${r.spots.length} dust spot${r.spots.length === 1 ? '' : 's'} (undo puts them back)` : 'No dust spots found'); } catch (e) { status(e.message); } } }] : []);
+  COMMANDS.push({ group: 'Image', label: 'Take out dust spots', keys: [], run: () => { const L = cur(); if (!dustCan(L)) return status('Pick a picture layer'); try { const r = removeDust(L); refresh(); status(r.spots.length ? `Took out ${r.spots.length} dust spot${r.spots.length === 1 ? '' : 's'}` : 'No dust spots found'); } catch (e) { status(e.message); } } });
+  LIVE.ops.remove_dust = async a => {
+    const L = S.layers.find(l => l.id === +a.layer) || S.layers.find(l => l.name === String(a.layer)); if (!dustCan(L)) throw new Error(`No picture layer ${JSON.stringify(a.layer)}`);
+    if (!ready(imageFor(L.p.asset))) await new Promise(r => setTimeout(r, 400));
+    const sens = ['low', 'normal', 'high'].includes(a.sensitivity) ? a.sensitivity : 'normal';
+    if (a.find_only) { const pic = imageFor(paintable(L)), [w, h] = sizeOf(pic); const sp = findSpots(pic, w, h, sens); return { ok: true, found: sp.length, spots: sp.map(s => ({ x: Math.round(s.x), y: Math.round(s.y), size: Math.round(s.r * 2) })) }; }
+    const r = removeDust(L, sens); refresh(); return { ok: true, message: r.spots.length ? `Took out ${r.spots.length} dust spots on ${L.name}` : 'No dust spots found', taken_out: r.spots.length, spots: r.spots };
+  };
+
   // what is selected (or the whole picture), as an image layer of its own right above, in the same place
   async function toLayer(L, name) {
     const id = L.p.asset, im = imageFor(id); if (!ready(im)) return null;

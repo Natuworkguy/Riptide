@@ -321,7 +321,7 @@ void RE_Direct_Skin(const in IncidentLight light,const in vec3 pos,const in vec3
   }
 
   // ----- eyes -----
-  const EYES = { brown: ['#2a1409', '#5a3015'], hazel: ['#5b3a17', '#6e6a35'], green: ['#6a5a28', '#5d7a55'], blue: ['#8aa3b0', '#3f6b8f'], grey: ['#8d979c', '#56636c'], amber: ['#8a4f16', '#9c6a22'], black: ['#120a07', '#26150d'] };
+  const EYES = { brown: ['#4a2610', '#7d4a22'], hazel: ['#74491d', '#7d7440'], green: ['#6b5c34', '#647560'], blue: ['#8aa3b0', '#3f6b8f'], grey: ['#8d979c', '#56636c'], amber: ['#8a4f16', '#9c6a22'], black: ['#23130c', '#40261a'] };
   const smooth01 = t => t * t * (3 - 2 * t), bell = x => Math.exp(-x * x);
   // the iris: bundles of fibres round a ragged collar, clefts in it, furrows, and a dark rim
   const PATTERNS = [[803, 73, .53, .98, .62, .54, 1], [491, 98, .44, .76, .39, .81, 1.1], [207, 95, .56, .85, .84, .38, .89], [983, 48, .54, .91, .58, .98, 1.05], [193, 87, .52, .88, .75, .71, .95]];
@@ -403,7 +403,7 @@ void RE_Direct_Eye(const in IncidentLight light,const in vec3 pos,const in vec3 
  float inn=smoothstep(ir*1.10,ir*.93,r+.02*(V_.g));eyeIris=inn;
  vec3 lc=mix(wht,wht*vec3(.42,.44,.48),smoothstep(ir*1.28,ir*1.0,r)*.75);diffuseColor.rgb=mix(lc,c,inn*limb);
  // the upper lid and its lashes shade the ball, and the corners lie deep
- diffuseColor.rgb*=mix(.42,1.,smoothstep(.62,.12,E.y))*mix(.55,1.,smoothstep(1.38,.85,abs(E.x)))*mix(.8,1.,smoothstep(-.75,-.45,E.y));
+ diffuseColor.rgb*=mix(.55,1.,smoothstep(.66,.18,E.y))*mix(.55,1.,smoothstep(1.38,.85,abs(E.x)))*mix(.8,1.,smoothstep(-.75,-.45,E.y));
  vec3 inz=normalize(vEz);vec3 tx=normalize(dFdx(vViewPosition));eyeN=mix(normalize(vNormal),inz,inn); }`)
         .replace('#include <opaque_fragment>', 'if(!(outgoingLight.r>=0.&&outgoingLight.g>=0.&&outgoingLight.b>=0.&&outgoingLight.r+outgoingLight.g+outgoingLight.b<1e4))outgoingLight=diffuseColor.rgb*.3;outgoingLight=min(outgoingLight,vec3(3.5));\n#include <opaque_fragment>')
         .replace('#include <aomap_fragment>', '');

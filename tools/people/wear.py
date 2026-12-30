@@ -119,7 +119,7 @@ def lapels(X,TT):
     q=q[1:-1];s=np.r_[0,np.cumsum(np.linalg.norm(np.diff(q,axis=0),axis=1))];s=np.minimum(s,s[-1]-s);n1=np.interp(133.5,q[:len(q)//2,1],s[:len(q)//2]) if q[len(q)//4,1]>110 else 28
     w=np.where(s<n1,8.4*np.clip(s/n1,0,1)**.62,np.where(s<n1+1.3,2.6,5.4-1.0*np.clip((s-n1-1.3)/16,0,1)));st=2.4*np.clip((s-n1-1)/6,0,1)
     return leaf(X,TT,q,w,lift=.55,stand=st)
-def blazer(): top('blazer','suiting',neck(8.4,.4,vee=27),86.5,53,lambda Y:I(Y,[86,92,103,112,125,138,146],[1.13,1.12,1.10,1.13,1.13,1.08,1.03]),lambda s:I(s,[-5,3,25,46,53],[1.08,1.20,1.26,1.28,1.24]),.3,gap=.75,off=1.1,size=1.05,length=1.0,bend=.55,layer=3,edge=3.2,iron=5,extra=lambda X,TT:[(*lapels(X,TT),0)]+buttons(X,[110,100.5],r=.85))
+def blazer(): top('blazer','suiting',neck(8.4,.4,vee=27),86.5,53,lambda Y:I(Y,[86,92,103,112,125,138,146],[1.13,1.12,1.10,1.13,1.13,1.08,1.03]),lambda s:I(s,[-5,3,25,46,53],[1.08,1.20,1.26,1.28,1.24]),.3,gap=.75,off=1.1,size=1.05,length=1.0,bend=.55,layer=3,edge=3.2,iron=5,front=np.where((y<101)&(z>0),ax-6.2*np.clip((101-y)/14.5,0,1)**1.5+.0,99),extra=lambda X,TT:[(*lapels(X,TT),0)]+buttons(X,[110,102.5],r=.85))
 def cardigan(): top('cardigan','wool',neck(8.6,.8,vee=16),87,53.5,lambda Y:I(Y,[86,90,94,112,125,138,146],[1.05,1.08,1.22,1.22,1.15,1.06,1.02]),lambda s:I(s,[-5,3,25,46,49,54],[1.05,1.16,1.32,1.46,1.12,1.06]),.4,gap=.7,off=1.05,size=1.08,length=1.05,bend=.4,layer=3,front=np.where((z>0)&(y>85),ax-(2.2+.02*(y-87)),99))
 def pants(name,kind,ease,hem,waist=101,length=1.035,thick=.2,gap=.3,size=1.0,bend=.35,hips=1.03,off=.5,layer=1):
     f=np.minimum.reduce([waist-y,y-hem,np.where(wa>.5,-1,99)]);X,TT=body_region(f,off,size);R0=eased(lambda Y:I(Y,[80,90,98,102],[hips,hips,1.0,1.0]),1,lambda s:I(s,[-10,0,15,42,60,85],ease))

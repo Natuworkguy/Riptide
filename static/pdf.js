@@ -135,8 +135,10 @@ const Pdf = (() => {
     const anyWords = pages.some(p => p.words?.length), F0 = lastObj + 1, F1 = F0 + 1, F2 = F0 + 2, firstAnnot = anyWords ? F0 + 3 : F0;
     const annots = []; let an = firstAnnot; pages.forEach(p => { annots.push((p.links || []).map(() => an++)); });
     const endObj = an - 1, pageOfFrame = id => pages.findIndex(p => p.fid != null && p.fid === id);
+    // pages in inks made for a printer's profile carry it, so the print shop knows what they were made for
+    const OI = pages.some(p => p.cmyk) && typeof PrintColour !== 'undefined' ? PrintColour.intentFor() : null, oiObj = OI ? endObj + 1 : 0;
     put('%PDF-1.7\n'); put(new Uint8Array([0x25, 0xe2, 0xe3, 0xcf, 0xd3, 0x0a]));
-    obj(1, `<< /Type /Catalog /Pages 2 0 R /Outlines ${outl} 0 R /PageMode ${n > 1 ? '/UseOutlines' : '/UseNone'} >>`);
+    obj(1, `<< /Type /Catalog /Pages 2 0 R /Outlines ${outl} 0 R /PageMode ${n > 1 ? '/UseOutlines' : '/UseNone'}${OI ? ` /OutputIntents [<< /Type /OutputIntent /S /GTS_PDFX /OutputConditionIdentifier (Custom) /Info ${hexText(OI.name)} /DestOutputProfile ${oiObj} 0 R >>]` : ''} >>`);
     obj(2, `<< /Type /Pages /Kids [${pages.map((_, i) => `${pageObj(i)} 0 R`).join(' ')}] /Count ${n} >>`);
     const now = new Date(), pad = v => String(v).padStart(2, '0');
     obj(3, `<< /Title ${hexText(title)} /Producer ${hexText('Riptide')} /CreationDate (D:${now.getUTCFullYear()}${pad(now.getUTCMonth() + 1)}${pad(now.getUTCDate())}${pad(now.getUTCHours())}${pad(now.getUTCMinutes())}${pad(now.getUTCSeconds())}Z) >>`);
@@ -154,7 +156,7 @@ const Pdf = (() => {
         return `/F0 ${f(sz)} Tf ${f(Math.max(1, Math.min(10000, tz)))} Tz 1 0 0 1 ${f(m + q.r[0])} ${f(m + p.h - q.r[3] + (q.r[3] - q.r[1]) * .2)} Tm <${cps.map(c => c.toString(16).padStart(4, '0')).join('')}> Tj`; }).filter(Boolean);
       const draw = enc.encode(`q ${f(p.w + 2 * bl)} 0 0 ${f(p.h + 2 * bl)} ${f(m - bl)} ${f(m - bl)} cm /Im0 Do Q` + (p.marks ? ' ' + marksOf(p, m) : '') + (said.length ? ` BT 3 Tr ${said.join(' ')} ET` : ''));
       obj(P + 1, `<< /Length ${draw.length} >>`, draw);
-      obj(P + 2, `<< /Type /XObject /Subtype /Image /Width ${p.pw} /Height ${p.ph} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /FlateDecode /Length ${p.data.length} >>`, p.data);
+      obj(P + 2, `<< /Type /XObject /Subtype /Image /Width ${p.pw} /Height ${p.ph} /ColorSpace ${p.cmyk ? '/DeviceCMYK' : '/DeviceRGB'} /BitsPerComponent 8 /Filter /FlateDecode /Length ${p.data.length} >>`, p.data);
     });
     obj(outl, `<< /Type /Outlines /First ${firstMark} 0 R /Last ${lastObj} 0 R /Count ${n} >>`);
     pages.forEach((p, i) => obj(firstMark + i, `<< /Title ${hexText(p.name)} /Parent ${outl} 0 R /Dest [${pageObj(i)} 0 R /Fit]${i ? ` /Prev ${firstMark + i - 1} 0 R` : ''}${i < n - 1 ? ` /Next ${firstMark + i + 1} 0 R` : ''} >>`));
@@ -168,7 +170,8 @@ const Pdf = (() => {
     pages.forEach((p, i) => (p.links || []).forEach((q, j) => { const f = v => +v.toFixed(3), m = slugOf(p), r = `[${f(m + q.r[0])} ${f(m + p.h - q.r[3])} ${f(m + q.r[2])} ${f(m + p.h - q.r[1])}]`;
       const to = q.url ? `/A << /S /URI /URI ${'(' + q.url.replace(/[\\()]/g, ch => '\\' + ch) + ')'} >>` : pageOfFrame(q.frame) >= 0 ? `/Dest [${pageObj(pageOfFrame(q.frame))} 0 R /Fit]` : '';
       obj(annots[i][j], `<< /Type /Annot /Subtype /Link /Rect ${r} /Border [0 0 0] /F 4 ${to} >>`); }));
-    const xref = len, count = endObj + 1;
+    if (OI) obj(oiObj, `<< /N 4 /Length ${OI.bytes.length} >>`, OI.bytes);
+    const xref = len, count = (oiObj || endObj) + 1;
     put(`xref\n0 ${count}\n0000000000 65535 f \n`);
     for (let i = 1; i < count; i++) put(`${String(offs[i]).padStart(10, '0')} 00000 n \n`);
     put(`trailer\n<< /Size ${count} /Root 1 0 R /Info 3 0 R >>\nstartxref\n${xref}\n%%EOF\n`);
@@ -182,6 +185,8 @@ const Pdf = (() => {
     if (fs.length) { for (const F of fs) { const p = await pageOf(F, k, bleed); if (p) pages.push(p); } }
     else pages.push(await pageOf(null, k, bleed));
     if (print) pages.forEach(p => { p.marks = print.marks !== false; });
+    // in the printer's inks (printcolour.js): each page's picture as CMYK
+    if (print?.cmyk && typeof PrintColour !== 'undefined') await PrintColour.pagesToInks(pages);
     if (!pages.length) throw new Error('Nothing to print: the frames draw nothing at this moment');
     return { bytes: write(pages, projectName || 'Riptide'), pages: pages.map(p => ({ name: p.name, width: Math.round(p.w), height: Math.round(p.h), pixels: [p.pw, p.ph], links: (p.links || []).length, words: (p.words || []).length, ...(print ? { bleed_pt: +p.bleed.toFixed(2), marks: !!p.marks } : {}) })) };
   }
@@ -205,7 +210,7 @@ const Pdf = (() => {
   LIVE.ops.export_pdf = async a => {
     const k = Math.max(.5, Math.min(4, +a?.scale || 2));
     if (a?.frames?.length) setSelection(a.frames.map(x => { const L = S.layers.find(l => l.id === +x) || S.layers.find(l => l.name === String(x)); if (!L) throw new Error(`No frame ${JSON.stringify(x)}`); return L.id; }));
-    const print = a?.bleed_mm != null || a?.crop_marks || a?.dpi ? { bleed: +a.bleed_mm || 0, marks: !!a.crop_marks, dpi: +a.dpi || 0 } : null;
+    const print = a?.bleed_mm != null || a?.crop_marks || a?.dpi || a?.cmyk ? { bleed: +a.bleed_mm || 0, marks: !!a.crop_marks, dpi: +a.dpi || 0, cmyk: !!a.cmyk } : null;
     if (print && !(print.bleed >= 0 && print.bleed <= 20)) throw new Error('bleed_mm is 0 to 20');
     if (print?.dpi && !(print.dpi >= 36 && print.dpi <= 600)) throw new Error('dpi is 36 to 600');
     const was = time; if (a?.time != null) time = beatTime(a.time);

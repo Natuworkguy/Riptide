@@ -151,7 +151,7 @@ if (typeof Human !== 'undefined' && Human) (() => {
   // ----- drawing strands -----
   // strands are drawn in blocks of 128, their numbers read from a texture: far quicker than one draw each
   const BLOCK = 128;
-  const strip = seg => { const g = new T.InstancedBufferGeometry(), p = new Float32Array((seg + 1) * 6 * BLOCK), idx = []; for (let s = 0, o = 0; s < BLOCK; s++) for (let i = 0; i <= seg; i++) { const a = s * (seg + 1) * 2 + i * 2; for (const x of [-1, 1]) { p[o++] = x; p[o++] = i / seg; p[o++] = s; } if (i < seg) idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); } g.setAttribute('position', new T.BufferAttribute(p, 3)); g.setIndex(idx); g.boundingSphere = new T.Sphere(new T.Vector3(), 80); return g; };
+  const strip = seg => { const g = new T.InstancedBufferGeometry(), p = new Float32Array((seg + 1) * 6 * BLOCK), idx = []; for (let s = 0, o = 0; s < BLOCK; s++) for (let i = 0; i <= seg; i++) { const a = s * (seg + 1) * 2 + i * 2; for (const x of [-1, 1]) { p[o++] = x; p[o++] = i / seg; p[o++] = s; } if (i < seg) idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); } g.setAttribute('position', new T.BufferAttribute(p, 3)); g.setIndex(idx); g.boundingSphere = new T.Sphere(new T.Vector3(), 80); g.userData.seg = seg; return g; };
   const table = (parts, m) => { const k = parts.length, w = 256 * k, h = Math.max(1, Math.ceil(m / 256)), d = new Float32Array(w * h * 4); parts.forEach((a, j) => { const n = a.length / m | 0; for (let i = 0; i < m; i++) for (let c = 0; c < n; c++) d[(i * k + j) * 4 + c] = a[i * n + c]; }); const t = new T.DataTexture(d, w, h, T.RGBAFormat, T.FloatType); t.needsUpdate = true; return t; };
   const STRAND = `
 uniform highp sampler2D hairList;uniform int hairMany,hairN;vec4 hairG,hairW;vec3 hairO;
@@ -163,7 +163,7 @@ void whichStrand(){int s=gl_InstanceID*128+int(position.z+.5);if(s>=hairMany)s=0
  q=ivec2((s%256)*2,s/256);hairS0=texelFetch(hairMove,q,0).xyz;hairS1=texelFetch(hairMove,q+ivec2(1,0),0).xyz;
 #endif
 }
-uniform highp sampler2D guides;uniform vec4 hairWave,hairSet;uniform float hairWide,hairMs;uniform vec2 hairPx;varying vec4 vHair;varying vec3 vHairT;varying vec3 vHairP;varying vec2 vHairC;varying vec3 vHairN;
+uniform highp sampler2D guides;uniform vec4 hairWave,hairSet;uniform mat4 hairChest;uniform float hairWide,hairMs;uniform vec2 hairPx;varying vec4 vHair;varying vec3 vHairT;varying vec3 vHairP;varying vec2 vHairC;varying vec3 vHairN;
 vec4 guideAt(float g,float u){int n=hairN;float x=u*float(n-1);int i=min(int(x),n-2);float f=x-float(i);int j=int(g+.5),o=(j/4096)*n;j=j%4096;
  vec4 a=texelFetch(guides,ivec2(o+max(i-1,0),j),0),b=texelFetch(guides,ivec2(o+i,j),0),c=texelFetch(guides,ivec2(o+i+1,j),0),d=texelFetch(guides,ivec2(o+min(i+2,n-1),j),0);
  vec4 m=(c-a)*.5,q=(d-b)*.5;float f2=f*f,f3=f2*f;return (2.*f3-3.*f2+1.)*b+(f3-2.*f2+f)*m+(3.*f2-2.*f3)*c+(f3-f2)*q;}
@@ -185,6 +185,9 @@ vec3 strandAt(float u,out float arc){
 #endif
 #ifdef HAIR_MOVES
  p+=mix(hairS0,hairS1,u);
+#else
+ // what lies on the shoulders stays there as the head turns
+ p=mix(p,(hairChest*vec4(p,1.)).xyz,smoothstep(-4.,-20.,p.y)*smoothstep(4.,16.,arc));
 #endif
  return p;}
 `;
@@ -217,7 +220,7 @@ void RE_Direct_Hair(const in IncidentLight light,const in vec3 pos,const in vec3
   function hairMaterial(o) {
     const m = new T.MeshPhysicalMaterial({ color: 0xffffff, roughness: .5, side: T.DoubleSide }); m.name = o.name || 'Hair'; 
     const c = colour(o.color, '#2a190f'), U = { guides: { value: o.guides }, hairWave: { value: new T.Vector4(...(o.wave || [0, 0, 0]), o.wave?.[3] ?? 1) }, hairSet: { value: new T.Vector4(o.lock || 0, o.fuzz || 0, o.taper ?? .35, 0) }, hairWide: { value: o.wide }, hairColor: { value: c }, hairTip: { value: o.tip ? colour(o.tip) : c.clone().multiplyScalar(1.22) }, hairRoot: { value: o.root ? colour(o.root) : c.clone().multiplyScalar(.72) },
-      hairLook: { value: new T.Vector4(o.rough ?? .2, o.gloss ?? 1, 1, o.box ? 0 : .85) }, hairBox: { value: o.box?.map || emptyBox() }, hairLo: { value: o.box?.lo || new T.Vector3(-1e4, -1e4, -1e4) }, hairSize: { value: o.box?.size || new T.Vector3(2e4, 2e4, 2e4) }, hairIn: { value: new T.Matrix3() }, hairPx: { value: new T.Vector2(1, 1) }, hairList: { value: o.list }, hairMany: { value: o.many }, hairMs: { value: 0 }, hairN: { value: o.guides.userData.n }, hairMove: { value: o.move || null } };
+      hairLook: { value: new T.Vector4(o.rough ?? .2, o.gloss ?? 1, 1, o.box ? 0 : .85) }, hairBox: { value: o.box?.map || emptyBox() }, hairLo: { value: o.box?.lo || new T.Vector3(-1e4, -1e4, -1e4) }, hairSize: { value: o.box?.size || new T.Vector3(2e4, 2e4, 2e4) }, hairIn: { value: new T.Matrix3() }, hairPx: { value: new T.Vector2(1, 1) }, hairList: { value: o.list }, hairMany: { value: o.many }, hairMs: { value: 0 }, hairChest: { value: new T.Matrix4() }, hairN: { value: o.guides.userData.n }, hairMove: { value: o.move || null } };
     Object.defineProperty(m.userData, 'hair', { enumerable: false, value: U }); m.defines = { ...m.defines, ...(o.own ? { HAIR_OWN: 1 } : {}), ...(o.moves ? { HAIR_MOVES: 1 } : {}) };
     const vert = (sh, plain) => { Object.assign(sh.uniforms, U); sh.vertexShader = sh.vertexShader.replace('#include <common>', () => '#include <common>\n' + STRAND)
       .replace(plain ? '#include <begin_vertex>' : '#include <beginnormal_vertex>', (plain ? '#include <begin_vertex>\n' : '') + 'whichStrand();float hU=position.y,hA,hA2;vec3 hP=strandAt(hU,hA),hQ=strandAt(min(1.,hU+.02),hA2),hR=strandAt(max(0.,hU-.02),hA2);vec3 hT=normalize(hQ-hR+1e-7);vec3 objectNormal=normalize(hP*vec3(1.,.55,1.)+vec3(0.,1e-3,0.));' + (plain ? 'transformed=hP;' : ''))
@@ -255,8 +258,10 @@ void RE_Direct_Hair(const in IncidentLight light,const in vec3 pos,const in vec3
   const inv = new T.Matrix3(), m4 = new T.Matrix4(), v2 = new T.Vector2();
   function strandMesh(geo, mat) { const m = new Strands(geo, mat); m.frustumCulled = false; m.userData.fine = true; m.castShadow = true; m.receiveShadow = false; return m; }
   // (a class of its own, so a copy of the person draws its hair the same way)
-  function strandReady(r, s, cam) { const U = this.material?.userData?.hair; if (!U) return; m4.multiplyMatrices(cam.matrixWorldInverse, this.matrixWorld).invert(); inv.setFromMatrix4(m4); const e = inv.elements, k = Math.hypot(e[0], e[1], e[2]) || 1; for (let i = 0; i < 9; i++) e[i] /= k; U.hairIn.value.copy(inv); const t = r.getRenderTarget(); U.hairMs.value = t?.samples ? 1 : 0; if (t) U.hairPx.value.set(t.width / 2, t.height / 2); else { r.getDrawingBufferSize(v2); U.hairPx.value.set(v2.x / 2, v2.y / 2); } this.material.uniformsNeedUpdate = true; }
-  function strandShadow(r, o, cam, sc) { const U = this.material?.userData?.hair; if (U) { U.hairPx.value.set(512, 512); U.hairMs.value = 0; } }
+  function chestOf(m, U) { if (m.name !== 'HairStrands') return; let c = m.parent; while (c && c.name !== 'mixamorigSpine2') c = c.parent; if (!c) return; const g = m.userData.chest; if (!g) return; m5.fromArray(g); m6.copy(m.matrixWorld).invert().multiply(c.matrixWorld).multiply(m5); U.hairChest.value.copy(m6); }
+  const m5 = new T.Matrix4(), m6 = new T.Matrix4();
+  function strandReady(r, s, cam) { const U = this.material?.userData?.hair; if (!U) return; chestOf(this, U); m4.multiplyMatrices(cam.matrixWorldInverse, this.matrixWorld).invert(); inv.setFromMatrix4(m4); const e = inv.elements, k = Math.hypot(e[0], e[1], e[2]) || 1; for (let i = 0; i < 9; i++) e[i] /= k; U.hairIn.value.copy(inv); const t = r.getRenderTarget(); U.hairMs.value = t?.samples ? 1 : 0; if (t) U.hairPx.value.set(t.width / 2, t.height / 2); else { r.getDrawingBufferSize(v2); U.hairPx.value.set(v2.x / 2, v2.y / 2); } this.material.uniformsNeedUpdate = true; }
+  function strandShadow(r, o, cam, sc) { const U = this.material?.userData?.hair; if (U) { chestOf(this, U); U.hairPx.value.set(512, 512); U.hairMs.value = 0; } }
   class Strands extends T.Mesh {
     get customDepthMaterial() { return this.material?.userData?.depth; } set customDepthMaterial(v) { }
     onBeforeRender(...a) { strandReady.apply(this, a); } onBeforeShadow(...a) { strandShadow.apply(this, a); }
@@ -343,7 +348,7 @@ void RE_Direct_Hair(const in IncidentLight light,const in vec3 pos,const in vec3
   }
   Human.PARTS_OF.push((g, kit) => {
     const { H, A } = Human.data, bone = kit.B.list[H.boneAt.Head], put = m => { if (!m) return; m.scale.setScalar(Human.CM); bone.add(m); };
-    const h = head(kit); if (h) { put(h.mesh); h.mesh.name = 'HairStrands'; kit.hair = h; }
+    const h = head(kit); if (h) { put(h.mesh); h.mesh.name = 'HairStrands'; const ch = kit.B.list[H.boneAt.Spine2]; g.updateMatrixWorld(true); h.mesh.userData.chest = ch.matrixWorld.clone().invert().multiply(h.mesh.matrixWorld).toArray(); kit.hair = h; }
     // the scalp shows the hair's colour between the strands
 for (const m of g.children) if (m.name === 'face' || m.name === 'body') { const U = m.material.userData.skin; if (U) { U.scalpColor.value.copy(h ? h.mesh.material.userData.hair.hairRoot.value : new T.Color(0, 0, 0)).multiplyScalar(1.1); U.scalpAmt.value = h ? h.key === 'buzz' ? .55 : .85 : 0; U.hairLine.value = LINE.map(l => new T.Vector2(...l)); U.hairWho.value.set(clamp(num(kit.W.fem, 0), -1, 1), num(kit.W.hair?.line, 0) * .036); if (h) { U.hairBox.value = h.box.map; U.hairLo.value.copy(h.box.lo).add(kit.S.J[H.boneAt.Head]); U.hairSize.value.copy(h.box.size); U.hairOn.value = 1; } } }
     put(kit.brows = brows(kit)); put(kit.lashes = lashes(kit)); put(kit.beard = beard(kit));

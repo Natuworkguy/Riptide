@@ -31,6 +31,7 @@ for n in ORDER:
     inner=X[(d>1.6)|(lab>0)&(lab!=2)];cov=[]
     if len(inner):
         tc=cKDTree(X);dc,ic=tc.query(P,k=1);v=((X[ic]-P)*N).sum(1);lat=np.linalg.norm((X[ic]-P)-v[:,None]*N,axis=1);lim=9 if n in('skirt','dress') else 5;c=(d[ic]>1.7)&(v>-.05)&(v<lim)&(lat<1.6)
+        if n in('hoodie','jacket','sweater','shirt'): c&=~((y>134)&(np.hypot(x,z+.6)<11.5))
         if shoe: c=(y<(15.2 if n=='boots' else 6.0 if n=='sneakers' else 4.4))&(wl>.5)
         cov=skinA[np.where(c)[0]]
     lo_,hi_=X.min(0),X.max(0);q=np.round((X-lo_)/(hi_-lo_)*65535).astype('<u2');assert len(X)<65536

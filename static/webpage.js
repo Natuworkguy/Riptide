@@ -47,12 +47,15 @@ const WebPage = (() => {
     return { blob, x: l / k, y: tp / k, w: w / k, h: h / k };
   }
   // the words of a text layer, with its styled words in spans of their own
-  function words(o) {
+  // (PIC: how a picture in the words is written, from its stretch's look)
+  function words(o, PIC) {
     const text = String(o.text ?? ''), marks = (o.marks || []).filter(m => m && m.b > m.a);
     if (!marks.length) return esc(text);
     const cuts = new Set([0, text.length]); for (const m of marks) { cuts.add(Math.max(0, m.a)); cuts.add(Math.min(text.length, m.b)); }
     const at = [...cuts].sort((a, b) => a - b); let out = '';
-    for (let i = 0; i < at.length - 1; i++) { const a = at[i], b = at[i + 1], piece = esc(text.slice(a, b)), on = marks.filter(m => m.a <= a && m.b >= b); if (!on.length) { out += piece; continue; }
+    for (let i = 0; i < at.length - 1; i++) { const a = at[i], b = at[i + 1], on = marks.filter(m => m.a <= a && m.b >= b); let piece = esc(text.slice(a, b)); if (!on.length) { out += piece; continue; }
+      // a picture in the words (inlinepics.js): an image on the line, as tall as the editor draws it
+      const pm = on.find(m => m.pic); if (pm && PIC) piece = [...text.slice(a, b)].map(ch => ch === Marks.PIC ? PIC(Object.assign({}, ...on)) : esc(ch)).join('');
       const st = []; for (const m of on) { if (m.weight) st.push(`font-weight:${m.weight}`); if (m.italic) st.push('font-style:italic'); if (m.fill && isColor(resolveColor(m.fill))) st.push(`color:${resolveColor(m.fill)}`);
         if (m.font) st.push(`font-family:${typeof Fonts !== 'undefined' && Fonts.stack ? Fonts.stack(m.font) : `'${m.font}'`}`); if (m.size) st.push(`font-size:${px(m.size)}`);
         const dec = [m.underline && 'underline', m.strike && 'line-through'].filter(Boolean).join(' '); if (dec) st.push(`text-decoration:${dec}`);
@@ -79,6 +82,12 @@ const WebPage = (() => {
     const addPic = async (P, name) => { const file = `images/${String(++nPic).padStart(3, '0')}-${slug(name).slice(0, 40)}.png`;
       if (single) { const u = await new Promise(r => { const fr = new FileReader(); fr.onload = () => r(fr.result); fr.readAsDataURL(P.blob); }); return u; }
       files.push([file, new Uint8Array(await P.blob.arrayBuffer())]); return file; };
+    // a picture of the project's media as it is (a picture in the words), once
+    const assetFiles = new Map();
+    const assetFile = async id => { if (assetFiles.has(id)) return assetFiles.get(id); const a = S.assets[id], src = String(a.src);
+      if (single || !src.startsWith('data:')) { assetFiles.set(id, src); return src; }
+      const blob = await (await fetch(src)).blob(), ext = ({ 'image/jpeg': 'jpg', 'image/png': 'png', 'image/gif': 'gif', 'image/webp': 'webp', 'image/svg+xml': 'svg' })[blob.type] || 'png';
+      const file = `images/${String(++nPic).padStart(3, '0')}-${slug(String(a.name || 'picture').replace(/\.[^.]+$/, '')).slice(0, 40)}.${ext}`; files.push([file, new Uint8Array(await blob.arrayBuffer())]); assetFiles.set(id, file); return file; };
     // one layer, inside a box whose top left is at (ox, oy) on the canvas; FLOW when a row or column lays it out
     async function one(L, ox, oy, flow, depth) {
       const o = state(L, t), B = canvasBox(L, t), cls = `l${L.id}`, href = linkOf(L, ids), place = [];
@@ -95,7 +104,11 @@ const WebPage = (() => {
         // the editor sets each line on its middle; a browser sets it by the font's own height: the difference, moved back
         const sh = shiftOf(o); if (sh && !flow) place[2] = `top:${px(B.y - B.ey - oy - sh)}`; else if (sh) place.push(`margin-top:${px(-sh)}`);
         css.push(`.${cls}{${[...place, ...c.map(s => s.replace(/;$/, ''))].join(';')}}`); fonts.add(o.font); for (const m of o.marks || []) if (m.font) fonts.add(m.font);
-        stats.text++; return `<${tag} class="${cls}"${at}>${words(o)}</${tag}>`;
+        // pictures in the words: each picture's file once
+        const picTags = new Map(); for (const m of o.marks || []) if (m.pic && !picTags.has(m.pic) && S.assets?.[m.pic]?.src) picTags.set(m.pic, await assetFile(m.pic));
+        const PIC = st => { const src = picTags.get(st.pic); if (!src) return ''; const z = Marks.picSize(o, st); stats.pictures++;
+          return `<img src="${esc(src)}" alt="${esc(S.assets[st.pic].name || '')}" style="width:${px(z.w)};height:${px(z.h)};vertical-align:baseline;display:inline">`; };
+        stats.text++; return `<${tag} class="${cls}"${at}>${words(o, PIC)}</${tag}>`;
       }
       if (BOXES.has(L.type) && plainTurn(o)) {
         const { css: c, notes } = looks(L, t);

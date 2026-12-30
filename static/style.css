@@ -1825,3 +1825,5 @@ label.pt-p{grid-template-columns:110px 1fr}
 .punch .ff input{width:120px;height:30px;background:var(--field);color:inherit;border:1px solid var(--line-2);border-radius:var(--r);padding:0 8px;font:inherit}
 .punch .seg{display:flex;gap:4px}
 .punch .mbtns{margin-top:14px}
+/* pictures in the words (inlinepics.js): the pictures in the bar's menu */
+.ipic-thumb{width:28px;height:20px;object-fit:contain;border-radius:3px;margin-right:8px;background:var(--field);flex:none}

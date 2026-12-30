@@ -84,7 +84,7 @@ const Pixels = (() => {
   // as far as it is like them, so the edge of what is chosen fades as the colour does: a sky with its haze, a dress
   // with its folds. Fuzziness widens how far "like" reaches. Colours are compared as the eye sees them (CIE Lab).
   const CRANGES = [['sampled', 'Sampled colours'], ['reds', 'Reds'], ['yellows', 'Yellows'], ['greens', 'Greens'], ['cyans', 'Cyans'], ['blues', 'Blues'], ['magentas', 'Magentas'],
-    ['skin', 'Skin tones'], ['highlights', 'Highlights'], ['midtones', 'Midtones'], ['shadows', 'Shadows']];
+    ['skin', 'Skin tones'], ['highlights', 'Highlights'], ['midtones', 'Midtones'], ['shadows', 'Shadows'], ['focus', 'In focus']];
   const HUES = { reds: 0, yellows: 60, greens: 120, cyans: 180, blues: 240, magentas: 300 };
   const LIN = new Float32Array(256); for (let i = 0; i < 256; i++) { const v = i / 255; LIN[i] = v <= .04045 ? v / 12.92 : Math.pow((v + .055) / 1.055, 2.4); }
   const fLab = t => t > .008856 ? Math.cbrt(t) : 7.787 * t + 16 / 116;
@@ -103,6 +103,8 @@ const Pixels = (() => {
   }
   function rangeInto(d, o, op, w, h) {
     const kind = op.range || 'sampled', fz = clamp(op.fuzz ?? 40, 0, 100), n = w * h;
+    // the sharp parts of a photo (focusarea.js), from how blurred each edge already is
+    if (kind === 'focus' && typeof FocusArea !== 'undefined') return FocusArea.into(d, o, w, h, fz);
     let weigh;
     if (kind === 'sampled') {
       const C = rangeColours(d, op, w, h); if (!C.length) return;

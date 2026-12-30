@@ -5766,6 +5766,21 @@ async def cut_out_subject(layer: str, box: list[float] | None = None, at_time: f
 
 
 @mcp.tool()
+async def stepped_motion(layer: str, fps: str | int | None = None, wobble: float | None = None,
+                         wobble_turn: float | None = None) -> dict:
+    """Give a layer (or a group, or a video clip) a frame rate of its own while the project stays smooth: hand-drawn
+    animation on twos, stop motion, or a choppy look. FPS is smooth, 24, 15, 12, 8, 6 or 4 poses a second; each pose
+    holds for its share of a second, and a clip holds each picture the same way. WOBBLE (px) and WOBBLE_TURN
+    (degrees) move and turn it a little at random on each new pose, the boil of things drawn again each frame; the
+    same each time it plays."""
+    args: dict = {"layer": layer}
+    if fps is not None: args["fps"] = fps
+    if wobble is not None: args["wobble"] = wobble
+    if wobble_turn is not None: args["wobble_turn"] = wobble_turn
+    return await acall("stepped_motion", args)
+
+
+@mcp.tool()
 async def undo() -> dict:
     """Undo the last change in the editor."""
     return await acall("undo")

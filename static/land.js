@@ -3,7 +3,9 @@
 // In the scene editor, with no prop picked, the Land tools raise, lower, smooth and flatten it with a soft round
 // brush dragged over it, and paint it grass, rock, sand, snow or dirt. Unpainted land colours itself: rock where it
 // is steep, snow above the snow line, the world's ground colour elsewhere. A grey picture (a height map) can shape
-// it in one go. Walking in the walk view goes up and down it. Heights are kept in the project, every 5 cm.
+// it in one go, and Plant grows fir trees, leafy trees, bushes or rocks over it as thickly as it is painted, the
+// same every time and never on a cliff. Walking in the walk view goes up and down it. Heights are kept in the
+// project, every 5 cm.
 // Agents use shape_land.
 const Land = (() => {
   const T = window.RiptideThree; if (!T || typeof World === 'undefined') return null;
@@ -11,7 +13,10 @@ const Land = (() => {
   const STARTS = [['hills', 'Rolling hills'], ['flat', 'Flat ground'], ['mountains', 'Mountains'], ['dunes', 'Dunes'], ['island', 'An island']];
   const MATS = [['grass', 'Grass'], ['rock', 'Rock'], ['sand', 'Sand'], ['snow', 'Snow'], ['dirt', 'Dirt']];
   const COL = { rock: '#6f6a63', sand: '#c9b98a', snow: '#eef2f6', dirt: '#6b5440' };
-  const TOOLS = [['raise', 'Raise'], ['lower', 'Lower'], ['smooth', 'Smooth'], ['flatten', 'Flatten'], ['paint', 'Paint']];
+  const TOOLS = [['raise', 'Raise'], ['lower', 'Lower'], ['smooth', 'Smooth'], ['flatten', 'Flatten'], ['paint', 'Paint'], ['plant', 'Plant']];
+  // what grows on it, painted as how thick it grows: square metres each at its thickest, and its sizes
+  const PLANTS = [['firs', 'Fir trees', 30], ['leafy', 'Leafy trees', 45], ['bushes', 'Bushes', 10], ['rocks', 'Rocks', 25]];
+  const MOST = { firs: 8000, leafy: 6000, bushes: 8000, rocks: 5000 };
   // the ground choice, before None
   { const G = World.CHOICES.ground, at = G.findIndex(([v]) => v === 'none'); if (!G.some(([v]) => v === 'land')) G.splice(at < 0 ? G.length : at, 0, ['land', 'Shaped land']); }
 
@@ -43,16 +48,18 @@ const Land = (() => {
   function data(L) {
     const d = L.p.land, sig = d ? d.v + '|' + d.size : 'start';
     let c = LIVE_.get(L.id); if (c && c.sig === sig) return c;
-    const size = d?.size || 400, K = new Uint8Array((N + 1) * (N + 1)), A = new Uint8Array(K.length); let H;
+    const size = d?.size || 400, K = new Uint8Array((N + 1) * (N + 1)), A = new Uint8Array(K.length), G = {}; let H;
+    for (const [k] of PLANTS) { G[k] = new Uint8Array(K.length); if (d?.g?.[k]) G[k].set(unb64(d.g[k])); }
     if (d?.h) { const q = new Int16Array(unb64(d.h).buffer); H = Float32Array.from(q, v => v * Q); if (d.k) K.set(unb64(d.k)); if (d.a) A.set(unb64(d.a)); }
     else H = start(d?.start || 'hills', size, d?.seed || 1);
-    c = { sig, size, H, K, A, snow: d?.snow ?? 0 }; LIVE_.set(L.id, c); return c;
+    c = { sig, size, H, K, A, G, snow: d?.snow ?? 0 }; LIVE_.set(L.id, c); return c;
   }
   // keep the land in the project (one step of undo)
   function save(L, c) {
     const q = Int16Array.from(c.H, v => clamp(Math.round(v / Q), -32767, 32767));
     const v = ((L.p.land?.v || 0) + 1);
-    L.p.land = { ...(L.p.land || {}), size: c.size, h: b64(new Uint8Array(q.buffer)), k: b64(c.K), a: b64(c.A), v, snow: c.snow };
+    const g = {}; for (const [k] of PLANTS) if (c.G[k].some(x => x)) g[k] = b64(c.G[k]);
+    L.p.land = { ...(L.p.land || {}), size: c.size, h: b64(new Uint8Array(q.buffer)), k: b64(c.K), a: b64(c.A), g, v, snow: c.snow };
     c.sig = v + '|' + c.size;
   }
   const at = (c, x, z) => { // the height at a place (metres), between the grid's points
@@ -83,7 +90,38 @@ const Land = (() => {
     let lo = Infinity; for (let i = 0; i <= N; i++) for (const k of [i, N * R + i, i * R, i * R + N]) lo = Math.min(lo, c.H[k]);
     const far = new T.Mesh(new T.PlaneGeometry(c.size * M * 60, c.size * M * 60), new T.MeshStandardMaterial({ color: World.lin(o.groundColor || '#4f6b2f'), roughness: .95, metalness: 0 }));
     far.rotation.x = -Math.PI / 2; far.position.y = (lo - .3) * M; far.receiveShadow = true;
-    const g = new T.Group(); g.add(mesh, far); g.userData.land = true; return g;
+    const g = new T.Group(); g.add(mesh, far); g.userData.land = true;
+    const pl = plants(c); if (pl) g.add(pl);
+    return g;
+  }
+  // the plants: scattered over each square as thick as painted, the same every time, none on cliffs (but rocks)
+  function plants(c, countOnly = false) {
+    if (typeof World.trees !== 'function' || !PLANTS.some(([k]) => c.G[k].some(x => x))) return null;
+    const cell = c.size / N, area = cell * cell, spots = { fir: [], broad: [] }, bush = { fir: [], broad: [] }, rocks = [], made = { firs: 0, leafy: 0, bushes: 0, rocks: 0 };
+    const slopeAt = (x, z) => { const e = cell * .5, dx = (at(c, x + e, z) - at(c, x - e, z)) / (2 * e), dz = (at(c, x, z + e) - at(c, x, z - e)) / (2 * e); return Math.hypot(dx, dz); };
+    PLANTS.forEach(([k, , each], ki) => {
+      const G = c.G[k]; if (!G.some(x => x)) return;
+      for (let j = 0; j < N; j++) for (let i = 0; i < N; i++) {
+        const dens = (G[j * R + i] + G[j * R + i + 1] + G[(j + 1) * R + i] + G[(j + 1) * R + i + 1]) / (4 * 255); if (dens < .01) continue;
+        const r = World.rng(((i * 73856093) ^ (j * 19349663) ^ (ki * 83492791)) >>> 0), want = dens * area / each, n = Math.floor(want + r());
+        for (let q = 0; q < n && made[k] < MOST[k]; q++) {
+          const x = ((i + r()) / N - .5) * c.size, z = ((j + r()) / N - .5) * c.size, sl = slopeAt(x, z);
+          if (k !== 'rocks' && sl > .7) continue;
+          const y = at(c, x, z) - sl * .4, v = r();
+          if (k === 'firs') spots.fir.push([x, y, z, .7 + r() * .7, r() * 6.28, v]);
+          else if (k === 'leafy') spots.broad.push([x, y, z, .7 + r() * .6, r() * 6.28, v]);
+          else if (k === 'bushes') bush.broad.push([x, y, z, .22 + r() * .18, r() * 6.28, v]);
+          else rocks.push([x, y, z, .3 + Math.pow(r(), 3) * 2.2, r() * 6.28, v, (r() * 12) | 0]);
+          made[k]++;
+        }
+      }
+    });
+    if (countOnly) return { userData: { plants: made } };
+    const g = new T.Group(), snowy = c.snow > 0 && spots.fir.some(s => s[1] > c.snow);
+    if (spots.fir.length || spots.broad.length) g.add(World.trees(spots, { snow: snowy }));
+    if (bush.broad.length) g.add(World.trees(bush, {}));
+    if (rocks.length) g.add(World.rocks(rocks, {}));
+    g.userData.plants = made; return g;
   }
   function update(mesh, c, o) {  // the same mesh, new heights and colours (while a brush is moving)
     const geo = mesh.geometry, p = geo.attributes.position.array; for (let i = 0; i < c.H.length; i++) p[i * 3 + 1] = c.H[i] * M;
@@ -98,7 +136,7 @@ const Land = (() => {
   World.heights = World.heights || {}; World.heights.land = (x, z, o, L) => L ? at(data(L), x, z) : 0;
 
   // ----- the brush -----
-  const brush = { tool: null, size: 24, strength: 50, paint: 'grass', L: null, live: false, flat: null, down: false };
+  const brush = { tool: null, size: 24, strength: 50, paint: 'grass', plant: 'firs', L: null, live: false, flat: null, down: false };
   function stroke(c, x, z) {   // one dab of the brush at a place (metres)
     const rad = Math.max(.5, brush.size / 2), cell = c.size / N, r = Math.ceil(rad / cell) + 1, ci = Math.round((x / c.size + .5) * N), cj = Math.round((z / c.size + .5) * N), s = clamp(brush.strength, 1, 100) / 100;
     const H = c.H, old = brush.tool === 'smooth' ? H.slice() : null, rate = s * Math.max(.06, rad * .025);
@@ -109,6 +147,11 @@ const Land = (() => {
       else if (brush.tool === 'lower') H[k] -= w * rate;
       else if (brush.tool === 'flatten') H[k] += (brush.flat - H[k]) * w * s * .5;
       else if (brush.tool === 'smooth') { let t = 0, n = 0; for (let b = -1; b <= 1; b++) for (let a = -1; a <= 1; a++) { const ii = i + a, jj = j + b; if (ii < 0 || jj < 0 || ii > N || jj > N) continue; t += old[jj * R + ii]; n++; } H[k] += (t / n - H[k]) * w * s; }
+      else if (brush.tool === 'plant') {
+        const amt = Math.round(w * s * 255);
+        if (brush.plant === 'none') for (const [pk] of PLANTS) c.G[pk][k] = Math.round(c.G[pk][k] * (1 - w * s));
+        else if (c.G[brush.plant]) c.G[brush.plant][k] = Math.min(255, Math.max(c.G[brush.plant][k], amt));
+      }
       else if (brush.tool === 'paint') {
         const kind = MATS.findIndex(([v]) => v === brush.paint) + 1, amt = Math.round(w * s * 255);
         if (brush.paint === 'auto') c.A[k] = Math.round(c.A[k] * (1 - w * s));
@@ -145,6 +188,7 @@ const Land = (() => {
       let h = `<div class="hd">Land</div><div class="acts">${TOOLS.map(([v, t]) => b(v, t)).join('')}</div>`;
       if (brush.tool) h += `<label class="f"><span>Brush m</span><input type="number" min="1" max="400" step="1" data-landk="size" value="${Math.round(brush.size)}"></label>
         <label class="f"><span>Strength %</span><input type="number" min="1" max="100" step="1" data-landk="strength" value="${brush.strength}"></label>
+        ${brush.tool === 'plant' ? `<label class="f"><span>Plant</span><select data-landk="plant">${[...PLANTS.map(([v, t]) => [v, t]), ['none', 'Clear what grows']].map(([v, t]) => `<option value="${v}"${brush.plant === v ? ' selected' : ''}>${t}</option>`).join('')}</select></label><p class="note">They grow where you let go, thicker with each stroke, never on cliffs (but rocks).</p>` : ''}
         ${brush.tool === 'paint' ? `<label class="f"><span>Paint</span><select data-landk="paint">${[...MATS, ['auto', 'Back to its own colour']].map(([v, t]) => `<option value="${v}"${brush.paint === v ? ' selected' : ''}>${t}</option>`).join('')}</select></label>` : ''}
         <p class="note">Drag on the land; Alt-drag to look round; [ and ] size; Esc to stop.</p>`;
       h += `<label class="f"><span>Snow line m</span><input type="number" min="0" step="5" data-landk="snow" value="${c.snow || 0}" title="0: no snow"></label>
@@ -164,6 +208,7 @@ const Land = (() => {
       const k = i.dataset.landk, L = L0(); if (!k || !L) return false;
       if (k === 'size' || k === 'strength') brush[k] = clamp(+i.value || brush[k], 1, k === 'size' ? 400 : 100);
       else if (k === 'paint') brush.paint = i.value;
+      else if (k === 'plant') brush.plant = i.value;
       else if (k === 'snow') { const c = data(L); c.snow = Math.max(0, +i.value || 0); save(L, c); commit(); }
       else if (k === 'start') { L.p.land = { ...(L.p.land || {}), start: i.value }; }
       else if (k === 'across') { const c = data(L); c.size = clamp(+i.value || 400, 20, 4000); save(L, c); commit(); }
@@ -199,8 +244,9 @@ const Land = (() => {
       if (a.snow_line != null) { c.snow = Math.max(0, +a.snow_line || 0); save(L, c); }
       if (a.height_map) { const im = new Image(); im.src = a.height_map; await im.decode(); fromPicture(L, im, +a.high || 60, +a.low || 0); }
       for (const s of [].concat(a.strokes || [])) {
-        brush.tool = s.tool; brush.size = clamp(+s.size || 24, 1, 400); brush.strength = clamp(+s.strength || 50, 1, 100); brush.paint = s.paint || 'grass';
-        if (!TOOLS.some(([v]) => v === brush.tool)) throw new Error('a stroke\'s tool is raise, lower, smooth, flatten or paint');
+        brush.tool = s.tool; brush.size = clamp(+s.size || 24, 1, 400); brush.strength = clamp(+s.strength || 50, 1, 100); brush.paint = s.paint || 'grass'; brush.plant = s.plant || 'firs';
+        if (!TOOLS.some(([v]) => v === brush.tool)) throw new Error('a stroke\'s tool is raise, lower, smooth, flatten, paint or plant');
+        if (brush.tool === 'plant' && !PLANTS.some(([v]) => v === brush.plant) && brush.plant !== 'none') throw new Error('plant is firs, leafy, bushes, rocks or none');
         const pts = (s.points || [s.at]).filter(Boolean); brush.flat = s.level ?? (pts[0] ? at(c, +pts[0][0], +pts[0][1]) : 0);
         for (let i = 0; i < pts.length; i++) { const [x, z] = pts[i].map(Number); const next = pts[i + 1]; stroke(c, x, z); if (next) { const n = Math.ceil(Math.hypot(next[0] - x, next[1] - z) / Math.max(.5, brush.size / 6)); for (let k = 1; k < n; k++) stroke(c, x + (next[0] - x) * k / n, z + (next[1] - z) * k / n); } }
         for (let r = 1; r < Math.round(+s.repeat || 1); r++) for (const p of pts) stroke(c, +p[0], +p[1]);
@@ -208,7 +254,8 @@ const Land = (() => {
       brush.tool = null; save(L, c); commit(); refresh();
       let lo = Infinity, hi = -Infinity; for (const v of c.H) { lo = Math.min(lo, v); hi = Math.max(hi, v); }
       const probe = (a.probe || []).map(p => +at(c, +p[0], +p[1]).toFixed(2));
-      return { ok: true, world: L.name, across_m: c.size, lowest_m: +lo.toFixed(2), highest_m: +hi.toFixed(2), snow_line_m: c.snow || 0, ...(probe.length ? { heights_m: probe } : {}), note: 'Places are metres from the middle: [x, z], z toward the camera at the start' };
+      const grown = plants(c, true)?.userData.plants || null;
+      return { ok: true, world: L.name, across_m: c.size, lowest_m: +lo.toFixed(2), highest_m: +hi.toFixed(2), snow_line_m: c.snow || 0, ...(grown ? { growing: grown } : {}), ...(probe.length ? { heights_m: probe } : {}), note: 'Places are metres from the middle: [x, z], z toward the camera at the start' };
     },
   });
   return { data, at, start, stroke, brush, save, remake, fromPicture, STARTS };

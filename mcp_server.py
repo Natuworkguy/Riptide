@@ -5361,9 +5361,10 @@ async def shape_land(layer: str | int | None = None, start: str | None = None, a
                      high: float | None = None, low: float | None = None, probe: list[list[float]] | None = None) -> dict:
     """A world's own land, sculpted and painted (its ground becomes Shaped land). START begins again from hills,
     flat, mountains, dunes or island, ACROSS metres wide (SEED changes the start's shapes). STROKES are brush strokes:
-    {tool: raise | lower | smooth | flatten | paint, at: [x, z] or points: [[x, z], ...], size (metres across),
-    strength (1 to 100), repeat (times over the same place), level (flatten's height, metres), paint (grass, rock,
-    sand, snow, dirt or auto)}; places are metres from the middle. Unpainted land is rock where steep and snow above
+    {tool: raise | lower | smooth | flatten | paint | plant, at: [x, z] or points: [[x, z], ...], size (metres
+    across), strength (1 to 100), repeat (times over the same place), level (flatten's height, metres), paint (grass,
+    rock, sand, snow, dirt or auto), plant (firs, leafy, bushes, rocks, or none to clear)}; places are metres from the
+    middle. Plants grow as thickly as painted, the same every time, never on cliffs (but rocks). Unpainted land is rock where steep and snow above
     SNOW_LINE metres (0: none). HEIGHT_MAP is a grey picture file (black LOW, white HIGH metres). PROBE gives the
     height at places [[x, z], ...]. Says the land's lowest and highest. One step of undo."""
     a = {"layer": layer, "start": start, "across": across, "seed": seed, "strokes": strokes, "snow_line": snow_line,

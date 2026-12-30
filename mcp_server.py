@@ -4898,6 +4898,17 @@ async def make_credits(text: str, start: float | None = None, seconds: float | N
 
 
 @mcp.tool()
+async def preflight(bleed_mm: float = 3, sharp_ppi: float = 250, soft_ppi: float = 150, margin_mm: float = 3) -> dict:
+    """Check the design before it goes to print or a PDF, page by page (each frame, or the canvas when there are none),
+    for what a printer would send back: fonts this computer does not have, pictures under SOFT_PPI pixels an inch at
+    their size on the page (errors) or under SHARP_PPI (warnings), missing pictures, text that does not fit its boxes,
+    text cut by the page's edge or within MARGIN_MM of it, text under 6 points, lines under a quarter point, things
+    that reach past the edge but not BLEED_MM into the bleed, empty text and layers on no page. Returns each problem
+    with its level (error, warning, note), page, layer id and name."""
+    return await acall("preflight", {"bleed_mm": bleed_mm, "sharp_ppi": sharp_ppi, "soft_ppi": soft_ppi, "margin_mm": margin_mm})
+
+
+@mcp.tool()
 async def check_edit() -> dict:
     """Look the cut over for what an editor would fix before it goes out: gaps where only the background shows,
     flash frames (a clip on screen under a quarter second), transitions longer than their clip, clips that run past

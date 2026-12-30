@@ -17,7 +17,7 @@ const Pathfinder = (() => {
   const KAPPA = 0.5522847498307936;
   // ----- a layer's outline: closed loops of cubic curves, in canvas pixels -----
   function outline(L, t, local = false) {
-    const o = state(L, t), loops = []; let loop = null, cx = 0, cy = 0, sx = 0, sy = 0, fresh = true;
+    const o = L.type === 'path' && typeof ArtBrush !== 'undefined' ? ArtBrush.look(L, state(L, t), t) : state(L, t), loops = []; let loop = null, cx = 0, cy = 0, sx = 0, sy = 0, fresh = true;
     const seg = (a, b, c, d, e, f) => { if (!loop) { loop = []; loops.push(loop); sx = cx; sy = cy; } loop.push([cx, cy, a, b, c, d, e, f]); cx = e; cy = f; };
     const line = (x, y) => seg(cx + (x - cx) / 3, cy + (y - cy) / 3, cx + (x - cx) * 2 / 3, cy + (y - cy) * 2 / 3, x, y);
     const close = () => { if (loop && loop.length && Math.hypot(cx - sx, cy - sy) > 1e-9) line(sx, sy); loop = null; cx = sx; cy = sy; };

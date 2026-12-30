@@ -203,7 +203,7 @@ const Lottie = (() => {
       };
       // the sx, sy or scale on their own: the generic way, unless only scale moves
       if (keyed(L, 'sx') || keyed(L, 'sy')) ks.s = value(L, o => [r3(o.scale * o.sx * 100), r3(o.scale * o.sy * 100), 100], ['scale', 'sx', 'sy'], ctx);
-      const o0 = state(L, lin(L));
+      const o0 = L.type === 'path' && typeof ArtBrush !== 'undefined' ? ArtBrush.look(L, state(L, lin(L)), lin(L)) : state(L, lin(L));
       if (finishes(L) || Styles.on?.(L) || o0.blur > 0 || o0.shadow > 0) notes.add('effects, grades, masks and styles');
       if (SHAPES.has(L.type)) {
         const it = [], bent = typeof Bend !== 'undefined' && (Bend.on(o0) || Bend.moving(L));

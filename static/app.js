@@ -635,6 +635,8 @@ function inkStroke(c, s, e, r, width, ink, seed) {
 }
 function drawPath(c, o, L = null) {
   if (!o.pathd) return;
+  // an art brush (artbrush.js): another shape bent along the line, drawn as its filled outline
+  if (L && typeof ArtBrush !== 'undefined' && !o._art) o = ArtBrush.look(L, o);
   // outline effects (bend.js), measured in pixels: the drawing's own units are stretched to the layer's size
   if (Bend.on(o)) { const [, , vw, vh] = viewBox(o.vb); o = { ...o, pathd: Bend.pathd(o.pathd, o, L?.id || 1, o.w / vw, o.h / vh) }; }
   const strokes = strokesOf(o.pathd); if (!strokes) return;

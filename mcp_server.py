@@ -3219,7 +3219,7 @@ async def paint_pixels(layer: str, steps: list[dict]) -> dict:
         (with "at" and "tolerance") | "subject" (with "box": a loose box round a person or thing; its outline is
         found) | "range" (every pixel of chosen colours anywhere, softly: "range": "sampled" (with "at": [[x, y], ...]
         points to take colours from, or "colors": ["#rrggbb", ...]) | "reds" | "yellows" | "greens" | "cyans" | "blues"
-        | "magentas" | "skin" | "highlights" | "midtones" | "shadows", "fuzz": 0-100, 40 by default, how far it reaches),
+        | "magentas" | "skin" | "highlights" | "midtones" | "shadows" | "focus" (the sharp parts of a photo, from how blurred each edge is), "fuzz": 0-100, 40 by default, how far it reaches; for focus, how soft a part may be and still count),
         "mode": "add" | "subtract" (to change the selection there is), "invert": true, "feather": px};
       {"do": "refine", "smooth": px (rounds a jagged edge), "edge": px (fits the edge to the picture's own edges within
         that distance, for hair and fur), "shift": px (moves the edge out, or in when below 0), "contrast": 0-100

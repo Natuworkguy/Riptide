@@ -65,8 +65,8 @@ uniform sampler2D weave;uniform vec4 cloth,pat;uniform float front;uniform vec2 
 float ch(vec2 p){return fract(sin(dot(p,vec2(12.9898,78.233)))*43758.5453);}
 float cn(vec3 p){vec3 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);float n=i.x+i.y*57.+i.z*113.;vec4 a=fract(sin(vec4(n,n+1.,n+57.,n+58.))*43758.5453),b=fract(sin(vec4(n+113.,n+114.,n+170.,n+171.))*43758.5453);vec4 c=mix(a,b,f.z);vec2 d=mix(c.xz,c.yw,f.x);return mix(d.x,d.y,f.y);}
 // creases: ridges that run round a sleeve or a leg and slant over the chest
-float crs(vec3 p){float arm=smoothstep(19.,27.,abs(p.x))*step(84.,p.y),leg=smoothstep(86.,74.,p.y);float sx=clamp(p.x*.12,-1.,1.);vec3 a=normalize(mix(vec3(sx*.45,.9,0.),vec3(sx*.77,-.64,0.),arm));a=normalize(mix(a,vec3(sx*.25,1.,.2),leg));
- vec3 o=p-mix(vec3(sx*24.*arm,124.,0.),vec3(sx*9.,82.,0.),leg);vec3 q=(o*.075+a*dot(o,a)*mix(.07,.16,max(arm,leg))+vec3(sx*3.,leg*5.,0.))*crease.y;q+=.55*vec3(cn(q*1.3+3.),cn(q*1.3+17.),cn(q*1.3+31.));float n=2.*cn(q*1.35)-1.,m=2.*cn(q*2.9+9.)-1.;return -sqrt(n*n+.012)-.38*sqrt(m*m+.02);}`)
+float crs(vec3 p){float arm=smoothstep(19.,27.,abs(p.x))*step(84.,p.y),leg=smoothstep(86.,74.,p.y);float sx=clamp(p.x*.12,-1.,1.);vec3 a=normalize(mix(vec3(0.,1.,0.),vec3(sx*.77,-.64,0.),arm));a=normalize(mix(a,vec3(0.,1.,.2),leg));
+ vec3 o=p-mix(vec3(sx*24.*arm,124.,0.),vec3(sx*9.,82.,0.),leg);vec3 q=(o*.075+a*dot(o,a)*mix(.07,.16,max(arm,leg))+vec3(o.y*.028*sin(o.x*.09),leg*5.,arm*sx*3.))*crease.y;q+=.55*vec3(cn(q*1.3+3.),cn(q*1.3+17.),cn(q*1.3+31.));float n=2.*cn(q*1.35)-1.,m=2.*cn(q*2.9+9.)-1.;return -sqrt(n*n+.012)-.38*sqrt(m*m+.02);}`)
         .replace('#include <map_fragment>', `#include <map_fragment>
 { vec3 W=pow(abs(normalize(vRestN)),vec3(5.));W/=W.x+W.y+W.z;float d=vInfo.x*20.4,tag=floor(vInfo.z*6.375+.5);clothO=vInfo.y;vec3 q=vRest/cloth.x;
  vec4 a=texture2D(weave,q.zy),b=texture2D(weave,q.xz),c=texture2D(weave,q.xy);float hgt=a.b*W.x+b.b*W.y+c.b*W.z;

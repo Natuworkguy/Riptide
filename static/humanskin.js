@@ -174,7 +174,8 @@ void main(){
  if(isFace||p.y>144.){
   float nose=blob(a,vec3(.6,159.6,14.6),vec3(1.7,1.7,2.4)),cheek=blob(a,vec3(3.2,159.,12.6),vec3(2.2,1.9,3.)),brow=blob(a,vec3(0.,166.5,12.8),vec3(4.,2.2,3.)),chin=blob(a,vec3(0.,152.8,13.4),vec3(2.2,1.4,2.));
   float P=clamp(.18+nose+.75*cheek+.35*brow+.45*chin,0.,1.)*(1.-lip);
-  h-=poreAmt*P*(.10*spots(s,.115,.9,.022,.048)+.055*spots(s+9.,.075,.8,.014,.03));
+  h-=poreAmt*P*(.17*spots(s,.115,.9,.022,.048)+.10*spots(s+9.,.075,.8,.014,.03));
+  h-=poreAmt*(1.-lip)*.05*spots(s+23.,.095,.8,.016,.04);h+=poreAmt*(1.-lip)*(.012*fbm(s*9.)+.009*vn(s*21.));
   // lines that come with age, and a hint of them at any
   float w=vn(vec3(p.x*.35,p.y*1.1,seed))*.35;
   float fore=blob(a,vec3(0.,167.4,12.),vec3(4.2,2.,4.));
@@ -391,7 +392,7 @@ void RE_Direct_Eye(const in IncidentLight light,const in vec3 pos,const in vec3 
  c*=mix(.20,1.,smoothstep(1.,.80,q));                         // the dark ring
  float pup=smoothstep(pu+.035+.02*(I.g-.5),pu-.01,q);c=mix(c,vec3(.0025),pup);c*=mix(.55,1.,smoothstep(pu,pu+.16,q));
  vec2 vv=E.xy*10./26.+.5;vv.x=eyeSet.w>0.?vv.x:1.-vv.x;vec4 V_=texture2D(veinMap,vv);float side=smoothstep(.6,1.45,abs(E.x));
- vec3 wht=mix(vec3(.66,.615,.565),vec3(.60,.46,.39),side*.6);wht=mix(wht,vec3(.62,.13,.09),clamp(V_.r*eyeSet.z*1.5*(.25+.75*side),0.,.62));wht=mix(wht,vec3(.55,.42,.50),clamp(V_.g*eyeSet.z*1.3,0.,.4));
+ vec3 wht=mix(vec3(.57,.53,.49),vec3(.60,.46,.39),side*.6);wht=mix(wht,vec3(.62,.13,.09),clamp(V_.r*eyeSet.z*1.5*(.25+.75*side),0.,.62));wht=mix(wht,vec3(.55,.42,.50),clamp(V_.g*eyeSet.z*1.3,0.,.4));
  // the clear edge melts into the white
  float inn=smoothstep(ir*1.10,ir*.93,r+.02*(V_.g));eyeIris=inn;
  vec3 lc=mix(wht,wht*vec3(.42,.44,.48),smoothstep(ir*1.28,ir*1.0,r)*.75);diffuseColor.rgb=mix(lc,c,inn*limb);

@@ -1,7 +1,7 @@
 // ---------- made people as plain meshes ----------
 // The fast preview draws a made person's skin, eyes, cloth and hair with shaders of its own, which the path tracer,
 // the native renderer and a glTF file know nothing about. For those, each person stands in as ordinary meshes, posed
-// as they are at that moment: skin with its colour, roughness and relief as pictures, eyes painted, hair as ribbons.
+// as they are at that moment: skin with its colour and roughness as pictures, eyes painted, hair as ribbons.
 if (typeof Human !== 'undefined' && Human) (() => {
   const T = window.RiptideThree, { clamp, mix } = Human, CM = Human.CM;
   const v = new T.Vector3(), n = new T.Vector3(), m = new T.Matrix4(), acc = new T.Vector3(), nacc = new T.Vector3();

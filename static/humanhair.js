@@ -30,7 +30,7 @@ if (typeof Human !== 'undefined' && Human) (() => {
     bob: { name: 'Bob', part: 1.2, len: () => 30, cut: p => 153.2 + 1.4 * sm(4, -6, p[2]), flow: parted(1.2, -.05), lift: .22, fall: .3, body: 1.5, hold: 9, wave: [.12, .05, .4], tuck: .5, lock: .45, fuzz: .16, strands: 1, seg: 18 },
     bangs: { name: 'Long with a fringe', part: 0, zone: p => fringe(p) ? 2 : 0, len: p => 46, cut: p => fringe(p) ? 164.9 - .05 * p[0] * p[0] : 139, flow: (p, c) => fringe(c) ? [p[0] * .22, -4, 7] : parted(0, -.1)(p), lift: .2, fall: .32, body: 1.4, hold: 7, wave: [.12, .035, .4], lock: .42, fuzz: .15, strands: 1, seg: 24 },
     long: { name: 'Long and straight', part: .4, len: () => 46, cut: p => 136 + 2 * sm(4, -6, p[2]), flow: parted(.4, -.2), lift: .2, fall: .3, body: 1.4, hold: 8, wave: [.16, .03, .3], lock: .45, fuzz: .15, strands: 1, seg: 24 },
-    wavy: { name: 'Long waves', part: 2, len: () => 46, cut: p => 135 + 3 * sm(4, -6, p[2]), flow: parted(2, -.2), lift: .3, fall: .26, body: 2.2, hold: 8, wave: [.85, .085, .22], lock: .72, fuzz: .2, strands: 1, seg: 32 },
+    wavy: { name: 'Long waves', part: 2, len: () => 46, cut: p => 135 + 3 * sm(4, -6, p[2]), flow: parted(2, -.2), lift: .2, fall: .28, body: 1.7, hold: 8, wave: [.85, .085, .22], lock: .72, fuzz: .2, strands: 1, seg: 32 },
     curly: { name: 'Curls', part: -1.5, len: () => 25, cut: p => 148, flow: parted(-1.5, -.1), lift: .42, fall: .2, body: 2.1, hold: 5, wave: [.62, .30, .04], lock: .86, fuzz: .3, strands: .95, seg: 48 },
     coils: { name: 'Coils', len: p => 7.5 + 1.5 * sm(164, 171, p[1]) - 2 * nape(p), flow: p => [p[0], p[1] - 164, p[2]], lift: .96, fall: .015, body: 1, hold: 30, wave: [.36, .55, 0], lock: .8, fuzz: .45, strands: 1.25, seg: 34 },
     ponytail: { name: 'Ponytail', len: () => 34, flow: null, tie: [0, 167.2, -6.4], tail: 27, lift: .12, fall: .3, body: .35, hold: 40, wave: [.35, .06, .55], lock: .5, fuzz: .13, strands: 1, seg: 30 },
@@ -120,6 +120,8 @@ if (typeof Human !== 'undefined' && Human) (() => {
         for (let a = 0; a < 3; a++) dir[a] += f[a] * pull * Math.min(1, ds * .8); dir[1] -= g; if (st.tuck && len > 12) { dir[0] -= Math.sign(p[0] - mv[0]) * st.tuck * .03 * ds * sm(158, 153, p[1]); } unit(dir);
         const was = p.slice(); for (let a = 0; a < 3; a++) p[a] += dir[a] * ds; len += ds;
         const s2 = field(p, grad), lay = (.22 + st.body * vol * (.12 + .88 * layer)) * sm(0, 6, len) * (.35 + .65 * sm(150, 163, p[1])); if (s2 < lay) { for (let a = 0; a < 3; a++) p[a] += grad[a] * (lay - s2); for (let a = 0; a < 3; a++) dir[a] = mix(dir[a], (p[a] - was[a]) / ds, .6); unit(dir); }
+        // long hair rests on the rest of it: nothing arches clear of the crown
+        if (st.cut && p[1] - mv[1] > 160) { const over = s2 - (.55 + st.body * vol * (.25 + .85 * layer)); if (over > 0) { for (let a = 0; a < 3; a++) p[a] -= grad[a] * over * .7; const o = dir[0] * grad[0] + dir[1] * grad[1] + dir[2] * grad[2]; if (o > 0) { for (let a = 0; a < 3; a++) dir[a] -= grad[a] * o * .8; unit(dir); } } }
         pts.push(p.slice()); if (p[1] < cutY || Math.abs(p[0] - mv[0]) > 14.5 && p[1] < 150) break;
       }
       // laid out again at even steps
@@ -208,7 +210,7 @@ void RE_Direct_Hair(const in IncidentLight light,const in vec3 pos,const in vec3
  // light that has been from strand to strand: softer, and more strongly the hair's own colour the deeper it goes
  vec3 fn=normalize(hairFar+1e-4);float wrap=clamp((dot(fn,L)+.65)/1.65,0.,1.);vec3 ms=sqrt(max(hairBase,vec3(0.)))*wrap*.3183*pow(max(hairBase/max(tone,.004),vec3(.02)),vec3(1.-open))*.62*(.35+.65*cl);
  vec3 E=light.color*3.14159;
- sum.directSpecular+=E*open*(R*hairLook.y*vec3(1.)+TT*open*hairLook.z+TRT*hairLook.y*1.35);
+ sum.directSpecular+=E*open*(R*hairLook.y*vec3(.58)+TT*open*hairLook.z+TRT*hairLook.y*1.35);
  sum.directDiffuse+=E*ms*mix(open,sqrt(open),.35)*hairBase/max(sqrt(hairBase),vec3(.03));
 }
 #undef RE_Direct

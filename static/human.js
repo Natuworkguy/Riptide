@@ -53,9 +53,9 @@ const Human = (() => {
   function bodyCoords(W) {
     const n = D.H.bsMax.length, c = new Float64Array(n), d = dice((+W.seed || 0) * 7 + 3), f = clamp(num(W.fem, 0), -1, 1), vary = num(W.variety, 1), b = W.body || {};
     for (let i = 2; i < 20; i++) c[i] = d.g() * .45 * vary;
-    c[0] = -1.05 + num(b.weight, 0) * 1.5; c[1] = f * 1.05 + num(b.curves, 0) * .8;
+    c[0] = -1.3 + d.g() * .28 * vary + num(b.weight, 0) * 1.5; c[1] = f * 1.05 + num(b.curves, 0) * .8;
     // (what sets most women's and men's builds apart, beyond the scans' own first direction)
-    const lean = { waist: -.9 * Math.max(0, f) + .1 * Math.min(0, f), shoulders: -.7 * f, hips: .25 * f, arms: -.5 * f, back: -.4 * f, belly: -.5 };
+    const lean = { waist: -.9 * Math.max(0, f) + .1 * Math.min(0, f), shoulders: (f > 0 ? -1.3 : -.7) * f, hips: .25 * f, arms: (f > 0 ? -1.1 : -.5) * f, back: -.4 * f, belly: -.5 };
     for (const [k, v] of Object.entries(lean)) { const w = D.H.controls.body[k]; if (w && v) for (let i = 0; i < 20; i++) c[i] += w[i] * v; }
     for (const [k, v] of Object.entries(b)) { const w = D.H.controls.body[k]; if (w && +v) for (let i = 0; i < 20; i++) c[i] += w[i] * +v; }
     return c;
@@ -119,6 +119,8 @@ const Human = (() => {
     for (const [s, g] of [['Left', 1], ['Right', -1]]) {
       const u = at(s + 'ForeArm').clone().sub(at(s + 'Arm')), f = at(s + 'Hand').clone().sub(at(s + 'ForeArm')), hinge = u.clone().cross(f).normalize(), X = V3(-1, 0, 0);
       const set = (re, q) => H.bones.forEach((b, i) => { if (re.test(b)) R[i].copy(q); });
+      // an arm held out lifts its shoulder; let down, the shoulder settles
+      set(RegExp(`^${s}Shoulder`), I().setFromAxisAngle(V3(0, 0, 1), -g * .21));
       set(RegExp(`^${s}Arm`), between(u, hinge, V3(g * .125, -1, 0), X));
       set(RegExp(`^${s}ForeArm`), between(f, hinge, V3(g * .05, -1, .3), X));
       const across = at(s + 'HandIndex1').clone().sub(at(s + 'HandPinky1')), hd = at(s + 'HandMiddle1').clone().sub(at(s + 'Hand'));

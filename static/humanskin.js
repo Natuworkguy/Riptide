@@ -268,13 +268,16 @@ void main(){vec3 px=dFdx(vP),py=dFdy(vP);float e=1./size;
   const SKIN_PARS = `
 uniform sampler2D skinSlope,skinRelief,skinDiffusion;uniform vec4 skinSet;
 varying vec3 vRest;varying vec3 vSkin;varying vec3 vRestN;
-vec3 skinMacro;float skinCurve,skinShade;vec3 skinShadow=vec3(1.);
+vec3 skinMacro;float skinCurve,skinShade;vec3 skinShadow=vec3(1.);vec4 skinOpen=vec4(1.,0.,0.,0.);vec3 skinA,skinB,skinC;
 vec3 underSkin(float c,vec3 k){vec3 v=(sqrt(clamp(k/1.5,0.,1.))*64.+.5)/65.;float x=(c*64.+64.5)/129.;return vec3(texture2D(skinDiffusion,vec2(x,v.r)).r,texture2D(skinDiffusion,vec2(x,v.g)).g,texture2D(skinDiffusion,vec2(x,v.b)).b);}
 void RE_Direct_Skin(const in IncidentLight light,const in vec3 pos,const in vec3 N,const in vec3 V,const in vec3 cc,const in PhysicalMaterial mat,inout ReflectedLight sum){
- vec3 L=light.direction;float nl=saturate(dot(N,L)),t=clamp(dot(skinMacro,L),-1.,1.);
+ vec3 L=light.direction;
+ // what the hair lets by from that side
+ float by=clamp(skinOpen.x+dot(skinOpen.yzw,vec3(dot(L,skinA),dot(L,skinB),dot(L,skinC))),0.,1.);by=mix(.06,1.,smoothstep(.05,.75,by));skinShadow*=by;
+ float nl=saturate(dot(N,L)),t=clamp(dot(skinMacro,L),-1.,1.);
  PhysicalMaterial oil=mat;oil.roughness=max(.3,mat.roughness*.7);
  vec3 spec=mix(BRDF_GGX(L,V,N,mat),BRDF_GGX(L,V,N,oil),skinSet.x);
- sum.directSpecular+=nl*light.color*spec*mix(.25,1.,skinShade)*1.0;
+ sum.directSpecular+=nl*light.color*spec*mix(.25,1.,skinShade)*by*mix(1.,.5,pow(1.-saturate(dot(skinMacro,V)),2.));
  // red spreads furthest, so it follows the broad shape of the flesh, and blue the fine detail
  vec3 k=vec3(1.,.8,.7)*skinCurve*skinSet.y;
  vec3 n3=vec3(mix(nl,max(t,0.),.78),mix(nl,max(t,0.),.45),mix(nl,max(t,0.),.3));
@@ -304,7 +307,9 @@ void RE_Direct_Skin(const in IncidentLight light,const in vec3 pos,const in vec3
         .replace('#include <map_fragment>', '#include <map_fragment>\ndiffuseColor.rgb=mix(diffuseColor.rgb,scalpColor*(.6+.8*fract(sin(dot(floor(vRest*42.),vec3(12.9,78.2,37.7)))*43758.5)),scalpAmt*scalpHere(vRest)*(vRest.y>147.?1.:0.));')
         .replace('#include <normal_fragment_maps>', () => `skinMacro=normal;skinShade=vSkin.z;
  // under hair, as much light as the hair lets by
- if(hairOn>.5){vec3 q=(vOwn-hairLo+.5)/hairSize;if(all(greaterThan(q,vec3(0.)))&&all(lessThan(q,vec3(1.)))){vec3 o_=q+normalize(vRestN)*1.2/hairSize;float h_=texture(hairBox,o_).r;skinShade*=clamp(h_*1.75,.12,1.);}}
+ if(hairOn>.5){vec3 q=(vOwn-hairLo+.5)/hairSize;if(all(greaterThan(q,vec3(0.)))&&all(lessThan(q,vec3(1.)))){vec3 o_=q+normalize(vRestN)*1.2/hairSize;vec4 h_=texture(hairBox,o_);skinShade*=clamp(h_.r*1.75,.12,1.);
+  // the light's way, turned from the view to the head: read off how the head's own places run across the picture
+  vec3 vx=dFdx(-vViewPosition),vy=dFdy(-vViewPosition),ox=dFdx(vOwn)*.01,oy=dFdy(vOwn)*.01,on=normalize(vRestN),c1=cross(vy,normal),c2=cross(normal,vx);float dt=dot(vx,c1);if(abs(dt)>1e-14){c1/=dt;c2/=dt;skinA=c1*ox.x+c2*oy.x+normal*on.x;skinB=c1*ox.y+c2*oy.y+normal*on.y;skinC=c1*ox.z+c2*oy.z+normal*on.z;skinOpen=vec4(h_.r*1.1,(h_.yzw-.50196)*2.);float in_=smoothstep(0.,2.,min(min(min(q.x,q.y),q.z),min(min(1.-q.x,1.-q.y),1.-q.z))*20.);skinOpen=mix(vec4(1.,0.,0.,0.),skinOpen,in_);}}}
 { vec3 px=dFdx(-vViewPosition),py=dFdy(-vViewPosition),rx=dFdx(vRest),ry=dFdy(vRest),W=pow(abs(normalize(vRestN)),vec3(4.));W/=W.x+W.y+W.z;
  vec3 g=texture2D(skinSlope,vMapUv).xyz;
  vec4 a=texture2D(skinRelief,vRest.zy/5.5),b=texture2D(skinRelief,vRest.xz/5.5),c=texture2D(skinRelief,vRest.xy/5.5);

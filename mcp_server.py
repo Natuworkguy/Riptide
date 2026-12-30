@@ -1341,8 +1341,13 @@ async def make_person(person: str | None = None, layer: str | None = None, who: 
       hair {style, color (a name or a hex colour), tips, roots (hex), length, volume, density, wave, locks, frizz, line,
         flip, beard, beardLength, beardColor, shadow (shaved)}
       makeup {lips, shadow, blush (hex), lipsAmount, shadowAmount, blushAmount}
+        accent (a second colour), strokes: a list of brush dabs [kind, x, y, z, size, strength] with kind comb (then
+        [dx, dy, dz] too), cut, grow, puff, flat, tint (into the accent) or plain, placed in cm from the head's own
+        joint: x to their left, y up, z forward, so [0, -15, -6] is the back of long hair
       wear {top, over, bottom, shoes: {kind, color, pattern, color2, scale}}, e.g. {"top": {"kind": "shirt",
-        "color": "#c9d6e2", "pattern": "stripes"}, "bottom": {"kind": "jeans"}}; a top of kind "dress" needs no bottom
+        "color": "#c9d6e2", "pattern": "stripes"}, "bottom": {"kind": "jeans"}}; a top of kind "dress" needs no bottom.
+        Any piece also takes hem and sleeve (cm taken up), and close (-60 looser to 95 close to the body); a top takes
+        tuck (true or false)
     Changes are added to what they already have; null takes one out. height is in metres, face the way they face in
     degrees. expression moves the face by hand, {movement: 0 to 100}, with the usual 52 names (mouthSmile, browInnerUp,
     jawOpen, eyeBlink_L...), on top of mood. list=true returns every slider, style and garment instead. A portrait lens

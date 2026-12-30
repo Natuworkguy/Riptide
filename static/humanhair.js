@@ -135,6 +135,20 @@ if (typeof Human !== 'undefined' && Human) (() => {
     }
     return { G, field, mv };
   }
+  // what was done by hand with the brushes, stroke by stroke. Each: [kind, place, size, strength, and for a comb the way it went]
+  function brushed(G, n, strokes, field, o) {
+    const grad = [0, 0, 0], q = [0, 0, 0], dead = new Set();
+    for (const [kind, x, y, z, r, w, dx = 0, dy = 0, dz = 0] of strokes) { const cx = x + o.x, cy = y + o.y, cz = z + o.z, R = r * 1.6;
+      for (const g of G) { const p = g.pts; let nearest = 1e9, at = -1; for (let i = 0; i < n; i++) { const d = Math.hypot(p[i * 4] - cx, p[i * 4 + 1] - cy, p[i * 4 + 2] - cz); if (d < nearest) { nearest = d; at = i; } } if (nearest > R) continue; const k = w * (1 - sm(r * .45, R, nearest));
+        if (kind === 'tint') { g.tint = Math.min(1, (g.tint || 0) + k * 1.4); continue; } if (kind === 'plain') { g.tint = Math.max(0, (g.tint || 0) - k * 1.6); continue; }
+        if (kind === 'cut') { if (nearest > r) continue; let i = 0; while (i < n - 1 && Math.hypot(p[i * 4] - cx, p[i * 4 + 1] - cy, p[i * 4 + 2] - cz) > r) i++; const f = Math.max(.6 / n, i / (n - 1)); if (f >= 1) continue; const was = p.slice(); for (let j = 1; j < n; j++) { const u = j * f, a = Math.floor(u), b = Math.min(n - 1, a + 1), t = u - a; for (let c = 0; c < 4; c++) p[j * 4 + c] = mix(was[a * 4 + c], was[b * 4 + c], t); } continue; }
+        const seg = new Float32Array(n); for (let i = 1; i < n; i++) seg[i] = Math.hypot(p[i * 4] - p[i * 4 - 4], p[i * 4 + 1] - p[i * 4 - 3], p[i * 4 + 2] - p[i * 4 - 2]);
+        if (kind === 'grow') { const f = 1 + k * .22; for (let i = 1; i < n; i++) seg[i] *= f; }
+        // moved where the brush was, everything after it carried along, then drawn back to its own length from the root
+        const was = p.slice(); let mx = 0, my = 0, mz = 0; for (let i = 1; i < n; i++) { const a = i * 4, d = Math.hypot(was[a] - cx, was[a + 1] - cy, was[a + 2] - cz), h = w * (1 - sm(r * .35, R, d)) * sm(0, 2.5, was[a + 3]); if (kind === 'comb') { mx = Math.abs(h * dx) > Math.abs(mx) ? h * dx : mx * .985; my = Math.abs(h * dy) > Math.abs(my) ? h * dy : my * .985; mz = Math.abs(h * dz) > Math.abs(mz) ? h * dz : mz * .985; p[a] += mx; p[a + 1] += my; p[a + 2] += mz; } else if (h > 0 && kind !== 'grow') { q[0] = was[a]; q[1] = was[a + 1]; q[2] = was[a + 2]; const s = field(q, grad), v = kind === 'puff' ? h * .8 : -Math.min(Math.max(0, s - .35), h * .8); p[a] += grad[0] * v; p[a + 1] += grad[1] * v; p[a + 2] += grad[2] * v; } }
+        for (let i = 1; i < n; i++) { const a = i * 4, b = a - 4, l = Math.hypot(p[a] - p[b], p[a + 1] - p[b + 1], p[a + 2] - p[b + 2]) || 1e-6, f = seg[i] / l; for (let c = 0; c < 3; c++) p[a + c] = p[b + c] + (p[a + c] - p[b + c]) * f; q[0] = p[a]; q[1] = p[a + 1]; q[2] = p[a + 2]; const s = field(q, grad); if (s < .25) for (let c = 0; c < 3; c++) p[a + c] += grad[c] * (.25 - s); p[a + 3] = p[b + 3] + seg[i]; }
+        g.len = p[(n - 1) * 4 + 3]; } }
+  }
   // how much light gets in at each place in the hair, from every side: kept as its average and the side it is brightest
   function depthBox(G, n, field, o, weight) {
     const c = 1, lo = [1e9, 1e9, 1e9], hi = [-1e9, -1e9, -1e9]; for (const g of G) for (let i = 0; i < n; i++) for (let a = 0; a < 3; a++) { lo[a] = Math.min(lo[a], g.pts[i * 4 + a]); hi[a] = Math.max(hi[a], g.pts[i * 4 + a]); }
@@ -158,11 +172,11 @@ if (typeof Human !== 'undefined' && Human) (() => {
   const strip = seg => { const g = new T.InstancedBufferGeometry(), p = new Float32Array((seg + 1) * 6 * BLOCK), idx = []; for (let s = 0, o = 0; s < BLOCK; s++) for (let i = 0; i <= seg; i++) { const a = s * (seg + 1) * 2 + i * 2; for (const x of [-1, 1]) { p[o++] = x; p[o++] = i / seg; p[o++] = s; } if (i < seg) idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); } g.setAttribute('position', new T.BufferAttribute(p, 3)); g.setIndex(idx); g.boundingSphere = new T.Sphere(new T.Vector3(), 80); g.userData.seg = seg; return g; };
   const table = (parts, m) => { const k = parts.length, w = 256 * k, h = Math.max(1, Math.ceil(m / 256)), d = new Float32Array(w * h * 4); parts.forEach((a, j) => { const n = a.length / m | 0; for (let i = 0; i < m; i++) for (let c = 0; c < n; c++) d[(i * k + j) * 4 + c] = a[i * n + c]; }); const t = new T.DataTexture(d, w, h, T.RGBAFormat, T.FloatType); t.needsUpdate = true; return t; };
   const STRAND = `
-uniform highp sampler2D hairList;uniform int hairMany,hairN;vec4 hairG,hairW;vec3 hairO;
+uniform highp sampler2D hairList;uniform int hairMany,hairN;vec4 hairG,hairW;vec3 hairO;float hairT;varying float vHairA;
 #ifdef HAIR_MOVES
 uniform highp sampler2D hairMove;vec3 hairS0,hairS1;
 #endif
-void whichStrand(){int s=gl_InstanceID*128+int(position.z+.5);if(s>=hairMany)s=0;ivec2 q=ivec2((s%256)*3,s/256);hairG=texelFetch(hairList,q,0);hairW=texelFetch(hairList,q+ivec2(1,0),0);hairO=texelFetch(hairList,q+ivec2(2,0),0).xyz;
+void whichStrand(){int s=gl_InstanceID*128+int(position.z+.5);if(s>=hairMany)s=0;ivec2 q=ivec2((s%256)*3,s/256);hairG=texelFetch(hairList,q,0);hairW=texelFetch(hairList,q+ivec2(1,0),0);vec4 o4=texelFetch(hairList,q+ivec2(2,0),0);hairO=o4.xyz;hairT=o4.w;
 #ifdef HAIR_MOVES
  q=ivec2((s%256)*2,s/256);hairS0=texelFetch(hairMove,q,0).xyz;hairS1=texelFetch(hairMove,q+ivec2(1,0),0).xyz;
 #endif
@@ -196,7 +210,7 @@ vec3 strandAt(float u,out float arc){
  return p;}
 `;
   const SHADE = `
-uniform vec3 hairColor,hairTip,hairRoot;uniform vec4 hairLook;uniform highp sampler3D hairBox;uniform vec3 hairLo,hairSize;uniform mat3 hairIn;varying vec4 vHair;varying vec3 vHairT;varying vec3 vHairP;varying vec2 vHairC;varying vec3 vHairN;
+uniform vec3 hairColor,hairTip,hairRoot,hairAccent;varying float vHairA;uniform vec4 hairLook;uniform highp sampler3D hairBox;uniform vec3 hairLo,hairSize;uniform mat3 hairIn;varying vec4 vHair;varying vec3 vHairT;varying vec3 vHairP;varying vec2 vHairC;varying vec3 vHairN;
 vec4 hairOpen;vec3 hairBase,hairFar;float hairH;
 float gs(float b,float x){return exp(-.5*x*x/(b*b))/(2.50663*b);}
 void RE_Direct_Hair(const in IncidentLight light,const in vec3 pos,const in vec3 N,const in vec3 V,const in vec3 cc,const in PhysicalMaterial mat,inout ReflectedLight sum){
@@ -223,7 +237,7 @@ void RE_Direct_Hair(const in IncidentLight light,const in vec3 pos,const in vec3
   const colour = (v, d) => { const c = new T.Color(); try { c.set(COLORS[v] || v || d); } catch { c.set(d); } return c; };
   function hairMaterial(o) {
     const m = new T.MeshPhysicalMaterial({ color: 0xffffff, roughness: .5, side: T.DoubleSide }); m.name = o.name || 'Hair'; 
-    const c = colour(o.color, '#2a190f'), U = { guides: { value: o.guides }, hairWave: { value: new T.Vector4(...(o.wave || [0, 0, 0]), o.wave?.[3] ?? 1) }, hairSet: { value: new T.Vector4(o.lock || 0, o.fuzz || 0, o.taper ?? .35, 0) }, hairWide: { value: o.wide }, hairColor: { value: c }, hairTip: { value: o.tip ? colour(o.tip) : c.clone().multiplyScalar(1.22) }, hairRoot: { value: o.root ? colour(o.root) : c.clone().multiplyScalar(.72) },
+    const c = colour(o.color, '#2a190f'), U = { guides: { value: o.guides }, hairWave: { value: new T.Vector4(...(o.wave || [0, 0, 0]), o.wave?.[3] ?? 1) }, hairSet: { value: new T.Vector4(o.lock || 0, o.fuzz || 0, o.taper ?? .35, 0) }, hairWide: { value: o.wide }, hairColor: { value: c }, hairAccent: { value: colour(o.accent, '#b04a8a') }, hairTip: { value: o.tip ? colour(o.tip) : c.clone().multiplyScalar(1.22) }, hairRoot: { value: o.root ? colour(o.root) : c.clone().multiplyScalar(.72) },
       hairLook: { value: new T.Vector4(o.rough ?? .2, o.gloss ?? 1, 1, o.box ? 0 : .85) }, hairBox: { value: o.box?.map || emptyBox() }, hairLo: { value: o.box?.lo || new T.Vector3(-1e4, -1e4, -1e4) }, hairSize: { value: o.box?.size || new T.Vector3(2e4, 2e4, 2e4) }, hairIn: { value: new T.Matrix3() }, hairPx: { value: new T.Vector2(1, 1) }, hairList: { value: o.list }, hairMany: { value: o.many }, hairMs: { value: 0 }, hairChest: { value: new T.Matrix4() }, hairN: { value: o.guides.userData.n }, hairMove: { value: o.move || null } };
     Object.defineProperty(m.userData, 'hair', { enumerable: false, value: U }); m.defines = { ...m.defines, ...(o.own ? { HAIR_OWN: 1 } : {}), ...(o.moves ? { HAIR_MOVES: 1 } : {}) };
     const vert = (sh, plain) => { Object.assign(sh.uniforms, U); sh.vertexShader = sh.vertexShader.replace('#include <common>', () => '#include <common>\n' + STRAND)
@@ -236,12 +250,12 @@ void RE_Direct_Hair(const in IncidentLight light,const in vec3 pos,const in vec3
  // too fine for the picture: fewer strands, each as fine as can be drawn, so hair stays lines and never turns to grain
  if(w<mn)w=fract(hairW.z*7.31+hairW.w*3.17)<w/mn?mn:0.;
  mvPosition.xyz+=ac*position.x*w; }
- gl_Position=projectionMatrix*mvPosition;vHair=vec4(hU,hairW.z,hairW.w-.5,hA);vHairP=hP;vHairN=normalize((modelViewMatrix*vec4(objectNormal,0.)).xyz);`); };
+ gl_Position=projectionMatrix*mvPosition;vHair=vec4(hU,hairW.z,hairW.w-.5,hA);vHairA=hairT;vHairP=hP;vHairN=normalize((modelViewMatrix*vec4(objectNormal,0.)).xyz);`); };
     m.onBeforeCompile = sh => { vert(sh);
       sh.fragmentShader = sh.fragmentShader.replace('#include <lights_physical_pars_fragment>', () => '#include <lights_physical_pars_fragment>\n' + SHADE)
         .replace('#include <map_fragment>', `
  hairOpen=texture(hairBox,(vHairP-hairLo+.5)/hairSize);hairOpen.yzw=(hairOpen.yzw-.50196)*2.;hairFar=normalize(vHairN);
- float v_=(.74+.52*vHair.y)*(.9+.35*vHair.z);hairBase=mix(mix(hairRoot,hairColor,smoothstep(0.,2.2,vHair.w)),hairTip,smoothstep(.45,1.,vHair.x)*.8)*v_;hairBase=clamp(hairBase,vec3(.0035),vec3(.92));diffuseColor.rgb=hairBase;`)
+ float v_=(.74+.52*vHair.y)*(.9+.35*vHair.z);hairBase=mix(mix(hairRoot,hairColor,smoothstep(0.,2.2,vHair.w)),hairTip,smoothstep(.45,1.,vHair.x)*.8)*v_;hairBase=mix(hairBase,hairAccent*(.55+.45*smoothstep(0.,3.,vHair.w))*v_,step(.5,vHairA));hairBase=clamp(hairBase,vec3(.0035),vec3(.92));diffuseColor.rgb=hairBase;`)
         .replace('#include <normal_fragment_begin>', 'float faceDirection=1.;vec3 normal=normalize(vHairN);vec3 nonPerturbedNormal=normal;')
         .replace('#include <lights_fragment_end>', `{ float sky=mix(hairOpen.x,1.,hairLook.w);sky*=sky*.5+.5;vec3 Tt=normalize(vHairT),V=geometryViewDir;vec3 fk=normalize(hairFar-Tt*dot(hairFar,Tt)+1e-4);
  vec3 amb=ambientLightColor*0.;
@@ -284,9 +298,10 @@ void RE_Direct_Hair(const in IncidentLight light,const in vec3 pos,const in vec3
     if (hr.wave != null) st.wave = [st.wave[0] + num(hr.wave, 0) / 100 * .7, Math.max(st.wave[1], .08), Math.min(st.wave[2], .2)];
     if (hr.part != null && st.part != null && +hr.part) { const at = clamp(num(hr.part, 0) / 100, -1, 1) * 4.5; st.part = at; if (['bob', 'long', 'wavy', 'curly'].includes(key)) st.flow = parted(at, -.15); }
     const C = comb(W, S, st, n), o = S.J[H.boneAt.Head], G = C.G, d = Human.dice((+W.seed || 0) * 41 + 13), many = Math.round(38000 * st.strands * clamp(num(hr.density, 100) / 100, .1, 2) * (Human.hair.quality || 1));
+    if (Array.isArray(hr.strokes) && hr.strokes.length) brushed(G, n, hr.strokes, C.field, o);
     const box = depthBox(G, n, C.field, o, 175);
     for (const g of G) for (let i = 0; i < n; i++) { g.pts[i * 4] -= o.x; g.pts[i * 4 + 1] -= o.y; g.pts[i * 4 + 2] -= o.z; }
-    const hg = new Float32Array(many * 4), hw = new Float32Array(many * 4), ho = new Float32Array(many * 3), flip = hr.flip ? -1 : 1, R = G.map(g => g.c0); let m = 0;
+    const hg = new Float32Array(many * 4), hw = new Float32Array(many * 4), ho = new Float32Array(many * 4), flip = hr.flip ? -1 : 1, R = G.map(g => g.c0); let m = 0;
     // guides by place, so each strand finds its nearest quickly
     const cell = new Map(), ck = (x, y, z) => (Math.floor(x / 1.6) + 50) * 10000 + (Math.floor(y / 1.6)) * 100 + Math.floor(z / 1.6) + 50; R.forEach((c, i) => { const k = ck(...c); (cell.get(k) || cell.set(k, []).get(k)).push(i); });
     for (let i = 0; i < many; i++) {
@@ -297,11 +312,12 @@ void RE_Direct_Hair(const in IncidentLight light,const in vec3 pos,const in vec3
       const far = q => { const p = G[a].pts, t = G[q].pts, k = (n - 1) * 4; return Math.hypot(p[k] - t[k], p[k + 1] - t[k + 1], p[k + 2] - t[k + 2]) > 6; }; if (b !== a && far(b)) { b = a; db = 1e9; } if (e !== a && far(e)) { e = a; de = 1e9; }
       const wa = 1 / (Math.sqrt(da) + .08), wb = 1 / (Math.sqrt(db) + .08), we = 1 / (Math.sqrt(de) + .08), s = wa + wb + we, p0 = G[a].pts, p1 = G[b].pts, p2 = G[e].pts;
       hg[m * 4] = a; hg[m * 4 + 1] = b; hg[m * 4 + 2] = e; hg[m * 4 + 3] = (1 - (st.cut ? .13 : .34) * d.u() ** 2.2) * mix(.3, 1, sm(0, .75, r.g + .25 * (d.u() - .5))); hw[m * 4] = wb / s; hw[m * 4 + 1] = we / s; hw[m * 4 + 2] = d.u(); hw[m * 4 + 3] = d.u();
-      for (let k = 0; k < 3; k++) ho[m * 3 + k] = on(r, S.P, k) - (k ? k === 1 ? o.y : o.z : o.x) - (p0[k] * wa + p1[k] * wb + p2[k] * we) / s; m++;
+      ho[m * 4 + 3] = d.u() < ((G[a].tint || 0) * wa + (G[b].tint || 0) * wb + (G[e].tint || 0) * we) / s * 1.15 ? 1 : 0;
+      for (let k = 0; k < 3; k++) ho[m * 4 + k] = on(r, S.P, k) - (k ? k === 1 ? o.y : o.z : o.x) - (p0[k] * wa + p1[k] * wb + p2[k] * we) / s; m++;
     }
     const g = strip(st.seg); g.instanceCount = Math.ceil(m / BLOCK);
-    const mat = hairMaterial({ name: 'Hair', list: table([hg.subarray(0, m * 4), hw.subarray(0, m * 4), ho.subarray(0, m * 3)], m), many: m, guides: guideMap(G.map(q => q.pts), n), wave: [st.wave[0], st.wave[1], st.wave[2], key === 'wavy' ? .55 : 1], lock: clamp(st.lock + num(hr.locks, 0) / 100, 0, 1), fuzz: st.fuzz * (1 + num(hr.frizz, 0) / 50), wide: .0062 * Math.pow(st.strands * clamp(num(hr.density, 100) / 100, .1, 2) * (Human.hair.quality || 1), -.5), color: colorOf(W), tip: hr.tips, root: hr.roots, box, taper: st.seg < 6 ? .5 : .3, rough: key === 'coils' ? .32 : key === 'curly' ? .25 : .19, gloss: .6 + num(hr.shine, 45) / 100 });
-    return { mesh: strandMesh(g, mat), box, key };
+    const mat = hairMaterial({ name: 'Hair', list: table([hg.subarray(0, m * 4), hw.subarray(0, m * 4), ho.subarray(0, m * 4)], m), accent: hr.accent, many: m, guides: guideMap(G.map(q => q.pts), n), wave: [st.wave[0], st.wave[1], st.wave[2], key === 'wavy' ? .55 : 1], lock: clamp(st.lock + num(hr.locks, 0) / 100, 0, 1), fuzz: st.fuzz * (1 + num(hr.frizz, 0) / 50), wide: .0062 * Math.pow(st.strands * clamp(num(hr.density, 100) / 100, .1, 2) * (Human.hair.quality || 1), -.5), color: colorOf(W), tip: hr.tips, root: hr.roots, box, taper: st.seg < 6 ? .5 : .3, rough: key === 'coils' ? .32 : key === 'curly' ? .25 : .19, gloss: .6 + num(hr.shine, 45) / 100 });
+    return { mesh: strandMesh(g, mat), box, key, G, n };
   }
 
   // ----- brows, lashes and beards: short hairs, each its own guide, rooted in the face -----

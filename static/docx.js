@@ -165,11 +165,19 @@ const Docx = (() => {
     let footH = 0; const footOf = (para, size) => { const ids = [...String(para.text).matchAll(/\{note:([a-z0-9]+)\}/g)].map(m => m[1]); if (!ids.length) return 0;
       const fs = Math.max(9, Math.round(size * 0.72)), per = Math.max(10, (PW - M.l - M.r) / (fs * 0.5)); return ids.reduce((s, id) => s + Math.ceil(((C.notes.get(id)?.words || '').length + 3) / per) * fs * 1.25, 0) + (footH ? 0 : fs * 1.2); };
     // a text layer laid at the cursor: wrapped, measured with its font loaded, moved to the next page if it does not fit
+    // Word's paragraph styles as text styles (textstyles.js): the style's own look, made the first time it is met;
+    // a paragraph set apart by hand keeps its own look and shows the style's name with a star
+    const styleName = para => { if (!para.style || para.style === C.normal || !para.styleName || typeof TextStyles === 'undefined') return null;
+      const n = String(para.styleName).replace(/^\w/, ch => ch.toUpperCase()).slice(0, 40); if (TextStyles.all()[n]) return n;
+      const ch = C.chain(para.style), R = { ...C.defR, ...ch.r }, P = { ...C.defP, ...ch.p }, pt = R.pt || 11;
+      TextStyles.define(n, { font: R.font || C.T.minor, weight: R.bold ? 700 : 400, size: Math.round(pt * 4 / 3 * 100) / 100, lineh: lineHPct(P, pt), spacing: R.tracking || 0, italic: !!R.italic, tcase: R.smallCaps && !R.caps ? 'small' : 'none', align: P.align === 'both' ? 'justify' : P.align || 'left' });
+      return n; };
     const text = async (para, x, w, nm) => {
       const R = para.R, pt = R.pt || 11, size = Math.round(pt * 4 / 3 * 100) / 100, p = { text: para.text || ' ', size, weight: R.bold ? 700 : 400, italic: !!R.italic, ...(R.smallCaps && !R.caps ? { tcase: 'small' } : {}), font: R.font || C.T.minor, fill: R.color || '#000000',
         align: para.P.align || 'left', lineh: lineHPct(para.P, pt), wrapW: Math.max(20, Math.round(w)), spacing: R.tracking || 0, x: 0, y: 0, ...(C.hyph ? { hyph: true } : {}), ...(para.marks?.length ? { marks: para.marks } : {}), ...(para.listProps || {}),
         // tab stops from where its words start, Word's own measured from the margin (tabs.js)
         ...(String(para.text).includes('\t') && typeof Tabs !== 'undefined' ? { tabs: Tabs.text((para.P.tabs || []).map(q => ({ x: Math.round((q.x - (para.tabOff || 0)) * 100) / 100, al: q.al, lead: q.lead })).filter(q => q.x > 0)), tabW: Math.round(C.defTab * 100) / 100 } : {}) };
+      const tn = styleName(para); if (tn) p.tstyle = tn;
       await Fonts.ready([{ type: 'text', p, keys: {} }]);
       const ls = caseText(p).split('\n'), h = lineYs(p, ls).h;   // a line with bigger words of its own is taller
       return { p, h, x, w, nm };
@@ -334,7 +342,17 @@ const Docx = (() => {
     return `<w:tbl><w:tblPr><w:tblW w:w="${tw(Y.W)}" w:type="dxa"/>${borders}<w:tblLayout w:type="fixed"/><w:tblCellMar><w:top w:w="${pad}" w:type="dxa"/><w:left w:w="${pad}" w:type="dxa"/><w:bottom w:w="${pad}" w:type="dxa"/><w:right w:w="${pad}" w:type="dxa"/></w:tblCellMar><w:tblLook w:val="04A0" w:firstRow="${Y.head ? 1 : 0}" w:lastRow="0" w:firstColumn="0" w:lastColumn="0" w:noHBand="${band ? 0 : 1}" w:noVBand="1"/></w:tblPr><w:tblGrid>${Y.xs.slice(1).map((x, i) => `<w:gridCol w:w="${tw(x - Y.xs[i])}"/>`).join('')}</w:tblGrid>${rows}</w:tbl>`;
   }
   // the project's character styles used in the text, each with a Word style id
-  let CS = new Map(), FN = new Map();
+  let CS = new Map(), FN = new Map(), PS = new Map();
+  const psIds = groups => { const m = new Map(), taken = new Set(['Normal']);
+    for (const g of groups) for (const it of g.items) { const n = it.L?.p?.tstyle; if (!n || m.has(n) || typeof TextStyles === 'undefined' || !TextStyles.all()[n]) continue;
+      const h = /^heading\s*([1-9])$/i.exec(n); let id = h ? `Heading${h[1]}` : /^title$/i.test(n) ? 'Title' : /^subtitle$/i.test(n) ? 'Subtitle' : ('Rt' + String(n).replace(/[^A-Za-z0-9]/g, '')).slice(0, 30) || 'RtText', k = 2;
+      while (taken.has(id)) id = id.replace(/\d*$/, '') + k++; taken.add(id); m.set(n, id); }
+    return m; };
+  function pStyleXml(n, id) {
+    const st = TextStyles.all()[n] || {}, h = /^Heading([1-9])$/.exec(id), wn = h ? `heading ${h[1]}` : id === 'Title' || id === 'Subtitle' ? id : n, f = st.font || 'Inter';
+    const jc = { center: 'center', right: 'right', justify: 'both' }[st.align] || 'left', sz = Math.max(2, Math.round((+st.size || 16) * .75 * 2));
+    return `<w:style w:type="paragraph"${h || id === 'Title' || id === 'Subtitle' ? '' : ' w:customStyle="1"'} w:styleId="${id}"><w:name w:val="${X(wn)}"/><w:basedOn w:val="Normal"/><w:next w:val="Normal"/><w:qFormat/><w:pPr>${h ? '<w:keepNext/>' : ''}<w:spacing w:line="${Math.round((st.lineh ?? 110) / 117 * 240)}" w:lineRule="auto"/><w:jc w:val="${jc}"/>${h ? `<w:outlineLvl w:val="${+h[1] - 1}"/>` : ''}</w:pPr><w:rPr><w:rFonts w:ascii="${X(f)}" w:hAnsi="${X(f)}"/>${(+st.weight || 400) >= 600 ? '<w:b/>' : ''}${st.italic ? '<w:i/>' : ''}${st.tcase === 'small' ? '<w:smallCaps/>' : ''}${st.spacing ? `<w:spacing w:val="${Math.round(+st.spacing * 15)}"/>` : ''}<w:sz w:val="${sz}"/></w:rPr></w:style>`;
+  }
   function footnotesXml() {
     const sep = (id, ty, el) => `<w:footnote w:type="${ty}" w:id="${id}"><w:p><w:pPr><w:spacing w:after="0" w:line="240" w:lineRule="auto"/></w:pPr><w:r><${el}/></w:r></w:p></w:footnote>`;
     const words = id => typeof Footnotes !== 'undefined' ? String(Footnotes.notes()[id] ?? '') : '';
@@ -351,7 +369,7 @@ const Docx = (() => {
         l.track != null ? `<w:spacing w:val="${Math.round(+l.track * 15)}"/>` : '', c ? `<w:color w:val="${c}"/>` : '', +l.size > 0 ? `<w:sz w:val="${Math.round(+l.size * .75 * 2)}"/>` : '', l.underline ? '<w:u w:val="single"/>' : '',
         l.highlight ? `<w:shd w:val="clear" w:color="auto" w:fill="${(resolveColor(l.highlight) || '#ffff00').replace('#', '').slice(0, 6).toUpperCase()}"/>` : '', l.pos === 'sup' ? '<w:vertAlign w:val="superscript"/>' : l.pos === 'sub' ? '<w:vertAlign w:val="subscript"/>' : ''].join('');
       return `<w:style w:type="character" w:customStyle="1" w:styleId="${id}"><w:name w:val="${X(n)}"/><w:uiPriority w:val="1"/><w:qFormat/><w:rPr>${r}</w:rPr></w:style>`; };
-    return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:styles xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/><w:qFormat/></w:style>${[...CS].map(([n, id]) => one(n, id)).join('')}</w:styles>`;
+    return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:styles xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/><w:qFormat/></w:style>${[...PS].map(([n, id]) => pStyleXml(n, id)).join('')}${[...CS].map(([n, id]) => one(n, id)).join('')}</w:styles>`;
   }
   function documentXml(groups) {
     const ps = [];
@@ -377,13 +395,13 @@ const Docx = (() => {
           // a footnote's number (footnotes.js): Word's own footnote, numbered by Word
           if (fk === 'note' && fq.id) { if (!FN.has(fq.id)) FN.set(fq.id, FN.size + 1); body += `<w:r><w:rPr><w:vertAlign w:val="superscript"/></w:rPr><w:footnoteReference w:id="${FN.get(fq.id)}"/></w:r>`; continue; }
           body += ins ? `<w:fldSimple w:instr="${X(ins)}">${r1}</w:fldSimple>` : r1; }
-        ps.push(`<w:p><w:pPr>${k === 0 ? brk : ''}${line.includes('\t') && caseOnly(o).includes('\t') ? tabsXml(o) : ''}<w:spacing w:after="${k === lines.length - 1 ? 160 : Math.round((+o.paraGap || 0) * 15)}" w:line="${Math.round((o.lineh ?? 110) / 117 * 240)}" w:lineRule="auto"/><w:jc w:val="${jc}"/></w:pPr>${body}</w:p>`); });
+        ps.push(`<w:p><w:pPr>${o.tstyle && PS.has(o.tstyle) ? `<w:pStyle w:val="${PS.get(o.tstyle)}"/>` : ''}${k === 0 ? brk : ''}${line.includes('\t') && caseOnly(o).includes('\t') ? tabsXml(o) : ''}<w:spacing w:after="${k === lines.length - 1 ? 160 : Math.round((+o.paraGap || 0) * 15)}" w:line="${Math.round((o.lineh ?? 110) / 117 * 240)}" w:lineRule="auto"/><w:jc w:val="${jc}"/></w:pPr>${body}</w:p>`); });
     }));
     return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>${ps.join('')}<w:sectPr><w:pgSz w:w="12240" w:h="15840"/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440" w:header="720" w:footer="720" w:gutter="0"/></w:sectPr></w:body></w:document>`;
   }
   function write(t = time) {
     const groups = reading(t); if (!groups.length) throw new Error('there is no text to write');
-    CS = csIds(groups); FN = new Map();
+    CS = csIds(groups); FN = new Map(); PS = psIds(groups);
     const files = [
       ['[Content_Types].xml', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>'],
       ['_rels/.rels', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>'],
@@ -395,9 +413,9 @@ const Docx = (() => {
       files.push(['word/settings.xml', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:settings xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:autoHyphenation/><w:consecutiveHyphenLimit w:val="2"/><w:doNotHyphenateCaps/></w:settings>']);
     }
     // character styles, by name in Word's Styles too
-    if (CS.size) { files[0][1] = files[0][1].replace('</Types>', '<Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/></Types>'); files.push(['word/styles.xml', stylesXml()]); }
+    if (CS.size || PS.size) { files[0][1] = files[0][1].replace('</Types>', '<Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/></Types>'); files.push(['word/styles.xml', stylesXml()]); }
     if (FN.size) { files[0][1] = files[0][1].replace('</Types>', '<Override PartName="/word/footnotes.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.footnotes+xml"/></Types>'); files.push(['word/footnotes.xml', footnotesXml()]); }
-    const rels = [files.some(f => f[0] === 'word/settings.xml') && '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/settings" Target="settings.xml"/>', CS.size && '<Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>',
+    const rels = [files.some(f => f[0] === 'word/settings.xml') && '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/settings" Target="settings.xml"/>', (CS.size || PS.size) && '<Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>',
       FN.size && '<Relationship Id="rId3" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/footnotes" Target="footnotes.xml"/>'].filter(Boolean);
     if (rels.length) files.push(['word/_rels/document.xml.rels', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${rels.join('')}</Relationships>`]);
     return { bytes: Cad.zip(files), pages: groups.length, paragraphs: groups.reduce((s, g) => s + g.items.length, 0) };

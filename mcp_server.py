@@ -5720,6 +5720,33 @@ async def enlarge_picture(layer: str, scale: int = 2, edges: Literal["crisp", "n
 
 
 @mcp.tool()
+async def export_web_page(path: str, frames: list[str] | None = None, single_file: bool = False,
+                          at_time: float | None = None) -> dict:
+    """Export the frames on the canvas as a web page: each frame a section in reading order (or the whole canvas when
+    there are no frames). Text stays real text with its font, size, weight, styled words and alignment; rectangles,
+    ellipses and frames stay boxes in CSS (fills, gradients, corners, borders, shadows, clipping), and a frame with
+    auto layout becomes flexbox. Anything CSS can't draw goes in as a picture of how it looks, twice as sharp. Taps
+    that go to another frame become links to its section. FRAMES names some frames (names or ids) instead of all.
+    PATH is a .zip (index.html, style.css, images/, fonts/) or, with SINGLE_FILE, an .html with everything inside;
+    a folder writes <project> web page.zip or .html into it."""
+    args = {"single_file": single_file}
+    if frames: args["frames"] = frames
+    if at_time is not None: args["time"] = at_time
+    out = await acall("export_web_page", args, timeout=300)
+    ext = ".html" if single_file else ".zip"
+    target = os.path.expanduser(path)
+    if os.path.isdir(target) or not target.lower().endswith(ext):
+        os.makedirs(target, exist_ok=True)
+        target = os.path.join(target, "web page" + ext)
+    else:
+        os.makedirs(os.path.dirname(os.path.abspath(target)), exist_ok=True)
+    with open(target, "wb") as f:
+        f.write(out["html"].encode("utf-8") if single_file else base64.b64decode(out["zip"]))
+    keep = {k: out[k] for k in ("sections", "frames", "text", "boxes", "pictures", "links") if k in out}
+    return {"file": os.path.abspath(target), **keep, **({"files": out["files"]} if "files" in out else {})}
+
+
+@mcp.tool()
 async def undo() -> dict:
     """Undo the last change in the editor."""
     return await acall("undo")

@@ -1592,3 +1592,11 @@ html:not(.calm) :is(.tb,.btn,.ib,.tool,.seg button,.mitem):active:not(:disabled)
 .cs-flags label{display:flex;gap:6px;align-items:center;grid-template-columns:none}
 .textbar-cstyles{position:relative;display:inline-flex}
 .textbar-cstyles .textbar-menu{left:auto;right:0}
+
+/* Footnotes */
+.modal.fnotes{width:min(560px,calc(100vw - 32px))}
+.fn-list{list-style:none;margin:0 0 16px;padding:0;display:flex;flex-direction:column;gap:10px;max-height:320px;overflow:auto}
+.fn-list li{display:grid;grid-template-columns:24px 1fr auto;gap:10px;align-items:start}
+.fn-list .fn-n{font-size:12px;color:var(--dim);padding-top:8px;text-align:right}
+.fn-list textarea{margin:0;resize:vertical;min-height:44px}
+.fn-btns{display:flex;flex-direction:column;gap:6px}

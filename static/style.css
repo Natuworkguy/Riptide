@@ -1760,3 +1760,10 @@ label.pt-p{grid-template-columns:110px 1fr}
 .stopmo .sm-count{margin:0 0 12px}
 .stopmo .mbtns{justify-content:flex-start;flex-wrap:wrap;gap:8px;margin-top:4px}
 .stopmo .sm-gap{flex:1}
+/* simplify a line (simplify2d.js) */
+.modal.simp{width:min(420px,calc(100vw - 32px))}
+.simp .simp-row{display:flex;align-items:center;gap:12px;margin-bottom:12px;color:var(--dim);font-size:12px}
+.simp .simp-row span{width:60px}
+.simp .simp-row input[type=range]{flex:1}
+.simp .simp-v{width:28px;text-align:right;color:inherit;font-weight:500}
+.simp .simp-count{margin:4px 0 14px}

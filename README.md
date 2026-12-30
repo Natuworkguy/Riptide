@@ -81,6 +81,12 @@ Think of Riptide as one app: a free, open source replacement for Figma, Blender,
   Next picks each text layer that has the words in turn, Replace changes the picked one and goes on, and Replace all
   changes every one at once, one step of undo. It looks in a layer's Text, its keyed texts, its Changing words and
   its Retype, and styled words keep their looks; agents use find_replace
+- Spelling (Edit: Check spelling…): words in text layers checked against an American English dictionary and the
+  project's own words. Words it does not know get a wavy red line under them on the canvas while working, never in
+  an export (View: Show spelling mistakes turns it off). Check spelling goes through them one by one, in context,
+  with suggestions: change this one or every one, skip it, skip it everywhere, or add it to the project's words,
+  which are saved with the project. Words in capitals, words with digits, web and mail addresses and {fields} are
+  left alone, and styled words keep their looks. Agents use check_spelling and fix_spelling
 - Paragraph gap (text layers): room after each paragraph, a line typed with its own break, on top of the line
   height, with none between a paragraph's wrapped lines. It can be keyframed, and lists, letter by letter motion and
   typewriter reveals go by it. Kept in SVG, slide decks (room before each paragraph, read back from a deck's own
@@ -788,7 +794,7 @@ with its file so every piece cut from it keeps them), `get_transcript` (numbered
 `make_captions` with `source="speech"` (captions word for word as they are heard), `export_audio` (a clip's sound for
 speech to text, or the film's mix to listen to), `punch_in` (cut or push in closer on a time or a word, on a point),
 `reframe` (a new frame shape such as 9:16, keeping the subject in the middle, or following the person with the cut-out),
-`match_color` (grade one clip to match another), `read_edit` and `remake_edit` (read a finished edit's cuts, beats, moves and colours and rebuild it with other pictures and clips, to its music or another), `remake_shot` (change one shot of it, by values or in plain words), `remake_presets` (keep, share and open read edits), `roll_credits` and `make_credits` (credits that roll and tickers that crawl, steady to the pixel), `preflight` (a design checked before print), `check_edit` (gaps, flash frames, clips past their file's end, two
+`match_color` (grade one clip to match another), `read_edit` and `remake_edit` (read a finished edit's cuts, beats, moves and colours and rebuild it with other pictures and clips, to its music or another), `remake_shot` (change one shot of it, by values or in plain words), `remake_presets` (keep, share and open read edits), `roll_credits` and `make_credits` (credits that roll and tickers that crawl, steady to the pixel), `preflight` (a design checked before print), `check_spelling` and `fix_spelling` (words a dictionary does not know, with suggestions, changed or added to the project's words), `check_edit` (gaps, flash frames, clips past their file's end, two
 clips' sound at once, captions near the edge) and `render_video` (render the film to a file on the server's computer, in
 Movies/Riptide Renders unless a folder is given, and give back its path).
 Speech to text plugs in: set `RIPTIDE_TRANSCRIBER` to any command that takes a WAV file's path and prints its words with
@@ -818,6 +824,9 @@ frame; **Keep size** only re-centres it. **Rotate** swaps width and height.
   arms let down, skeleton renamed the Mixamo way. The twelve in `rocketbox/` came from the copies Sunreach City fetched
   (Female_Adult_01, 04, 05, 08, 10; Male_Adult_01, 03, 05, 06, 08, 10, 12); having no specular maps, they are given an
   even roughness.
+- Spelling dictionary (`static/dict/en_US.aff`, `en_US.dic`): the American English word list from SCOWL, Copyright
+  2000-2018 by Kevin Atkinson, with the WordNet, Ispell and other notices that come with it, all in
+  `static/dict/LICENSE-en_US.txt`.
 - Classic people: MakeHuman's body via MPFB2, CC0. Cars: made by `tools/make_cars.py` from numbers alone.
 - Voices: the Phonon 31m model and its voices, Apache 2.0, downloaded when Voices is first used (not shipped with Riptide); More voices gets further voices from Phonon's voice catalog, under that catalog's own terms,
   and run with its own runtime (ptts, MIT or Apache 2.0).

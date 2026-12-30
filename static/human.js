@@ -46,6 +46,8 @@ const Human = (() => {
     for (let i = 0; i < n; i++) c[i] = clamp(c[i], -2.4, 2.4);
     const lean = f > 0 ? { jawWidth: -1.1, chinWidth: -.7, browRidge: -1.1, noseSize: -.5, noseWidth: -.4, upperLip: .5, lowerLip: .4, eyeSize: .9, cheekbones: .3 } : { jawWidth: .5, browRidge: .5, chinWidth: .4, eyeSize: .5 };
     for (const [k, v] of Object.entries(lean)) { const w = D.H.controls.face[k]; for (let i = 0; i < n; i++) c[i] += w[i] * v * Math.abs(f); }
+    // lips thin and noses and ears go on growing with the years
+    const yrs = clamp((num(W.age, 28) - 35) / 40, 0, 1.2); if (yrs) for (const [k, v] of Object.entries({ upperLip: -1.5, lowerLip: -1.2, noseLength: .5, noseSize: .35, earSize: .8 })) { const w = D.H.controls.face[k]; if (w) for (let i = 0; i < n; i++) c[i] += w[i] * v * yrs; }
     for (const [k, v] of Object.entries(W.face || {})) { const w = D.H.controls.face[k]; if (w && +v) for (let i = 0; i < n; i++) c[i] += w[i] * +v; }
     if (Array.isArray(W.raw)) W.raw.forEach((v, i) => { if (i < n) c[i] += +v || 0; });
     return c;
@@ -55,7 +57,7 @@ const Human = (() => {
     for (let i = 2; i < 20; i++) c[i] = d.g() * .45 * vary;
     c[0] = -1.3 + d.g() * .28 * vary + num(b.weight, 0) * 1.5; c[1] = f * 1.05 + num(b.curves, 0) * .8;
     // (what sets most women's and men's builds apart, beyond the scans' own first direction)
-    const lean = { waist: -.55 * Math.max(0, f) + .1 * Math.min(0, f), shoulders: (f > 0 ? -1.3 : -.7) * f, hips: .1 * f, arms: (f > 0 ? -1.6 : -.35) * f, back: -.4 * f, belly: -.5 };
+    const lean = { waist: -.55 * Math.max(0, f) + .1 * Math.min(0, f), shoulders: (f > 0 ? -1.3 : -.7) * f, hips: .1 * f, arms: (f > 0 ? -1.6 : -.35) * f, back: -.4 * f, belly: -.5 }, yrs = clamp((num(W.age, 28) - 40) / 32, 0, 1.2); lean.belly += .9 * yrs; lean.arms -= .8 * yrs; lean.shoulders -= .5 * yrs; lean.waist += .5 * yrs;
     for (const [k, v] of Object.entries(lean)) { const w = D.H.controls.body[k]; if (w && v) for (let i = 0; i < 20; i++) c[i] += w[i] * v; }
     for (const [k, v] of Object.entries(b)) { const w = D.H.controls.body[k]; if (w && +v) for (let i = 0; i < 20; i++) c[i] += w[i] * +v; }
     return c;

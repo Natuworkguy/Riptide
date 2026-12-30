@@ -210,7 +210,7 @@ void RE_Direct_Hair(const in IncidentLight light,const in vec3 pos,const in vec3
  // light that has been from strand to strand: softer, and more strongly the hair's own colour the deeper it goes
  vec3 fn=normalize(hairFar+1e-4);float wrap=clamp((dot(fn,L)+.65)/1.65,0.,1.);vec3 ms=sqrt(max(hairBase,vec3(0.)))*wrap*.3183*pow(max(hairBase/max(tone,.004),vec3(.02)),vec3(1.-open))*.62*(.35+.65*cl);
  vec3 E=light.color*3.14159;
- sum.directSpecular+=E*open*(R*hairLook.y*vec3(min(.58,.16+.75*sqrt(tone)))+TT*open*hairLook.z+TRT*hairLook.y*1.35);
+ sum.directSpecular+=E*open*(R*hairLook.y*vec3(min(.58,.16+.75*sqrt(tone)))+TT*open*hairLook.z*.55+TRT*hairLook.y*.72);
  sum.directDiffuse+=E*ms*mix(open,sqrt(open),.35)*hairBase/max(sqrt(hairBase),vec3(.03));
 }
 #undef RE_Direct

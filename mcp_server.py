@@ -4293,8 +4293,9 @@ async def export_pdf(path: str, scale: float = 2, frames: list[str] | None = Non
     """Write the frames (screens, cards, slides) as one PDF at PATH, a page each in reading order (left to right, then
     top to bottom), each page the frame's size with a lossless picture of it SCALE times its size inside (2 is sharp on
     screens and in print), with a bookmark per page named after its frame. FRAMES picks which (ids or names); with no
-    frames in the project, one page of the whole composition. The pages are pictures, so their text cannot be
-    searched. For print: BLEED_MM (0 to 20, 3 is usual) prints what reaches past each frame's edge, and its fill,
+    frames in the project, one page of the whole composition. The pages are pictures with their words laid over them
+    unseen, where they are drawn, so readers search, pick and copy them; links work (a layer that opens a link or
+    goes to a screen when tapped, web and mail addresses in text, and a table of contents' lines). For print: BLEED_MM (0 to 20, 3 is usual) prints what reaches past each frame's edge, and its fill,
     round the page; CROP_MARKS adds marks on the trim lines past the bleed; DPI (300 for print) sets the picture's
     sharpness instead of SCALE. The file then carries trim and bleed boxes for the print shop."""
     a = {"scale": scale}

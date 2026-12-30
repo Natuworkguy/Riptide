@@ -90,6 +90,16 @@ Think of Riptide as one app: a free, open source replacement for Figma, Blender,
   Next picks each text layer that has the words in turn, Replace changes the picked one and goes on, and Replace all
   changes every one at once, one step of undo. It looks in a layer's Text, its keyed texts, its Changing words and
   its Retype, and styled words keep their looks; agents use find_replace
+- Working together (File: Work together…): several people edit one project at once, each in their own window,
+  through one Riptide server (this computer's for people on its network, or the office's in Settings, Server).
+  Share the open project and send the link; whoever opens it, with access to that server, joins and gets the
+  project as it stands, then every change anyone makes, as it is made: layers changed, added or taken out on any
+  page, the page's and the project's settings, new pictures, clips and sounds, and the pages themselves. The last
+  change to a layer is the one that stands. Each person's pointer and what they have picked show on the canvas in
+  their colour with their name, and dots by the project's name show who is in. Undo takes back your own changes and
+  leaves the others' as they are, and a reload goes back into the room. When you leave, the project stays open in
+  your window to save as usual. A shared project lives in the server's memory until a while after the last person
+  leaves (rooms.py). Agents use work_together
 - Tables (Add: Table, or Table from a spreadsheet… for a .csv or .xlsx file): rows and columns of words as one
   layer. Its Cells are typed in its panel a row to a line, the cells split by a tab (as pasted from a spreadsheet)
   or by |; a cell that is only < joins the one on its left, and one that is only ^ joins the one above. Double-click
@@ -811,7 +821,7 @@ with its file so every piece cut from it keeps them), `get_transcript` (numbered
 `make_captions` with `source="speech"` (captions word for word as they are heard), `export_audio` (a clip's sound for
 speech to text, or the film's mix to listen to), `punch_in` (cut or push in closer on a time or a word, on a point),
 `reframe` (a new frame shape such as 9:16, keeping the subject in the middle, or following the person with the cut-out),
-`match_color` (grade one clip to match another), `read_edit` and `remake_edit` (read a finished edit's cuts, beats, moves and colours and rebuild it with other pictures and clips, to its music or another), `remake_shot` (change one shot of it, by values or in plain words), `remake_presets` (keep, share and open read edits), `roll_credits` and `make_credits` (credits that roll and tickers that crawl, steady to the pixel), `preflight` (a design checked before print), `check_spelling` and `fix_spelling` (words a dictionary does not know, with suggestions, changed or added to the project's words), `list_actions` and `play_action` (steps recorded once, played again on other layers), `table` and `table_cell` (tables of words as one layer), `check_edit` (gaps, flash frames, clips past their file's end, two
+`match_color` (grade one clip to match another), `read_edit` and `remake_edit` (read a finished edit's cuts, beats, moves and colours and rebuild it with other pictures and clips, to its music or another), `remake_shot` (change one shot of it, by values or in plain words), `remake_presets` (keep, share and open read edits), `roll_credits` and `make_credits` (credits that roll and tickers that crawl, steady to the pixel), `preflight` (a design checked before print), `check_spelling` and `fix_spelling` (words a dictionary does not know, with suggestions, changed or added to the project's words), `list_actions` and `play_action` (steps recorded once, played again on other layers), `table` and `table_cell` (tables of words as one layer), `work_together` (share the project, join one, see who is in), `check_edit` (gaps, flash frames, clips past their file's end, two
 clips' sound at once, captions near the edge) and `render_video` (render the film to a file on the server's computer, in
 Movies/Riptide Renders unless a folder is given, and give back its path).
 Speech to text plugs in: set `RIPTIDE_TRANSCRIBER` to any command that takes a WAV file's path and prints its words with

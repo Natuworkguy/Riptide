@@ -5012,6 +5012,18 @@ async def table_cell(layer: str | int, row: int | None = None, column: int | Non
 
 
 @mcp.tool()
+async def work_together(start: bool = False, name: str | None = None, room: str | None = None, key: str | None = None,
+                        leave: bool = False) -> dict:
+    """Working together: several people editing this project at once, each in their own window, through this Riptide
+    server. START shares the open project and gives the link to send to the others (NAME is how they see you); ROOM and
+    KEY join a shared project (they are in its link, ?room=...&k=...), which then opens in this window; LEAVE stops
+    sharing here, keeping the project open. With none of these, says whether it is shared, the link, and who is in
+    (their names, pages and picked layers)."""
+    a = {"start": start or None, "name": name, "room": room, "key": key, "leave": leave or None}
+    return await acall("work_together", {k: v for k, v in a.items() if v is not None})
+
+
+@mcp.tool()
 async def check_edit() -> dict:
     """Look the cut over for what an editor would fix before it goes out: gaps where only the background shows,
     flash frames (a clip on screen under a quarter second), transitions longer than their clip, clips that run past

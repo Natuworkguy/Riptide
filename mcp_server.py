@@ -5631,6 +5631,17 @@ async def simplify_lines(layers: list[str] | None = None, amount: float = 40, ke
 
 
 @mcp.tool()
+async def line_up(take: str, guide: str | None = None) -> dict:
+    """Line up a re-recorded line (dubbing, a voice done again) with the original's timing, word by word, so it fits
+    the mouth on screen. TAKE is the id of the sound clip recorded again (get_timeline gives clip ids); GUIDE the id
+    of the original sound clip or the name or id of a video layer whose own sound is the original (the nearest clip
+    that meets the take on the timeline when left out). The take is stretched and squeezed in place with its pitch
+    kept, then starts and ends with the original, as a new recording (undo puts the old one back). Up to 30 seconds."""
+    a = {"take": take, "guide": guide}
+    return await acall("line_up", {k: v for k, v in a.items() if v is not None}, timeout=180)
+
+
+@mcp.tool()
 async def undo() -> dict:
     """Undo the last change in the editor."""
     return await acall("undo")

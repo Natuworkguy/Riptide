@@ -131,17 +131,19 @@ def rim(X,T,t,deep=1.3):
             for v in f:
                 if v in idx: nb[idx[v]]+=g-X[v];cnt[idx[v]]+=1
         d=nb/np.maximum(cnt,1)[:,None];d-=(d*N_[l]).sum(1)[:,None]*N_[l];d/=np.linalg.norm(d,axis=1,keepdims=True)+1e-9
-        r0=X[l]-N_[l]*t*.5-d*.06;r1=X[l]-N_[l]*t;r2=X[l]-N_[l]*t+d*deep;base=n;n+=3*m;P2+=[r0,r1,r2];own+=[l,l,cKDTree(X).query(r2)[1]];a=l;b=np.roll(l,-1);R=[a,np.arange(base,base+m),np.arange(base+m,base+2*m),np.arange(base+2*m,base+3*m)]
+        r0=X[l]-N_[l]*t*.5-d*.06;r1=X[l]-N_[l]*t;r2=X[l]-N_[l]*t+d*deep;base=n;n+=3*m;P2+=[r0,r1,r2];own+=[l,l,cKDTree(X).query(r2)[1] if deep>1 else l];a=l;b=np.roll(l,-1);R=[a,np.arange(base,base+m),np.arange(base+m,base+2*m),np.arange(base+2*m,base+3*m)]
         for u,v in zip(R[:-1],R[1:]): u1,v1=np.roll(u,-1),np.roll(v,-1);T2+=[np.stack([u,v,u1],1)[:,::-1],np.stack([u1,v,v1],1)[:,::-1]]
     rim.own=np.concatenate(own);return np.concatenate(P2),np.concatenate(T2)
 def edge_distance(X,T):
     l=np.array(sorted({v for q in loops(T) for v in q}));d,_=cKDTree(X[l]).query(X);return d
-def pack(name,X,T,kind,thick,extra=(),edges=True,layer=1):
+def pack(name,X,T,kind,thick,extra=(),edges=True,layer=1,cut=None):
     """extra: more pieces (X,T,tag) such as a collar or buttons. The tag of each point: 0 cloth, 1 rib, 2 button, 3 sole, 4 lace"""
-    own=np.arange(len(X));d=edge_distance(X,T) if edges else np.full(len(X),9.);n0=len(X);lab=np.zeros(len(X))
-    if edges: X2,T2=rim(X,T,thick);d=np.r_[d,np.zeros(len(X2)-n0)];lab=np.zeros(len(X2));X,T=X2,T2;own=rim.own
+    m0=X;own=np.arange(len(X));d=edge_distance(X if cut is None else cut,T) if edges else np.full(len(X),9.);n0=len(X);lab=np.zeros(len(X))
+    if edges: X2,T2=rim(X,T,thick,1.3 if cut is None else .5);d=np.r_[d,np.zeros(len(X2)-n0)];lab=np.zeros(len(X2));X,T=X2,T2;own=rim.own
     for (a,b,t) in extra: T=np.concatenate([T,b+len(X)]);X=np.concatenate([X,a]);d=np.r_[d,np.full(len(a),9.)];lab=np.r_[lab,np.full(len(a),t)];own=np.r_[own,np.arange(len(own),len(own)+len(a))]
-    np.savez(f'wear_{name}.npz',X=X.astype('f4'),T=T.astype('i4'),kind=kind,thick=thick,d=d,lab=lab,layer=layer,own=own);print(name,len(X),len(T))
+    # where each point was cut from, in the scans' stance: the weave and the seams go by it
+    if cut is not None: k=np.minimum(own,len(own)-1);c=np.zeros_like(X);m=own<len(cut);c[m]=cut[own[m]]+(X[m]-m0[own[m]])*0;c[~m]=X[~m]
+    np.savez(f'wear_{name}.npz',posed=cut is not None,cut=(c if cut is not None else X).astype('f4'),X=X.astype('f4'),T=T.astype('i4'),kind=kind,thick=thick,d=d,lab=lab,layer=layer,own=own);print(name,len(X),len(T))
 def ringloop(X,T,near):
     """the opening nearest a place, its points in order"""
     return min(loops(T),key=lambda l:np.linalg.norm(X[l].mean(0)-near))

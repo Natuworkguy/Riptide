@@ -208,12 +208,14 @@ const Human = (() => {
 
   // ----- a person, built and kept by what they are -----
   const made = new Map();
+  const axesOf = (J, B) => { const { H } = D; return { R: B.R, u: H.bones.map((b, i) => { const kid = H.parent.findIndex((p, k) => p === i && !/Twist/.test(H.bones[k])); return kid < 0 ? V3(0, 1, 0) : J[kid].clone().sub(J[i]).normalize(); }) }; };
+  // how each bone carries what is on it from the scans' stance to standing with the arms down (hips where they were)
+  function stance(J, W) { const B = bones(J, W), sk = new T.Skeleton(B.list, B.inverse), g = new T.Group(); g.add(B.list[0]); g.updateMatrixWorld(true); twisting(sk, axesOf(J, B))(); const up = new T.Matrix4().makeTranslation(0, (J[0].y - B.at[0].y) * CM, 0); return B.list.map((b, i) => up.clone().multiply(b.matrixWorld).multiply(B.inverse[i])); }
   const keyOf = W => JSON.stringify(W || {});
   function build(W) {
     const { H, A } = D, S = shape(W), B = bones(S.J, W), g = new T.Group(), all = geometry(S), kit = { S, B, W, mats: {} };
     g.name = 'Person'; g.add(B.list[0]);
-    const sk = new T.Skeleton(B.list, B.inverse), u = H.bones.map((b, i) => { const kid = H.parent.findIndex((p, k) => p === i && !/Twist/.test(H.bones[k])); return kid < 0 ? V3(0, 1, 0) : S.J[kid].clone().sub(S.J[i]).normalize(); });
-    kit.axes = { R: B.R, u };
+    const sk = new T.Skeleton(B.list, B.inverse); kit.axes = axesOf(S.J, B);
     g.updateMatrixWorld(true);
     H.groups.forEach(([from, count], k) => {
       const geo = new T.BufferGeometry(); for (const [n, a] of Object.entries(all.attributes)) geo.setAttribute(n, a);
@@ -273,5 +275,5 @@ const Human = (() => {
         vb.set(S.N[r.a * 3], S.N[r.a * 3 + 1], S.N[r.a * 3 + 2]).normalize(); vc.set(N[r.a * 3], N[r.a * 3 + 1], N[r.a * 3 + 2]).normalize(); q0.setFromUnitVectors(vb, vc); va.fromArray(tip, i * 3); vb.copy(va).applyQuaternion(q0).sub(va); d[o + 4] = d[o] + vb.x; d[o + 5] = d[o + 1] + vb.y; d[o + 6] = d[o + 2] + vb.z; }); tex.needsUpdate = true; }
   }
 
-  return { load, body, wake, build, shape, get data() { return D; }, PARTS_OF, ALSO, unpack, express, CM, dice, normalsOf, spread, clamp, mix, num, V3, keyOf, made };
+  return { load, body, wake, build, shape, stance, get data() { return D; }, PARTS_OF, ALSO, unpack, express, CM, dice, normalsOf, spread, clamp, mix, num, V3, keyOf, made };
 })();

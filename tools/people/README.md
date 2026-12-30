@@ -11,4 +11,5 @@ From that working folder, in order:
 2. `build1.py`: join them at the neck. `controls.py`: the named sliders. `masks.py`: lips, lids and brows on the face.
    `ao.py`: how shaded and how thick each point is. `pack.py`: write `person.bin.gz`.
 3. `wear.py` with garment names (`tee`, `shirt`, `jeans`...), `wear.py base` and `shoes.py sneakers boots loafers`: cut
-   each garment from the body, sew it a little bigger and let it fall as cloth. `pack_wear.py`: write `wear.bin.gz`.
+   each garment from the body, sew it a little bigger and let it fall as cloth. Tops then settle again with the arms down
+   (`posed.py`, which reads `avg.json`: the average body, its weights and `Human.stance`, saved from the app). `pack_wear.py`: write `wear.bin.gz`.

@@ -44,7 +44,7 @@ const Human = (() => {
     for (let i = 0; i < n; i++) c[i] = d.g() * vary * (i ? .72 : .3);
     c[0] += f * 1.2; // the scans' first way of differing runs from big, heavy-browed faces to small, soft ones
     for (let i = 0; i < n; i++) c[i] = clamp(c[i], -2.4, 2.4);
-    const lean = f > 0 ? { jawWidth: -1.1, chinWidth: -.7, browRidge: -1.1, noseSize: -.5, noseWidth: -.4, upperLip: .5, lowerLip: .4, eyeSize: .7, cheekbones: .3 } : { jawWidth: .5, browRidge: .5, chinWidth: .4 };
+    const lean = f > 0 ? { jawWidth: -1.1, chinWidth: -.7, browRidge: -1.1, noseSize: -.5, noseWidth: -.4, upperLip: .5, lowerLip: .4, eyeSize: .9, cheekbones: .3 } : { jawWidth: .5, browRidge: .5, chinWidth: .4, eyeSize: .5 };
     for (const [k, v] of Object.entries(lean)) { const w = D.H.controls.face[k]; for (let i = 0; i < n; i++) c[i] += w[i] * v * Math.abs(f); }
     for (const [k, v] of Object.entries(W.face || {})) { const w = D.H.controls.face[k]; if (w && +v) for (let i = 0; i < n; i++) c[i] += w[i] * +v; }
     if (Array.isArray(W.raw)) W.raw.forEach((v, i) => { if (i < n) c[i] += +v || 0; });
@@ -55,10 +55,22 @@ const Human = (() => {
     for (let i = 2; i < 20; i++) c[i] = d.g() * .45 * vary;
     c[0] = -1.3 + d.g() * .28 * vary + num(b.weight, 0) * 1.5; c[1] = f * 1.05 + num(b.curves, 0) * .8;
     // (what sets most women's and men's builds apart, beyond the scans' own first direction)
-    const lean = { waist: -.9 * Math.max(0, f) + .1 * Math.min(0, f), shoulders: (f > 0 ? -1.3 : -.7) * f, hips: .25 * f, arms: (f > 0 ? -1.1 : -.5) * f, back: -.4 * f, belly: -.5 };
+    const lean = { waist: -.55 * Math.max(0, f) + .1 * Math.min(0, f), shoulders: (f > 0 ? -1.3 : -.7) * f, hips: .1 * f, arms: (f > 0 ? -1.6 : -.35) * f, back: -.4 * f, belly: -.5 };
     for (const [k, v] of Object.entries(lean)) { const w = D.H.controls.body[k]; if (w && v) for (let i = 0; i < 20; i++) c[i] += w[i] * v; }
     for (const [k, v] of Object.entries(b)) { const w = D.H.controls.body[k]; if (w && +v) for (let i = 0; i < 20; i++) c[i] += w[i] * +v; }
     return c;
+  }
+
+  // ----- what the years do: fat pads slide down, hollows open at the temples and cheeks, skin gathers at the jaw -----
+  function aged(P, W) {
+    const { H, A } = D, a = clamp((num(W.age, 28) - 32) / 42, 0, 1.25) ** 1.15; if (a <= 0) return; const R = A.pos, g = (v, c, w) => Math.exp(-(((v - c) / w) ** 2));
+    // [across, up, how wide, how tall, out, down, back to]: a pad or a hollow on both sides, in centimetres
+    const SPOTS = [[3.2, 160.75, 1.3, .42, .13, .06, 8], [3.1, 159.75, 1.5, .40, -.10, 0, 8], [4.6, 158.6, 1.9, 1.3, .02, .34, 6], [5.9, 156.2, 1.5, 1.7, -.36, .08, 3], [7.0, 165.2, 1.5, 1.9, -.30, 0, -2], [3.75, 157.3, .75, 1.3, .20, .14, 8], [2.85, 156.7, .42, 1.3, -.10, 0, 8],
+      [4.9, 152.9, 1.5, 1.2, .34, .42, 3], [3.1, 153.2, .7, 1.0, -.16, 0, 8], [2.7, 155.6, .8, .6, 0, .17, 8], [0, 155.8, 2.2, .75, -.13, 0, 9], [4.6, 165.3, 1.9, .9, .02, .30, 6], [4.3, 163.75, 1.1, .5, .10, .16, 8], [0, 159.3, 1.0, .8, .12, .22, 12], [0, 150.4, 2.6, 1.5, .08, .45, 3], [1.5, 146.5, .5, 3.5, .20, 0, 2], [0, 146.5, .7, 3.5, -.14, 0, 2]];
+    for (let v = 0; v < H.n; v++) { const x = R[v * 3], y = R[v * 3 + 1], z = R[v * 3 + 2]; if (y < 140 || y > 171 || z < -3) continue; const ax = Math.abs(x); let out = 0, dn = 0;
+      for (const [cx, cy, wx, wy, o, d, bz] of SPOTS) { const k = g(ax, cx, wx) * g(y, cy, wy) * clamp((z - bz) / 2 + .5, 0, 1); out += k * o; dn += k * d; }
+      if (ax > 7.4 && z < 4.5) dn += .30 * clamp((163 - y) / 5, 0, 1) * clamp((ax - 7.4) / .8, 0, 1);
+      const open = 1 - .92 * g(ax, 3.25, 1.55) * g(y, 162.35, .72); if (!out && !dn) continue; const l = Math.hypot(x, z - 2) || 1; P[v * 3] += x / l * out * a * open; P[v * 3 + 2] += (z - 2) / l * out * a * open; P[v * 3 + 1] -= dn * a * open; }
   }
 
   // ----- the shape: every point's place, arms held out as the scans stood, in centimetres -----
@@ -77,7 +89,7 @@ const Human = (() => {
     }
     const eyes = H.eyes.map((e, j) => { const q = e.slice(); for (let k = 0; k < fc.length; k++) for (let a = 0; a < 4; a++) q[a] += fc[k] * A.idEye[(k * 2 + j) * 4 + a]; return q; });
     const J = H.joints.map(j => V3(...j)); J[H.boneAt.LeftEye].set(...eyes[0].slice(0, 3)); J[H.boneAt.RightEye].set(...eyes[1].slice(0, 3));
-    stretch(P, J, eyes, W);
+    aged(P, W); stretch(P, J, eyes, W);
     return { P, J, eyes, fc, bc };
   }
   // longer or shorter legs, arms, body and neck, wider or narrower shoulders: each bone's length scaled, what it

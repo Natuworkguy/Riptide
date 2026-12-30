@@ -17,13 +17,13 @@ if (typeof Human !== 'undefined' && Human) (() => {
   const CROWN = [0, 172.5, -3], away = (p, c, dz = 0) => [p[0] - c[0], (p[1] - c[1]) * .4 - 1.5, p[2] - c[2] + dz];
   const front = p => sm(1, 7, p[2]) * sm(166, 171, p[1]), side = p => sm(4.5, 7, Math.abs(p[0])), low = p => sm(167, 160, p[1]), nape = p => sm(-2, -6, p[2]) * sm(166, 156, p[1]);
   // combed off a parting: away from the line x = at on either side, and back or forward a little
-  const parted = (at, back = -.25) => p => { const s = p[0] >= at ? 1 : -1, f = sm(-5, 0, p[2]); return [mix(p[0] * .8, s * 6, f), -3.2 - 3 * low(p), mix(-4, back * 6 + 1.5 * side(p) * back, f)]; };
+  const parted = (at, back = -.25) => p => { const s = p[0] >= at ? 1 : -1, f = sm(-5, 0, p[2]); return [mix(p[0] * .8, s * 6, f), -3.2 - 3 * low(p), mix(-4, back * 6 + 1.5 * side(p) * back - 3.4 * front(p) * sm(170.8, 168.6, p[1]), f)]; };
   const swept = (x = 0, up = 1.5) => p => [p[0] * .25 + x, up * front(p) - 1.6 * low(p) - 2 * nape(p), -6];
   const fringe = p => p[2] > 4.4 && p[1] > 167.2 && Math.abs(p[0]) < 5.4 + .25 * (p[2] - 4.4);
   const zoneOf = (st, c) => st.zone && st.zone(c) || (st.part != null ? (c[0] >= st.part ? 1 : -1) : 0);
   const STYLES = {
     buzz: { name: 'Buzz cut', len: () => .75, flow: p => away(p, CROWN), lift: .75, fall: .02, body: .1, hold: 9, wave: [0, 0, 0], lock: 0, fuzz: .05, strands: 1.5, seg: 4 },
-    crop: { name: 'Short crop', len: p => 2.0 + 2.4 * sm(166, 172, p[1]) + 1.2 * front(p) - 1.1 * low(p), flow: p => { const a = away(p, CROWN); return [a[0] * .8, a[1], a[2] + 2.5 * front(p)]; }, lift: .42, fall: .08, body: .55, hold: 6, wave: [.10, .16, .2], lock: .55, fuzz: .22, strands: 1.15, seg: 9 },
+    crop: { name: 'Short crop', len: p => 1.6 + 2.0 * sm(165.5, 170.5, p[1]) - .9 * low(p), flow: p => { const a = away(p, CROWN), f = front(p); return [a[0] * .8 + 2.2 * f, a[1] + 1.2 * f, a[2] - .15 * a[2] * f]; }, lift: .42, fall: .05, body: .5, hold: 6, wave: [.08, .16, .2], lock: .4, fuzz: .2, strands: 1.5, seg: 9 },
     sidepart: { name: 'Side part', part: 3.2, len: p => 1.7 + 7.0 * sm(167.3, 171, p[1]) * (.5 + .5 * front(p)) - .5 * low(p), flow: p => { const s = p[0] >= 3.2 ? 1 : -1, top = sm(166, 170.5, p[1]); return [mix(s * .8, s * 5, top), mix(-3.6, 1.2 * front(p), top), mix(-3.2, -2.8, top)]; }, lift: .26, fall: .09, body: .75, hold: 10, wave: [.12, .09, .25], lock: .5, fuzz: .16, strands: 1.05, seg: 12 },
     quiff: { name: 'Swept back', len: p => 1.4 + 9 * sm(166, 171, p[1]) * (.5 + .5 * front(p)), flow: swept(.4, 3.2), lift: .5, fall: .02, body: 1.7, hold: 11, wave: [.15, .08, .2], lock: .55, fuzz: .16, strands: 1.05, seg: 12 },
     pixie: { name: 'Pixie', part: -2.5, len: p => 3 + 6 * sm(164, 171, p[1]) + 2.5 * front(p) - .5 * nape(p), flow: p => { const s = p[0] >= -2.5 ? 1 : -1, top = sm(165, 170.5, p[1]), f = front(p); return [mix(p[0] * .3, s * 4.5, top), mix(-4.5, -1, top), mix(-1.5, 2.6 * f - 1.5, top)]; }, lift: .3, fall: .1, body: .9, hold: 9, wave: [.14, .10, .2], lock: .6, fuzz: .2, strands: 1.1, seg: 12 },
@@ -44,9 +44,9 @@ if (typeof Human !== 'undefined' && Human) (() => {
   const LINE = [[-20, 150.5], [-7.5, 151], [-5, 153.5], [-3.2, 158.5], [-1.6, 163.4], [.2, 166.2], [1.8, 166.0], [2.5, 161.2], [3.6, 160.4], [4.5, 163.5], [6.2, 166.6], [8, 168.6], [9.6, 169.9], [20, 170.3]];
   function grows(x, y, z, W) {
     let l = LINE[0][1]; for (let i = 1; i < LINE.length; i++) if (z <= LINE[i][0]) { const a = LINE[i - 1], b = LINE[i]; l = mix(a[1], b[1], sm(0, 1, (z - a[0]) / (b[0] - a[0]))); break; } else l = LINE[i][1];
-    const f = clamp(num(W.fem, 0), -1, 1), hl = num(W.hair?.line, 0) * .012; if (z > 4) l += hl * 3 + (f < 0 ? -f * .9 * Human.clamp(1 - Math.abs(Math.abs(x) - 4.8) / 2.6, 0, 1) : 0);
+    const f = clamp(num(W.fem, 0), -1, 1), hl = num(W.hair?.line, 0) * .012; if (z > 4) l += hl * 3 - .75 + (f < 0 ? -f * .55 * Human.clamp(1 - Math.abs(Math.abs(x) - 4.8) / 2.6, 0, 1) : 0);
     l += .28 * Math.sin(x * 2.7 + z * 1.9) + .16 * Math.sin(x * 6.1 - z * 4.3);
-    return sm(-.35, .75, y - l);
+    return sm(-.75, .95, y - l);
   }
   // how far a point is from the head, neck and shoulders, and which way is out: kept in a coarse box round them
   function bodyField(P, N) {
@@ -174,7 +174,7 @@ vec3 strandAt(float u,out float arc){
 #ifdef HAIR_OWN
  vec4 a=guideAt(hairG.x,u);arc=a.w;vec3 p=a.xyz;
 #else
- float cut=hairG.w,U=u*cut,lk=hairSet.x*smoothstep(0.,.75,U);vec3 w=vec3(1.-hairW.x-hairW.y,hairW.x,hairW.y);w=mix(w,vec3(1.,0.,0.),lk*.85);
+ float cut=hairG.w,U=u*cut,lk=hairSet.x*smoothstep(0.,.5,U);vec3 w=vec3(1.-hairW.x-hairW.y,hairW.x,hairW.y);w=mix(w,vec3(1.,0.,0.),lk*.85);
  vec4 a=guideAt(hairG.x,U)*w.x+guideAt(hairG.y,U)*w.y+guideAt(hairG.z,U)*w.z;arc=a.w;
  vec4 e=guideAt(hairG.x,min(1.,U+.03)),e0=guideAt(hairG.x,max(0.,U-.03));vec3 t=normalize(e.xyz-e0.xyz+1e-6),b=normalize(cross(t,normalize(a.xyz+vec3(0.,1e-3,0.)))),n=cross(b,t);
  vec3 p=a.xyz+hairO*mix(1.,.34,lk);
@@ -182,7 +182,7 @@ vec3 strandAt(float u,out float arc){
  float on=smoothstep(hairWave.z*a.w*0.+hairWave.z,hairWave.z+.28,U)*min(1.,arc/1.2),am=hairWave.x*on*(.75+.5*hh(hairG.x+7.3)),tu=hairWave.y*6.2832*(.85+.3*hh(hairG.x+3.1));
  float s=arc*tu+ph;p+=am*(n*cos(s)+b*sin(s)*hairWave.w);
  // each strand's own wandering, more toward its end; a few stray well away
- float stray=step(.955,r2)*2.2+1.;float k=hairSet.y*stray*smoothstep(0.,1.,U)*min(1.,arc*.5);
+ float stray=step(.945,r2)*2.6+1.;float k=hairSet.y*stray*smoothstep(0.,1.,U)*min(1.,arc*.5);
  p+=k*(b*(sin(arc*.55+r*40.)+.5*sin(arc*1.7+r2*70.))+n*(cos(arc*.47+r2*55.)+.4*sin(arc*2.1+r*90.)+.35));
 #endif
 #ifdef HAIR_MOVES
@@ -210,7 +210,7 @@ void RE_Direct_Hair(const in IncidentLight light,const in vec3 pos,const in vec3
  // light that has been from strand to strand: softer, and more strongly the hair's own colour the deeper it goes
  vec3 fn=normalize(hairFar+1e-4);float wrap=clamp((dot(fn,L)+.65)/1.65,0.,1.);vec3 ms=sqrt(max(hairBase,vec3(0.)))*wrap*.3183*pow(max(hairBase/max(tone,.004),vec3(.02)),vec3(1.-open))*.62*(.35+.65*cl);
  vec3 E=light.color*3.14159;
- sum.directSpecular+=E*open*(R*hairLook.y*vec3(.58)+TT*open*hairLook.z+TRT*hairLook.y*1.35);
+ sum.directSpecular+=E*open*(R*hairLook.y*vec3(min(.58,.16+.75*sqrt(tone)))+TT*open*hairLook.z+TRT*hairLook.y*1.35);
  sum.directDiffuse+=E*ms*mix(open,sqrt(open),.35)*hairBase/max(sqrt(hairBase),vec3(.03));
 }
 #undef RE_Direct
@@ -230,12 +230,14 @@ void RE_Direct_Hair(const in IncidentLight light,const in vec3 pos,const in vec3
       .replace('#include <project_vertex>', `vec4 mvPosition=modelViewMatrix*vec4(transformed,1.);vHairT=normalize((modelViewMatrix*vec4(hT,0.)).xyz);
  { vec3 eye=isOrthographic?vec3(0.,0.,1.):normalize(-mvPosition.xyz);vec3 ac=normalize(cross(vHairT,eye)+1e-6);float sc=length(modelViewMatrix[0].xyz);
  float w=hairWide*sc*mix(1.,mix(1.,.12,smoothstep(1.-hairSet.z,1.,hU)),step(.001,hairSet.z))*(.75+.5*hairW.z);
- float px=isOrthographic?1./(projectionMatrix[1][1]*hairPx.y):-mvPosition.z/(projectionMatrix[1][1]*hairPx.y);float mn=px*mix(.55,.36,hairMs);vHairC=vec2(clamp(w/mn,0.,1.),position.x);w=max(w,mn);
+ float px=isOrthographic?1./(projectionMatrix[1][1]*hairPx.y):-mvPosition.z/(projectionMatrix[1][1]*hairPx.y);float mn=px*mix(.5,.38,hairMs);vHairC=vec2(1.,position.x);
+ // too fine for the picture: fewer strands, each as fine as can be drawn, so hair stays lines and never turns to grain
+ if(w<mn)w=fract(hairW.z*7.31+hairW.w*3.17)<w/mn?mn:0.;
  mvPosition.xyz+=ac*position.x*w; }
  gl_Position=projectionMatrix*mvPosition;vHair=vec4(hU,hairW.z,hairW.w-.5,hA);vHairP=hP;vHairN=normalize((modelViewMatrix*vec4(objectNormal,0.)).xyz);`); };
     m.onBeforeCompile = sh => { vert(sh);
       sh.fragmentShader = sh.fragmentShader.replace('#include <lights_physical_pars_fragment>', () => '#include <lights_physical_pars_fragment>\n' + SHADE)
-        .replace('#include <map_fragment>', `float hc=vHairC.x;if(hc<.98){float q_=fract(52.9829189*fract(dot(gl_FragCoord.xy+vHair.y*97.,vec2(.06711056,.00583715))));if(q_>hc)discard;}
+        .replace('#include <map_fragment>', `
  hairOpen=texture(hairBox,(vHairP-hairLo+.5)/hairSize);hairOpen.yzw=(hairOpen.yzw-.50196)*2.;hairFar=normalize(vHairN);
  float v_=(.74+.52*vHair.y)*(.9+.35*vHair.z);hairBase=mix(mix(hairRoot,hairColor,smoothstep(0.,2.2,vHair.w)),hairTip,smoothstep(.45,1.,vHair.x)*.8)*v_;hairBase=clamp(hairBase,vec3(.0035),vec3(.92));diffuseColor.rgb=hairBase;`)
         .replace('#include <normal_fragment_begin>', 'float faceDirection=1.;vec3 normal=normalize(vHairN);vec3 nonPerturbedNormal=normal;')
@@ -243,7 +245,7 @@ void RE_Direct_Hair(const in IncidentLight light,const in vec3 pos,const in vec3
  vec3 amb=ambientLightColor*0.;
  #if defined(USE_ENVMAP)
  vec3 back=getIBLIrradiance(normalize(hairFar+.3*fk));vec3 up=getIBLRadiance(V,normalize(mix(fk,V,.25)),.42);
- reflectedLight.indirectDiffuse+=back*hairBase*sky*(.30+.45*sqrt(hairBase));reflectedLight.indirectSpecular+=up*sky*(.030+.35*hairBase)*hairLook.y*.55;
+ reflectedLight.indirectDiffuse+=back*hairBase*sky*(.30+.45*sqrt(hairBase));reflectedLight.indirectSpecular+=up*sky*(.010+.35*hairBase)*hairLook.y*.55;
  #endif
  reflectedLight.indirectDiffuse+=irradiance*hairBase*sky*.32; }`)
         .replace('#include <opaque_fragment>', 'if(!(outgoingLight.r>=0.&&outgoingLight.g>=0.&&outgoingLight.b>=0.&&outgoingLight.r+outgoingLight.g+outgoingLight.b<1e4))outgoingLight=diffuseColor.rgb*.3;outgoingLight=min(outgoingLight,vec3(2.6));\n#include <opaque_fragment>')
@@ -292,7 +294,7 @@ void RE_Direct_Hair(const in IncidentLight light,const in vec3 pos,const in vec3
       // guides that end up far from the first are left alone, so a strand never hangs between two parts of the style
       const far = q => { const p = G[a].pts, t = G[q].pts, k = (n - 1) * 4; return Math.hypot(p[k] - t[k], p[k + 1] - t[k + 1], p[k + 2] - t[k + 2]) > 6; }; if (b !== a && far(b)) { b = a; db = 1e9; } if (e !== a && far(e)) { e = a; de = 1e9; }
       const wa = 1 / (Math.sqrt(da) + .08), wb = 1 / (Math.sqrt(db) + .08), we = 1 / (Math.sqrt(de) + .08), s = wa + wb + we, p0 = G[a].pts, p1 = G[b].pts, p2 = G[e].pts;
-      hg[m * 4] = a; hg[m * 4 + 1] = b; hg[m * 4 + 2] = e; hg[m * 4 + 3] = (1 - .34 * d.u() ** 2.2) * mix(.55, 1, r.g); hw[m * 4] = wb / s; hw[m * 4 + 1] = we / s; hw[m * 4 + 2] = d.u(); hw[m * 4 + 3] = d.u();
+      hg[m * 4] = a; hg[m * 4 + 1] = b; hg[m * 4 + 2] = e; hg[m * 4 + 3] = (1 - .34 * d.u() ** 2.2) * mix(.3, 1, sm(0, .75, r.g + .25 * (d.u() - .5))); hw[m * 4] = wb / s; hw[m * 4 + 1] = we / s; hw[m * 4 + 2] = d.u(); hw[m * 4 + 3] = d.u();
       for (let k = 0; k < 3; k++) ho[m * 3 + k] = on(r, S.P, k) - (k ? k === 1 ? o.y : o.z : o.x) - (p0[k] * wa + p1[k] * wb + p2[k] * we) / s; m++;
     }
     const g = strip(st.seg); g.instanceCount = Math.ceil(m / BLOCK);
@@ -320,9 +322,14 @@ void RE_Direct_Hair(const in IncidentLight light,const in vec3 pos,const in vec3
   }
   function brows(kit) {
     const W = kit.W, b = W.brows || {}, thick = 1 + num(b.thickness, 0) / 100, f = clamp(num(W.fem, 0), -1, 1), d = Human.dice((+W.seed || 0) * 59 + 3), base = colour(W.brows?.color || colorOf(W)); const lum = base.r * .3 + base.g * .6 + base.b * .1; if (!W.brows?.color && lum > .05) base.multiplyScalar(.42); if (b.style === 'none') return null;
-    const roots = sow(Math.round(980 * clamp(thick, .1, 2) * (f > 0 ? .85 : 1.12)), d, { near: (x, y, z) => y > 162 && y < 168.5 && Math.abs(x) < 7 && z > 7 ? 1 : 0, at: (x, y, z, u, v) => { const k = maskAt(u, v, 2) / 255; return sm(.22 - .1 * (thick - 1), .85, k) ** 1.2 * (.35 + .65 * sm(.9, 2.2, Math.abs(x))); } });
-    return shorts(kit, roots, (r, p, n, d, m) => { const s = Math.sign(r.c0[0]) || 1, t = sm(1.2, 5.4, Math.abs(r.c0[0])), hi = (r.c0[1] - (165.0 + .55 * Math.sin(t * 2.4))); // combed up at the inner end, out along the arch, and down at the tail
-      const dir = unit([s * mix(.38, 1, sm(0, .32, t)), mix(1, -.42, sm(0, .55, t)) - hi * .75, 0]), k = dir[0] * n[0] + dir[1] * n[1] + dir[2] * n[2]; for (let a = 0; a < 3; a++) dir[a] -= n[a] * k; unit(dir); dir[0] += .16 * d.g(); dir[1] += .16 * d.g(); const L = (.62 + .30 * d.u()) * mix(1, .8, t) * (1 + num(b.length, 0) / 100), out = []; for (let j = 0; j < m; j++) { const u = j / (m - 1), h = .30 * Math.sin(u * 2.3) * .28; out.push(p.map((v, a) => v + dir[a] * L * u + n[a] * (h - .006) + (a === 1 ? -.10 * u * u * t : 0))); } return out; }, { name: 'Brows', color: '#' + base.getHexString(), wide: .0052, taper: .75, seg: 6, rough: .34, gloss: .45, salt: 2, shadow: false });
+    // the brow's line: low at the nose, rising to its arch two thirds of the way out, and down a little to a fine tail
+    const fem = .5 + .5 * f, up = num(b.arch, 0) / 100 * .5, X0 = .98, X1 = 5.45 + .1 * fem, line = x => { const t = clamp((x - X0) / (X1 - X0), 0, 1), arch = mix(.55, .95, fem) + up; return 164.52 + arch * Math.sin(Math.min(1, t / .68) * 1.5708) ** 1.25 - (t > .68 ? (mix(.42, .55, fem) + up * .5) * ((t - .68) / .32) ** 1.6 : 0); };
+    const half = t => mix(.47, .33, fem) * thick ** .8 * mix(.72, 1, sm(0, .22, t)) * mix(1, .22, sm(.42, 1, t));
+    const roots = sow(Math.round(mix(1150, 820, fem) * clamp(thick, .1, 2)), d, { near: (x, y, z) => y > 163 && y < 167.5 && Math.abs(x) < 6.6 && z > 7 ? 1 : 0, at: (x, y) => { const ax = Math.abs(x), t = (ax - X0) / (X1 - X0); if (t < -.03 || t > 1.02) return 0; const o = Math.abs(y - line(ax)) / half(clamp(t, 0, 1)); return sm(1.12, .55, o) * mix(.28, 1, sm(-.03, .2, t)) * mix(1, .8, sm(.8, 1, t)); } });
+    return shorts(kit, roots, (r, p, n, d, m) => { const s = Math.sign(r.c0[0]) || 1, ax = Math.abs(r.c0[0]), t = clamp((ax - X0) / (X1 - X0), 0, 1), off = (r.c0[1] - line(ax)) / half(t), slope = Math.atan2(line(ax + .15) - line(ax - .15), .3);
+      // up and out at the inner end, then along the brow, the upper hairs lying down to meet the lower ones coming up
+      let ang = slope + 1.02 * sm(.34, 0, t) + .16 - off * mix(.18, .42, sm(.1, .5, t)) + .13 * d.g(); const L = mix(.62, .80, sm(0, .4, t)) * mix(1, .62, sm(.6, 1, t)) * (.72 + .5 * d.u()) * (1 + num(b.length, 0) / 100), x = p.slice(), out = []; for (let a = 0; a < 3; a++) x[a] -= n[a] * .015;
+      for (let j = 0; j < m; j++) { const u = j / (m - 1), f = [s * Math.cos(ang), Math.sin(ang), 0], k = f[0] * n[0] + f[1] * n[1] + f[2] * n[2]; out.push(x.map((v, a) => v + n[a] * .075 * Math.sin(u * 2.4))); for (let a = 0; a < 3; a++) x[a] += (f[a] - n[a] * k) * L / (m - 1); ang -= (.55 * sm(.4, 0, t) + .12) / (m - 1); } return out; }, { name: 'Brows', color: '#' + base.getHexString(), wide: .0048, taper: .7, seg: 6, rough: .34, gloss: .35, salt: 2, shadow: false });
   }
   // lashes: sown along the lids' edges, curving out and up from the top, down from the bottom
   function lashes(kit) {
@@ -337,8 +344,8 @@ void RE_Direct_Hair(const in IncidentLight light,const in vec3 pos,const in vec3
   const blob = (x, y, z, c, r) => Math.exp(-(((x - c[0]) / r[0]) ** 2 + ((y - c[1]) / r[1]) ** 2 + ((z - c[2]) / r[2]) ** 2));
   function beardAt(x, y, z, u, v, only) {
     const ax = Math.abs(x), M = maskAt(u, v, 0), out = (M / 255 - .502) * 2, off = sm(.05, .22, out);
-    const tash = 1.35 * blob(ax, y, z, [1.15, 157.35, 14.4], [2.0, .62, 2.6]) * sm(158.75, 158.2, y), line = sm(158.4, 156.9, y - Math.max(0, ax - 2.4) * .46) * sm(2.5, 4.5, z), under = 1 - .8 * blob(ax, y, z, [1.7, 154.15, 13.4], [.7, .45, 1.6]);
-    const sideb = sm(5.6, 6.8, ax) * sm(163.5, 161, y) * sm(1.4, 3, z) * sm(8.2, 6.4, z), low = sm(147, 149.2, y); let w = Math.max(line * under, tash, sideb);
+    const tash = 1.35 * blob(ax, y, z, [1.15, 157.35, 14.4], [2.0, .62, 2.6]) * sm(158.75, 158.2, y), line = sm(158.0, 156.9, y - Math.max(0, ax - 2.4) * .46) * sm(3.9, 5.4, z), under = 1 - .8 * blob(ax, y, z, [1.7, 154.15, 13.4], [.7, .45, 1.6]);
+    const sideb = sm(5.6, 6.8, ax) * sm(163.5, 161, y) * sm(3.7, 4.7, z) * sm(8.2, 6.4, z), low = sm(150.1, 151.7, y + .9 * sm(9, 12, z) - .12 * Math.max(0, 6 - z)); let w = Math.max(line * under, tash, sideb);
     if (only === 'tash') w = tash; if (only === 'chin') w = Math.max(tash, sm(3.3, 2.5, ax) * sm(157, 156, y) * under * sm(8, 10, z));
     return clamp(w * off * low, 0, 1);
   }

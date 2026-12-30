@@ -67,7 +67,7 @@ float beardOf(vec3 p,vec4 m){vec3 a=mir(p);
  float cheek=smoothstep(.0,1.4,length(vec2(max(0.,3.4-a.x),max(0.,p.y-157.2)))-0.)*0.;
  float line=smoothstep(158.1,156.6,p.y-max(0.,a.x-2.2)*.42);
  float tash=blob(a,vec3(1.1,157.35,14.6),vec3(2.1,.75,2.5));
- float low=smoothstep(145.5,149.5,p.y);
+ float low=smoothstep(149.9,151.9,p.y+.9*smoothstep(9.,12.,p.z)-.12*max(0.,6.-p.z));
  float side=smoothstep(5.,6.6,a.x)*smoothstep(164.5,160.5,p.y)*smoothstep(1.2,3.,p.z)*smoothstep(8.5,6.5,p.z);
  float under=1.-.75*blob(a,vec3(1.6,154.1,13.5),vec3(.8,.5,1.5));
  return clamp(max(max(line*under,tash*1.2)*jaw,side)*low,0.,1.);}
@@ -155,7 +155,7 @@ void main(){
   rough=mix(rough,mix(.50,.40,soft),lip);rough+=.05*vn(s*3.1)+.05*grain*(1.-lip);
   // shine: the forehead, nose and chin; the cheeks and temples drier
   float shine=.9*blob(a,vec3(0.,167.2,12.5),vec3(4.,1.9,4.))+blob(a,vec3(0.,160.8,15.),vec3(1.2,2.6,2.6))+.55*blob(a,vec3(0.,152.7,13.5),vec3(1.4,1.,2.))+.5*blob(a,vec3(4.6,160.7,11.),vec3(1.7,.9,2.5));
-  rough-=(.04+.13*oil)*clamp(shine,0.,1.)*(1.-lip);
+  rough-=(.02+.14*oil)*clamp(shine,0.,1.)*(1.-lip);
   // the wet rim of the lids
   wetline=1.-smoothstep(.015,.10,m.g*2.);c=mix(c,vec3(.62,.33,.28)*mix(1.,.55,clamp(melanin*.45,0.,1.)),wetline*.75);rough=mix(rough,.24,wetline);
   // make-up
@@ -164,9 +164,9 @@ void main(){
   c=mix(c,blushColor.rgb*(.4+.6*c/max(max(c.r,c.g),.05)),blushColor.a*.55*blob(a,vec3(5.,159.,10.8),vec3(2.4,1.5,4.)));
   // shaved hair showing through
   float b=beardOf(p,m)*beard;float dots=.55+.45*smoothstep(-.1,.5,vn(s*24.)+.4*vn(s*47.));
-  c=mix(c,mix(c*.55,beardColor,.45),clamp(b*.75*dots,0.,.85));rough=mix(rough,.55,b*.5);
+  c=mix(c,mix(c*vec3(.60,.56,.54),beardColor,.18),clamp(b*.7*dots,0.,.8));rough=mix(rough,.55,b*.5);
   // the brow's own shadow under its hairs
-  c=mix(c,c*.72,smoothstep(.15,.8,m.b)*.35);
+  c=mix(c,c*.8,smoothstep(.15,.8,m.b)*.15);
  }
  rough+=.035*mid+.03*grain;
  gl_FragColor=vec4(clamp(c,.004,.95),clamp(rough,.2,.8));
@@ -239,7 +239,7 @@ void main(){vec3 px=dFdx(vP),py=dFdy(vP);float e=1./size;
     });
     const bc = colour(hair.beardColor || Human.hair?.COLORS[Human.hair.colorOf(W)] || Human.hair?.colorOf(W), '#3a2a20'), lip = colour(mk.lips, '#a03038'), sh = colour(mk.shadow, '#6b4a3a'), bl = colour(mk.blush, '#d06a60');
     const U = { mask: { value: maskMap() }, isFace: { value: true }, seed: { value: L.seed }, melanin: { value: L.melanin }, blood: { value: L.blood }, freckle: { value: L.freckle * 1.6 }, age: { value: L.age }, poreAmt: { value: L.pores }, oil: { value: L.oil }, flush: { value: L.flush }, mottle: { value: L.mottle }, spotty: { value: L.spotty }, beard: { value: Math.max(num(hair.shadow, 0) / 100, whole ? .62 : 0) }, beardColor: { value: bc },
-      lipColor: { value: new T.Vector4(lip.r, lip.g, lip.b, mk.lips ? num(mk.lipsAmount, 80) / 100 : 0) }, shadowColor: { value: new T.Vector4(sh.r, sh.g, sh.b, mk.shadow ? num(mk.shadowAmount, 50) / 100 : 0) }, blushColor: { value: new T.Vector4(bl.r, bl.g, bl.b, mk.blush ? num(mk.blushAmount, 50) / 100 : 0) }, pts: { value: pts }, jt: { value: jt }, soft: { value: clamp(.5 + .5 * num(W.fem, 0), 0, 1) }, rough0: { value: .56 }, shift: { value: new T.Vector2() }, tall: { value: null }, size: { value: SIZE } };
+      lipColor: { value: new T.Vector4(lip.r, lip.g, lip.b, mk.lips ? num(mk.lipsAmount, 80) / 100 : 0) }, shadowColor: { value: new T.Vector4(sh.r, sh.g, sh.b, mk.shadow ? num(mk.shadowAmount, 50) / 100 : 0) }, blushColor: { value: new T.Vector4(bl.r, bl.g, bl.b, mk.blush ? num(mk.blushAmount, 50) / 100 : 0) }, pts: { value: pts }, jt: { value: jt }, soft: { value: clamp(.5 + .5 * num(W.fem, 0), 0, 1) }, rough0: { value: .64 }, shift: { value: new T.Vector2() }, tall: { value: null }, size: { value: SIZE } };
     const mat = f => new T.ShaderMaterial({ vertexShader: VERT, fragmentShader: f, uniforms: U, depthTest: false, depthWrite: false, side: T.DoubleSide, blending: T.NoBlending, toneMapped: false });
     const M = { c: mat(COLOUR), h: mat(HEIGHT), s: mat(SLOPE) }, scene = new T.Scene(), cam = new T.Camera(), mesh = new T.Mesh(g, M.c); mesh.frustumCulled = false; scene.add(mesh);
     const was = { t: R.getRenderTarget(), a: R.autoClear, s: R.shadowMap.autoUpdate }; R.autoClear = false; R.shadowMap.autoUpdate = false;
@@ -376,9 +376,9 @@ uniform sampler2D irisMap,veinMap;uniform vec3 inner,outer;uniform vec4 eyeSet;v
 void RE_Direct_Eye(const in IncidentLight light,const in vec3 pos,const in vec3 N,const in vec3 V,const in vec3 cc,const in PhysicalMaterial mat,inout ReflectedLight sum){
  vec3 L=light.direction;float nl=saturate(dot(N,L));vec3 R=reflect(-V,N);
  // a light shows in the wet surface as itself: a soft panel, about as big as a studio lamp looks from there
- vec3 X=normalize(cross(vec3(0.,1.,.01),L)),Y=cross(L,X);vec2 q=vec2(dot(R,X),dot(R,Y));float in_=step(0.,dot(R,L)),edge=pow(pow(abs(q.x)/.150,5.)+pow(abs(q.y)/.185,5.),.2);
+ vec3 X=normalize(cross(vec3(0.,1.,.01),L)),Y=cross(L,X);vec2 q=vec2(dot(R,X),dot(R,Y));L=normalize(L+V*.85);X=normalize(cross(vec3(0.,1.,.01),L));Y=cross(L,X);q=vec2(dot(R,X),dot(R,Y));float in_=step(0.,dot(R,L)),edge=pow(pow(abs(q.x)/.150,5.)+pow(abs(q.y)/.185,5.),.2);
  float F=.026+.974*pow(1.-saturate(dot(N,V)),5.);sum.directSpecular+=light.color*in_*(1.-smoothstep(.86,1.04,edge))*F*12.*step(.0,dot(N,L));
- float d=dot(eyeN,L);vec3 soft=mix(vec3(saturate(d)),vec3(saturate(d*.62+.38),saturate(d*.70+.30),saturate(d*.76+.24)),1.-eyeIris);
+ L=light.direction;float d=dot(eyeN,L);vec3 soft=mix(vec3(saturate(d)),vec3(saturate(d*.62+.38),saturate(d*.70+.30),saturate(d*.76+.24)),1.-eyeIris);
  // light through the dome gathers on the far side of the iris
  vec2 sd=L.xy-vEz.xy*dot(L,vEz);soft*=1.+eyeIris*.55*clamp(-dot(normalize(sd+1e-5),normalize((eyeN-vEz).xy+1e-5))*0.,0.,1.);
  sum.directDiffuse+=light.color*BRDF_Lambert(mat.diffuseColor)*soft;
@@ -402,6 +402,8 @@ void RE_Direct_Eye(const in IncidentLight light,const in vec3 pos,const in vec3 
  // the clear edge melts into the white
  float inn=smoothstep(ir*1.10,ir*.93,r+.02*(V_.g));eyeIris=inn;
  vec3 lc=mix(wht,wht*vec3(.42,.44,.48),smoothstep(ir*1.28,ir*1.0,r)*.75);diffuseColor.rgb=mix(lc,c,inn*limb);
+ // the upper lid and its lashes shade the ball, and the corners lie deep
+ diffuseColor.rgb*=mix(.42,1.,smoothstep(.62,.12,E.y))*mix(.55,1.,smoothstep(1.38,.85,abs(E.x)))*mix(.8,1.,smoothstep(-.75,-.45,E.y));
  vec3 inz=normalize(vEz);vec3 tx=normalize(dFdx(vViewPosition));eyeN=mix(normalize(vNormal),inz,inn); }`)
         .replace('#include <opaque_fragment>', 'if(!(outgoingLight.r>=0.&&outgoingLight.g>=0.&&outgoingLight.b>=0.&&outgoingLight.r+outgoingLight.g+outgoingLight.b<1e4))outgoingLight=diffuseColor.rgb*.3;outgoingLight=min(outgoingLight,vec3(3.5));\n#include <opaque_fragment>')
         .replace('#include <aomap_fragment>', '');
@@ -438,7 +440,7 @@ void RE_Direct_Eye(const in IncidentLight light,const in vec3 pos,const in vec3 
     by.teeth.castShadow = by.mouth.castShadow = false;
     // the soft shade the lids and lashes throw on the ball (the scans' own film of tears isn't drawn: the ball is wet)
     by.tear.visible = false;
-    const shade = keep('shadeC', () => { const c = new Float32Array(H.drawn * 4); for (let i = 0; i < H.drawn; i++) { const a = 1 - A.ao[A.of[i]] / 255; c[i * 4 + 3] = a * a * .82; } return new T.BufferAttribute(c, 4); });
+    const shade = keep('shadeC', () => { const c = new Float32Array(H.drawn * 4); for (let i = 0; i < H.drawn; i++) { const a = 1 - A.ao[A.of[i]] / 255; c[i * 4 + 3] = Math.pow(a, 1.35) * .86; } return new T.BufferAttribute(c, 4); });
     by.lidshade.geometry.setAttribute('color', shade); by.lidshade.material = keep('shadeM', () => new T.MeshBasicMaterial({ name: 'Lid shade', color: 0x0a0302, vertexColors: true, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1 })); by.lidshade.renderOrder = 2; by.lidshade.castShadow = by.lidshade.receiveShadow = false;
     // the eyes, each on its own bone, so looking about turns them
     ['Left', 'Right'].forEach((s, j) => { const bone = kit.B.list[H.boneAt[s + 'Eye']], m = new T.Mesh(eyeGeo(), eyeMaterial(W, j ? -1 : 1)), k = kit.S.eyes[j][3] / H.eyes[j][3]; m.name = s + 'EyeBall'; m.scale.setScalar(Human.CM * k); m.position.set((j ? -.007 : .007) * .01, -.0115 * .01, -.122 * .01 * k); m.castShadow = false; m.receiveShadow = false; m.frustumCulled = false; bone.add(m); });

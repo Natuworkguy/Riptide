@@ -5299,6 +5299,23 @@ async def colour_decision(layer: str | int, file: str | None = None, id: str | N
 
 
 @mcp.tool()
+async def chapters(format: str = "text", save: str | None = None) -> dict:
+    """The timeline's markers as a video's chapters, each named by its marker (one with no name gets a number) and
+    the first at the start. Exported MP4, MOV and WebM videos carry them as their own chapters, which players list
+    and jump between. FORMAT text gives lines of times and names, ready for a video's description on a video site;
+    vtt gives a WebVTT chapter file, for web players. SAVE writes it to that path. Says what video sites usually ask
+    of chapters (three or more, each at least 10 seconds). Add markers with add_marker."""
+    out = await acall("chapters", {"format": "vtt" if format == "vtt" else "text"})
+    if save:
+        target = os.path.abspath(os.path.expanduser(save))
+        os.makedirs(os.path.dirname(target), exist_ok=True)
+        with open(target, "w", encoding="utf-8") as f:
+            f.write(out.get("vtt") if format == "vtt" else out.get("text", ""))
+        out["file"] = target
+    return out
+
+
+@mcp.tool()
 async def undo() -> dict:
     """Undo the last change in the editor."""
     return await acall("undo")

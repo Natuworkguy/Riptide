@@ -3230,7 +3230,10 @@ async def paint_pixels(layer: str, steps: list[dict]) -> dict:
       what is selected, taken from it, or only where both are), {"do": "forget_selection", "name"}; the answer's
       "saved_selections" lists the names kept; {"do": "fill_with_picture", "picture_file": path} (or "picture" as
       base64) puts a picture made elsewhere into what is selected, covering its box ("fit": "stretch" stretches it);
-      {"do": "fill_from_words", "prompt"} fills it from a picture maker plugged into the editor (Riptide makes none).
+      {"do": "fill_from_words", "prompt"} fills it from a picture maker plugged into the editor (Riptide makes none);
+      {"do": "redeye", "at": [x, y], "size": 40, "darken": 50} finds the flash-red pupil round at (size: a circle that
+      takes in the whole eye) and puts it back to dark, the light caught in the eye kept; red that runs on past twice
+      the circle (lips, clothes) is refused.
     Brush, eraser and bucket stay inside the selection when there is one. Every step is kept as the picture's paint,
     so undo takes it back and the file itself is never changed. A layer that is not a picture: rasterize_layer first."""
     for st in steps or []:

@@ -5101,12 +5101,17 @@ async def footnote(layer: str | int | None = None, words: str | None = None, aft
 @mcp.tool()
 async def art_brush(layer: str | int, brush: str | int | None = None, width: float | None = None,
                     fit: str | None = None, flip: bool | None = None, colour: str | None = None,
+                    apart: float | None = None, sizes_vary: float | None = None, stray: float | None = None,
+                    turns: float | None = None, turn_with_line: bool | None = None, seed: int | None = None,
                     hide_brush: bool = False, off: bool = False) -> dict:
     """Draw the drawn line LAYER with the shape BRUSH bent along it (a leaf vine, a rope, an arrow that follows a
-    curve). WIDTH in px (0 keeps the brush's own height); FIT "stretch" (once along the whole line) or "repeat"
-    (end to end); FLIP turns it over; COLOUR "line" (the line's colour) or "own" (the brush's); HIDE_BRUSH hides the
-    shape used. OFF makes it a plain line again. One step of undo."""
-    a = {"layer": layer, "brush": brush, "width": width, "fit": fit, "flip": flip, "colour": colour,
+    curve). WIDTH in px (0 keeps the brush's own height); FIT "stretch" (once along the whole line), "repeat" (end
+    to end) or "scatter" (copies strewn along it, as a scatter brush: APART is how far apart in % of a copy's
+    width, SIZES_VARY in %, STRAY in px either side, TURNS in degrees, TURN_WITH_LINE, and SEED for another draw);
+    FLIP turns it over; COLOUR "line" (the line's colour) or "own" (the brush's); HIDE_BRUSH hides the shape used.
+    OFF makes it a plain line again. One step of undo."""
+    a = {"layer": layer, "brush": brush, "width": width, "fit": fit, "flip": flip, "colour": colour, "apart": apart,
+         "sizes_vary": sizes_vary, "stray": stray, "turns": turns, "turn_with_line": turn_with_line, "seed": seed,
          "hide_brush": hide_brush or None, "off": off or None}
     return await acall("art_brush", {k: v for k, v in a.items() if v is not None})
 

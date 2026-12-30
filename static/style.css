@@ -1792,3 +1792,10 @@ label.pt-p{grid-template-columns:110px 1fr}
 .burn .burn-n input{width:62px}
 .burn .mbtns{justify-content:flex-start;margin-top:14px}
 .burn .burn-gap{flex:1}
+/* enlarge a picture (enlarge.js) */
+.modal.enl{width:min(440px,calc(100vw - 32px))}
+.enl .ff{display:flex;align-items:center;gap:12px;margin:12px 0}
+.enl .ff label{width:70px;color:var(--dim)}
+.enl .enl-size{margin:14px 0 4px;color:var(--dim)}
+.enl .mbtns{margin-top:14px}
+.enl .seg{display:flex;gap:4px}

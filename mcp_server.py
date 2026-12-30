@@ -5747,6 +5747,25 @@ async def export_web_page(path: str, frames: list[str] | None = None, single_fil
 
 
 @mcp.tool()
+async def cut_out_subject(layer: str, box: list[float] | None = None, at_time: float | None = None, fps: float = 12,
+                          show: Literal["cut-out", "whole"] | None = None, keep: Literal["subject", "around"] | None = None,
+                          soften: float | None = None) -> dict:
+    """Cut a person or thing out of a whole video clip. BOX is [x0, y0, x1, y1] round the subject in the clip's own
+    pixels, on the frame at AT_TIME (the playhead if left out); its outline is found there, then followed frame by
+    frame through the whole clip, forward and back (FPS outlines a second, then blended between). The clip then shows
+    only the subject, with what was round it see-through. SHOW whole shows the whole clip again (cut-out brings the
+    cut back), KEEP around keeps what is round the subject instead, SOFTEN blurs the cut's edge by that many pixels;
+    these three work without BOX once a clip has been cut."""
+    args: dict = {"layer": layer, "fps": fps}
+    if box is not None: args["box"] = box
+    if at_time is not None: args["at"] = at_time
+    if show is not None: args["show"] = show
+    if keep is not None: args["keep"] = keep
+    if soften is not None: args["soften"] = soften
+    return await acall("cut_out_subject", args, timeout=1800)
+
+
+@mcp.tool()
 async def undo() -> dict:
     """Undo the last change in the editor."""
     return await acall("undo")

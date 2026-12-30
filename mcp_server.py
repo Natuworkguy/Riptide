@@ -5589,6 +5589,19 @@ async def surround_sound(speakers: Literal["stereo", "5.1"] | None = None, track
 
 
 @mcp.tool()
+async def draw_in_3d(layer: str | None = None, action: Literal["add", "list", "delete", "clear"] | None = None,
+                     strokes: list[dict] | None = None, index: list[int] | None = None) -> dict:
+    """Pen lines drawn in a 3D world layer, hanging in the scene and seen from any side (the scene editor's Draw in
+    3D). ACTION add draws STROKES, each {points: [[x, y, z], ...] in metres with y above the ground (a fourth number
+    0 to 1 thins the line there, as a pen pressed lightly), color "#rrggbb", width in cm, fill "#rrggbb" or true for
+    its own colour (the line closed and filled flat), at: seconds for a drawn frame that holds until the next one};
+    list gives every line and the drawn frames; delete takes away the lines at INDEX; clear takes them all away.
+    LAYER is the world layer's name or id (the first world when left out). One step of undo."""
+    a = {"layer": layer, "action": action, "strokes": strokes, "index": index}
+    return await acall("draw_in_3d", {k: v for k, v in a.items() if v is not None})
+
+
+@mcp.tool()
 async def undo() -> dict:
     """Undo the last change in the editor."""
     return await acall("undo")

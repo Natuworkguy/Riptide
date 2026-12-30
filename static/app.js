@@ -1760,6 +1760,8 @@ function finishLayer(c, L, t, i, depth = 0) {
   }
   // shown only where it, and what is under it, are bright or dark enough (blendif.js)
   if (typeof BlendIf !== 'undefined' && BlendIf.on(o)) BlendIf.apply(a, c, rg, o);
+  // a module's own work on the finished sheet, with what is under it (window.SHEET_FIXES: each changes A's part RG in place)
+  for (const f of window.SHEET_FIXES || []) f(a, c, rg, o, L, k);
   if (maskOn(L)) {
     const B = sheet(depth * 2 + 1, W, H), b = B.c;
     b.setTransform(M); toLayer(b, o);

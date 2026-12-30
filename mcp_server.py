@@ -5799,6 +5799,19 @@ async def extend_picture(layer: str, top: int = 0, right: int = 0, bottom: int =
 
 
 @mcp.tool()
+async def refine_key(layer: str, shrink: float | None = None, soften: float | None = None, light_wrap: float | None = None,
+                     wrap_size: float | None = None, show_matte: bool | None = None) -> dict:
+    """Finish a green screen (or brightness) key on a layer that has one. SHRINK pulls the edge in by that many pixels
+    (-20 to 20, below 0 pushes it out), taking off the fringe of screen colour; SOFTEN blurs the edge alone (px);
+    LIGHT_WRAP (0 to 100) lets the light of what is behind spill over the subject's edge as real light would, WRAP_SIZE
+    how far in (px); SHOW_MATTE shows the key itself in black and white."""
+    args: dict = {"layer": layer}
+    for k, v in (("shrink", shrink), ("soften", soften), ("light_wrap", light_wrap), ("wrap_size", wrap_size), ("show_matte", show_matte)):
+        if v is not None: args[k] = v
+    return await acall("refine_key", args)
+
+
+@mcp.tool()
 async def undo() -> dict:
     """Undo the last change in the editor."""
     return await acall("undo")

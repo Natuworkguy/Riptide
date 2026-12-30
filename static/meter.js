@@ -19,7 +19,7 @@ const Meter = (() => {
   const hasSound = () => tracks().some(T => T.clips.length) || S.layers.some(L => L.type === 'video' && !L.p.mute && !L.hidden);
   // what the mix depends on; a change to any of it means measuring again
   function sig() {
-    const ls = S.layers.filter(L => L.type === 'video' || L.type === 'group').map(L => [L.id, L.type, L.p, L.keys, L.in, L.out, L.hidden, L.parent, L.afx]);
+    const ls = S.layers.filter(L => L.type === 'video' || L.type === 'group').map(L => [L.id, L.type, L.p, L.keys, L.in, L.out, L.hidden, L.parent, L.afx, L.sur]);
     return JSON.stringify([S.dur, S.mix || null, S.audioTracks || [], S.buses || null, Object.keys(S.sounds || {}), ls]);
   }
 
@@ -46,17 +46,18 @@ const Meter = (() => {
     const nb = Math.ceil(n / step), peaks = chs.map(x => { const p = new Float32Array(nb); for (let b = 0; b < nb; b++) { let m = 0; for (let j = b * step, e = Math.min(n, j + step); j < e; j++) { const a = Math.abs(x[j]); if (a > m) m = a; } p[b] = m; } return p; });
     // loudness: K-weighted power in each 100 ms, the channels added, as the broadcast measure does
     const s100 = Math.round(sr * .1), n100 = Math.floor(n / s100), pw = new Float64Array(n100), [k1, k2] = AudioFX.kw(sr);
-    for (const x of chs) {
+    for (const [ci, x] of chs.entries()) { const G = typeof Surround !== 'undefined' ? Surround.weight(buf, ci) : 1;
       let x1 = 0, x2 = 0, y1 = 0, y2 = 0, u1 = 0, u2 = 0, w1 = 0, w2 = 0, acc = 0;
       for (let i = 0; i < n100 * s100; i++) {
         const v = x[i], y = k1[0] * v + k1[1] * x1 + k1[2] * x2 - k1[3] * y1 - k1[4] * y2; x2 = x1; x1 = v; y2 = y1; y1 = y;
         const w = y - 2 * u1 + u2 - k2[3] * w1 - k2[4] * w2; u2 = u1; u1 = y; w2 = w1; w1 = w;
-        acc += w * w; if ((i + 1) % s100 === 0) { pw[(i + 1) / s100 - 1] += acc / s100; acc = 0; }
+        acc += w * w; if ((i + 1) % s100 === 0) { pw[(i + 1) / s100 - 1] += acc / s100 * G; acc = 0; }
       }
     }
     const whole = AudioFX.loudness(buf);
     // one channel of the mix kept for its spectrum (the channels together, as a listener hears them)
-    const mono = new Float32Array(n); for (const x of chs) for (let i = 0; i < n; i++) mono[i] += x[i] / chs.length;
+    // (six channels are folded into two first, as a listener with two speakers hears them)
+    const two = typeof Surround !== 'undefined' ? Surround.downmix(chs) : chs, mono = new Float32Array(n); for (const x of two) for (let i = 0; i < n; i++) mono[i] += x[i] / two.length;
     M = { sig: s, dur, peaks, pw, overs, whole, gain: db(gain), target: target ?? null, channels: chs.length, mono, sr };
   }
   // measured again a moment after the sound changes (never while it plays)
@@ -83,7 +84,11 @@ const Meter = (() => {
     const now = M.peaks.map(p => db(max(p, b - 4, b))), hold = M.peaks.map(p => db(max(p, b - 150, b)));
     const k = Math.floor(t / .1), mean = (a, z) => { let s = 0, c = 0; for (let i = Math.max(0, a); i <= Math.min(M.pw.length - 1, z); i++) { s += M.pw[i]; c++; } return c ? s / c : 0; };
     const over = M.overs.some(o => o.to > t - 1.5 && o.from <= t);
-    return { left: now[0], right: now[now.length - 1], hold_left: hold[0], hold_right: hold[hold.length - 1], momentary: lu(mean(k - 3, k)), short: lu(mean(k - 29, k)), limiter: over };
+    const loud = { momentary: lu(mean(k - 3, k)), short: lu(mean(k - 29, k)), limiter: over };
+    // in surround the two bars are each side's loudest speaker, the centre counted on both
+    if (now.length === 6) { const side = (v, a, b2) => Math.max(v[a], v[2], v[b2]);
+      return { left: side(now, 0, 4), right: side(now, 1, 5), hold_left: side(hold, 0, 4), hold_right: side(hold, 1, 5), channels: Object.fromEntries(Surround.NAMES.map((n, i) => [n, now[i]])), ...loud }; }
+    return { left: now[0], right: now[now.length - 1], hold_left: hold[0], hold_right: hold[hold.length - 1], ...loud };
   }
 
   // ----- the bars in the bottom bar -----
@@ -185,7 +190,7 @@ const Meter = (() => {
     return { ok: true, note: 'The mix as the export writes it (levels, fades, ducking, clean-up, then the export loudness and limiter). dB is the peak (0 is the most a file can hold), LUFS the loudness.',
       loudness_lufs: r1(m.whole?.lufs), loudest_3s_lufs: r1(m.whole?.short), peak_db: r1(m.whole?.peak), export_loudness: m.target, export_gain_db: r1(m.gain),
       limiter_holds_down: m.overs.slice(0, 20).map(o => ({ from: Math.round(o.from * 100) / 100, to: Math.round(o.to * 100) / 100, by_db: r1(o.over) })),
-      ...(times.length ? { at: times.map(t => { const v = at(+t); return { time: +t, left_db: r1(v.left), right_db: r1(v.right), loudness_3s_lufs: r1(v.short), ...(a?.spectrum ? { spectrum: spectrum(+t) } : {}) }; }) } : {}),
+      ...(times.length ? { at: times.map(t => { const v = at(+t); return { time: +t, left_db: r1(v.left), right_db: r1(v.right), ...(v.channels ? { channels_db: Object.fromEntries(Object.entries(v.channels).map(([k, d]) => [k, r1(d)])) } : {}), loudness_3s_lufs: r1(v.short), ...(a?.spectrum ? { spectrum: spectrum(+t) } : {}) }; }) } : {}),
       ...(a?.spectrum ? { spectrum: spectrum(null), spectrum_note: 'Each third of an octave, in dB against a tone as loud as a file can hold (0)' } : {}) };
   };
   return { at, ready, check, paint, spectrum, get mix() { return M; } };

@@ -4238,7 +4238,8 @@ function panInto(ctx, L, g, dest, a, b, t0) {
 }
 async function mixBuffer(t0, t1, only = null) {
   if (typeof Split !== 'undefined') Split.follow();
-  const SR = 44100, ctx = new OfflineAudioContext(2, Math.max(1, Math.ceil((t1 - t0) * SR)), SR); let any = false;
+  // six channels when the mix is in surround (surround.js), two otherwise
+  const SR = 44100, ctx = new OfflineAudioContext(typeof Surround !== 'undefined' && Surround.on() ? 6 : 2, Math.max(1, Math.ceil((t1 - t0) * SR)), SR); let any = false;
   const FX = typeof AudioFX !== 'undefined' ? AudioFX : null;
   await duckReady();
   for (const [T, c] of allClips()) {
@@ -4377,14 +4378,21 @@ function duckGain(T, t) {
   let k = 0; for (let d = -.5; d <= .2; d += .05) if (speechAt(t + d)) k = Math.max(k, d > 0 ? 1 - d / .2 : 1 + d / .5);
   return 1 - DUCK_DB * Math.min(1, k);
 }
+// 16-bit WAV; six channels are written as 5.1, with the speaker of each channel named in the file
 function wavBlob(ab) {
-  const ch = ab.numberOfChannels, n = ab.length, dv = new DataView(new ArrayBuffer(44 + n * ch * 2));
+  const ch = ab.numberOfChannels, n = ab.length, ext = ch > 2, H = ext ? 68 : 44, dv = new DataView(new ArrayBuffer(H + n * ch * 2));
   const str = (o, s) => [...s].forEach((x, i) => dv.setUint8(o + i, x.charCodeAt(0)));
-  str(0, 'RIFF'); dv.setUint32(4, 36 + n * ch * 2, true); str(8, 'WAVEfmt '); dv.setUint32(16, 16, true); dv.setUint16(20, 1, true);
+  str(0, 'RIFF'); dv.setUint32(4, H - 8 + n * ch * 2, true); str(8, 'WAVEfmt '); dv.setUint32(16, ext ? 40 : 16, true); dv.setUint16(20, ext ? 0xFFFE : 1, true);
   dv.setUint16(22, ch, true); dv.setUint32(24, ab.sampleRate, true); dv.setUint32(28, ab.sampleRate * ch * 2, true);
-  dv.setUint16(32, ch * 2, true); dv.setUint16(34, 16, true); str(36, 'data'); dv.setUint32(40, n * ch * 2, true);
+  dv.setUint16(32, ch * 2, true); dv.setUint16(34, 16, true);
+  if (ext) {
+    // the extensible format: 16 bits used, the channel mask (front left, right, centre, low end, then the pair behind), plain PCM
+    dv.setUint16(36, 22, true); dv.setUint16(38, 16, true); dv.setUint32(40, ch === 6 ? 0x3F : 0, true);
+    [0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x10, 0x00, 0x80, 0x00, 0x00, 0xAA, 0x00, 0x38, 0x9B, 0x71].forEach((b, i) => dv.setUint8(44 + i, b));
+  }
+  str(H - 8, 'data'); dv.setUint32(H - 4, n * ch * 2, true);
   const chans = [...Array(ch)].map((_, i) => ab.getChannelData(i));
-  for (let i = 0, o = 44; i < n; i++) for (let k = 0; k < ch; k++, o += 2) { const v = Math.max(-1, Math.min(1, chans[k][i])); dv.setInt16(o, v < 0 ? v * 32768 : v * 32767, true); }
+  for (let i = 0, o = H; i < n; i++) for (let k = 0; k < ch; k++, o += 2) { const v = Math.max(-1, Math.min(1, chans[k][i])); dv.setInt16(o, v < 0 ? v * 32768 : v * 32767, true); }
   return new Blob([dv], { type: 'audio/wav' });
 }
 function tick(ts) {

@@ -20,7 +20,7 @@ const Meter = (() => {
   // what the mix depends on; a change to any of it means measuring again
   function sig() {
     const ls = S.layers.filter(L => L.type === 'video' || L.type === 'group').map(L => [L.id, L.type, L.p, L.keys, L.in, L.out, L.hidden, L.parent, L.afx]);
-    return JSON.stringify([S.dur, S.mix || null, S.audioTracks || [], Object.keys(S.sounds || {}), ls]);
+    return JSON.stringify([S.dur, S.mix || null, S.audioTracks || [], S.buses || null, Object.keys(S.sounds || {}), ls]);
   }
 
   async function build(force) {

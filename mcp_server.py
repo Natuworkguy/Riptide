@@ -1454,7 +1454,7 @@ async def local_adjust(kind: Literal["radial", "linear", "brush"] = "radial", la
 
 
 @mcp.tool()
-async def clean_audio(track: str | None = None, layer: str | None = None,
+async def clean_audio(track: str | None = None, layer: str | None = None, bus: str | None = None,
                       preset: Literal["voice", "music_bed"] | None = None,
                       eq: Literal["flat", "voice", "warm", "boxy", "bright", "bed", "phone", "radio"] | None = None,
                       noise_reduction: float | None = None, hum: Literal[0, 50, 60] | None = None,
@@ -1480,8 +1480,9 @@ async def clean_audio(track: str | None = None, layer: str | None = None,
     semitones (-12 to 12, 12 an octave) without changing its speed. gate is a noise gate's line in dB (-80 to 0, 0
     off; -45 to -35 for a close voice): quieter than that and it is turned down by gate_depth dB (6 to 80, 30 by
     default), so room noise, breaths and another mic go quiet between words.
-    reset takes all clean-up off first. Changes play live and go into exports."""
-    args = {k: v for k, v in dict(track=track, layer=layer, preset=preset, eq=eq, noise_reduction=noise_reduction, hum=hum,
+    reset takes all clean-up off first. Changes play live and go into exports. BUS (a sound bus's name) sets the
+    bus's own EQ, level, gain, reverb and echo instead (noise reduction, de-essing, the gate and pitch stay on tracks)."""
+    args = {k: v for k, v in dict(track=track, layer=layer, bus=bus, preset=preset, eq=eq, noise_reduction=noise_reduction, hum=hum,
             low_cut=low_cut, low=low, mid=mid, mid_hz=mid_hz, presence=presence, high=high, level=level, de_ess=de_ess,
             gain=gain, match_loudness=match_loudness, mix_loudness=mix_loudness, reverb=reverb, room=room, echo=echo,
             echo_ms=echo_ms, echo_repeats=echo_repeats, pitch=pitch, gate=gate, gate_depth=gate_depth).items() if v is not None}
@@ -5557,6 +5558,19 @@ async def vertical_text(layer: str | int, direction: Literal["upright", "mixed",
     ALIGN runs along the columns; COLUMN_GAP is the step from one column to the next in pixels. One step of undo."""
     a = {"layer": layer, "direction": direction, "align": align, "column_gap": column_gap}
     return await acall("vertical_text", {k: v for k, v in a.items() if v is not None})
+
+
+@mcp.tool()
+async def sound_buses(action: Literal["list", "new", "assign", "set", "delete"] = "list", name: str | None = None,
+                      tracks: list[str] | None = None, volume: float | None = None, muted: bool | None = None,
+                      rename: str | None = None) -> dict:
+    """Sound buses: groups of audio tracks that play through their own level, mute, EQ, level control, reverb and
+    echo together before the mix (all the voices, all the music). ACTION new makes a bus called NAME and sends TRACKS
+    to it (VOLUME 0 to 1); assign sends TRACKS to bus NAME (no NAME: straight to the mix); set changes NAME's VOLUME,
+    MUTED or RENAME; delete removes it, its tracks going straight to the mix; list gives every bus. A bus's EQ and
+    effects are set with clean_audio(bus=NAME, ...). One step of undo."""
+    a = {"action": action, "name": name, "tracks": tracks, "volume": volume, "muted": muted, "rename": rename}
+    return await acall("sound_buses", {k: v for k, v in a.items() if v is not None})
 
 
 @mcp.tool()

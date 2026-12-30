@@ -5684,6 +5684,21 @@ async def brushes(action: Literal["list", "from_picture", "load", "set", "delete
 
 
 @mcp.tool()
+async def media_info(items: list[str] | None = None, rating: int | None = None, label: str | None = None,
+                     tags: list[str] | None = None, add_tags: list[str] | None = None, remove_tags: list[str] | None = None,
+                     min_rating: int | None = None, with_label: str | None = None, with_tag: str | None = None,
+                     details: bool = True) -> dict:
+    """Rate, label and tag the project's media, and read what a photo's camera kept (camera, lens, exposure, focal
+    length, when and where it was taken). ITEMS are media names or ids; give them with RATING (1 to 5, 0 for none),
+    LABEL (red, yellow, green, blue, purple, or "" for none), TAGS (replacing them) or ADD_TAGS and REMOVE_TAGS.
+    With no ITEMS it lists all the media, only those with MIN_RATING stars and up, WITH_LABEL or WITH_TAG if given.
+    DETAILS false leaves out the camera details."""
+    a = {"items": items, "rating": rating, "label": label, "tags": tags, "add_tags": add_tags, "remove_tags": remove_tags,
+         "min_rating": min_rating, "with_label": with_label, "with_tag": with_tag, "details": details}
+    return await acall("media_info", {k: v for k, v in a.items() if v is not None})
+
+
+@mcp.tool()
 async def undo() -> dict:
     """Undo the last change in the editor."""
     return await acall("undo")

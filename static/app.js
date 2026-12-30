@@ -6847,13 +6847,15 @@ const LIVE = (() => {
   // the server's own copy of the editor (static/remote.js) is not a window agents work in
   if (new URLSearchParams(location.search).get('renderhost') === '1') return { ops };
   const here = new URLSearchParams(location.search), windowId = (here.get('window') || crypto.randomUUID().slice(0, 8)).slice(0, 64);
+  // a link to a shared project (together.js) keeps its room in the address until the window has joined it
+  const keepQ = ['room', 'k'].filter(q => here.get(q)).map(q => `&${q}=${encodeURIComponent(here.get(q))}`).join('');
   if (here.get('window')) {
     if (here.has('name')) projectName = here.get('name') || 'Untitled';
     if (here.has('name') || here.has('width')) setTimeout(() => { ops.new_project({ name: here.get('name') || 'Untitled', width: here.get('width'),
       height: here.get('height'), duration: here.get('duration'), background: here.get('background') || undefined });
       // started: from now on this window's address is just its session, so a reload or a swap back keeps its work
       history.replaceState(null, '', `${location.pathname}?window=${encodeURIComponent(windowId)}${location.hash}`); });
-  } else history.replaceState(null, '', `${location.pathname}?window=${windowId}${location.hash}`);
+  } else history.replaceState(null, '', `${location.pathname}?window=${windowId}${keepQ}${location.hash}`);
   let saidName = null, saidLayers = -1;
   // its name, whether it is the one in use, and how many layers it has (none: an empty window, free for new work)
   const hello = used => { const layers = S.layers.length; if (!used && saidName === projectName && saidLayers === layers) return; saidName = projectName; saidLayers = layers;

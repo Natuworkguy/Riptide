@@ -42,6 +42,7 @@ import cutout
 import footage
 import music
 import ruffle
+import rooms
 import native
 import transcribe as speech
 import updater
@@ -462,6 +463,55 @@ def call_page_file(name):
     if name not in ("call.js", "call.css"):
         abort(404)
     return _guest_page(send_from_directory(STATIC, name))
+
+
+# ---------- working together (rooms.py): several people editing one project at once ----------
+# A room is reached only with its key, on top of this server's own password or token.
+def _room_answer(fn, *a, **k):
+    try:
+        return jsonify(ok=True, **fn(*a, **k))
+    except rooms.RoomError as exc:
+        return jsonify(ok=False, error=str(exc)), 404
+    except (TypeError, ValueError):
+        abort(400, "That is not a room request")
+
+
+@app.post("/api/room")
+def room_new():
+    """A new room holding the project sent ({shared, pages}): its id and key."""
+    body = request.get_json(silent=True) or {}
+    return _room_answer(rooms.create, body.get("project"), str(body.get("name") or ""))
+
+
+@app.post("/api/room/<rid>/<what>")
+def room_post(rid, what):
+    body = request.get_json(silent=True) or {}
+    key, client = str(body.get("key") or ""), body.get("client")
+    if what == "join":
+        return _room_answer(rooms.join, rid, key, str(body.get("name") or ""))
+    if what == "push":
+        return _room_answer(rooms.push, rid, key, int(client or 0), body.get("change"))
+    if what == "here":
+        return _room_answer(rooms.here, rid, key, int(client or 0), body.get("cursor"), body.get("sel"), body.get("page"))
+    if what == "leave":
+        return _room_answer(rooms.leave, rid, key, int(client or 0))
+    abort(404)
+
+
+@app.get("/api/room/<rid>/pull")
+def room_pull(rid):
+    q = request.args
+    try:
+        client, after, seen = int(q.get("client", 0)), int(q.get("after", 0)), int(q.get("seen", -1))
+        wait = float(q.get("wait", rooms.WAIT_MOST))
+    except ValueError:
+        abort(400, "client, after, seen and wait are numbers")
+    return _room_answer(rooms.pull, rid, str(q.get("k") or ""), client, after, seen, wait)
+
+
+@app.get("/api/room/<rid>")
+def room_info(rid):
+    return _room_answer(rooms.info, rid, str(request.args.get("k") or ""))
 
 
 # ---------- MCP over HTTP at /mcp ----------

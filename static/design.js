@@ -428,8 +428,11 @@ const Design = (() => {
     };
     return R;
   }
-  function svgOf({ ids = null, t = time, transparent = false } = {}) {
+  // PARTS, when given, gets each piece of the drawing in order, keyed by what it is (bg, a frame's start or end, a
+  // layer), so a moving picture can be made of several of these (svganim.js)
+  function svgOf({ ids = null, t = time, transparent = false, parts = null } = {}) {
     const defs = [], body = [], skipped = []; let n = 0, vec = 0, pics = 0;
+    const put = (k, el) => { body.push(el); parts?.push({ k, s: el }); };
     const fm = m => `matrix(${[m.a, m.b, m.c, m.d, m.e, m.f].map(v => Math.round(v * 1e4) / 1e4).join(' ')})`;
     const groupM = G => { const g = groupScale(G, t); return new DOMMatrix().translate(g.o.x, g.o.y).rotate(g.a * 180 / Math.PI).scale(g.kx, g.ky).translate(-G.p.ax, -G.p.ay); };
     const frameM = G => { const o = state(G, t); return new DOMMatrix().translate(o.x, o.y).rotate(o.rotation).scale(o.scale * o.sx, o.scale * o.sy); };
@@ -534,7 +537,7 @@ const Design = (() => {
       return `<image x="${r2(l / K)}" y="${r2(tp_ / K)}" width="${r2(w / K)}" height="${r2(h / K)}" preserveAspectRatio="none" href="${cut.toDataURL('image/png')}"${blendOf(L)}/>`;
     }
     const want = ids ? new Set([...ids].flatMap(id => { const L = S.layers.find(l => l.id === id); return L ? [id, ...(L.type === 'group' ? groupKids(L).map(k => k.id) : [])] : []; })) : null;
-    if (!transparent && !want) body.push(`<rect x="0" y="0" width="${S.w}" height="${S.h}" fill="${escA(col(S.bg))}"/>`);
+    if (!transparent && !want) put('bg', `<rect x="0" y="0" width="${S.w}" height="${S.h}" fill="${escA(col(S.bg))}"/>`);
     layoutFrames(t);
     const open = new Map(), first = new Map(); S.layers.forEach((L, i) => { const G = groupOf(L); if (G?.p.frame && (!want || want.has(G.id)) && !first.has(G.id)) first.set(G.id, i); });
     S.layers.forEach((L, i) => { if (L.type === 'group' && L.p.frame && (!want || want.has(L.id)) && !first.has(L.id)) first.set(L.id, i); });
@@ -543,25 +546,25 @@ const Design = (() => {
       if (B && first.get(B.id) === i && visibleAt(B, t)) { const G = B;
         const o = state(G, t), R = recorder(); R.roundRect(-o.w / 2, -o.h / 2, o.w, o.h, Math.max(0, Math.min(+o.fradius || 0, Math.abs(o.w) / 2, Math.abs(o.h) / 2)));
         const tr = fm(frameM(G)), a = Math.max(0, Math.min(1, o.opacity));
-        if (isColor(o.ffill) || isColor(o.fstroke)) body.push(`<path transform="${tr}" d="${R.d}"${a < .999 ? ` opacity="${r2(a)}"` : ''} fill="${isColor(o.ffill) ? escA(col(o.ffill)) : 'none'}"${isColor(o.ffill) && fillAlpha(o) < .999 ? ` fill-opacity="${r2(fillAlpha(o))}"` : ''}${isColor(o.fstroke) ? ` stroke="${escA(col(o.fstroke))}" stroke-width="2"` : ''}/>`);
-        if (G.p.clip !== false) { const id = 'c' + ++n; defs.push(`<clipPath id="${id}"><path transform="${tr}" d="${R.d}"/></clipPath>`); body.push(`<g clip-path="url(#${id})">`); open.set(G.id, true); }
+        if (isColor(o.ffill) || isColor(o.fstroke)) put('fill:' + G.id, `<path transform="${tr}" d="${R.d}"${a < .999 ? ` opacity="${r2(a)}"` : ''} fill="${isColor(o.ffill) ? escA(col(o.ffill)) : 'none'}"${isColor(o.ffill) && fillAlpha(o) < .999 ? ` fill-opacity="${r2(fillAlpha(o))}"` : ''}${isColor(o.fstroke) ? ` stroke="${escA(col(o.fstroke))}" stroke-width="2"` : ''}/>`);
+        if (G.p.clip !== false) { const id = 'c' + ++n; defs.push(`<clipPath id="${id}"><path transform="${tr}" d="${R.d}"/></clipPath>`); put('open:' + G.id, `<g clip-path="url(#${id})">`); open.set(G.id, true); }
         else open.set(G.id, false);
       }
-      if (L.type === 'group') { if (open.get(L.id)) body.push('</g>'); open.delete(L.id); return; }
+      if (L.type === 'group') { if (open.get(L.id)) put('close:' + L.id, '</g>'); open.delete(L.id); return; }
       if (want && !want.has(L.id)) return;
       if (!visibleAt(L, t) || isMatte(i) || L.type === 'camera') return;
       if (L.type === 'adjust') { skipped.push(L.name); return; }
       const o = state(L, t); if (o.opacity <= 0) return;
       const ga = G ? (visibleAt(G, t) ? Math.max(0, Math.min(1, state(G, t).opacity)) : 0) : 1; if (!ga) return;
-      if (vectorable(L, o)) { const el = vector(L, o, Math.min(1, o.opacity) * ga); if (el) { body.push(el); vec++; } }
-      else { const el = picture(L, i); if (el) { body.push(el); pics++; } }
+      if (vectorable(L, o)) { const el = vector(L, o, Math.min(1, o.opacity) * ga); if (el) { put('L' + L.id, el); vec++; } }
+      else { const el = picture(L, i); if (el) { put('L' + L.id, el); pics++; } }
     });
-    for (const [, clip] of open) if (clip) body.push('</g>');
+    for (const [id, clip] of open) if (clip) put('close:' + id, '</g>');
     let x = 0, y = 0, w = S.w, h = S.h;
     if (want) { const ls = S.layers.filter(L => want.has(L.id) && L.type !== 'camera'); if (ls.length) { const u = unionBox(ls); x = u.x - u.ex; y = u.y - u.ey; w = u.ex * 2; h = u.ey * 2; } }
     const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${r2(w)}" height="${r2(h)}" viewBox="${r2(x)} ${r2(y)} ${r2(w)} ${r2(h)}">`
       + (defs.length ? `<defs>${defs.join('')}</defs>` : '') + body.join('') + '</svg>';
-    return { svg, vectors: vec, pictures: pics, left_out: skipped };
+    return { svg, vectors: vec, pictures: pics, left_out: skipped, defs, box: [x, y, w, h] };
   }
   const selection = () => { const ls = selLayers(); return ls.length ? ls.map(L => L.id) : null; };
   async function exportSVG(sel) {

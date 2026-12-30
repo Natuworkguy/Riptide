@@ -5920,6 +5920,27 @@ async def weave(group: str, at: list[float] | list[list[float]] | None = None, c
 
 
 @mcp.tool()
+async def split_song(track: str | None = None, clip: str | None = None,
+                     parts: list[Literal["drums", "bass", "centre", "rest"]] | None = None) -> dict:
+    """Split a song on a sound track (its name or id, or CLIP, a clip of it) into parts, each on a track of its own
+    under it, and mute the original: drums (what hits), bass (the low notes), centre (what is panned to the middle,
+    mostly the lead voice) and rest (chords, pads, what is spread to the sides). The parts add up to the song exactly,
+    so with all four up it sounds as it did; leave a part out to drop it (a song without drums under a voice-over).
+    Made by sound analysis, not a learned model, so parts bleed into each other more than in a studio's stems; a song
+    in mono has all its held notes in centre."""
+    args: dict = {}
+    if track:
+        args["track"] = track
+    if clip:
+        args["clip"] = clip
+    if not args:
+        raise RiptideError("Give track (the song's sound track) or clip")
+    if parts:
+        args["parts"] = parts
+    return await acall("split_song", args, timeout=900)
+
+
+@mcp.tool()
 async def undo() -> dict:
     """Undo the last change in the editor."""
     return await acall("undo")

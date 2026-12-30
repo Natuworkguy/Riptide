@@ -5228,6 +5228,19 @@ async def pattern_styles(rules: list[dict] | None = None, add: list[dict] | None
 
 
 @mcp.tool()
+async def baseline_grid(step: float | None = None, start: float | None = None, show: bool | None = None,
+                        on: bool | None = None, align: str | list[str] | None = None,
+                        release: str | list[str] | None = None) -> dict:
+    """A baseline grid: even lines down every page that the lines of text sit on, so texts side by side line up.
+    STEP is how far apart the lines are (px), START where the first is from the top of the page (px); SHOW draws the
+    grid on the pages; ON false lets texts go back to their own spacing. ALIGN puts texts on the grid (names or ids,
+    or "all"), RELEASE takes them off. A text on the grid has the foot of each line on a grid line, as far apart as
+    the grid, or two or more grid lines when its own spacing is wider. Says which texts are on it."""
+    a = {"step": step, "start": start, "show": show, "on": on, "align": align, "release": release}
+    return await acall("baseline_grid", {k: v for k, v in a.items() if v is not None})
+
+
+@mcp.tool()
 async def undo() -> dict:
     """Undo the last change in the editor."""
     return await acall("undo")

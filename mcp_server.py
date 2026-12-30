@@ -1060,7 +1060,7 @@ async def add_world(scene: Literal["wave", "bigsun", "afterglow", "goldfield", "
     ("amount") to a world whose sky is not "space". A "sketch" is a flat
     outline made solid: "shape" "rect" (with "w", "d"), "circle" ("r") or "poly" ("loop": [[x, z], ...] round its
     middle), "depth" (m: extruded up its Y, negative down) or "revolve" (degrees round its left edge, for turned
-    parts like a vase or a wheel). A "person" is a real-looking built-in person (photographed skin, clothes and hair):
+    parts like a vase or a wheel). A "person" is a real-looking person: any face, hair and clothes with make_person (body "human"), or a built-in one (photographed skin, clothes and hair):
     "move" "walk" | "run" | "idle" | "wave" | "dance" | "sit" | "skate" | "ollie" | "kickflip" (the last three on a
     skateboard), "height", and "outfit" (any finish, e.g. "holo", over the whole body), "body" "man" | "woman" (each
     dressed as they come), twelve more photographed people "rb-male-01" | "rb-male-03" | "rb-male-05" | "rb-male-06" |
@@ -1320,6 +1320,39 @@ async def direct_person(beats: list[dict], person: str | None = None, layer: str
     if append:
         args["append"] = True
     return await acall("direct_person", args)
+
+
+@mcp.tool()
+async def make_person(person: str | None = None, layer: str | None = None, who: dict | None = None,
+                      at: list[float] | None = None, face: float | None = None, height: float | None = None,
+                      mood: str | None = None, eyes: str | None = None, say: str | None = None,
+                      gesture: str | None = None, expression: dict | None = None, list: bool = False) -> dict:
+    """Make a photoreal person in a 3D world, or change one: any face, build, skin, hair and clothes, worked out from
+    scans of real people rather than picked from a list, with hair drawn strand by strand and clothes draped as cloth.
+    person is its id or name (a new one is added when there is none by that name); layer is the world. Everything else
+    works on them as on any person: direct_person, moods, lines with lips in time, gestures.
+
+    who holds what they look like; give only what matters and the rest follows from the seed:
+      seed (0 to 999: a different face for each), fem (-1 a man to 1 a woman), age, variety (0 average to 1.6)
+      face {slider: -4 to 4}, body {slider: -2 to 2} (names from list=true, e.g. noseWidth, jawWidth, eyeSize; weight,
+        shoulderWidth, waist, legs)
+      skin {tone 0 palest to 100 deepest, redness, blush, freckles, spots, pores, shine}
+      eyes {color (a name, or a hex colour), pupil}, lids, brows {thickness}, lashes {length}
+      hair {style, color (a name or a hex colour), tips, roots (hex), length, volume, density, wave, locks, frizz, line,
+        flip, beard, beardLength, beardColor, shadow (shaved)}
+      makeup {lips, shadow, blush (hex), lipsAmount, shadowAmount, blushAmount}
+      wear {top, over, bottom, shoes: {kind, color, pattern, color2, scale}}, e.g. {"top": {"kind": "shirt",
+        "color": "#c9d6e2", "pattern": "stripes"}, "bottom": {"kind": "jeans"}}; a top of kind "dress" needs no bottom
+    Changes are added to what they already have; null takes one out. height is in metres, face the way they face in
+    degrees. expression moves the face by hand, {movement: 0 to 100}, with the usual 52 names (mouthSmile, browInnerUp,
+    jawOpen, eyeBlink_L...), on top of mood. list=true returns every slider, style and garment instead. A portrait lens
+    (a camera at 1.2 m, lens 85) and soft lights (add softboxes) show them best."""
+    args = dict(person=person, layer=layer, who=who, at=at, face=face, height=height, mood=mood, eyes=eyes, say=say,
+                gesture=gesture, expression=expression)
+    args = {k: v for k, v in args.items() if v is not None}
+    if list:
+        args["list"] = True
+    return await acall("make_person", args)
 
 
 @mcp.tool()

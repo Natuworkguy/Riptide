@@ -33,7 +33,7 @@ if (typeof Human !== 'undefined' && Human) (() => {
   // ----- cloth, close to: small tiles of height, drawn once a kind -----
   const tiles = {}, sat = v => clamp(v, 0, 1);
   // [size of the tile in cm, how deep its relief is, roughness, soft fuzz at the edges, how much light and dark the weave adds]
-  const KIND = { knit: [1.6, .55, .86, .35, .22], woven: [1.0, .5, .78, .18, .18], denim: [1.3, .8, .82, .15, .55], wool: [5.2, 1.5, .95, .8, .45], fleece: [2.2, .5, .97, .75, .15], leather: [3.4, .75, .46, 0, .12], silk: [.7, .15, .38, .1, .05], stretch: [1.0, .3, .62, .15, .1], canvas: [1.0, .8, .85, .1, .3] };
+  const KIND = { knit: [1.6, .55, .86, .35, .22], woven: [1.0, .5, .78, .18, .18], denim: [1.3, .8, .82, .15, .55], wool: [5.2, 1.5, .95, .8, .45], fleece: [2.2, .5, .97, .75, .15], leather: [3.4, .75, .46, 0, .12], silk: [.7, .22, .56, .35, .05], stretch: [1.0, .3, .62, .15, .1], canvas: [1.0, .8, .85, .1, .3] };
   function tile(kind) {
     if (tiles[kind]) return tiles[kind];
     const n = 256, h = new Float32Array(n * n), TAU = Math.PI * 2, W = v => v - Math.floor(v), bump = (x, w) => { const t = Math.abs(W(x) - .5) * 2; return Math.sqrt(Math.max(0, 1 - (t / w) ** 2)); };

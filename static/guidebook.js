@@ -885,6 +885,17 @@ const GUIDEBOOK = (() => {
           mood: 'interested', eyes: 'camera', beats: [{ do: 'stand', for: 1.2, mood: 'surprised' }, { do: 'stand', for: 3.4, mood: 'grin' }, { do: 'thumbsup', mood: 'grin' }, { do: 'laugh' }] });
         L.p.objects.push({ type: 'camera', name: 'Camera', at: [.3, 1.45, 2], lookAt: id, aim: 1.3, lens: 40 }); World.ensureIds(L.p.objects);
         L.p.shots = [{ t: 0, cam: L.p.objects.at(-1).id }]; refresh(); } }),
+    G('make-person', 'people', 'Make a person', 'Any face, hair and clothes, from scans of real people.', 3, 1, 'character creator generator realistic human face sliders avatar hair strands clothes skin portrait actor custom person',
+      [['In the scene editor, + Add, <b>Person: any face, hair and clothes</b>, and select them.', '#stage'],
+       ['<b>Start from</b>: press <b>Someone new</b> until a face suits, or pick one from the list. Someone like them keeps the person and nudges the face.', '#props'],
+       ['Move the sliders under <b>Face</b>, <b>Build</b>, <b>Skin</b> and <b>Eyes</b>. The rest of the face moves with each one, the way real faces do.', '#props'],
+       ['<b>Hair</b> sets the cut, colour, length, volume and wave. <b>Beard</b> and <b>Make-up and nails</b> are under it.', '#props'],
+       ['<b>Clothes</b> has tops, trousers, skirts, a jacket and shoes, each in any colour or pattern.', '#props'],
+       ['Film them with a long lens: a camera 1.2 m away at 85 mm, and two soft lights. Expressions, lines and gestures work as on anyone else.', '#stage']],
+      { hl: true, demo: () => { S.dur = 6; const w = world('studio'), L = lay(w); L.p.objects = (L.p.objects || []).filter(o => o.type !== 'person' && o.type !== 'camera');
+        const { id } = LIVE.ops.make_person({ layer: w, person: 'Ana', who: Human.ui.PRESETS[0][1], at: [0, 0, 0], mood: 'smile', eyes: 'camera' });
+        L.p.objects.push({ type: 'camera', name: 'Portrait', at: [.15, 1.58, 1.5], lookAt: id, aim: 1.5, lens: 75 }, { type: 'softbox', name: 'Key', at: [1.9, 2.2, 1.2], aim: [0, 1.5, 0], size: [1.1, 1.1], power: 110 }, { type: 'softbox', name: 'Fill', at: [-1.9, 1.7, 1.2], aim: [0, 1.5, 0], size: [1.2, 1.6], power: 28 }); World.ensureIds(L.p.objects);
+        L.p.shots = [{ t: 0, cam: L.p.objects.find(o => o.name === 'Portrait').id }]; refresh(); } }),
     G('presenter', 'people', 'A talking-head video', 'A real-looking person telling a story to the camera.', 2, 1, 'talking head presenter vlog story to camera person speaking lip sync face cam host interview',
       [['Make the canvas tall: in <b>Composition</b>, Preset, Story / Reel (1080 × 1920).', '#asize', () => S.h > S.w, () => resizeComp(1080, 1920)],
        ['Cube button, World, <b>Presenter</b>: a woman talking to a hand-held camera in a living room, the room soft behind her.', '#add3d', has('world'), () => addWorld('presenter')],

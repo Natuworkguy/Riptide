@@ -5827,6 +5827,15 @@ async def script_prompter(text: str | None = None, words_a_minute: int | None = 
 
 
 @mcp.tool()
+async def remove_dust(layer: str, sensitivity: Literal["low", "normal", "high"] = "normal", find_only: bool = False) -> dict:
+    """Find the small soft dark spots a dirty camera sensor leaves in smooth places (sky, walls) on a picture layer and
+    fill each from what is round it, as one step of undo. A spot must be darker than its surroundings by well more
+    than the picture's own grain, small and roughly round, in a place with no edge or detail through it, so birds,
+    wires, words and texture stay. FIND_ONLY lists them (where and how big) without changing anything."""
+    return await acall("remove_dust", {"layer": layer, "sensitivity": sensitivity, "find_only": find_only}, timeout=300)
+
+
+@mcp.tool()
 async def undo() -> dict:
     """Undo the last change in the editor."""
     return await acall("undo")

@@ -94,6 +94,8 @@ const Land = (() => {
     const far = new T.Mesh(new T.PlaneGeometry(c.size * M * 60, c.size * M * 60), new T.MeshStandardMaterial({ color: World.lin(o.groundColor || '#4f6b2f'), roughness: .95, metalness: 0 }));
     far.rotation.x = -Math.PI / 2; far.position.y = (lo - .3) * M; far.receiveShadow = true;
     const g = new T.Group(); g.add(mesh, far); g.userData.land = true;
+    // the land's height under a place, for dropping props onto it (in the world's own units, as the scene's)
+    g.userData.heightAt = (x, z) => at(c, x / M, z / M) * M + g.position.y;
     const pl = plants(c); if (pl) g.add(pl);
     if (c.water != null) g.add(waterMesh(c, o));
     return g;
@@ -277,12 +279,23 @@ const Land = (() => {
         for (let i = 0; i < pts.length; i++) { const [x, z] = pts[i].map(Number); const next = pts[i + 1]; stroke(c, x, z); if (next) { const n = Math.ceil(Math.hypot(next[0] - x, next[1] - z) / Math.max(.5, brush.size / 6)); for (let k = 1; k < n; k++) stroke(c, x + (next[0] - x) * k / n, z + (next[1] - z) * k / n); } }
         for (let r = 1; r < Math.round(+s.repeat || 1); r++) for (const p of pts) stroke(c, +p[0], +p[1]);
       }
+      // every prop stood on the land where it is
+      let stood = 0;
+      if (a.stand_props) { const st = World.stage(L, state(L, time), time), B = st?.B;
+        // both in the stage's own frame below the ground: the props' place and the land's height, each from its group
+        B?.props?.updateMatrixWorld(true); const gy = B?.props ? new T.Vector3().setFromMatrixPosition(B.props.matrixWorld).y : 0;
+        for (const P of Array.isArray(L.p.objects) ? L.p.objects : []) {
+          if (!P || !Array.isArray(P.at) || ['camera', 'light', 'fx', 'liquid', 'cloth'].includes(P.type)) continue;
+          let node = null; B?.props?.traverse(x => { if (!node && x.userData.partId === P.id) node = x; }); if (!node) continue;
+          node.updateMatrixWorld(true); const b = new T.Box3().setFromObject(node); if (b.isEmpty()) continue;
+          const top = at(c, (b.min.x + b.max.x) / 2 / M, (b.min.z + b.max.z) / 2 / M) * M + gy;   // the land lies at the props' own ground
+          P.at = [P.at[0], Math.round(((+P.at[1] || 0) + (top - b.min.y) / M) * 1000) / 1000, P.at[2]]; stood++; } }
       brush.tool = null; save(L, c); commit(); refresh();
       let lo = Infinity, hi = -Infinity; for (const v of c.H) { lo = Math.min(lo, v); hi = Math.max(hi, v); }
       const probe = (a.probe || []).map(p => +at(c, +p[0], +p[1]).toFixed(2));
       const grown = plants(c, true)?.userData.plants || null;
       let under = 0; if (c.water != null) for (const v of c.H) if (v < c.water) under++;
-      return { ok: true, world: L.name, across_m: c.size, lowest_m: +lo.toFixed(2), highest_m: +hi.toFixed(2), snow_line_m: c.snow || 0, water_level_m: c.water, ...(c.water != null ? { under_water: `${Math.round(under / c.H.length * 100)}%` } : {}), ...(grown ? { growing: grown } : {}), ...(probe.length ? { heights_m: probe } : {}), note: 'Places are metres from the middle: [x, z], z toward the camera at the start' };
+      return { ok: true, world: L.name, across_m: c.size, lowest_m: +lo.toFixed(2), highest_m: +hi.toFixed(2), snow_line_m: c.snow || 0, water_level_m: c.water, ...(stood ? { props_stood: stood } : {}), ...(c.water != null ? { under_water: `${Math.round(under / c.H.length * 100)}%` } : {}), ...(grown ? { growing: grown } : {}), ...(probe.length ? { heights_m: probe } : {}), note: 'Places are metres from the middle: [x, z], z toward the camera at the start' };
     },
   });
   return { data, at, start, stroke, brush, save, remake, fromPicture, STARTS };

@@ -670,6 +670,7 @@ const Pixels = (() => {
       <div class="grp" data-show="sel"><button class="tb small pmenu" data-saved title="Keep this selection under a name, and bring back one kept before">Saved<em>▾</em></button><button class="tb small" data-act="invert" title="Select what is not selected (⇧⌘I)">Invert</button><button class="tb small" data-act="deselect" title="Select nothing (⌘D)">Deselect</button>
         <button class="tb small" data-act="fill" title="Fill the selection with the colour">Fill</button><button class="tb small" data-act="clear" title="Clear what is selected (⌫)">Delete</button>
         <button class="tb small" data-act="around" data-pic title="Take out what is selected and rebuild it from what is round it (⇧⌫)">Fill from around</button>
+        <button class="tb small" data-act="words" data-pic title="Fill what is selected with a picture made from your words, by a picture maker that is plugged in">Fill from words</button>
         <button class="tb small" data-act="copy" data-pic title="Copy what is selected to a layer of its own (⌘J)">To a layer</button>
         <button class="tb small" data-act="refine" data-pic title="Make the selection's edge smoother, softer or harder, move it, or fit it to the picture's edges (hair, fur)">Refine edge</button></div>
       ${[['Edge', 'edge', 0, 60], ['Smooth', 'smooth', 0, 50], ['Shift edge', 'shift', -50, 50], ['Contrast', 'contrast', 0, 100], ['Feather', 'feather', 0, 60]].map(([l, k, a, b]) =>
@@ -703,7 +704,7 @@ const Pixels = (() => {
     bar.querySelectorAll('[data-pic]').forEach(g => { if (onMask()) g.hidden = true; });
     const sn = bar.querySelector('[data-symn]'); if (sn && tool.sym !== 'radial') sn.hidden = true;
     bar.querySelectorAll('[data-mask]').forEach(g => { if (!onMask()) g.hidden = true; else if (!g.dataset.show) g.hidden = false; });
-    bar.querySelectorAll('[data-act="invert"],[data-act="deselect"],[data-act="clear"],[data-act="copy"],[data-act="around"]').forEach(b => b.disabled = !has && b.dataset.act !== 'copy');
+    bar.querySelectorAll('[data-act="invert"],[data-act="deselect"],[data-act="clear"],[data-act="copy"],[data-act="around"],[data-act="words"]').forEach(b => b.disabled = !has && b.dataset.act !== 'copy');
   }
   bar.addEventListener('pointerdown', e => e.stopPropagation());
   bar.addEventListener('click', e => {
@@ -774,6 +775,7 @@ const Pixels = (() => {
     else if (what === 'invert') addTo(L, { do: 'invert' });
     else if (what === 'deselect') addTo(L, { do: 'deselect' });
     else if (what === 'clear') addTo(L, onMask() ? { do: 'fill', color: '#000000' } : { do: 'clear' });
+    else if (what === 'words') return fillFromWordsAsk(L);
     else if (what === 'around') {
       status('Filling from around…');
       return setTimeout(() => { try { const r = fillAround(L); refresh(); sync(); paintOver(); status(`Filled ${r.pixels.toLocaleString()} pixels from what is round them`); } catch (e) { status(e.message); } }, 30);
@@ -797,6 +799,44 @@ const Pixels = (() => {
       addTo(L, { do: 'loadsel', name: n, mode: m }); refresh(); sync(); paintOver();
       status(m === 'new' ? `${n} is selected again` : m === 'add' ? `Added ${n} to the selection` : m === 'subtract' ? `Took ${n} out of the selection` : `Kept only where ${n} is selected too`);
     });
+  }
+  // ----- a picture put into the selection: one made elsewhere, or by a picture maker from words -----
+  // Riptide makes no picture from words itself. A program that does can be plugged in (window.PICTURE_MAKERS: each
+  // { name, make({ prompt, picture, mask, box, width, height }) gives a picture Blob }, where picture is the whole
+  // picture as a PNG, mask a PNG white where it is selected, and box [x, y, w, h] the part to fill).
+  const selBox = (sel, w, h) => { const d = sel.getContext('2d', { willReadFrequently: true }).getImageData(0, 0, w, h).data; let x0 = w, y0 = h, x1 = -1, y1 = -1;
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if (d[(y * w + x) * 4 + 3] > 8) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+    return x1 < 0 ? null : [x0, y0, x1 - x0 + 1, y1 - y0 + 1]; };
+  async function fillWithPicture(L, src, fit = 'cover') {
+    const sel = selection(L, false), id = paintable(L), pic = imageFor(id); if (!ready(pic)) throw new Error(`${L.name}'s picture is still loading`);
+    const [w, h] = sizeOf(pic), box = sel ? selBox(sel, w, h) : [0, 0, w, h]; if (!box) throw new Error('The selection is empty');
+    const im = src instanceof Blob ? await createImageBitmap(src) : src, [bx, by, bw, bh] = box, iw = im.width, ih = im.height;
+    // the picture over the selected part: covering it (cut to fit), or stretched to it
+    const pc = canvasOf(bw, bh), g = pc.getContext('2d'), k = fit === 'stretch' ? null : Math.max(bw / iw, bh / ih);
+    if (k) g.drawImage(im, (bw - iw * k) / 2, (bh - ih * k) / 2, iw * k, ih * k); else g.drawImage(im, 0, 0, bw, bh);
+    const px = pc.toDataURL('image/png'); PATCH.set(px, pc); add(L, { do: 'fillaround', at: [bx, by], px });
+    return { x: bx, y: by, w: bw, h: bh };
+  }
+  async function fillFromWords(L, prompt, makerName) {
+    const makers = window.PICTURE_MAKERS || []; if (!makers.length) throw new Error('No picture maker is plugged in: Riptide makes no picture from words itself (see PICTURE_MAKERS in the docs)');
+    const M = makerName ? makers.find(m => m.name === makerName) : makers[0]; if (!M) throw new Error(`No picture maker called ${makerName}; there are ${makers.map(m => m.name).join(', ')}`);
+    const sel = selection(L, false), id = paintable(L), pic = imageFor(id); if (!ready(pic)) throw new Error(`${L.name}'s picture is still loading`);
+    const [w, h] = sizeOf(pic), box = sel ? selBox(sel, w, h) : [0, 0, w, h]; if (!box) throw new Error('The selection is empty');
+    const whole = canvasOf(w, h); whole.getContext('2d').drawImage(pic, 0, 0);
+    const mask = canvasOf(w, h), mg = mask.getContext('2d'); mg.fillStyle = '#000'; mg.fillRect(0, 0, w, h); if (sel) { mg.globalCompositeOperation = 'source-over'; const t = canvasOf(w, h), tg = t.getContext('2d'); tg.drawImage(sel, 0, 0); tg.globalCompositeOperation = 'source-in'; tg.fillStyle = '#fff'; tg.fillRect(0, 0, w, h); mg.drawImage(t, 0, 0); } else { mg.fillStyle = '#fff'; mg.fillRect(0, 0, w, h); }
+    const blob = c => new Promise(r => c.toBlob(r, 'image/png'));
+    const out = await M.make({ prompt: String(prompt || ''), picture: await blob(whole), mask: await blob(mask), box, width: w, height: h });
+    if (!(out instanceof Blob)) throw new Error(`${M.name} gave back no picture`);
+    // a maker may give the whole picture or just the part: either way the selected part is taken from it
+    const im = await createImageBitmap(out); let part = im;
+    if (im.width === w && im.height === h && (box[2] !== w || box[3] !== h)) { const c2 = canvasOf(box[2], box[3]); c2.getContext('2d').drawImage(im, -box[0], -box[1]); part = c2; }
+    return { maker: M.name, ...(await fillWithPicture(L, part, 'stretch')) };
+  }
+  async function fillFromWordsAsk(L) {
+    if (!(window.PICTURE_MAKERS || []).length) return status('No picture maker is plugged in: Riptide makes no picture from words itself. Fill from around rebuilds the selection from what is round it');
+    const prompt = await UI.prompt('What should fill the selection?', '', 'Fill'); if (!prompt?.trim()) return;
+    status('Making the picture…');
+    try { const r = await fillFromWords(L, prompt.trim()); refresh(); sync(); paintOver(); status(`Filled the selection with ${r.maker}'s picture`); } catch (e) { status(e.message); }
   }
   // what is selected, taken out and rebuilt from what is round it (inpaint.js)
   function fillAround(L) {
@@ -1084,7 +1124,12 @@ const Pixels = (() => {
             if (!savedNames(S.assets[L.p.asset]?.paint).includes(op.name)) throw new Error(`No saved selection "${op.name}" on ${L.name}`); } }
         if (op.do === 'copy_to_layer') { imageFor(L.p.asset); piece = await toLayer(L, s.name); continue; }
         if (op.do === 'fill_around') { imageFor(L.p.asset); filled = fillAround(L); n++; continue; }
-        if (!OPS.has(op.do)) throw new Error(`Unknown step "${op.do}": brush, erase, bucket, gradient, liquify, clone, heal, tone, focus, select, deselect, invert, refine, fill, clear, fill_around, copy_to_layer, save_selection, load_selection or forget_selection`);
+        if (op.do === 'fill_with_picture') { if (!s.picture && !s.url) throw new Error('A fill_with_picture step needs picture (a PNG or JPEG as base64) or url');
+          const blob = s.url ? await (await fetch(s.url)).blob() : new Blob([Uint8Array.from(atob(String(s.picture).replace(/^data:[^,]*,/, '')), c => c.charCodeAt(0))]);
+          imageFor(L.p.asset); filled = await fillWithPicture(L, blob, s.fit === 'stretch' ? 'stretch' : 'cover'); n++; continue; }
+        if (op.do === 'fill_from_words') { if (!String(s.prompt || '').trim()) throw new Error('A fill_from_words step needs prompt');
+          imageFor(L.p.asset); filled = await fillFromWords(L, s.prompt, s.maker); n++; continue; }
+        if (!OPS.has(op.do)) throw new Error(`Unknown step "${op.do}": brush, erase, bucket, gradient, liquify, clone, heal, tone, focus, select, deselect, invert, refine, fill, clear, fill_around, fill_with_picture, fill_from_words, copy_to_layer, save_selection, load_selection or forget_selection`);
         if (op.do === 'select' && op.kind === 'range') { op.range ||= 'sampled'; if (!CRANGES.some(([k]) => k === op.range)) throw new Error(`range is ${CRANGES.map(([k]) => k).join(', ')}`);
           if (op.range === 'sampled' && !(op.at?.length || op.colors?.length)) throw new Error('A sampled colour range needs at: [[x, y], ...] points to take the colours from, or colors: ["#rrggbb", ...]'); }
         if (op.do === 'gradient' && !([op.a, op.b].every(q => Array.isArray(q) && q.length === 2 && q.every(Number.isFinite)))) throw new Error('A gradient step needs a: [x, y] where it starts and b: [x, y] where it ends');

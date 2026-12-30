@@ -92,7 +92,8 @@ const Land = (() => {
     // past its edges the ground runs on flat to the horizon, just under the lowest of the edge
     let lo = Infinity; for (let i = 0; i <= N; i++) for (const k of [i, N * R + i, i * R, i * R + N]) lo = Math.min(lo, c.H[k]);
     const far = new T.Mesh(new T.PlaneGeometry(c.size * M * 60, c.size * M * 60), new T.MeshStandardMaterial({ color: World.lin(o.groundColor || '#4f6b2f'), roughness: .95, metalness: 0 }));
-    far.rotation.x = -Math.PI / 2; far.position.y = (lo - .3) * M; far.receiveShadow = true;
+    far.rotation.x = -Math.PI / 2; far.position.y = (lo - .3) * M; far.receiveShadow = true; far.userData.endless = true; far.name = 'Ground beyond';
+    mesh.name = 'Land';
     const g = new T.Group(); g.add(mesh, far); g.userData.land = true;
     // the land's height under a place, for dropping props onto it (in the world's own units, as the scene's)
     g.userData.heightAt = (x, z) => at(c, x / M, z / M) * M + g.position.y;
@@ -115,7 +116,7 @@ const Land = (() => {
   function waterMesh(c, o) {
     const tex = rippleMap().clone(); tex.needsUpdate = true; tex.repeat.set(c.size / 11, c.size / 11);
     const mat = new T.MeshStandardMaterial({ color: World.lin(o.water || '#0b4a46'), roughness: .06, metalness: .1, transparent: true, opacity: .86, normalMap: tex, normalScale: new T.Vector2(.2, .2) });
-    const m = new T.Mesh(new T.PlaneGeometry(c.size * M * 6, c.size * M * 6), mat); m.rotation.x = -Math.PI / 2; m.position.y = c.water * M; m.receiveShadow = true; m.userData.water = true;
+    const m = new T.Mesh(new T.PlaneGeometry(c.size * M * 6, c.size * M * 6), mat); m.rotation.x = -Math.PI / 2; m.position.y = c.water * M; m.receiveShadow = true; m.userData.water = true; m.name = 'Water';
     return m;
   }
   // the plants: scattered over each square as thick as painted, the same every time, none on cliffs (but rocks)
@@ -220,7 +221,7 @@ const Land = (() => {
         <label class="f"><span>Snow line m</span><input type="number" min="0" step="5" data-landk="snow" value="${c.snow || 0}" title="0: no snow"></label>
         <label class="f"><span>Start again</span><select data-landk="start">${STARTS.map(([v, t]) => `<option value="${v}"${(d.start || 'hills') === v ? ' selected' : ''}>${t}</option>`).join('')}</select></label>
         <label class="f"><span>Across m</span><input type="number" min="20" max="4000" step="10" data-landk="across" value="${c.size}"></label>
-        <div class="acts"><button class="tb small" data-land="restart">Start again</button><button class="tb small" data-land="heightmap">From a height map…</button></div>`;
+        <div class="acts"><button class="tb small" data-land="restart">Start again</button><button class="tb small" data-land="heightmap">From a height map…</button><button class="tb small" data-land="saveheights">Save the heights</button></div>`;
       return h;
     },
     click(btn) {
@@ -228,6 +229,7 @@ const Land = (() => {
       if (TOOLS.some(([v]) => v === a)) { brush.tool = brush.tool === a ? null : a; if (brush.tool) ed().gizmo.detach(); }
       else if (a === 'restart') { const d = L.p.land || {}; remake(L, d.start || 'hills', d.size || 400); }
       else if (a === 'heightmap') { pickMap(L); return true; }
+      else if (a === 'saveheights') { saveHeights(L); return true; }
       SceneEd.refreshUI(); return true;
     },
     worldInput(i) {
@@ -259,6 +261,27 @@ const Land = (() => {
       const v = await UI.prompt('How high is white, in metres?', '60', 'Shape it'); if (v == null) return;
       fromPicture(L, im, Math.max(1, +v || 60)); URL.revokeObjectURL(im.src); rec(); status(`Shaped the land from ${f.name}`); };
     inp.click();
+  }
+
+  // ----- the heights as a 16-bit grey picture, for other 3D programs: black the lowest, white the highest -----
+  const crcT = (() => { const t = new Uint32Array(256); for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; t[n] = c >>> 0; } return t; })();
+  const crc = b => { let c = 0xffffffff; for (const x of b) c = crcT[(c ^ x) & 255] ^ (c >>> 8); return (c ^ 0xffffffff) >>> 0; };
+  async function heightPNG(L, size = 505) {
+    const c = data(L), n = Math.max(2, Math.min(4097, Math.round(size))); let lo = Infinity, hi = -Infinity; for (const v of c.H) { lo = Math.min(lo, v); hi = Math.max(hi, v); }
+    const span = hi - lo || 1, raw = new Uint8Array(n * (1 + n * 2));
+    for (let y = 0; y < n; y++) { raw[y * (1 + n * 2)] = 0;
+      for (let x = 0; x < n; x++) { const v = Math.round((at(c, (x / (n - 1) - .5) * c.size, (y / (n - 1) - .5) * c.size) - lo) / span * 65535), i = y * (1 + n * 2) + 1 + x * 2; raw[i] = v >> 8; raw[i + 1] = v & 255; } }
+    const z = new Uint8Array(await new Response(new Blob([raw]).stream().pipeThrough(new CompressionStream('deflate'))).arrayBuffer());
+    const chunk = (type, body) => { const tb = new TextEncoder().encode(type), out = new Uint8Array(12 + body.length), dv = new DataView(out.buffer); dv.setUint32(0, body.length); out.set(tb, 4); out.set(body, 8); dv.setUint32(8 + body.length, crc(out.subarray(4, 8 + body.length))); return out; };
+    const ihdr = new Uint8Array(13), dv = new DataView(ihdr.buffer); dv.setUint32(0, n); dv.setUint32(4, n); ihdr[8] = 16; ihdr[9] = 0;
+    const note = new TextEncoder().encode(`Comment\0Heights from ${lo.toFixed(2)} m (black) to ${hi.toFixed(2)} m (white), ${c.size} m across`);
+    const parts = [new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]), chunk('IHDR', ihdr), chunk('tEXt', note), chunk('IDAT', z), chunk('IEND', new Uint8Array(0))];
+    const out = new Uint8Array(parts.reduce((a, p) => a + p.length, 0)); let o = 0; for (const p of parts) { out.set(p, o); o += p.length; }
+    return { bytes: out, size: n, low: lo, high: hi, across: c.size };
+  }
+  async function saveHeights(L) {
+    const r = await heightPNG(L), a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(new Blob([r.bytes], { type: 'image/png' })), download: `${L.name || 'Land'} heights.png` }); a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 30000);
+    status(`Saved the heights: ${r.size} px square, ${r.low.toFixed(1)} m (black) to ${r.high.toFixed(1)} m (white), ${r.across} m across`);
   }
 
   // ----- for agents -----
@@ -294,8 +317,9 @@ const Land = (() => {
       let lo = Infinity, hi = -Infinity; for (const v of c.H) { lo = Math.min(lo, v); hi = Math.max(hi, v); }
       const probe = (a.probe || []).map(p => +at(c, +p[0], +p[1]).toFixed(2));
       const grown = plants(c, true)?.userData.plants || null;
+      let png = null; if (a.save_heights) { const r = await heightPNG(L, +a.save_heights > 1 ? +a.save_heights : 505); let bin = ''; for (let i = 0; i < r.bytes.length; i += 4096) bin += String.fromCharCode.apply(null, r.bytes.subarray(i, i + 4096)); png = { heights_png: btoa(bin), heights_px: r.size, black_m: +r.low.toFixed(2), white_m: +r.high.toFixed(2) }; }
       let under = 0; if (c.water != null) for (const v of c.H) if (v < c.water) under++;
-      return { ok: true, world: L.name, across_m: c.size, lowest_m: +lo.toFixed(2), highest_m: +hi.toFixed(2), snow_line_m: c.snow || 0, water_level_m: c.water, ...(stood ? { props_stood: stood } : {}), ...(c.water != null ? { under_water: `${Math.round(under / c.H.length * 100)}%` } : {}), ...(grown ? { growing: grown } : {}), ...(probe.length ? { heights_m: probe } : {}), note: 'Places are metres from the middle: [x, z], z toward the camera at the start' };
+      return { ok: true, world: L.name, across_m: c.size, lowest_m: +lo.toFixed(2), highest_m: +hi.toFixed(2), snow_line_m: c.snow || 0, water_level_m: c.water, ...(stood ? { props_stood: stood } : {}), ...(c.water != null ? { under_water: `${Math.round(under / c.H.length * 100)}%` } : {}), ...(grown ? { growing: grown } : {}), ...(png || {}), ...(probe.length ? { heights_m: probe } : {}), note: 'Places are metres from the middle: [x, z], z toward the camera at the start' };
     },
   });
   return { data, at, start, stroke, brush, save, remake, fromPicture, STARTS };

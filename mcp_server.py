@@ -5366,7 +5366,7 @@ async def shape_land(layer: str | int | None = None, start: str | None = None, a
                      strokes: list[dict] | None = None, snow_line: float | None = None, water_level: float | str | None = None,
                      height_map: str | None = None,
                      high: float | None = None, low: float | None = None, probe: list[list[float]] | None = None,
-                     stand_props: bool = False) -> dict:
+                     stand_props: bool = False, save_heights: str | None = None, heights_size: int = 505) -> dict:
     """A world's own land, sculpted and painted (its ground becomes Shaped land). START begins again from hills,
     flat, mountains, dunes or island, ACROSS metres wide (SEED changes the start's shapes). STROKES are brush strokes:
     {tool: raise | lower | smooth | flatten | paint | plant, at: [x, z] or points: [[x, z], ...], size (metres
@@ -5375,15 +5375,29 @@ async def shape_land(layer: str | int | None = None, start: str | None = None, a
     middle. Plants grow as thickly as painted, the same every time, never on cliffs (but rocks). Unpainted land is rock where steep and snow above
     SNOW_LINE metres (0: none). WATER_LEVEL fills it with a lake or the sea up to that height in metres, with sandy
     shores just above ("none" takes the water away). HEIGHT_MAP is a grey picture file (black LOW, white HIGH metres). PROBE gives the
-    height at places [[x, z], ...]. STAND_PROPS stands every prop on the land where it is (after the strokes). Says
-    the land's lowest and highest. One step of undo."""
+    height at places [[x, z], ...]. STAND_PROPS stands every prop on the land where it is (after the strokes).
+    SAVE_HEIGHTS writes the land's heights to that path as a 16-bit grey PNG for other 3D programs, HEIGHTS_SIZE
+    pixels square (505 by default; black the lowest, white the highest, both said). Says the land's lowest and
+    highest. One step of undo. (export_scene takes the land itself into a .glb.)"""
     a = {"layer": layer, "start": start, "across": across, "seed": seed, "strokes": strokes, "snow_line": snow_line, "water_level": water_level,
-         "high": high, "low": low, "probe": probe, "stand_props": stand_props or None}
+         "high": high, "low": low, "probe": probe, "stand_props": stand_props or None,
+         "save_heights": max(2, min(4097, int(heights_size))) if save_heights else None}
     if height_map:
         data, name = _file_b64(height_map, 30e6)
         kind = {"jpg": "jpeg", "jpeg": "jpeg", "webp": "webp"}.get(name.rsplit(".", 1)[-1].lower(), "png")
         a["height_map"] = f"data:image/{kind};base64,{data}"
-    return await acall("shape_land", {k: v for k, v in a.items() if v is not None}, timeout=120)
+    out = await acall("shape_land", {k: v for k, v in a.items() if v is not None}, timeout=120)
+    if save_heights and out.get("heights_png"):
+        target = os.path.abspath(os.path.expanduser(save_heights))
+        if not target.lower().endswith(".png"):
+            os.makedirs(target, exist_ok=True)
+            target = os.path.join(target, "heights.png")
+        else:
+            os.makedirs(os.path.dirname(target), exist_ok=True)
+        with open(target, "wb") as f:
+            f.write(base64.b64decode(out.pop("heights_png")))
+        out["heights_file"] = target
+    return out
 
 
 @mcp.tool()

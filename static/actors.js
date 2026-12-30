@@ -247,9 +247,9 @@ const Actors = (() => {
   for (const n of MORE_MEN) BODIES['rb-male-' + n] = `people/rocketbox/male-adult-${n}.glb`;
   for (const n of MORE_WOMEN) BODIES['rb-female-' + n] = `people/rocketbox/female-adult-${n}.glb`;
   const PEOPLE = { m: ['man', ...MORE_MEN.map(n => 'rb-male-' + n)], f: ['woman', ...MORE_WOMEN.map(n => 'rb-female-' + n)] };
-  const BODY_CHOICES = [['man', 'Man'], ...MORE_MEN.map((n, i) => ['rb-male-' + n, `Man ${i + 2}`]), ['woman', 'Woman'], ...MORE_WOMEN.map((n, i) => ['rb-female-' + n, `Woman ${i + 2}`]),
+  const BODY_CHOICES = [['human', 'Made person (any face)'], ['man', 'Man'], ...MORE_MEN.map((n, i) => ['rb-male-' + n, `Man ${i + 2}`]), ['woman', 'Woman'], ...MORE_WOMEN.map((n, i) => ['rb-female-' + n, `Woman ${i + 2}`]),
     ['classicMan', 'Man (classic)'], ['classicWoman', 'Woman (classic)'], ['mannequin', 'Mannequin']];
-  const isPhoto = b => /^(man|woman|rb-)/.test(b || 'man');
+  const isPhoto = b => /^(man|woman|rb-|human)/.test(b || 'man');
   const bodyCache = new Map();
   function body(kind) {
     let c = bodyCache.get(kind);
@@ -1041,9 +1041,11 @@ material.sheenRoughness = mix( .75, .35, hairAmt );`)
   // A person built at T. Directions give the gait's speed in the world's metres (O.gp.Sw, a cycle's length), turned
   // here into the body's own; O.fade = {from, w} eases from another state (standing to sitting, say) by W.
   function realPerson(o, t) {
-    const c = body(BODIES[o.body] ? o.body : 'man'); if (!c) return null;
+    const own_ = o.body === 'human' && typeof Human !== 'undefined' && Human;
+    const c = own_ ? own_.body(o.who) : body(BODIES[o.body] ? o.body : 'man'); if (!c) return null;
     const scale = clamp(+o.height || c.tall, .5, 3) / c.tall, own = s => s?.gp?.Sw ? { ...s, gp: { ...s.gp, S: s.gp.Sw / scale } } : s;
     const g = T.SkeletonUtils.clone(c.group), bones = [];
+    if (own_) own_.wake(g, c);
     g.traverse(n => { if (n.isBone) bones.push(n); });
     const fw = o.fade ? clamp(+o.fade.w, 0, 1) : 1;
     if (fw < 1) {
@@ -1414,5 +1416,5 @@ material.sheenRoughness = mix( .75, .35, hairAmt );`)
   // the inspector's values come back as text: what they mean
   const was = World.custom.car;
   World.custom.car = (P, t) => was({ ...P, lights: P.lights === 'off' || P.lights === false ? false : true, beams: P.beams === '1' || P.beams === true }, t);
-  return { pose, person, realPerson, travelled, MOVES, mouthAt, wordsOf, lineEnd, soundsOf, align, blinkAt, GESTURES, strideOf: (h, r, v) => strideOf({ hipsY: .896 * h / 1.75 }, r, v), isPhoto, BODY_CHOICES };
+  return { pose, person, realPerson, travelled, MOVES, mouthAt, wordsOf, lineEnd, soundsOf, align, blinkAt, GESTURES, strideOf: (h, r, v) => strideOf({ hipsY: .896 * h / 1.75 }, r, v), isPhoto, BODY_CHOICES, legsOf };
 })();

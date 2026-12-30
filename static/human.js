@@ -1,0 +1,259 @@
+// ---------- made people: any face and body, from real scans ----------
+// A person whose face and body are worked out from numbers rather than picked from a list. The head's shape comes from
+// scans of real heads and the body's from scans of real bodies (static/human/LICENSE.txt says whose), each kept as an
+// average and the ways people differ from it, so any mix of those ways is a believable person. "who" on a person says
+// which: a seed, how old, how feminine or masculine, the face's and body's own sliders, skin, eyes, hair and clothes.
+// The skin, eyes, hair and clothes are made in humanskin.js, humanhair.js and humanwear.js; this file has the shape,
+// the bones that move it and the face's expressions.
+const Human = (() => {
+  const T = window.RiptideThree; if (!T || typeof World === 'undefined') return null;
+  const clamp = (v, a, b) => Math.max(a, Math.min(b, v)), mix = (a, b, f) => a + (b - a) * f;
+  const V3 = (x, y, z) => new T.Vector3(x, y, z);
+  const num = (v, d) => v == null || v === '' || !isFinite(+v) ? d : +v;
+
+  // ----- the file: one packed list of arrays, read once -----
+  let D = null, loading = null;
+  const HALF = { '<i2': [Int16Array, 32767], '|i1': [Int8Array, 127] };
+  // (a server may have unpacked it on the way)
+  const unpack = async buf => buf[0] === 0x1f && buf[1] === 0x8b ? new Uint8Array(await new Response(new Blob([buf]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer()) : buf;
+  const ALSO = []; // what else to fetch before anyone is built (clothes)
+  async function load() {
+    if (D) return D;
+    return loading ||= (async () => {
+      const res = await fetch('human/person.bin.gz'); if (!res.ok) throw Error('The people file is missing');
+      const buf = await unpack(new Uint8Array(await res.arrayBuffer()));
+      const hl = new DataView(buf.buffer).getUint32(4, true), H = JSON.parse(new TextDecoder().decode(buf.subarray(8, 8 + hl)));
+      let at = 8 + hl; const A = {};
+      const C = { float32: Float32Array, uint16: Uint16Array, uint8: Uint8Array, int16: Int16Array, int8: Int8Array, uint32: Uint32Array };
+      for (const [name, type, shape] of H.chunks) { const n = shape.reduce((a, b) => a * b, 1), K = C[type]; A[name] = new K(buf.buffer, at, n); at += Math.ceil(n * K.BYTES_PER_ELEMENT / 4) * 4; }
+      H.boneAt = Object.fromEntries(H.bones.map((b, i) => [b, i]));
+      // each expression's own stretch of the lists
+      let o = 0; H.exAt = {}; for (const [n, k, mx] of H.ex) { H.exAt[n] = { from: o, n: k, max: mx }; o += k; }
+      await Promise.all(ALSO.map(f => f().catch(e => console.error(e))));
+      return D = { H, A };
+    })();
+  }
+
+  // ----- who they are, as numbers -----
+  // a dice that always falls the same way for the same seed
+  function dice(seed) { let s = (Math.imul((+seed || 0) + 1, 2654435761) ^ 0x5bd1e995) >>> 0; const u = () => { s = (s + 0x6D2B79F5) >>> 0; let t = Math.imul(s ^ s >>> 15, 1 | s); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
+    return { u, g: () => Math.sqrt(-2 * Math.log(1 - u() * .999999)) * Math.cos(6.283185307 * u()) }; }
+  // the head's coordinates: a dice's own face, moved toward feminine or masculine, then each slider's own way
+  function faceCoords(W) {
+    const n = D.H.idMax.length, c = new Float64Array(n), d = dice(W.seed), f = clamp(num(W.fem, 0), -1, 1), vary = num(W.variety, 1);
+    for (let i = 0; i < n; i++) c[i] = d.g() * vary * (i ? .72 : .3);
+    c[0] += f * 1.2; // the scans' first way of differing runs from big, heavy-browed faces to small, soft ones
+    for (let i = 0; i < n; i++) c[i] = clamp(c[i], -2.4, 2.4);
+    const lean = f > 0 ? { jawWidth: -1.1, chinWidth: -.7, browRidge: -1.1, noseSize: -.5, noseWidth: -.4, upperLip: .5, lowerLip: .4, eyeSize: .7, cheekbones: .3 } : { jawWidth: .5, browRidge: .5, chinWidth: .4 };
+    for (const [k, v] of Object.entries(lean)) { const w = D.H.controls.face[k]; for (let i = 0; i < n; i++) c[i] += w[i] * v * Math.abs(f); }
+    for (const [k, v] of Object.entries(W.face || {})) { const w = D.H.controls.face[k]; if (w && +v) for (let i = 0; i < n; i++) c[i] += w[i] * +v; }
+    if (Array.isArray(W.raw)) W.raw.forEach((v, i) => { if (i < n) c[i] += +v || 0; });
+    return c;
+  }
+  function bodyCoords(W) {
+    const n = D.H.bsMax.length, c = new Float64Array(n), d = dice((+W.seed || 0) * 7 + 3), f = clamp(num(W.fem, 0), -1, 1), vary = num(W.variety, 1), b = W.body || {};
+    for (let i = 2; i < 20; i++) c[i] = d.g() * .45 * vary;
+    c[0] = -1.05 + num(b.weight, 0) * 1.5; c[1] = f * 1.05 + num(b.curves, 0) * .8;
+    // (what sets most women's and men's builds apart, beyond the scans' own first direction)
+    const lean = { waist: -.9 * Math.max(0, f) + .1 * Math.min(0, f), shoulders: -.7 * f, hips: .25 * f, arms: -.5 * f, back: -.4 * f, belly: -.5 };
+    for (const [k, v] of Object.entries(lean)) { const w = D.H.controls.body[k]; if (w && v) for (let i = 0; i < 20; i++) c[i] += w[i] * v; }
+    for (const [k, v] of Object.entries(b)) { const w = D.H.controls.body[k]; if (w && +v) for (let i = 0; i < 20; i++) c[i] += w[i] * +v; }
+    return c;
+  }
+
+  // ----- the shape: every point's place, arms held out as the scans stood, in centimetres -----
+  function shape(W) {
+    const { H, A } = D, n = H.n, P = new Float32Array(A.pos), fc = faceCoords(W), bc = bodyCoords(W);
+    for (let k = 0; k < fc.length; k++) {
+      const w = fc[k]; if (Math.abs(w) < 1e-4) continue;
+      const fine = H.chunks.find(c => c[0] === 'idF')[2][0], src = k < fine ? A.idF : A.idC, off = (k < fine ? k : k - fine) * n * 3, s = w * H.idMax[k] / (k < fine ? 32767 : 127);
+      for (let i = 0; i < n * 3; i++) P[i] += src[off + i] * s;
+    }
+    const on = A.bsOn, m = on.length;
+    for (let k = 0; k < bc.length; k++) {
+      const w = bc[k]; if (Math.abs(w) < 1e-4) continue;
+      const src = k < 6 ? A.bsF : A.bsC, off = (k < 6 ? k : k - 6) * m * 3, s = w * H.bsMax[k] / (k < 6 ? 32767 : 127);
+      for (let i = 0; i < m; i++) { const q = on[i] * 3, r = off + i * 3; P[q] += src[r] * s; P[q + 1] += src[r + 1] * s; P[q + 2] += src[r + 2] * s; }
+    }
+    const eyes = H.eyes.map((e, j) => { const q = e.slice(); for (let k = 0; k < fc.length; k++) for (let a = 0; a < 4; a++) q[a] += fc[k] * A.idEye[(k * 2 + j) * 4 + a]; return q; });
+    const J = H.joints.map(j => V3(...j)); J[H.boneAt.LeftEye].set(...eyes[0].slice(0, 3)); J[H.boneAt.RightEye].set(...eyes[1].slice(0, 3));
+    stretch(P, J, eyes, W);
+    return { P, J, eyes, fc, bc };
+  }
+  // longer or shorter legs, arms, body and neck, wider or narrower shoulders: each bone's length scaled, what it
+  // carries moved along with it, and the skin along it drawn out evenly
+  function stretch(P, J, eyes, W) {
+    const { H, A } = D, b = W.body || {}, f = clamp(num(W.fem, 0), -1, 1), k = { legs: num(b.legs, 0) + .7, arms: num(b.arms2 ?? b.reach, 0), torso: num(b.torso, 0), neck: num(b.neck, 0) + f * .5, shoulders: num(b.shoulderWidth, 0) - Math.max(0, f) * 1.5, hands: num(b.hands, 0) - f * .4 };
+    const S = {}, side = ['Left', 'Right'];
+    for (const s of side) { S[s + 'UpLeg'] = S[s + 'Leg'] = 1 + k.legs * .05; S[s + 'Arm'] = S[s + 'ForeArm'] = 1 + k.arms * .05; S[s + 'Shoulder'] = 1 + k.shoulders * .07; }
+    S.Spine = S.Spine1 = 1 + k.torso * .06; S.Neck = 1 + k.neck * .09;
+    const kidOf = { Spine: 'Spine1', Spine1: 'Spine2', Neck: 'Head' }; for (const s of side) Object.assign(kidOf, { [s + 'UpLeg']: s + 'Leg', [s + 'Leg']: s + 'Foot', [s + 'Arm']: s + 'ForeArm', [s + 'ForeArm']: s + 'Hand', [s + 'Shoulder']: s + 'Arm' });
+    if (Object.values(S).every(v => Math.abs(v - 1) < 1e-4)) return;
+    const nb = H.bones.length, move = Array.from({ length: nb }, () => V3(0, 0, 0)), seg = Array(nb).fill(null);
+    for (let i = 0; i < nb; i++) {
+      const name = H.bones[i], pr = H.parent[i], base = name.replace(/Twist\d$/, '');
+      if (pr >= 0) { move[i].copy(move[pr]); const pn = H.bones[pr]; if (kidOf[pn] === name && S[pn]) move[i].addScaledVector(J[i].clone().sub(J[pr]), S[pn] - 1);
+        else if (/Twist/.test(name)) move[i].copy(move[pr]); }
+      const kid = kidOf[base]; if (kid && S[base] && S[base] !== 1) { const a = J[H.boneAt[base]], ax = J[H.boneAt[kid]].clone().sub(a), l2 = ax.lengthSq(); seg[i] = { a: a.clone(), ax, l2, k: S[base] - 1 }; }
+    }
+    const si = A.si, sw = A.sw;
+    for (let v = 0; v < H.n; v++) {
+      let x = 0, y = 0, z = 0;
+      for (let q = 0; q < 4; q++) { const w = sw[v * 4 + q]; if (!w) continue; const j = si[v * 4 + q], m = move[j], s = seg[j]; let mx = m.x, my = m.y, mz = m.z;
+        if (s) { const t = clamp(((P[v * 3] - s.a.x) * s.ax.x + (P[v * 3 + 1] - s.a.y) * s.ax.y + (P[v * 3 + 2] - s.a.z) * s.ax.z) / s.l2, 0, 1) * s.k; mx += s.ax.x * t; my += s.ax.y * t; mz += s.ax.z * t; }
+        x += mx * w; y += my * w; z += mz * w; }
+      const sum = sw[v * 4] + sw[v * 4 + 1] + sw[v * 4 + 2] + sw[v * 4 + 3]; P[v * 3] += x / sum; P[v * 3 + 1] += y / sum; P[v * 3 + 2] += z / sum;
+    }
+    const h = move[H.boneAt.Head]; for (const e of eyes) { e[0] += h.x; e[1] += h.y; e[2] += h.z; }
+    J.forEach((j, i) => j.add(move[i]));
+  }
+
+  // ----- the bones -----
+  // The moves and gestures expect a body standing with its arms down and every bone unturned, so that is the
+  // skeleton's own rest; what each bone carries was scanned with the arms held out, and is turned to that rest by the
+  // bone's bind. TURN holds each bone's turn from the scan's stance to the rest.
+  const frame = (dir, up) => { const a = dir.clone().normalize(), b = up.clone().addScaledVector(a, -up.dot(a)).normalize(); return new T.Matrix4().makeBasis(a, b, a.clone().cross(b)); };
+  const between = (d0, u0, d1, u1) => new T.Quaternion().setFromRotationMatrix(frame(d1, u1).multiply(frame(d0, u0).transpose()));
+  function rest(J) {
+    const { H } = D, at = n => J[H.boneAt[n]], I = () => new T.Quaternion(), R = H.bones.map(I);
+    for (const [s, g] of [['Left', 1], ['Right', -1]]) {
+      const u = at(s + 'ForeArm').clone().sub(at(s + 'Arm')), f = at(s + 'Hand').clone().sub(at(s + 'ForeArm')), hinge = u.clone().cross(f).normalize(), X = V3(-1, 0, 0);
+      const set = (re, q) => H.bones.forEach((b, i) => { if (re.test(b)) R[i].copy(q); });
+      set(RegExp(`^${s}Arm`), between(u, hinge, V3(g * .125, -1, 0), X));
+      set(RegExp(`^${s}ForeArm`), between(f, hinge, V3(g * .05, -1, .3), X));
+      const across = at(s + 'HandIndex1').clone().sub(at(s + 'HandPinky1')), hd = at(s + 'HandMiddle1').clone().sub(at(s + 'Hand'));
+      set(RegExp(`^${s}Hand`), between(hd, across, V3(g * .02, -1, .2), V3(0, 0, 1)));
+      const th = at(s + 'Leg').clone().sub(at(s + 'UpLeg')), sh = at(s + 'Foot').clone().sub(at(s + 'Leg'));
+      set(RegExp(`^${s}UpLeg`), I().setFromUnitVectors(th.normalize(), V3(g * .045, -1, .02).normalize()));
+      set(RegExp(`^${s}Leg`), I().setFromUnitVectors(sh.normalize(), V3(g * .02, -1, -.045).normalize()));
+    }
+    // where each bone sits at that rest: its place under its parent, turned with the parent
+    const at0 = J.map(j => j.clone());
+    for (let i = 1; i < J.length; i++) { const p = H.parent[i]; at0[i].copy(J[i]).sub(J[p]).applyQuaternion(R[p]).add(at0[p]); }
+    // the feet back on the ground
+    const drop = J[H.boneAt.LeftFoot].y - at0[H.boneAt.LeftFoot].y; for (const p of at0) p.y += drop;
+    return { R, at: at0 };
+  }
+  const CM = .01;
+  function bones(J) {
+    const { H } = D, { R, at } = rest(J), list = [], inverse = [];
+    for (let i = 0; i < H.bones.length; i++) {
+      const b = new T.Bone(); b.name = 'mixamorig' + H.bones[i]; const p = H.parent[i];
+      b.position.copy(at[i]).multiplyScalar(CM); if (p >= 0) { b.position.sub(at[p].clone().multiplyScalar(CM)); list[p].add(b); }
+      list.push(b);
+      // the bind: a scan point about its joint, turned to the rest (points are kept in metres)
+      inverse.push(new T.Matrix4().makeRotationFromQuaternion(R[i]).multiply(new T.Matrix4().makeTranslation(-J[i].x * CM, -J[i].y * CM, -J[i].z * CM)));
+    }
+    return { list, inverse, R, at };
+  }
+  // A turn along the length of an arm or thigh is shared out along it, as skin does: the helper bones between the two
+  // ends take part of their bone's twist. Worked out whenever the skeleton is about to draw, so hand posing, gestures
+  // and walks all get it.
+  function twisting(sk, axes) {
+    const list = sk.bones.map(b => b.name.replace('mixamorig', '')), idx = n => list.indexOf(n), jobs = [];
+    for (const [k, own, f] of D.H.twist) { const a = idx(D.H.bones[k]), b = idx(D.H.bones[own]); jobs.push({ bone: sk.bones[a], own: sk.bones[b], f, R: axes.R[own], Rp: axes.R[D.H.parent[own]], u: axes.u[own] }); }
+    const q = new T.Quaternion(), p = new T.Quaternion(), d = new T.Quaternion(), base = T.Skeleton.prototype.update;
+    const settle = () => { for (const j of jobs) {
+      // the bone's turn against its parent, seen from the scan's stance: parent's skin turn undone, then this one's
+      p.copy(j.Rp); d.copy(p).invert().multiply(j.own.quaternion).multiply(j.R);
+      // the part of it about the bone's own length
+      const s = d.x * j.u.x + d.y * j.u.y + d.z * j.u.z; let ang = 2 * Math.atan2(s, d.w); if (ang > Math.PI) ang -= 2 * Math.PI; if (ang < -Math.PI) ang += 2 * Math.PI;
+      q.setFromAxisAngle(j.ru ||= j.u.clone().applyQuaternion(j.R), -ang * (1 - j.f)); j.bone.quaternion.copy(q); j.bone.updateMatrix(); j.bone.matrixWorld.multiplyMatrices(j.own.matrixWorld, j.bone.matrix);
+    } };
+    sk.settle = settle; sk.update = function () { settle(); base.call(this); };
+    return settle;
+  }
+
+  // ----- drawn points and normals -----
+  function normalsOf(P, only) {
+    const { H, A } = D, N = new Float32Array(H.n * 3), idx = A.idx, of = A.of, end = only || idx.length;
+    for (let i = 0; i < end; i += 3) {
+      const a = of[idx[i]] * 3, b = of[idx[i + 1]] * 3, c = of[idx[i + 2]] * 3;
+      const ux = P[b] - P[a], uy = P[b + 1] - P[a + 1], uz = P[b + 2] - P[a + 2], vx = P[c] - P[a], vy = P[c + 1] - P[a + 1], vz = P[c + 2] - P[a + 2];
+      const x = uy * vz - uz * vy, y = uz * vx - ux * vz, z = ux * vy - uy * vx;
+      N[a] += x; N[a + 1] += y; N[a + 2] += z; N[b] += x; N[b + 1] += y; N[b + 2] += z; N[c] += x; N[c + 1] += y; N[c + 2] += z;
+    }
+    for (let i = 0; i < N.length; i += 3) { const l = Math.hypot(N[i], N[i + 1], N[i + 2]) || 1; N[i] /= l; N[i + 1] /= l; N[i + 2] /= l; }
+    return N;
+  }
+  const spread = (src, k, scale = 1) => { const of = D.A.of, out = new Float32Array(of.length * k); for (let i = 0; i < of.length; i++) for (let a = 0; a < k; a++) out[i * k + a] = src[of[i] * k + a] * scale; return out; };
+  function geometry(S) {
+    const { H, A } = D, g = new T.BufferGeometry(), n = H.drawn;
+    g.setAttribute('position', new T.BufferAttribute(spread(S.P, 3, CM), 3)); g.setAttribute('normal', new T.BufferAttribute(spread(S.N ||= normalsOf(S.P), 3), 3));
+    const uv = new Float32Array(n * 2); for (let i = 0; i < n * 2; i++) uv[i] = A.uv[i] / 65535;
+    g.setAttribute('uv', new T.BufferAttribute(uv, 2));
+    const si = new Uint16Array(n * 4), sw = new Float32Array(n * 4); for (let i = 0; i < n; i++) { const o = A.of[i] * 4, sum = A.sw[o] + A.sw[o + 1] + A.sw[o + 2] + A.sw[o + 3]; for (let a = 0; a < 4; a++) { si[i * 4 + a] = A.si[o + a]; sw[i * 4 + a] = A.sw[o + a] / sum; } }
+    g.setAttribute('skinIndex', new T.BufferAttribute(si, 4)); g.setAttribute('skinWeight', new T.BufferAttribute(sw, 4));
+    return g;
+  }
+  const PARTS = ['face', 'body', 'mouth', 'teeth', 'tear', 'lidshade'];
+
+  // ----- a person, built and kept by what they are -----
+  const made = new Map();
+  const keyOf = W => JSON.stringify(W || {});
+  function build(W) {
+    const { H, A } = D, S = shape(W), B = bones(S.J), g = new T.Group(), all = geometry(S), kit = { S, B, W, mats: {} };
+    g.name = 'Person'; g.add(B.list[0]);
+    const sk = new T.Skeleton(B.list, B.inverse), u = H.bones.map((b, i) => { const kid = H.parent.findIndex((p, k) => p === i && !/Twist/.test(H.bones[k])); return kid < 0 ? V3(0, 1, 0) : S.J[kid].clone().sub(S.J[i]).normalize(); });
+    kit.axes = { R: B.R, u };
+    g.updateMatrixWorld(true);
+    H.groups.forEach(([from, count], k) => {
+      const geo = new T.BufferGeometry(); for (const [n, a] of Object.entries(all.attributes)) geo.setAttribute(n, a);
+      geo.setIndex(new T.BufferAttribute(A.idx.subarray(from, from + count), 1));
+      const m = new T.SkinnedMesh(geo, new T.MeshStandardMaterial({ color: 0xc8a898, roughness: .5 })); m.name = PARTS[k]; m.frustumCulled = false; m.bind(sk, new T.Matrix4()); m.castShadow = k < 2; m.receiveShadow = true; g.add(m);
+      geo.boundingSphere = new T.Sphere(V3(0, .9, 0), 1.6); m.boundingSphere = geo.boundingSphere;
+    });
+    for (const f of PARTS_OF) f(g, kit);
+    if (kit.lift) B.list[0].position.y += kit.lift * CM;
+    twisting(sk, kit.axes)();
+    Object.defineProperty(g.userData, 'human', { enumerable: false, configurable: true, value: kit });
+    g.traverse(n => { if (n.isMesh) n.userData.keep = true; });
+    const at = n => B.at[H.boneAt[n]].clone().multiplyScalar(CM), sh = at('LeftArm'), el = at('LeftForeArm'), hd = at('LeftHand');
+    let top = 0; for (let i = 1; i < S.P.length; i += 3) top = Math.max(top, S.P[i]);
+    return { group: g, tall: (top + B.at[0].y - S.J[0].y) * CM, armRest: Math.atan2(el.x - sh.x, sh.y - el.y) * 180 / Math.PI, elbowRest: Math.atan2(hd.z - el.z, el.y - hd.y) * 180 / Math.PI, legs: null, human: kit };
+  }
+  // what else goes on them (skin, eyes, hair, clothes): each a function given the group and its kit
+  const PARTS_OF = [];
+  // as actors.js asks for a body: ready, or nothing yet while the file loads
+  function body(W) {
+    if (!D) { if (!loading) { World.pending++; load().then(() => { World.pending--; World.version++; SceneEd?.redraw?.(); if (typeof render === 'function') render(); }, e => { World.pending--; console.error(e); }); } return null; }
+    const key = keyOf(W); let c = made.get(key);
+    if (!c) { c = build(W || {}); c.legs = Actors.legsOf(c.group); made.set(key, c); if (made.size > 40) { const k = made.keys().next().value; made.delete(k); } }
+    return c;
+  }
+  // after a clone: its own skeleton shares out its twists too
+  function wake(g, c) { let sk = null; g.traverse(n => { if (n.isSkinnedMesh) { if (!sk) { sk = n.skeleton; twisting(sk, c.human.axes); } else n.skeleton = sk; } }); Object.defineProperty(g.userData, 'human', { enumerable: false, configurable: true, value: c.human }); return g; }
+
+  // ----- the face's expressions -----
+  // Each is a movement of the scanned face (the usual 52 names), and any mix of them is their sum. A person keeps a
+  // face of their own for as long as they are in the scene, moved each frame.
+  const faces = new Map();
+  function own(g, id) {
+    const kit = g.userData.human, key = id + '|' + (kit.key ||= keyOf(kit.W)); let f = faces.get(key);
+    if (f && f.kit !== kit) { drop(f); f = null; }
+    if (!f) {
+      const { H, A } = D, at = {}; f = { kit, geos: {}, P: new Float32Array(kit.S.P), pos: new T.BufferAttribute(new Float32Array(H.drawn * 3), 3), nor: new T.BufferAttribute(new Float32Array(H.drawn * 3), 3), mats: {}, was: '' };
+      f.pos.setUsage(T.DynamicDrawUsage); f.nor.setUsage(T.DynamicDrawUsage); faces.set(key, f); if (faces.size > 24) { const k = faces.keys().next().value; drop(faces.get(k)); faces.delete(k); }
+    } else { faces.delete(key); faces.set(key, f); }
+    g.traverse(n => { if (!n.isMesh) return;
+      if (['face', 'body', 'mouth', 'teeth', 'lidshade'].includes(n.name)) { let q = f.geos[n.name]; if (!q) { q = f.geos[n.name] = new T.BufferGeometry(); for (const [k, a] of Object.entries(n.geometry.attributes)) q.setAttribute(k, k === 'position' ? f.pos : k === 'normal' ? f.nor : a); q.setIndex(n.geometry.index); q.boundingSphere = n.geometry.boundingSphere; } n.geometry = q; }
+      const roots = n.userData.shorts && kit[n.userData.shorts]?.userData; if (roots?.roots) { let m = f.mats[n.name]; if (!m) { m = f.mats[n.name] = Human.hair.ownMoves(kit[n.userData.shorts].material); } n.material = m; } });
+    return f;
+  }
+  function drop(f) { for (const q of Object.values(f.geos)) q.dispose(); for (const m of Object.values(f.mats)) { m.userData.hair.hairMove.value.dispose(); m.dispose(); } }
+  const q0 = new T.Quaternion(), va = new T.Vector3(), vb = new T.Vector3(), vc = new T.Vector3();
+  function express(g, id, w) {
+    const kit = g.userData.human; if (!kit) return; const f = own(g, id), { H, A } = D, S = kit.S, key = JSON.stringify(Object.entries(w).filter(([, v]) => Math.abs(v) > .002).map(([k, v]) => [k, Math.round(v * 500)])); if (f.was === key) return; f.was = key;
+    const P = f.P; P.set(S.P); let any = false;
+    for (const [n, v] of Object.entries(w)) { const e = H.exAt[n]; if (!e || Math.abs(v) < .002) continue; any = true; const s = v * e.max / 32767; for (let i = e.from, end = e.from + e.n; i < end; i++) { const q = A.exI[i] * 3; P[q] += A.exD[i * 3] * s; P[q + 1] += A.exD[i * 3 + 1] * s; P[q + 2] += A.exD[i * 3 + 2] * s; } }
+    // lids slide over the ball rather than through it
+    for (let j = 0; j < 2; j++) { const [ex, ey, ez, r0] = S.eyes[j], r = r0 * 1.012 + .035, cz = ez - .12, lid = kit.lids?.[j] || ((kit.lids ||= [])[j] = (() => { const l = []; for (let i = 0; i < H.groups[0][1]; i++) { const q = A.of[A.idx[i]]; l.push(q); } const near = [...new Set(l)].filter(q => Math.hypot(S.P[q * 3] - ex, S.P[q * 3 + 1] - ey, S.P[q * 3 + 2] - cz) < r + .55 && S.P[q * 3 + 2] > cz + .3); return near; })()); if (any) for (const q of lid) { const x = P[q * 3] - ex, y = P[q * 3 + 1] - ey, z = P[q * 3 + 2] - cz, d = Math.hypot(x, y, z), bulge = .2 * Math.exp(-((Math.hypot(x, y) / .78) ** 4)), want = r + bulge * .8; if (d < want && z > 0) { const k = want / d; P[q * 3] = ex + x * k; P[q * 3 + 1] = ey + y * k; P[q * 3 + 2] = cz + z * k; } } }
+    const N = any ? normalsOf(P) : S.N, of = A.of, p = f.pos.array, m = f.nor.array; for (let i = 0; i < of.length; i++) { const q = of[i] * 3, o = i * 3; p[o] = P[q] * CM; p[o + 1] = P[q + 1] * CM; p[o + 2] = P[q + 2] * CM; m[o] = N[q]; m[o + 1] = N[q + 1]; m[o + 2] = N[q + 2]; } f.pos.needsUpdate = f.nor.needsUpdate = true;
+    // brows, lashes and beard go with the skin they grow from
+    for (const [name, mat] of Object.entries(f.mats)) { const mesh = kit[name.toLowerCase()], roots = mesh.userData.roots, tex = mat.userData.hair.hairMove.value, d = tex.image.data, tip = mesh.userData.tips;
+      roots.forEach((r, i) => { const o = i * 8; va.set(0, 0, 0); for (let a = 0; a < 3; a++) d[o + a] = (P[r.a * 3 + a] - S.P[r.a * 3 + a]) * r.w + (P[r.b * 3 + a] - S.P[r.b * 3 + a]) * r.u + (P[r.c * 3 + a] - S.P[r.c * 3 + a]) * r.v;
+        vb.set(S.N[r.a * 3], S.N[r.a * 3 + 1], S.N[r.a * 3 + 2]).normalize(); vc.set(N[r.a * 3], N[r.a * 3 + 1], N[r.a * 3 + 2]).normalize(); q0.setFromUnitVectors(vb, vc); va.fromArray(tip, i * 3); vb.copy(va).applyQuaternion(q0).sub(va); d[o + 4] = d[o] + vb.x; d[o + 5] = d[o + 1] + vb.y; d[o + 6] = d[o + 2] + vb.z; }); tex.needsUpdate = true; }
+  }
+
+  return { load, body, wake, build, shape, get data() { return D; }, PARTS_OF, ALSO, unpack, express, CM, dice, normalsOf, spread, clamp, mix, num, V3, keyOf, made };
+})();

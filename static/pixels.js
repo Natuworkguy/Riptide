@@ -778,6 +778,7 @@ const Pixels = (() => {
       <div class="grp" data-show="sel"><button class="tb small pmenu" data-saved title="Keep this selection under a name, and bring back one kept before">Saved<em>▾</em></button><button class="tb small" data-act="invert" title="Select what is not selected (⇧⌘I)">Invert</button><button class="tb small" data-act="deselect" title="Select nothing (⌘D)">Deselect</button>
         <button class="tb small" data-act="fill" title="Fill the selection with the colour">Fill</button><button class="tb small" data-act="clear" title="Clear what is selected (⌫)">Delete</button>
         <button class="tb small" data-act="around" data-pic title="Take out what is selected and rebuild it from what is round it (⇧⌫)">Fill from around</button>
+        <button class="tb small" data-act="lift" data-pic title="Lift what is selected onto a layer of its own to drag somewhere else, with what was behind it filled from around">Move it</button>
         <button class="tb small" data-act="words" data-pic title="Fill what is selected with a picture made from your words, by a picture maker that is plugged in">Fill from words</button>
         <button class="tb small" data-act="copy" data-pic title="Copy what is selected to a layer of its own (⌘J)">To a layer</button>
         <button class="tb small" data-act="refine" data-pic title="Make the selection's edge smoother, softer or harder, move it, or fit it to the picture's edges (hair, fur)">Refine edge</button></div>
@@ -890,6 +891,12 @@ const Pixels = (() => {
     else if (what === 'deselect') addTo(L, { do: 'deselect' });
     else if (what === 'clear') addTo(L, onMask() ? { do: 'fill', color: '#000000' } : { do: 'clear' });
     else if (what === 'words') return fillFromWordsAsk(L);
+    else if (what === 'lift') {
+      // what is selected lifted onto a layer of its own, and the hole it leaves filled from what is round it
+      status('Lifting it out…');
+      return setTimeout(async () => { try { const P = await toLayer(L, L.name + ' moved'); if (!P) return status(`${L.name}'s picture is still loading`);
+        fillAround(L); end(true); setSelection([P.id]); refresh(); status(`Lifted onto ${P.name}, and what was behind it is filled from around: drag it where it goes`); } catch (e) { status(e.message); } }, 30);
+    }
     else if (what === 'around') {
       status('Filling from around…');
       return setTimeout(() => { try { const r = fillAround(L); refresh(); sync(); paintOver(); status(`Filled ${r.pixels.toLocaleString()} pixels from what is round them`); } catch (e) { status(e.message); } }, 30);
@@ -1240,12 +1247,16 @@ const Pixels = (() => {
             if (!savedNames(S.assets[L.p.asset]?.paint).includes(op.name)) throw new Error(`No saved selection "${op.name}" on ${L.name}`); } }
         if (op.do === 'copy_to_layer') { imageFor(L.p.asset); piece = await toLayer(L, s.name); continue; }
         if (op.do === 'fill_around') { imageFor(L.p.asset); filled = fillAround(L); n++; continue; }
+        if (op.do === 'move_out') { if (!selection(L)) throw new Error('A move_out step needs something selected first (a select step)');
+          const by = Array.isArray(s.by) && s.by.length === 2 && s.by.every(v => Number.isFinite(+v)) ? s.by.map(Number) : [0, 0];
+          imageFor(L.p.asset); piece = await toLayer(L, s.name || L.name + ' moved'); filled = fillAround(L); n++;
+          piece.p.x += by[0] * Math.abs(L.p.w) / w; piece.p.y += by[1] * Math.abs(L.p.h) / h; continue; }
         if (op.do === 'fill_with_picture') { if (!s.picture && !s.url) throw new Error('A fill_with_picture step needs picture (a PNG or JPEG as base64) or url');
           const blob = s.url ? await (await fetch(s.url)).blob() : new Blob([Uint8Array.from(atob(String(s.picture).replace(/^data:[^,]*,/, '')), c => c.charCodeAt(0))]);
           imageFor(L.p.asset); filled = await fillWithPicture(L, blob, s.fit === 'stretch' ? 'stretch' : 'cover'); n++; continue; }
         if (op.do === 'fill_from_words') { if (!String(s.prompt || '').trim()) throw new Error('A fill_from_words step needs prompt');
           imageFor(L.p.asset); filled = await fillFromWords(L, s.prompt, s.maker); n++; continue; }
-        if (!OPS.has(op.do)) throw new Error(`Unknown step "${op.do}": brush, erase, bucket, gradient, liquify, clone, heal, tone, focus, select, deselect, invert, refine, fill, clear, redeye, fill_around, fill_with_picture, fill_from_words, copy_to_layer, save_selection, load_selection or forget_selection`);
+        if (!OPS.has(op.do)) throw new Error(`Unknown step "${op.do}": brush, erase, bucket, gradient, liquify, clone, heal, tone, focus, select, deselect, invert, refine, fill, clear, redeye, fill_around, move_out, fill_with_picture, fill_from_words, copy_to_layer, save_selection, load_selection or forget_selection`);
         if (op.do === 'select' && op.kind === 'range') { op.range ||= 'sampled'; if (!CRANGES.some(([k]) => k === op.range)) throw new Error(`range is ${CRANGES.map(([k]) => k).join(', ')}`);
           if (op.range === 'sampled' && !(op.at?.length || op.colors?.length)) throw new Error('A sampled colour range needs at: [[x, y], ...] points to take the colours from, or colors: ["#rrggbb", ...]'); }
         if (op.do === 'gradient' && !([op.a, op.b].every(q => Array.isArray(q) && q.length === 2 && q.every(Number.isFinite)))) throw new Error('A gradient step needs a: [x, y] where it starts and b: [x, y] where it ends');

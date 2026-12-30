@@ -3224,7 +3224,9 @@ async def paint_pixels(layer: str, steps: list[dict]) -> dict:
         (hardens a soft edge), "feather": px} (the selection's edge, refined in that order);
       {"do": "fill", "color", "opacity"} (inside the selection, or the whole picture); {"do": "clear"} (what is
       selected); {"do": "fill_around"} (take out what is selected, a person, a sign, a wire, and rebuild it from what
-      is round it; the answer's "filled" gives the box it worked in); {"do": "invert"}; {"do": "deselect"}; {"do": "copy_to_layer", "name"} (what is selected, or the whole
+      is round it; the answer's "filled" gives the box it worked in); {"do": "move_out", "by": [dx, dy], "name"} lifts
+      what is selected onto a new layer moved by that many of the picture's pixels, and fills where it was from round it
+      (the answer's "new_layer" is it); {"do": "invert"}; {"do": "deselect"}; {"do": "copy_to_layer", "name"} (what is selected, or the whole
       picture, onto a new layer above in the same place); {"do": "save_selection", "name"} (keep what is selected
       under a name), {"do": "load_selection", "name", "mode": new|add|subtract|intersect} (bring it back, alone, with
       what is selected, taken from it, or only where both are), {"do": "forget_selection", "name"}; the answer's

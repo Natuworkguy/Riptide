@@ -6,14 +6,17 @@
 // style's name with a star: the menu then puts it right, or makes the style what the layer now is, for every layer
 // that uses it. A layer takes only the parts of a style it has (a line has no corners). Agents use object_styles.
 const ObjStyles = (() => {
-  const SECTIONS = ['Style', 'Dashes and ends', 'Layer styles', 'Effects', 'Outline'];
+  const SECTIONS = ['Style', 'Dashes and ends', 'Layer styles', 'Effects', 'Outline', 'Table'];
   // what a shape is rather than how it looks stays its own
-  const SKIP = new Set(['points', 'wobble', 'morph', 'seed', 'form', 'sweep', 'opacity']);
+  // (a table's words, how many header rows it has, its column widths and its grow-in are what it is, not its look)
+  const SKIP = new Set(['points', 'wobble', 'morph', 'seed', 'form', 'sweep', 'opacity', 'tcells', 'thead', 'tcols', 'tgrow']);
   const all = () => S.ostyles || {};
   const same = (a, b) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
   const copy = v => v == null || typeof v !== 'object' ? v : JSON.parse(JSON.stringify(v));
   const lookKeys = (picked = SECTIONS) => [...new Set(GROUPS.filter(([n]) => picked.includes(n)).flatMap(([, l]) => l))].filter(k => !SKIP.has(k));
-  const takes = (L, k) => !!PROPS[L.type]?.includes(k);
+  // a table's own look (its fills, lines, padding, type) goes with tables only, so a text's font stays its own
+  const TABLE_ONLY = new Set((GROUPS.find(g => g[0] === 'Table')?.[1] || []).filter(k => !GROUPS.some(([n, l]) => n !== 'Table' && SECTIONS.includes(n) && l.includes(k))));
+  const takes = (L, k) => !!PROPS[L.type]?.includes(k) && !(TABLE_ONLY.has(k) && L.type !== 'table');
   const users = name => S.layers.filter(L => L.p.ostyle === name);
   const changed = L => { const st = all()[L.p.ostyle]; return !!st && st.keys.some(k => takes(L, k) && !same(L.p[k] ?? DEFAULTS[k], st.v[k])); };
   const TYPES = () => Object.keys(PROPS).filter(t => PROPS[t].includes('fill') || PROPS[t].includes('blur'));

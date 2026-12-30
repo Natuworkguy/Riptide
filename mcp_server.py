@@ -5552,10 +5552,12 @@ async def object_styles(action: Literal["list", "new", "update", "apply", "detac
                         to: str | None = None) -> dict:
     """Object styles: a named look that shapes, lines, text and pictures share (fill and gradient, line, corners,
     dashes and ends, layer styles such as shadow and glow, effects, outline). ACTION new makes NAME from FROM_LAYER's
-    look (SECTIONS limits it, from Style, Dashes and ends, Layer styles, Effects, Outline) and gives it to LAYERS;
+    look (SECTIONS limits it, from Style, Dashes and ends, Layer styles, Effects, Outline, Table) and gives it to LAYERS;
     update makes NAME what FROM_LAYER now looks like, on every layer that uses it; apply gives NAME to LAYERS;
     detach frees LAYERS from their style, keeping their look; rename renames NAME TO; delete removes NAME, its layers
-    keeping their look; list gives every style, its layers and the ones changed by hand. One step of undo."""
+    keeping their look; list gives every style, its layers and the ones changed by hand. One step of undo. A style made
+    from a table with sections ["Table"] is a table style: fills, bands, lines, padding, type and corners, each table
+    keeping its own words, header rows and column widths."""
     a = {"action": action, "name": name, "from_layer": from_layer, "layers": layers, "sections": sections, "to": to}
     return await acall("object_styles", {k: v for k, v in a.items() if v is not None})
 

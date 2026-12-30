@@ -5539,6 +5539,17 @@ async def object_styles(action: Literal["list", "new", "update", "apply", "detac
 
 
 @mcp.tool()
+async def vertical_text(layer: str | int, direction: Literal["upright", "mixed", "across"] = "upright",
+                        align: Literal["top", "middle", "bottom"] | None = None, column_gap: float | None = None) -> dict:
+    """Set a text layer down the page instead of across: DIRECTION upright stacks every letter one under the next
+    (signs, banners), mixed sets Chinese, Japanese and Korean upright with runs of Latin letters and numbers on their
+    side, as vertical type is read; across puts it back. Each line of the text is a column, the next to the left.
+    ALIGN runs along the columns; COLUMN_GAP is the step from one column to the next in pixels. One step of undo."""
+    a = {"layer": layer, "direction": direction, "align": align, "column_gap": column_gap}
+    return await acall("vertical_text", {k: v for k, v in a.items() if v is not None})
+
+
+@mcp.tool()
 async def undo() -> dict:
     """Undo the last change in the editor."""
     return await acall("undo")

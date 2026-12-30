@@ -19,7 +19,7 @@ const TextCaret = (() => {
   function layout(L, t) {
     if (!L || L.type !== 'text' || L.p.numOn || L.p.scOn || (typeof R3D !== 'undefined' && R3D.wants(L))) return null;
     let o = textLayout(L, state(L, t), t); o.reveal = 1;
-    if (o.words || +o.wordGap > 0 || o.along) return null;
+    if (o.words || +o.wordGap > 0 || o.along || (o.vert && o.vert !== 'none')) return null;
     const typed = String(o.text), full = caseText(o); if (full.length !== typed.length) return null;
     setFont(C, o); C.textAlign = 'left'; C.textBaseline = 'middle';
     const lines = full.split('\n'), Y = lineYs(o, lines), LI = typeof Lists !== 'undefined' && Lists.on(o) ? Lists.info(o, lines) : null, ind = LI ? LI.indent : 0;

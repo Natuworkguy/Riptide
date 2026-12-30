@@ -5333,6 +5333,29 @@ async def perspective_grid(kind: int | None = None, vanishing_points: list[list[
 
 
 @mcp.tool()
+async def export_epub(path: str, title: str | None = None, author: str | None = None, language: str | None = None,
+                      cover: bool = True, at_time: float | str | None = None) -> dict:
+    """Write the pages' words and pictures as an e-book (EPUB 3) that any e-book reader flows to its own screen and
+    type size: a chapter for each page (a frame is a page) in reading order, headings (texts in a style named
+    Heading, Title, Chapter or Section, or with In contents on) in the reader's contents, styled words, lists, tables,
+    footnotes as the reader's own notes, pictures and charts in place, and the first page as the cover (COVER false
+    leaves it out). PATH is the file (.epub), or a folder to write book.epub into. TITLE, AUTHOR and LANGUAGE (like
+    en or fr) go in the book's own details. AT_TIME is the moment taken (the playhead if left out)."""
+    args = {k: v for k, v in {"title": title, "author": author, "language": language, "cover": cover, "time": at_time}.items() if v is not None}
+    out = await acall("export_epub", args, timeout=180)
+    target = os.path.expanduser(path)
+    if os.path.isdir(target) or not target.lower().endswith(".epub"):
+        os.makedirs(target, exist_ok=True)
+        target = os.path.join(target, "book.epub")
+    else:
+        os.makedirs(os.path.dirname(os.path.abspath(target)), exist_ok=True)
+    with open(target, "wb") as f:
+        f.write(base64.b64decode(out.pop("epub")))
+    out["file"] = os.path.abspath(target)
+    return out
+
+
+@mcp.tool()
 async def undo() -> dict:
     """Undo the last change in the editor."""
     return await acall("undo")

@@ -5257,6 +5257,18 @@ async def patch_layer(layer: str | int | None = None, name: str | None = None, p
 
 
 @mcp.tool()
+async def prop_screen(prop: str, layer: str | int | None = None, world: str | int | None = None, front: bool | None = None,
+                      glow: bool | None = None, hide_layer: bool = False, off: bool = False) -> dict:
+    """Show another layer's picture on a 3D prop, live, frame for frame, as a screen in the scene plays: a clip on a
+    television, a design frame on a phone, a patch layer's visuals on a billboard. PROP is the prop (name or id) in
+    WORLD (the first world if left out); LAYER the layer it shows (not a world); FRONT puts it on a box's front face
+    only; GLOW false lights it like paint rather than a lit screen; HIDE_LAYER hides the layer itself so it shows only
+    on the prop; OFF takes the picture off. One step of undo."""
+    a = {"prop": prop, "layer": layer, "world": world, "front": front, "glow": glow, "hide_layer": hide_layer or None, "off": off or None}
+    return await acall("prop_screen", {k: v for k, v in a.items() if v is not None})
+
+
+@mcp.tool()
 async def undo() -> dict:
     """Undo the last change in the editor."""
     return await acall("undo")

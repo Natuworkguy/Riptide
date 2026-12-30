@@ -119,13 +119,22 @@ const Spell = (() => {
     return [...out.entries()].sort((a, b) => a[1] - b[1] || a[0].localeCompare(b[0])).slice(0, n).map(([s]) => shape(s));
   }
 
+  // with tracked changes shown (trackchanges.js), words added and taken out are words of their own, and what was
+  // taken out is not checked
+  function tracked(o, typed) {
+    const tc = (Array.isArray(o.marks) ? o.marks : []).filter(m => m.tcK); if (!tc.length) return wrong(typed);
+    const cuts = [...new Set([0, typed.length, ...tc.flatMap(m => [m.a, m.b])])].filter(v => v >= 0 && v <= typed.length).sort((x, y) => x - y), out = [];
+    for (let q = 0; q + 1 < cuts.length; q++) { const a = cuts[q], b = cuts[q + 1]; if (tc.some(m => m.tcK === 'del' && m.a <= a && m.b >= b)) continue;
+      for (const x of wrong(typed.slice(a, b))) out.push({ ...x, a: x.a + a, b: x.b + a }); }
+    return out;
+  }
   // ----- on the canvas: a wavy line under each word it does not know -----
   (window.UI_MARKS ||= []).push((c, k) => {
     if (!shown || typeof TextCaret === 'undefined') return;
     const texts = S.layers.filter(L => L.type === 'text' && !L.hidden && !L.pp && visibleAt(L, time));
     if (!texts.length) return; if (!D) { load().then(() => render()).catch(() => {}); return; }
     for (const L of texts) {
-      const lay = TextCaret.layout(L, time); if (!lay) continue; const o = lay.o, typed = String(o.text), bad = wrong(typed); if (!bad.length) continue;
+      const lay = TextCaret.layout(L, time); if (!lay) continue; const o = lay.o, typed = String(o.text), bad = tracked(o, typed); if (!bad.length) continue;
       c.save(); const G = groupOf(L); if (G) groupTransform(c, G, time); c.translate(o.x, o.y); c.rotate((o.rotation || 0) * Math.PI / 180); c.scale(o.scale * o.sx, o.scale * o.sy);
       const u = Math.max(.6, 1.1 * k / Math.max(.05, Math.abs(o.scale * o.sy))); c.strokeStyle = '#e8453c'; c.lineWidth = u;
       for (const ln of lay.lines) for (const x of bad) {

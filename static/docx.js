@@ -90,7 +90,8 @@ const Docx = (() => {
     if (cx) { const ex = await zip.xml('word/commentsExtended.xml'), info = new Map(); if (ex) for (const e of ex.getElementsByTagNameNS('*', 'commentEx')) info.set(e.getAttribute('w15:paraId'), { parent: e.getAttribute('w15:paraIdParent'), done: e.getAttribute('w15:done') === '1' });
       for (const c of kids(cx, 'comment')) { const ps = [...c.getElementsByTagNameNS('*', 'p')], last = ps[ps.length - 1], pid = last?.getAttribute('w14:paraId');
         cms.set(att(c, 'id'), { by: att(c, 'author') || 'Someone', at: Date.parse(att(c, 'date') || '') || Date.now(), text: ps.map(p => [...p.getElementsByTagNameNS('*', 't')].map(t => t.textContent).join('')).join('\n').trim(), pid, ...(info.get(pid) || {}) }); } }
-    return { T, defR, defP, chain, cstyle, used: new Map(), fn, notes: new Map(), feet: 0, ends: 0, cms, normal: normal || 'Normal', nums, rels, zip, defTab, hyph };
+    const tracks = !!sx?.getElementsByTagNameNS('*', 'trackRevisions')[0] && !/^(false|0|off)$/.test(sx.getElementsByTagNameNS('*', 'trackRevisions')[0].getAttribute('w:val') || '');
+    return { T, defR, defP, chain, cstyle, used: new Map(), fn, notes: new Map(), feet: 0, ends: 0, cms, normal: normal || 'Normal', nums, rels, zip, defTab, hyph, tracks };
   }
   const roman = n => { const v = [[1000, 'm'], [900, 'cm'], [500, 'd'], [400, 'cd'], [100, 'c'], [90, 'xc'], [50, 'l'], [40, 'xl'], [10, 'x'], [9, 'ix'], [5, 'v'], [4, 'iv'], [1, 'i']]; let s = ''; for (const [k, r] of v) while (n >= k) { s += r; n -= k; } return s; };
   const mark = (fmt, n) => fmt === 'bullet' ? '' : fmt === 'lowerLetter' ? String.fromCharCode(96 + ((n - 1) % 26) + 1) : fmt === 'upperLetter' ? String.fromCharCode(64 + ((n - 1) % 26) + 1) : fmt === 'lowerRoman' ? roman(n) : fmt === 'upperRoman' ? roman(n).toUpperCase() : String(n);
@@ -104,8 +105,11 @@ const Docx = (() => {
     const fieldOf = s => { const w = String(s || '').trim().split(/\s+/), k = (w[0] || '').toUpperCase();
       if (k === 'SEQ' && w[1]) return `{count:${w[1].replace(/[{}:]/g, '')}}`; if (k === 'PAGEREF' && w[1]) return `{page of:#${w[1].replace(/[{}]/g, '')}}`; return FW[k] || null; };
     const lookOf = r => { const rs = att(kid(kid(r, 'rPr'), 'rStyle'), 'val'); return { ...base, ...(rs ? C.chain(rs).r : {}), ...rLook(kid(r, 'rPr'), C.T) }; };
-    let fc = null;
+    let fc = null, tcCur = null;
     const walk = el => { for (const c of el.children) {
+      // Word's tracked changes (trackchanges.js): what was added and taken out, with who and when
+      if (['ins', 'del', 'moveFrom', 'moveTo'].includes(c.localName) && typeof Changes !== 'undefined') { const was = tcCur;
+        tcCur = { k: c.localName === 'ins' || c.localName === 'moveTo' ? 'ins' : 'del', who: att(c, 'author') || 'Someone', when: Date.parse(att(c, 'date') || '') || Date.now() }; walk(c); tcCur = was; continue; }
       if (c.localName === 'r') { const ch = kid(c, 'fldChar'), it = kid(c, 'instrText');
         if (ch) { const ty = att(ch, 'fldCharType'); if (ty === 'begin') fc = { instr: '', token: null, on: false };
           else if (ty === 'separate' && fc) { fc.token = fieldOf(fc.instr); fc.on = true; if (fc.token) runs.push({ t: fc.token, R: lookOf(c) }); }
@@ -121,9 +125,9 @@ const Docx = (() => {
         if (C.fn.has(wid)) { let id = [...C.notes].find(([, q]) => q.wid === wid)?.[0]; if (!id) { do id = 'w' + Math.random().toString(36).slice(2, 7); while (C.notes.has(id) || Footnotes.notes()[id]); C.notes.set(id, { wid, words: C.fn.get(wid) }); }
           runs.push({ t: `{note:${id}}`, R: runs.length ? runs[runs.length - 1].R : base }); } continue; }
       if (c.localName === 'r') { const rs = att(kid(kid(c, 'rPr'), 'rStyle'), 'val'), R = { ...base, ...(rs ? C.chain(rs).r : {}), ...rLook(kid(c, 'rPr'), C.T) }; let t = '';
-        for (const x of c.children) { if (x.localName === 't') t += x.textContent; else if (x.localName === 'softHyphen') t += '\u00AD'; else if (x.localName === 'tab') t += '\t'; else if (x.localName === 'br') { if (att(x, 'type') === 'page') brk = true; else t += '\n'; } else if (x.localName === 'drawing') pics.push(x); else if (x.localName === 'sym') t += '•'; }
+        for (const x of c.children) { if (x.localName === 't' || (x.localName === 'delText' && tcCur?.k === 'del')) t += x.textContent; else if (x.localName === 'softHyphen') t += '\u00AD'; else if (x.localName === 'tab') t += '\t'; else if (x.localName === 'br') { if (att(x, 'type') === 'page') brk = true; else t += '\n'; } else if (x.localName === 'drawing') pics.push(x); else if (x.localName === 'sym') t += '•'; }
         const cs = rs && C.cstyle?.(rs); if (cs && t.trim()) C.used.set(cs.name, cs.look);
-        if (t) runs.push({ t: R.caps ? t.toUpperCase() : t, R, cs: cs?.name }); }
+        if (t) runs.push({ t: R.caps ? t.toUpperCase() : t, R, cs: cs?.name, ...(tcCur ? { tc: tcCur } : {}) }); }
       else if (['hyperlink', 'ins', 'smartTag', 'sdt', 'sdtContent', 'fldSimple', 'customXml'].includes(c.localName)) walk(c);
     } };
     walk(p);
@@ -134,11 +138,14 @@ const Docx = (() => {
       prefix = lvl.fmt === 'bullet' ? '•  ' : lvl.text.replace(/%(\d)/g, (m, d) => mark((C.nums.get(P.num.id).get(+d - 1) || lvl).fmt, cs[+d - 1] ?? 1)) + '  '; }
     const LP = { ...P, ...(lvl ? Object.fromEntries(Object.entries(lvl.p).filter(([k]) => ['left', 'hanging', 'first'].includes(k))) : {}), ...own };
     // the look of most of its letters
-    const tally = new Map(); for (const r of runs) { const k = JSON.stringify(r.R); tally.set(k, (tally.get(k) || 0) + r.t.replace(/\s/g, '').length); }
+    const tally = new Map(); for (const r of runs) { if (r.tc?.k === 'del') continue; const k = JSON.stringify(r.R); tally.set(k, (tally.get(k) || 0) + r.t.replace(/\s/g, '').length); }
     const main = runs.length ? JSON.parse([...tally.entries()].sort((a, b) => b[1] - a[1])[0][0]) : base;
     // words in another weight, slant, colour, font, size or with lines are styled words (marks.js)
-    const marks = []; let text = '';
+    const marks = [], tcs = []; let text = '';
     for (const r of runs) { const t = typeof Tabs !== 'undefined' ? r.t : r.t.replace(/\t/g, '    '), m = {};
+      // taken out in Word: not in the words, kept as a deletion where it was; added: kept as an insertion
+      if (r.tc?.k === 'del') { tcs.push({ k: 'del', at: text.length, text: t, who: r.tc.who, when: r.tc.when }); continue; }
+      if (r.tc?.k === 'ins' && t) tcs.push({ k: 'ins', a: text.length, b: text.length + t.length, who: r.tc.who, when: r.tc.when });
       if (!!r.R.bold !== !!main.bold) m.weight = r.R.bold ? 700 : 400; if (!!r.R.italic !== !!main.italic) m.italic = !!r.R.italic;
       if ((r.R.color || '#000000') !== (main.color || '#000000')) m.fill = r.R.color || '#000000'; if (r.R.font && r.R.font !== main.font) m.font = r.R.font;
       if (r.R.underline) m.underline = true; if (r.R.strike) m.strike = true; if (r.R.pos) m.pos = r.R.pos; if (r.R.highlight) m.highlight = r.R.highlight; if (Math.abs((r.R.tracking || 0) - (main.tracking || 0)) > .05) m.track = Math.round((r.R.tracking || 0) * 100) / 100; if (r.R.pt && Math.abs(r.R.pt - (main.pt || 11)) > .25 && !r.R.pos) m.size = Math.round(r.R.pt * 4 / 3 * 100) / 100;
@@ -148,7 +155,7 @@ const Docx = (() => {
     // words in sizes of their own are kept as styled words, so a paragraph that mixes sizes is one layer as it is
     const mixed = false;
     const bms = [...p.getElementsByTagNameNS('*', 'bookmarkStart')].map(b => att(b, 'name')).filter(Boolean);
-    return { text, marks, mark: prefix.trim(), R: main, P: LP, style: own.style || C.normal, styleName: sty.name || '', pics, brk, mixed, empty: !runs.length, cmIds, bms };
+    return { text, marks, mark: prefix.trim(), R: main, P: LP, style: own.style || C.normal, styleName: sty.name || '', pics, brk, mixed, empty: !runs.length, cmIds, bms, tc: tcs.length ? Changes.fromWord(tcs) : null };
   }
   async function picture(dr, C, cache) {
     const blip = dr.getElementsByTagNameNS('*', 'blip')[0], rid = blip?.getAttribute('r:embed'), ext = dr.getElementsByTagNameNS('*', 'extent')[0];
@@ -185,7 +192,7 @@ const Docx = (() => {
       return n; };
     const text = async (para, x, w, nm) => {
       const R = para.R, pt = R.pt || 11, size = Math.round(pt * 4 / 3 * 100) / 100, p = { text: para.text || ' ', size, weight: R.bold ? 700 : 400, italic: !!R.italic, ...(R.smallCaps && !R.caps ? { tcase: 'small' } : {}), font: R.font || C.T.minor, fill: R.color || '#000000',
-        align: para.P.align || 'left', lineh: lineHPct(para.P, pt), wrapW: Math.max(20, Math.round(w)), spacing: R.tracking || 0, x: 0, y: 0, ...(C.hyph ? { hyph: true } : {}), ...(para.marks?.length ? { marks: para.marks } : {}), ...(para.listProps || {}),
+        align: para.P.align || 'left', lineh: lineHPct(para.P, pt), wrapW: Math.max(20, Math.round(w)), spacing: R.tracking || 0, x: 0, y: 0, ...(C.hyph ? { hyph: true } : {}), ...(para.marks?.length ? { marks: para.marks } : {}), ...(para.tc?.length ? { tc: para.tc, tcSeen: para.text || ' ' } : {}), ...(para.listProps || {}),
         // tab stops from where its words start, Word's own measured from the margin (tabs.js)
         ...(String(para.text).includes('\t') && typeof Tabs !== 'undefined' ? { tabs: Tabs.text((para.P.tabs || []).map(q => ({ x: Math.round((q.x - (para.tabOff || 0)) * 100) / 100, al: q.al, lead: q.lead })).filter(q => q.x > 0)), tabW: Math.round(C.defTab * 100) / 100 } : {}) };
       const tn = styleName(para); if (tn) p.tstyle = tn;
@@ -258,6 +265,8 @@ const Docx = (() => {
     // each page cross-reference points at the layer its bookmark sits in, by a name only that layer has
     for (const L of made) if (L.type === 'text' && String(L.p.text).includes('{page of:#')) L.p.text = L.p.text.replace(/\{page of:#([^{}]+)\}/g, (m0, b) => { const T = marked.get(b); if (!T) return '?';
       T.name = String(T.name).replace(/[{}]/g, '').trim() || 'Text'; if (S.layers.some(X => X !== T && X.name === T.name)) T.name = `${T.name.slice(0, 34)} ${T.id}`; return `{page of:${T.name}}`; });
+    if (typeof Changes !== 'undefined') { for (const L of made) if (L.type === 'text' && L.p.tcSeen != null && L.p.tcSeen !== L.p.text) Changes.follow(L, false);
+      if (C.tracks && !Changes.st().on) Changes.setOn(true); else if (Changes.st().on) Changes.adopt(made); }
     if (typeof Footnotes !== 'undefined') { for (const [id, q] of C.notes) Footnotes.notes()[id] = q.words || 'Note';
       if (C.notes.size) { const pr = kid(sect, C.ends && !C.feet ? 'endnotePr' : 'footnotePr'), fmt = att(kid(pr, 'numFmt'), 'val'), again = att(kid(pr, 'numRestart'), 'val');
         const fmt0 = fmt || (C.ends && !C.feet ? 'lowerRoman' : '');
@@ -320,7 +329,7 @@ const Docx = (() => {
         if (it.L.type === 'table') { out2.push({ top, parts: [it], table: true }); continue; }
         if (last && !last.table && Math.abs(last.top - top) <= 3) last.parts.push(it); else out2.push({ top, parts: [it] }); }
       return out2.map(r => { if (r.table) return { L: r.parts[0].L, o: r.parts[0].o, table: true }; const main = r.parts.reduce((a, b) => caseOnly(b.o).length > caseOnly(a.o).length ? b : a);
-        const sep = r.parts.length > 1 && r.parts[0].L.name === 'List mark' ? ' ' : '\t', segments = [], fields = []; let at = 0;
+        const sep = r.parts.length > 1 && r.parts[0].L.name === 'List mark' ? ' ' : '\t', segments = [], fields = [], changes = []; let at = 0;
         // each part's styled words (marks.js), where they fall in the joined line
         const text = r.parts.map((q, j) => { const raw = caseOnly(q.o); if (j) at += sep.length;
           // a list's items each with its mark in front (lists.js); styled words move along with their letters
@@ -329,8 +338,9 @@ const Docx = (() => {
           const move = v => v + pre.filter(([p0]) => p0 <= v).reduce((t2, [, n]) => t2 + n, 0);
           if (Marks.on(q.o)) for (const g of Marks.segs(q.o, 0, raw.length)) if (g.st) segments.push({ a: move(g.a) + at, b: move(g.b) + at, st: g.st });
           if (typeof Fields !== 'undefined') for (const f of Fields.ranges(q.o)) fields.push({ a: move(f.a) + at, b: move(f.b) + at, kind: f.kind, id: f.id, arg: f.arg });
+          if (typeof Changes !== 'undefined') for (const c of Changes.ranges(q.o)) changes.push({ ...c, a: move(c.a) + at, b: move(c.b) + at });
           at += tx.length; return tx; }).join(sep);
-        return { L: main.L, o: main.o, text, segments, fields }; }); };
+        return { L: main.L, o: main.o, text, segments, fields, changes }; }); };
     for (const { F } of frames) out.push({ page: F.name, items: rows(order(texts.filter(L => of(L) === F))) });
     const loose = texts.filter(L => !of(L)); if (loose.length) out.push({ page: null, items: rows(order(loose)) });
     return out.filter(g => g.items.length);
@@ -426,9 +436,11 @@ const Docx = (() => {
       return `<w:style w:type="character" w:customStyle="1" w:styleId="${id}"><w:name w:val="${X(n)}"/><w:uiPriority w:val="1"/><w:qFormat/><w:rPr>${r}</w:rPr></w:style>`; };
     return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:styles xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/><w:qFormat/></w:style>${[...PS].map(([n, id]) => pStyleXml(n, id)).join('')}${[...CS].map(([n, id]) => one(n, id)).join('')}</w:styles>`;
   }
+  let RV = 0;
+  const revision = (c, run) => `<w:${c.k} w:id="${50000 + ++RV}" w:author="${X(c.who || 'Someone')}" w:date="${Changes.day(c.when)}">${run}</w:${c.k}>`;
   function documentXml(groups) {
     const ps = [];
-    groups.forEach((g, gi) => g.items.forEach(({ L, o, text, segments, fields, table }, i) => {
+    groups.forEach((g, gi) => g.items.forEach(({ L, o, text, segments, fields, changes, table }, i) => {
       if (table) { if (gi > 0 && i === 0) ps.push('<w:p><w:pPr><w:pageBreakBefore/></w:pPr></w:p>'); ps.push(tableXml(o), '<w:p><w:pPr><w:spacing w:after="160"/></w:pPr></w:p>'); return; }
       const jc = { center: 'center', right: 'right', justify: 'both' }[o.align] || 'left', sz = Math.max(2, Math.round(o.size * .75 * 2)), col = (resolveColor(o.fill) || '#000000').replace('#', '').slice(0, 6);
       const rOf = st => { const f = st?.font || o.font || 'Inter', w = st?.weight ?? o.weight, it = st?.italic ?? o.italic, szs = +st?.size > 0 ? Math.round(+st.size * 0.75 * 2) : sz, c2 = st?.fill ? (resolveColor(st.fill) || '#000000').replace('#', '').slice(0, 6) : col;
@@ -443,35 +455,41 @@ const Docx = (() => {
         for (let j = 0; j < line.length; j++) if (line[j] === '\t') { cuts.add(j); cuts.add(j + 1); }
         // fields (fields.js): page number, page count and date as Word's own, which it keeps up to date
         const FL = (fields || []).filter(f => f.b > start && f.a < start + line.length); for (const f of FL) for (const v of [f.a - start, f.b - start]) if (v > 0 && v < line.length) cuts.add(v);
+        // tracked changes (trackchanges.js): a run each, inside Word's own insertion or deletion
+        const CH = (changes || []).filter(c => c.b > start && c.a < start + line.length); for (const c of CH) for (const v of [c.a - start, c.b - start]) if (v > 0 && v < line.length) cuts.add(v);
         const xs = [...cuts].sort((a, b) => a - b); let body = '';
         for (let j = 0; j + 1 < xs.length; j++) { const a = xs[j], b = xs[j + 1], piece = line.slice(a, b), st = segsOf.find(g => g.a - start <= a && g.b - start >= b)?.st, rp = st ? rOf(st) : rPr;
           const fq = FL.find(f => f.a - start === a && f.b - start === b), fk = fq?.kind, tgt = fk === 'page of' ? BM.get(fq.arg) : null, ins = fk === 'count' ? ` SEQ ${String(fq.arg || 'Figure').replace(/[^A-Za-z0-9_]/g, '') || 'Figure'} \\* ARABIC ` : tgt ? ` PAGEREF _Rt${tgt} \\h ` : { page: ' PAGE ', pages: ' NUMPAGES ', date: ' DATE \\@ "MMMM d, yyyy" ' }[fk];
           const r1 = piece === '\t' ? `<w:r>${rp}<w:tab/></w:r>` : `<w:r>${rp}<w:t xml:space="preserve">${(typeof Hyph !== 'undefined' ? Hyph.soft(piece) : String(piece)).split('\u00AD').map(X).join('</w:t><w:softHyphen/><w:t xml:space="preserve">')}</w:t></w:r>`;
           // a footnote's number (footnotes.js): Word's own footnote, numbered by Word
           if (fk === 'note' && fq.id) { if (!FN.has(fq.id)) FN.set(fq.id, FN.size + 1); body += `<w:r><w:rPr><w:vertAlign w:val="superscript"/></w:rPr><w:${NK}Reference w:id="${FN.get(fq.id)}"/></w:r>`; continue; }
-          body += ins ? `<w:fldSimple w:instr="${X(ins)}">${r1}</w:fldSimple>` : r1; }
+          const run = ins ? `<w:fldSimple w:instr="${X(ins)}">${r1}</w:fldSimple>` : r1, cg = CH.find(c => c.a - start <= a && c.b - start >= b);
+          body += cg ? revision(cg, cg.k === 'del' ? run.replace(/<w:t( |>)/g, '<w:delText$1').replace(/<\/w:t>/g, '</w:delText>') : run) : run; }
         // comments on this text: their range from its first line to the end of its last
         const ids = (CM.get(L.id) || []).flatMap(cmIds);
         if (ids.length && k === 0) body = ids.map(i => `<w:commentRangeStart w:id="${i}"/>`).join('') + body;
         if (BMS.has(L.id) && k === 0) body = `<w:bookmarkStart w:id="${9000 + L.id}" w:name="_Rt${L.id}"/>` + body + `<w:bookmarkEnd w:id="${9000 + L.id}"/>`;
         if (ids.length && k === lines.length - 1) body += ids.map(i => `<w:commentRangeEnd w:id="${i}"/><w:r><w:commentReference w:id="${i}"/></w:r>`).join('');
-        ps.push(`<w:p><w:pPr>${o.tstyle && PS.has(o.tstyle) ? `<w:pStyle w:val="${PS.get(o.tstyle)}"/>` : ''}${k === 0 ? brk : ''}${line.includes('\t') && caseOnly(o).includes('\t') ? tabsXml(o) : ''}<w:spacing w:after="${k === lines.length - 1 ? 160 : Math.round((+o.paraGap || 0) * 15)}" w:line="${Math.round((o.lineh ?? 110) / 117 * 240)}" w:lineRule="auto"/><w:jc w:val="${jc}"/></w:pPr>${body}</w:p>`); });
+        const nl = k < lines.length - 1 ? (changes || []).find(c => c.a <= lineAt - 1 && c.b >= lineAt) : null, mk = nl ? `<w:rPr><w:${nl.k} w:id="${50000 + ++RV}" w:author="${X(nl.who || 'Someone')}" w:date="${Changes.day(nl.when)}"/></w:rPr>` : '';
+        ps.push(`<w:p><w:pPr>${o.tstyle && PS.has(o.tstyle) ? `<w:pStyle w:val="${PS.get(o.tstyle)}"/>` : ''}${k === 0 ? brk : ''}${line.includes('\t') && caseOnly(o).includes('\t') ? tabsXml(o) : ''}<w:spacing w:after="${k === lines.length - 1 ? 160 : Math.round((+o.paraGap || 0) * 15)}" w:line="${Math.round((o.lineh ?? 110) / 117 * 240)}" w:lineRule="auto"/><w:jc w:val="${jc}"/>${mk}</w:pPr>${body}</w:p>`); });
     }));
     return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>${ps.join('')}<w:sectPr>${notePr()}<w:pgSz w:w="12240" w:h="15840"/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440" w:header="720" w:footer="720" w:gutter="0"/></w:sectPr></w:body></w:document>`;
   }
   function write(t = time) {
-    const groups = reading(t); if (!groups.length) throw new Error('there is no text to write');
+    const groups = typeof Changes !== 'undefined' ? Changes.inWord(() => reading(t)) : reading(t); if (!groups.length) throw new Error('there is no text to write'); RV = 0;
     BM = bmIds(groups); BMS = new Set(BM.values()); CS = csIds(groups); FN = new Map(); PS = psIds(groups); CM = cmAnchors(groups, t); NK = noteSet().place === 'end' ? 'endnote' : 'footnote';
     const files = [
       ['[Content_Types].xml', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>'],
       ['_rels/.rels', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>'],
       ['word/document.xml', documentXml(groups)],
     ];
-    // Hyphenate on a text (hyph.js): Word's own hyphenation turned on, with the soft hyphens in the words as its breaks
-    if (S.layers.some(L => L.type === 'text' && L.p.hyph)) {
+    // Hyphenate on a text (hyph.js), and tracking changes here (trackchanges.js): Word's own settings for both
+    const hy = S.layers.some(L => L.type === 'text' && L.p.hyph), trk = typeof Changes !== 'undefined' && !!Changes.st().on;
+    if (hy || trk) {
       files[0][1] = files[0][1].replace('</Types>', '<Override PartName="/word/settings.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.settings+xml"/></Types>');
-      files.push(['word/settings.xml', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:settings xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:autoHyphenation/><w:consecutiveHyphenLimit w:val="2"/><w:doNotHyphenateCaps/></w:settings>']);
+      files.push(['word/settings.xml', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:settings xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">${trk ? '<w:trackRevisions/>' : ''}${hy ? '<w:autoHyphenation/><w:consecutiveHyphenLimit w:val="2"/><w:doNotHyphenateCaps/>' : ''}</w:settings>`]);
     }
+
     // character styles, by name in Word's Styles too
     if (CS.size || PS.size) { files[0][1] = files[0][1].replace('</Types>', '<Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/></Types>'); files.push(['word/styles.xml', stylesXml()]); }
     if (CMN.length) { const [cx, ex] = commentsXml(); files[0][1] = files[0][1].replace('</Types>', '<Override PartName="/word/comments.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.comments+xml"/><Override PartName="/word/commentsExtended.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.commentsExtended+xml"/></Types>'); files.push(['word/comments.xml', cx], ['word/commentsExtended.xml', ex]); }

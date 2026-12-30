@@ -1,0 +1,215 @@
+// ---------- Shaped land: a world's ground sculpted and painted by hand ----------
+// Pick Shaped land as a world's ground and it starts as rolling hills (or flat ground, mountains, dunes or an island).
+// In the scene editor, with no prop picked, the Land tools raise, lower, smooth and flatten it with a soft round
+// brush dragged over it, and paint it grass, rock, sand, snow or dirt. Unpainted land colours itself: rock where it
+// is steep, snow above the snow line, the world's ground colour elsewhere. A grey picture (a height map) can shape
+// it in one go. Walking in the walk view goes up and down it. Heights are kept in the project, every 5 cm.
+// Agents use shape_land.
+const Land = (() => {
+  const T = window.RiptideThree; if (!T || typeof World === 'undefined') return null;
+  const M = World.M, N = 128, Q = .05, R = N + 1;              // a grid of N by N squares; heights kept as whole steps of 5 cm
+  const STARTS = [['hills', 'Rolling hills'], ['flat', 'Flat ground'], ['mountains', 'Mountains'], ['dunes', 'Dunes'], ['island', 'An island']];
+  const MATS = [['grass', 'Grass'], ['rock', 'Rock'], ['sand', 'Sand'], ['snow', 'Snow'], ['dirt', 'Dirt']];
+  const COL = { rock: '#6f6a63', sand: '#c9b98a', snow: '#eef2f6', dirt: '#6b5440' };
+  const TOOLS = [['raise', 'Raise'], ['lower', 'Lower'], ['smooth', 'Smooth'], ['flatten', 'Flatten'], ['paint', 'Paint']];
+  // the ground choice, before None
+  { const G = World.CHOICES.ground, at = G.findIndex(([v]) => v === 'none'); if (!G.some(([v]) => v === 'land')) G.splice(at < 0 ? G.length : at, 0, ['land', 'Shaped land']); }
+
+  // ----- the heights: made from a start, or read from the project -----
+  const clamp = (v, a, b) => Math.max(a, Math.min(b, v)), sm = (a, b, x) => { const u = clamp((x - a) / (b - a), 0, 1); return u * u * (3 - 2 * u); };
+  function noise2(seed) {
+    const r = World.rng(seed), P = new Uint8Array(512), p = [...Array(256).keys()];
+    for (let i = 255; i > 0; i--) { const j = Math.floor(r() * (i + 1)); [p[i], p[j]] = [p[j], p[i]]; } for (let i = 0; i < 512; i++) P[i] = p[i & 255];
+    const g = (h, x, y) => { const a = (h & 7) * Math.PI / 4; return Math.cos(a) * x + Math.sin(a) * y; }, f = t => t * t * t * (t * (t * 6 - 15) + 10);
+    return (x, y) => { const X = Math.floor(x), Y = Math.floor(y), xf = x - X, yf = y - Y, xi = X & 255, yi = Y & 255;
+      const aa = P[P[xi] + yi], ab = P[P[xi] + yi + 1], ba = P[P[xi + 1] + yi], bb = P[P[xi + 1] + yi + 1], u = f(xf), v = f(yf);
+      const l1 = g(aa, xf, yf) + u * (g(ba, xf - 1, yf) - g(aa, xf, yf)), l2 = g(ab, xf, yf - 1) + u * (g(bb, xf - 1, yf - 1) - g(ab, xf, yf - 1)); return l1 + v * (l2 - l1); };
+  }
+  function start(kind = 'hills', size = 400, seed = 1) {
+    const H = new Float32Array((N + 1) * (N + 1)), n = noise2(seed), fbm = (x, y, o = 5) => { let s = 0, a = 1, w = 0; for (let i = 0; i < o; i++) { s += a * n(x, y); w += a; x *= 2.03; y *= 2.03; a *= .5; } return s / w; };
+    for (let j = 0; j <= N; j++) for (let i = 0; i <= N; i++) {
+      const x = (i / N - .5) * size, z = (j / N - .5) * size, r = Math.hypot(x, z) / (size / 2); let h = 0;
+      if (kind === 'hills') h = (fbm(x / 140, z / 140) * .5 + .5) * 26 - 8;
+      else if (kind === 'mountains') { let s = 0, a = 1, f = 1 / 220; for (let o = 0; o < 6; o++) { s += a * (1 - Math.abs(n(x * f, z * f))); a *= .5; f *= 2.05; } h = Math.pow(s / 1.97, 2.2) * 210 * sm(.08, .5, r) - 4; }
+      else if (kind === 'dunes') h = (Math.sin((x * .8 + z * .35) / 9 + n(x / 60, z / 60) * 4) * .5 + .5) * 5 + fbm(x / 90, z / 90, 3) * 3;
+      else if (kind === 'island') h = ((fbm(x / 120, z / 120) * .5 + .5) * 30 + 6) * (1 - sm(.35, .85, r)) - 6 * sm(.5, 1, r);
+      H[j * (N + 1) + i] = Math.round(h / Q) * Q;
+    }
+    return H;
+  }
+  const b64 = u8 => { let s = ''; for (let i = 0; i < u8.length; i += 4096) s += String.fromCharCode.apply(null, u8.subarray(i, i + 4096)); return btoa(s); };
+  const unb64 = s => { const bin = atob(s), u = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i); return u; };
+  const LIVE_ = new Map();           // per world layer: the heights and paint as numbers, and what they were read from
+  function data(L) {
+    const d = L.p.land, sig = d ? d.v + '|' + d.size : 'start';
+    let c = LIVE_.get(L.id); if (c && c.sig === sig) return c;
+    const size = d?.size || 400, K = new Uint8Array((N + 1) * (N + 1)), A = new Uint8Array(K.length); let H;
+    if (d?.h) { const q = new Int16Array(unb64(d.h).buffer); H = Float32Array.from(q, v => v * Q); if (d.k) K.set(unb64(d.k)); if (d.a) A.set(unb64(d.a)); }
+    else H = start(d?.start || 'hills', size, d?.seed || 1);
+    c = { sig, size, H, K, A, snow: d?.snow ?? 0 }; LIVE_.set(L.id, c); return c;
+  }
+  // keep the land in the project (one step of undo)
+  function save(L, c) {
+    const q = Int16Array.from(c.H, v => clamp(Math.round(v / Q), -32767, 32767));
+    const v = ((L.p.land?.v || 0) + 1);
+    L.p.land = { ...(L.p.land || {}), size: c.size, h: b64(new Uint8Array(q.buffer)), k: b64(c.K), a: b64(c.A), v, snow: c.snow };
+    c.sig = v + '|' + c.size;
+  }
+  const at = (c, x, z) => { // the height at a place (metres), between the grid's points
+    const u = clamp((x / c.size + .5) * N, 0, N), w = clamp((z / c.size + .5) * N, 0, N), i = Math.min(N - 1, Math.floor(u)), j = Math.min(N - 1, Math.floor(w)), fx = u - i, fz = w - j, H = c.H;
+    return (H[j * R + i] * (1 - fx) + H[j * R + i + 1] * fx) * (1 - fz) + (H[(j + 1) * R + i] * (1 - fx) + H[(j + 1) * R + i + 1] * fx) * fz;
+  };
+
+  // ----- the mesh: the grid as a surface, coloured by its paint and its own slope and height -----
+  function colours(c, geo, o) {
+    const nrm = geo.attributes.normal.array, col = geo.attributes.color.array, grass = World.lin(o.groundColor || '#4f6b2f'), mats = Object.fromEntries(Object.entries(COL).map(([k, v]) => [k, World.lin(v)]));
+    const MAT = [null, grass, mats.rock, mats.sand, mats.snow, mats.dirt], tmp = new T.Color(), rock = mats.rock, snow = mats.snow, sline = +c.snow || 0;
+    for (let i = 0; i < c.H.length; i++) {
+      const s = 1 - nrm[i * 3 + 1], h = c.H[i], jit = 1 + ((i * 2654435761 >>> 0) % 1000 / 1000 - .5) * .1;
+      tmp.copy(grass).lerp(rock, sm(.18, .4, s));
+      if (sline > 0) tmp.lerp(snow, sm(sline - 4, sline + 6, h) * (1 - sm(.45, .7, s)));
+      const k = c.K[i]; if (k && c.A[i]) tmp.lerp(MAT[k] || grass, c.A[i] / 255);
+      col[i * 3] = tmp.r * jit; col[i * 3 + 1] = tmp.g * jit; col[i * 3 + 2] = tmp.b * jit;
+    }
+    geo.attributes.color.needsUpdate = true;
+  }
+  function build(c, o) {
+    const geo = new T.PlaneGeometry(c.size * M, c.size * M, N, N); geo.rotateX(-Math.PI / 2);
+    const p = geo.attributes.position.array; for (let i = 0; i < c.H.length; i++) p[i * 3 + 1] = c.H[i] * M;
+    geo.computeVertexNormals(); geo.setAttribute('color', new T.BufferAttribute(new Float32Array(c.H.length * 3), 3)); colours(c, geo, o);
+    const mesh = new T.Mesh(geo, new T.MeshStandardMaterial({ vertexColors: true, roughness: .95, metalness: 0 }));
+    mesh.receiveShadow = mesh.castShadow = true; mesh.userData.land = true;
+    // past its edges the ground runs on flat to the horizon, just under the lowest of the edge
+    let lo = Infinity; for (let i = 0; i <= N; i++) for (const k of [i, N * R + i, i * R, i * R + N]) lo = Math.min(lo, c.H[k]);
+    const far = new T.Mesh(new T.PlaneGeometry(c.size * M * 60, c.size * M * 60), new T.MeshStandardMaterial({ color: World.lin(o.groundColor || '#4f6b2f'), roughness: .95, metalness: 0 }));
+    far.rotation.x = -Math.PI / 2; far.position.y = (lo - .3) * M; far.receiveShadow = true;
+    const g = new T.Group(); g.add(mesh, far); g.userData.land = true; return g;
+  }
+  function update(mesh, c, o) {  // the same mesh, new heights and colours (while a brush is moving)
+    const geo = mesh.geometry, p = geo.attributes.position.array; for (let i = 0; i < c.H.length; i++) p[i * 3 + 1] = c.H[i] * M;
+    geo.attributes.position.needsUpdate = true; geo.computeVertexNormals(); colours(c, geo, o); geo.computeBoundingSphere(); geo.computeBoundingBox();
+  }
+  World.stageHooks.push(({ L, B, o, ground }) => {
+    const on = o.ground === 'land' && L; const c = on ? data(L) : null;
+    const m = World.rebuild(B, 'shapedLand', on ? [L.id, c.sig, o.groundColor, c.snow].join('|') : null, () => build(c, o));
+    if (m) { m.position.set(0, ground, 0); B.solid = [m]; } else if (B.solid) B.solid = B.solid.filter(x => !x.userData.land);
+    if (m && brush.live && brush.L === L) { update(m.children[0], c, o); brush.live = false; }
+  });
+  World.heights = World.heights || {}; World.heights.land = (x, z, o, L) => L ? at(data(L), x, z) : 0;
+
+  // ----- the brush -----
+  const brush = { tool: null, size: 24, strength: 50, paint: 'grass', L: null, live: false, flat: null, down: false };
+  function stroke(c, x, z) {   // one dab of the brush at a place (metres)
+    const rad = Math.max(.5, brush.size / 2), cell = c.size / N, r = Math.ceil(rad / cell) + 1, ci = Math.round((x / c.size + .5) * N), cj = Math.round((z / c.size + .5) * N), s = clamp(brush.strength, 1, 100) / 100;
+    const H = c.H, old = brush.tool === 'smooth' ? H.slice() : null, rate = s * Math.max(.06, rad * .025);
+    for (let j = Math.max(0, cj - r); j <= Math.min(N, cj + r); j++) for (let i = Math.max(0, ci - r); i <= Math.min(N, ci + r); i++) {
+      const px = (i / N - .5) * c.size, pz = (j / N - .5) * c.size, d = Math.hypot(px - x, pz - z) / rad; if (d >= 1) continue;
+      const w = (1 - d * d) * (1 - d * d), k = j * R + i;
+      if (brush.tool === 'raise') H[k] += w * rate;
+      else if (brush.tool === 'lower') H[k] -= w * rate;
+      else if (brush.tool === 'flatten') H[k] += (brush.flat - H[k]) * w * s * .5;
+      else if (brush.tool === 'smooth') { let t = 0, n = 0; for (let b = -1; b <= 1; b++) for (let a = -1; a <= 1; a++) { const ii = i + a, jj = j + b; if (ii < 0 || jj < 0 || ii > N || jj > N) continue; t += old[jj * R + ii]; n++; } H[k] += (t / n - H[k]) * w * s; }
+      else if (brush.tool === 'paint') {
+        const kind = MATS.findIndex(([v]) => v === brush.paint) + 1, amt = Math.round(w * s * 255);
+        if (brush.paint === 'auto') c.A[k] = Math.round(c.A[k] * (1 - w * s));
+        else if (c.K[k] === kind) c.A[k] = Math.max(c.A[k], amt); else if (amt >= c.A[k] * .6) { c.K[k] = kind; c.A[k] = Math.max(amt, Math.round(c.A[k] * .5)); }
+      }
+    }
+  }
+  const ed = () => SceneEd.api, L0 = () => SceneEd.layer, rec = () => { if (SceneEd.open_) SceneEd.record(); };
+  function landHit(e) {
+    const { cam, canvas, B } = ed(); const g = B?.shapedLand, m = g?.children[0]; if (!cam || !m) return null;
+    const r = canvas.getBoundingClientRect(), ray = new T.Raycaster(); ray.setFromCamera(new T.Vector2((e.clientX - r.left) / r.width * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1), cam);
+    const h = ray.intersectObject(m, false)[0]; return h ? { x: h.point.x / M, z: h.point.z / M, y: (h.point.y - g.position.y) / M } : null;
+  }
+  const usable = () => { const L = L0(); return !!L && state(L, SceneEd.time ?? time).ground === 'land'; };
+  SceneEd.extras.push({
+    ownsGizmo: () => !!brush.tool && usable(),
+    pointer(type, e) {
+      if (!brush.tool || !usable() || e.button > 0 || e.altKey) return false;
+      const L = L0(), c = data(L);
+      if (type === 'down') { const h = landHit(e); if (!h) return false; ed().gizmo.detach(); try { ed().canvas.setPointerCapture(e.pointerId); } catch (err) { /* a pointer the page made itself */ } brush.down = true; brush.L = L; brush.flat = h.y; stroke(c, h.x, h.z); brush.live = true; SceneEd.redraw(); return true; }
+      if (type === 'move' && brush.down) { const h = landHit(e); if (h) { stroke(c, h.x, h.z); brush.live = true; SceneEd.redraw(); } return true; }
+      if (type === 'up' && brush.down) { brush.down = false; save(L, c); commit(); rec(); return true; }
+      return false;
+    },
+    key(e) {
+      if (!brush.tool || e.metaKey || e.ctrlKey) return false; const k = e.key.toLowerCase();
+      if (k === 'escape') { brush.tool = null; SceneEd.refreshUI(); return true; }
+      if (k === '[' || k === ']') { brush.size = clamp(brush.size * (k === ']' ? 1.2 : 1 / 1.2), 1, 400); SceneEd.refreshUI(); return true; }
+      return false;
+    },
+    worldInspector(L) {
+      if (state(L, SceneEd.time ?? time).ground !== 'land') return '';
+      const c = data(L), d = L.p.land || {}, b = (v, t) => `<button class="tb small${brush.tool === v ? ' on' : ''}" data-land="${v}">${t}</button>`;
+      let h = `<div class="hd">Land</div><div class="acts">${TOOLS.map(([v, t]) => b(v, t)).join('')}</div>`;
+      if (brush.tool) h += `<label class="f"><span>Brush m</span><input type="number" min="1" max="400" step="1" data-landk="size" value="${Math.round(brush.size)}"></label>
+        <label class="f"><span>Strength %</span><input type="number" min="1" max="100" step="1" data-landk="strength" value="${brush.strength}"></label>
+        ${brush.tool === 'paint' ? `<label class="f"><span>Paint</span><select data-landk="paint">${[...MATS, ['auto', 'Back to its own colour']].map(([v, t]) => `<option value="${v}"${brush.paint === v ? ' selected' : ''}>${t}</option>`).join('')}</select></label>` : ''}
+        <p class="note">Drag on the land; Alt-drag to look round; [ and ] size; Esc to stop.</p>`;
+      h += `<label class="f"><span>Snow line m</span><input type="number" min="0" step="5" data-landk="snow" value="${c.snow || 0}" title="0: no snow"></label>
+        <label class="f"><span>Start again</span><select data-landk="start">${STARTS.map(([v, t]) => `<option value="${v}"${(d.start || 'hills') === v ? ' selected' : ''}>${t}</option>`).join('')}</select></label>
+        <label class="f"><span>Across m</span><input type="number" min="20" max="4000" step="10" data-landk="across" value="${c.size}"></label>
+        <div class="acts"><button class="tb small" data-land="restart">Start again</button><button class="tb small" data-land="heightmap">From a height map…</button></div>`;
+      return h;
+    },
+    click(btn) {
+      const a = btn.dataset.land, L = L0(); if (!a || !L) return false;
+      if (TOOLS.some(([v]) => v === a)) { brush.tool = brush.tool === a ? null : a; if (brush.tool) ed().gizmo.detach(); }
+      else if (a === 'restart') { const d = L.p.land || {}; remake(L, d.start || 'hills', d.size || 400); }
+      else if (a === 'heightmap') { pickMap(L); return true; }
+      SceneEd.refreshUI(); return true;
+    },
+    worldInput(i) {
+      const k = i.dataset.landk, L = L0(); if (!k || !L) return false;
+      if (k === 'size' || k === 'strength') brush[k] = clamp(+i.value || brush[k], 1, k === 'size' ? 400 : 100);
+      else if (k === 'paint') brush.paint = i.value;
+      else if (k === 'snow') { const c = data(L); c.snow = Math.max(0, +i.value || 0); save(L, c); commit(); }
+      else if (k === 'start') { L.p.land = { ...(L.p.land || {}), start: i.value }; }
+      else if (k === 'across') { const c = data(L); c.size = clamp(+i.value || 400, 20, 4000); save(L, c); commit(); }
+      return true;
+    },
+  });
+  function remake(L, kind, size, seed) {
+    const c = data(L); c.size = size; c.H = start(kind, size, seed || L.p.land?.seed || 1); c.K.fill(0); c.A.fill(0);
+    save(L, c); L.p.land.start = kind; commit(); rec();
+  }
+  // a grey picture as the land's heights: black the lowest, white the highest
+  function fromPicture(L, img, high = 60, low = 0) {
+    const cv = document.createElement('canvas'); cv.width = cv.height = R; const g = cv.getContext('2d', { willReadFrequently: true });
+    g.drawImage(img, 0, 0, R, R); const px = g.getImageData(0, 0, R, R).data, c = data(L);
+    for (let i = 0; i < R * R; i++) c.H[i] = Math.round((low + (px[i * 4] * .299 + px[i * 4 + 1] * .587 + px[i * 4 + 2] * .114) / 255 * (high - low)) / Q) * Q;
+    c.K.fill(0); c.A.fill(0); save(L, c); commit();
+  }
+  function pickMap(L) {
+    const inp = Object.assign(document.createElement('input'), { type: 'file', accept: 'image/png,image/jpeg,image/webp' });
+    inp.onchange = async () => { const f = inp.files?.[0]; if (!f) return; const im = new Image(); im.src = URL.createObjectURL(f); await im.decode();
+      const v = await UI.prompt('How high is white, in metres?', '60', 'Shape it'); if (v == null) return;
+      fromPicture(L, im, Math.max(1, +v || 60)); URL.revokeObjectURL(im.src); rec(); status(`Shaped the land from ${f.name}`); };
+    inp.click();
+  }
+
+  // ----- for agents -----
+  const worldOf = a => { const L = a?.layer != null ? S.layers.find(l => l.type === 'world' && (String(l.id) === String(a.layer) || l.name === a.layer)) : S.layers.find(l => l.type === 'world' && l.id === sel) || S.layers.find(l => l.type === 'world'); if (!L) throw new Error('no world layer'); return L; };
+  Object.assign(LIVE.ops, {
+    shape_land: async a => {
+      a ||= {}; const L = worldOf(a); L.p.ground = 'land';
+      if (a.start || a.across) remake(L, a.start || L.p.land?.start || 'hills', clamp(+a.across || L.p.land?.size || 400, 20, 4000), a.seed);
+      const c = data(L);
+      if (a.snow_line != null) { c.snow = Math.max(0, +a.snow_line || 0); save(L, c); }
+      if (a.height_map) { const im = new Image(); im.src = a.height_map; await im.decode(); fromPicture(L, im, +a.high || 60, +a.low || 0); }
+      for (const s of [].concat(a.strokes || [])) {
+        brush.tool = s.tool; brush.size = clamp(+s.size || 24, 1, 400); brush.strength = clamp(+s.strength || 50, 1, 100); brush.paint = s.paint || 'grass';
+        if (!TOOLS.some(([v]) => v === brush.tool)) throw new Error('a stroke\'s tool is raise, lower, smooth, flatten or paint');
+        const pts = (s.points || [s.at]).filter(Boolean); brush.flat = s.level ?? (pts[0] ? at(c, +pts[0][0], +pts[0][1]) : 0);
+        for (let i = 0; i < pts.length; i++) { const [x, z] = pts[i].map(Number); const next = pts[i + 1]; stroke(c, x, z); if (next) { const n = Math.ceil(Math.hypot(next[0] - x, next[1] - z) / Math.max(.5, brush.size / 6)); for (let k = 1; k < n; k++) stroke(c, x + (next[0] - x) * k / n, z + (next[1] - z) * k / n); } }
+        for (let r = 1; r < Math.round(+s.repeat || 1); r++) for (const p of pts) stroke(c, +p[0], +p[1]);
+      }
+      brush.tool = null; save(L, c); commit(); refresh();
+      let lo = Infinity, hi = -Infinity; for (const v of c.H) { lo = Math.min(lo, v); hi = Math.max(hi, v); }
+      const probe = (a.probe || []).map(p => +at(c, +p[0], +p[1]).toFixed(2));
+      return { ok: true, world: L.name, across_m: c.size, lowest_m: +lo.toFixed(2), highest_m: +hi.toFixed(2), snow_line_m: c.snow || 0, ...(probe.length ? { heights_m: probe } : {}), note: 'Places are metres from the middle: [x, z], z toward the camera at the start' };
+    },
+  });
+  return { data, at, start, stroke, brush, save, remake, fromPicture, STARTS };
+})();

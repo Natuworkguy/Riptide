@@ -54,7 +54,7 @@ const BaselineGrid = (() => {
   (window.UI_MARKS ||= []).push((c, k) => {
     const s = cfg(); if (!s.show || s.on === false) return;
     const pages = S.layers.filter(L => L.type === 'group' && L.p.frame && !L.hidden && L.parent == null), step = Math.max(2, +s.step || 18);
-    c.save(); c.lineWidth = 1 / Math.max(.05, k); c.strokeStyle = 'rgba(0, 170, 220, 0.35)';
+    c.save(); c.lineWidth = k; c.strokeStyle = 'rgba(0, 170, 220, 0.35)';
     const list = pages.length ? pages : [{ p: { x: S.w / 2, y: S.h / 2, w: S.w, h: S.h }, _canvas: true }];
     for (const F of list) { const o = F._canvas ? F.p : state(F, time), w = Math.abs(o.w), h = Math.abs(o.h), x0 = o.x - w / 2, y0 = o.y - h / 2;
       c.beginPath(); for (let yy = y0 + (+s.start || 0); yy <= y0 + h + 1e-6; yy += step) { c.moveTo(x0, yy); c.lineTo(x0 + w, yy); } c.stroke(); }

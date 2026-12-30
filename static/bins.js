@@ -19,7 +19,10 @@ const Bins = (() => {
     if (view === 'none' && it.bin && find(it.bin)) return false;
     if (view.startsWith('kind:') && kindOf(it, sound) !== view.slice(5)) return false;
     if (view !== 'all' && view !== 'none' && !view.startsWith('kind:') && it.bin !== view) return false;
-    const q = query.trim().toLowerCase(); return !q || q.split(/\s+/).every(w => String(it.name || '').toLowerCase().includes(w));
+    // other filters a module adds (window.MEDIA_FILTERS: each says whether an item shows), and the search over its
+    // name and its tags
+    if ((window.MEDIA_FILTERS || []).some(f => !f(it, sound))) return false;
+    const q = query.trim().toLowerCase(), text = (String(it.name || '') + ' ' + (it.tags || []).join(' ')).toLowerCase(); return !q || q.split(/\s+/).every(w => text.includes(w));
   }
   const label = () => view === 'all' ? 'All media' : view === 'none' ? 'Not in a bin' : view.startsWith('kind:') ? KINDS.find(k => k[0] === view)[1] : find(view)?.name || 'All media';
 
@@ -50,6 +53,7 @@ const Bins = (() => {
       ...list().map(x => ({ value: x.id, label: x.name, group: 'Bins', hint: String(count(x.id)) })),
       ...(list().length ? [{ value: 'none', label: 'Not in a bin', group: 'Bins', hint: String(items().filter(([, it]) => !it.bin || !find(it.bin)).length) }] : []),
       ...KINDS.map(([v, l]) => ({ value: v, label: l, group: 'Kinds' })),
+      ...(window.BIN_MENU_ITEMS || []).flatMap(f => f() || []),
       { value: 'new', label: 'New bin…', group: 'Bins in this project' },
       ...(b ? [{ value: 'rename', label: `Rename ${b.name}…`, group: 'Bins in this project' }, { value: 'delete', label: `Delete ${b.name}`, group: 'Bins in this project', hint: 'its media stays' }] : []),
     ], view, async v => {
@@ -57,6 +61,7 @@ const Bins = (() => {
         if (v === 'new') { const n = await UI.prompt('New bin', '', 'Make'); if (n) { const x = add(n); view = x.id; status(`${x.name}: right-click media to move it in`); } }
         else if (v === 'rename') { const n = await UI.prompt('Rename the bin', b.name, 'Rename'); if (n) { rename(b.id, n); status(`Renamed to ${n.trim()}`); } }
         else if (v === 'delete') { remove(b.id); view = 'all'; status(`Deleted ${b.name}; its media is back in All media`); }
+        else if ((window.BIN_MENU_ITEMS || []).flatMap(f => f() || []).some(x => x.value === v)) (window.BIN_MENU_ITEMS || []).flatMap(f => f() || []).find(x => x.value === v).run();
         else view = v;
         paint();
       } catch (err) { status(err.message); }
@@ -111,5 +116,5 @@ const Bins = (() => {
     },
   });
   paint();
-  return { add, rename, remove, move, menuFor, info, show: v => { view = v; paint(); }, search: q => { query = q; search.value = q; paint(); } };
+  return { add, rename, remove, move, menuFor, info, paint, items, itemOf, show: v => { view = v; paint(); }, search: q => { query = q; search.value = q; paint(); } };
 })();

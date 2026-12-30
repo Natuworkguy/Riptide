@@ -5127,6 +5127,7 @@ function exportDialog() {
         ${fields().map(([k, l, opts]) => `<div class="ff"><label>${l}</label><div class="seg">${opts.map(([v, t]) =>
         `<button data-k="${k}" data-v="${v}" class="${o[k] == v ? 'on' : ''}" ${k === 'range' && v === 'markers' && mk.length < 2 ? 'disabled title="Add two markers first"' : k === 'range' && v === 'shot' && !candidate ? 'disabled title="Put the playhead inside one 3D world, and select its layer if several are visible"' : ''}>${t}</button>`).join('')}</div></div>`).join('')}
         <div class="ff"><label>Background</label><button class="check ${alphaOK(o, still()) && o.alpha ? 'on' : ''}" data-alpha ${alphaOK(o, still()) ? '' : 'disabled title="MP4, GIF and JPEG cannot be transparent"'}><i></i>Transparent</button></div>
+        ${!still() && ['mp4', 'webm', 'mov'].includes(o.format) && mk.length ? `<div class="ff"><label>Chapters</label><button class="check ${o.chapters !== false ? 'on' : ''}" data-chapters title="Each marker starts a chapter, named by the marker; players list them"><i></i>From the markers</button></div>` : ''}
         ${still() ? '' : `<div class="ff"><label>Audio</label><button class="check ${canAudio && o.audio ? 'on' : ''}" data-audio ${canAudio ? '' : 'disabled'}><i></i>${hasAudio() ? `Include audio (${nt} track${nt > 1 ? 's' : ''})` : hasSound() ? 'Include the clips\' sound' : 'No audio'}</button></div>`}
         ${canAudio && o.audio && typeof AudioFX !== 'undefined' ? `<div class="ff"><label>Loudness</label><button class="selectbtn" data-loud title="Bring the whole mix to the loudness a platform plays at. Every export is limited so it never clips."><span>${loudName}</span>${ICON.chev}</button></div>` : ''}</div>
         <p class="formnote">${still() ? `${s} px · frame at ${fmtTime(time)}` : `${s} px · ${fmtTime(a)} to ${fmtTime(b)} · ${frames} frames${number ? ` · Shot ${number} · ${esc(label)}` : ''}${o.format === 'png' ? ' · zipped' : ''}`}${big ? '<br>Large frames: rendering and uploading will take a while.' : ''}</p>
@@ -5142,6 +5143,7 @@ function exportDialog() {
       else if (b.dataset.loud !== undefined) UI.menu(b, AudioFX.MIX.map(([v, l]) => ({ value: String(v), label: l })), String(S.mix?.loud ?? null), v => {
         if (v === 'null') delete S.mix; else S.mix = { ...(S.mix || {}), loud: +v }; draw(); });
       else if (b.dataset.alpha !== undefined) { o.alpha = !o.alpha; o.preset = 'custom'; draw(); }
+      else if (b.dataset.chapters !== undefined) { o.chapters = o.chapters === false; draw(); }
       else if (b.dataset.presets !== undefined) {
         const mine = savedPresets();
         UI.menu(b, [...EXPORT_PRESETS.map(([value, label]) => ({ value, label, group: 'Presets' })), ...Object.keys(mine).map(n => ({ value: n, label: n, group: 'Yours' })),
@@ -5205,7 +5207,7 @@ async function runExport(o, say = () => {}, progress = () => {}) {
     if (typeof Reactive !== 'undefined') { say('Listening to the music…'); await Reactive.ready(); }
     say('Loading fonts…'); await Fonts.ready(S.layers);
     const { id } = await (await api('/api/export', { method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ fps: o.fps, format: o.format, quality: o.quality, alpha }) })).json();
+      body: JSON.stringify({ fps: o.fps, format: o.format, quality: o.quality, alpha, ...(o.chapters !== false && typeof Chapters !== 'undefined' ? { chapters: Chapters.list(o.first != null ? o.first / o.fps : o.start, o.duration) } : {}) }) })).json();
     for (let f = 0; f < frames; f++) {
       time = o.first == null ? o.start + f / o.fps : (o.first + f) / o.fps; await seekVideos(time); renderScene(octx, time, F.k, { ...F.opt, transparent: alpha, fps: o.fps });
       const blob = await new Promise(r => oc.toBlob(r, 'image/png'));

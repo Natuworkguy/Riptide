@@ -38,6 +38,7 @@ from pathlib import Path
 from flask import Flask, Response, abort, jsonify, request, send_file, send_from_directory
 
 import calls
+import chapters
 import cutout
 import footage
 import music
@@ -873,7 +874,9 @@ def start_export():
     if quality not in QUALITY:
         abort(400, f"Unknown quality {quality!r}")
     sessions[sid] = {"dir": folder, "fps": max(1, min(int(cfg.get("fps", 30)), 60)), "format": fmt, "quality": quality, "audio": None,
-                     "alpha": bool(cfg.get("alpha")) and fmt in ALPHA}
+                     "alpha": bool(cfg.get("alpha")) and fmt in ALPHA,
+                     # the markers as the video's own chapters (chapters.py)
+                     "chapters": cfg.get("chapters") if isinstance(cfg.get("chapters"), list) else None}
     return jsonify(id=sid)
 
 
@@ -940,12 +943,14 @@ def finish_export(sid):
         cmd += ["-vf", "split[a][b];[a]palettegen=stats_mode=diff[p];[b][p]paletteuse=dither=sierra2_4a", "-loop", "0"]
     else:
         a = s["audio"]
+        meta_in, meta_out = chapters.args(s.get("chapters"), duration, folder, 2 if a else 1)
         if a:
             # positive offset delays the audio, negative skips into it
             if a["offset"] >= 0:
                 cmd += ["-itsoffset", f"{a['offset']:.3f}", "-i", str(a["path"])]
             else:
                 cmd += ["-ss", f"{-a['offset']:.3f}", "-i", str(a["path"])]
+            cmd += meta_in
             # volume with the fades, evaluated per frame on the output timeline (t = seconds into the exported video):
             # fade in from where the audio starts, fade out into `end` (the audio's end or the export's, whichever is first)
             gain = f"{a['volume']}"
@@ -954,6 +959,9 @@ def finish_export(sid):
             if a["fadeout"] > 0 and a["end"] > 0:
                 gain += f"*min(1,max(0,({a['end']:.4f}-t)/{a['fadeout']:.4f}))"
             cmd += ["-map", "0:v", "-map", "1:a", "-af", f"volume='{gain}':eval=frame,apad"] + aargs
+        else:
+            cmd += meta_in
+        cmd += meta_out
         crf, preset, vp9 = QUALITY[s["quality"]]
         # ProRes has its own fixed quality per profile
         vargs = vargs + (["-crf", str(crf), "-preset", preset] if fmt == "mp4" else ["-crf", str(vp9)] if fmt == "webm" else [])

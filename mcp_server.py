@@ -4322,7 +4322,8 @@ async def import_lottie(path: str, at: float = 0) -> dict:
 
 @mcp.tool()
 async def export_pdf(path: str, scale: float = 2, frames: list[str] | None = None, at_time: float | None = None,
-                     bleed_mm: float | None = None, crop_marks: bool = False, dpi: float | None = None) -> dict:
+                     bleed_mm: float | None = None, crop_marks: bool = False, dpi: float | None = None,
+                     cmyk: bool = False) -> dict:
     """Write the frames (screens, cards, slides) as one PDF at PATH, a page each in reading order (left to right, then
     top to bottom), each page the frame's size with a lossless picture of it SCALE times its size inside (2 is sharp on
     screens and in print), with a bookmark per page named after its frame. FRAMES picks which (ids or names); with no
@@ -4330,7 +4331,8 @@ async def export_pdf(path: str, scale: float = 2, frames: list[str] | None = Non
     unseen, where they are drawn, so readers search, pick and copy them; links work (a layer that opens a link or
     goes to a screen when tapped, web and mail addresses in text, and a table of contents' lines). For print: BLEED_MM (0 to 20, 3 is usual) prints what reaches past each frame's edge, and its fill,
     round the page; CROP_MARKS adds marks on the trim lines past the bleed; DPI (300 for print) sets the picture's
-    sharpness instead of SCALE. The file then carries trim and bleed boxes for the print shop."""
+    sharpness instead of SCALE. The file then carries trim and bleed boxes for the print shop. CMYK writes the
+    pages in the four inks of the print colours profile (see print_colours), with that profile inside."""
     a = {"scale": scale}
     if bleed_mm is not None:
         a["bleed_mm"] = bleed_mm
@@ -4338,6 +4340,8 @@ async def export_pdf(path: str, scale: float = 2, frames: list[str] | None = Non
         a["crop_marks"] = True
     if dpi is not None:
         a["dpi"] = dpi
+    if cmyk:
+        a["cmyk"] = True
     if frames:
         a["frames"] = frames
     if at_time is not None:
@@ -5053,6 +5057,134 @@ async def render_video(format: Literal["mp4", "webm", "mov", "gif", "png"] | Non
          "start": start, "end": end, "audio": audio, "transparent": transparent, "name": name, "folder": folder,
          "preset": preset}
     return await acall("render_video", {k: v for k, v in a.items() if v is not None}, timeout=7200)
+
+
+def _file_b64(path: str, most: float = 40e6) -> tuple[str, str]:
+    p = os.path.abspath(os.path.expanduser(path))
+    if not os.path.isfile(p):
+        raise RiptideError(f"No such file: {p}")
+    if os.path.getsize(p) > most:
+        raise RiptideError(f"That file is over {int(most / 1e6)} MB")
+    with open(p, "rb") as f:
+        return base64.b64encode(f.read()).decode(), os.path.basename(p)
+
+
+@mcp.tool()
+async def character_styles(name: str | None = None, look: dict | None = None, rename_from: str | None = None,
+                           delete: str | None = None, layer: str | int | None = None, apply: str | None = None,
+                           clear: bool = False, words: str | None = None, every: bool = False,
+                           from_: int | None = None, to: int | None = None) -> dict:
+    """Character styles: named looks for words (bold red "Warning", a product name in its own font). NAME with LOOK
+    (any of weight, italic, fill, font, underline, strike, pos "sup" or "sub", highlight, size, track) makes or
+    changes one, and every word in it changes with it; RENAME_FROM renames as it changes; DELETE takes one away (its
+    words keep their look). APPLY puts a style on words of the text LAYER (WORDS, the first or EVERY match; or
+    letters FROM_ to TO; or all of it); CLEAR takes styles off instead. With none of these, lists the styles and
+    how many words use each. One step of undo."""
+    a = {"name": name, "look": look, "rename_from": rename_from, "delete": delete, "layer": layer, "apply": apply,
+         "clear": clear or None, "words": words, "every": every or None, "from": from_, "to": to}
+    return await acall("character_styles", {k: v for k, v in a.items() if v is not None})
+
+
+@mcp.tool()
+async def footnote(layer: str | int | None = None, words: str | None = None, after: str | None = None,
+                   at: int | None = None, number: int | None = None, delete: int | None = None,
+                   settings: dict | None = None) -> dict:
+    """Footnotes and endnotes. LAYER with WORDS adds a note to that text, its raised number AFTER the given words (or
+    at letter AT, or at the end), and its words at the foot of its page. NUMBER with WORDS changes a note's words;
+    DELETE takes note NUMBER out. SETTINGS {place: "foot" or "end", numbers: "1", "i", "a" or "*", restart: true to
+    start again on each page} sets how they are placed and numbered (endnotes go on the last page, or where a text
+    holds {notes}). With none of these, lists every note. Word documents carry them both ways. One step of undo."""
+    a = {"layer": layer, "words": words, "after": after, "at": at, "number": number, "delete": delete, "settings": settings}
+    return await acall("footnote", {k: v for k, v in a.items() if v is not None})
+
+
+@mcp.tool()
+async def art_brush(layer: str | int, brush: str | int | None = None, width: float | None = None,
+                    fit: str | None = None, flip: bool | None = None, colour: str | None = None,
+                    hide_brush: bool = False, off: bool = False) -> dict:
+    """Draw the drawn line LAYER with the shape BRUSH bent along it (a leaf vine, a rope, an arrow that follows a
+    curve). WIDTH in px (0 keeps the brush's own height); FIT "stretch" (once along the whole line) or "repeat"
+    (end to end); FLIP turns it over; COLOUR "line" (the line's colour) or "own" (the brush's); HIDE_BRUSH hides the
+    shape used. OFF makes it a plain line again. One step of undo."""
+    a = {"layer": layer, "brush": brush, "width": width, "fit": fit, "flip": flip, "colour": colour,
+         "hide_brush": hide_brush or None, "off": off or None}
+    return await acall("art_brush", {k: v for k, v in a.items() if v is not None})
+
+
+@mcp.tool()
+async def print_colours(profile: str | None = None, standard: bool = False, intent: str | None = None,
+                        mark: bool | None = None, proof: bool | None = None, colours: list[str] | None = None) -> dict:
+    """Print colours. PROFILE is the path of the print shop's colour profile (.icc or .icm, CMYK) to proof and print
+    with; STANDARD goes back to a plain press. INTENT "perceptual" or "relative"; MARK shows colours that cannot
+    print; PROOF shows the canvas as it would print. COLOURS (hex) are each given as their inks (C, M, Y, K in
+    percent), how they would come out, and whether they can print. Export CMYK PDFs with export_pdf cmyk."""
+    a = {"standard": standard or None, "intent": intent, "mark": mark, "proof": proof, "colours": colours}
+    if profile:
+        a["profile_base64"], _ = _file_b64(profile, 20e6)
+    return await acall("print_colours", {k: v for k, v in a.items() if v is not None})
+
+
+@mcp.tool()
+async def take_out(clip: str | int, area: str | int | None = None, box: list[float] | None = None,
+                   feather: float | None = None, name: str | None = None, off: bool = False) -> dict:
+    """Take something out of the video CLIP (a passer-by, a sign, a mark on the lens): the background comes back
+    behind it, made from the frames where it is elsewhere, following the camera's moves. AREA is a shape layer over
+    the thing (keyed to follow it if it moves), or BOX [x, y, w, h] on the canvas makes one (NAME). FEATHER softens
+    the edge in px. OFF shows everything again. Says how much of the background it could find. One step of undo."""
+    a = {"clip": clip, "area": area, "box": box, "feather": feather, "name": name, "off": off or None}
+    return await acall("take_out", {k: v for k, v in a.items() if v is not None}, timeout=900)
+
+
+@mcp.tool()
+async def swatches(file: str | None = None, text: str | None = None, from_picture: str | int | None = None,
+                   count: int | None = None, prefix: str | None = None, add: bool = True,
+                   save: str | None = None, title: str | None = None) -> dict:
+    """Colour swatches as the project's named colours. FILE reads a swatch file (.ase, .aco, a palette list of
+    "R G B name" lines, or CSS variables); TEXT reads the same from text. FROM_PICTURE takes the COUNT (2 to 12)
+    main colours of a picture layer, named PREFIX 1, 2... (ADD false only lists them). SAVE writes every named
+    colour as an .ase file at that path, called TITLE. With none of these, lists the named colours."""
+    a = {"text": text, "from_picture": from_picture, "count": count, "prefix": prefix, "add": None if add else False,
+         "title": title, "save": True if save else None}
+    if file:
+        a["file_base64"], a["name"] = _file_b64(file, 10e6)
+    out = await acall("swatches", {k: v for k, v in a.items() if v is not None})
+    if save:
+        target = os.path.abspath(os.path.expanduser(save))
+        if os.path.isdir(target) or not target.lower().endswith(".ase"):
+            os.makedirs(target, exist_ok=True)
+            target = os.path.join(target, "swatches.ase")
+        else:
+            os.makedirs(os.path.dirname(target), exist_ok=True)
+        with open(target, "wb") as f:
+            f.write(base64.b64decode(out.pop("file_base64")))
+        out["file"] = target
+    return out
+
+
+@mcp.tool()
+async def place_sound(clip: str | int, world: str | int | None = None, prop: str | None = None,
+                      at: list[float] | None = None, near: float | None = None, reach: float | None = None,
+                      off: bool = False) -> dict:
+    """Place the sound CLIP in a 3D world layer WORLD (the first if left out): at the prop PROP (by id or name; it
+    follows the prop as it moves) or at AT [x, y, z] in metres. It is then heard from where the camera is: as loud
+    as recorded within NEAR metres (5 if left out) and half as loud at twice that, from the left or the right as the
+    camera turns and passes it, a little duller behind, and silent past REACH metres (60). OFF plays it as recorded
+    again. The preview and every export hear it the same way. One step of undo."""
+    a = {"clip": clip, "world": world, "prop": prop, "at": at, "near": near, "reach": reach, "off": off or None}
+    return await acall("place_sound", {k: v for k, v in a.items() if v is not None})
+
+
+@mcp.tool()
+async def track_changes(on: bool | None = None, show: bool | None = None, name: str | None = None,
+                        layer: str | int | None = None, accept: str | list[str] | None = None,
+                        reject: str | list[str] | None = None) -> dict:
+    """Tracked changes in texts, as in a word processor's review. ON keeps what is added and taken out from now on,
+    with who (NAME, the same as on comments) and when; SHOW draws added words underlined and taken-out words struck
+    through in each person's colour. ACCEPT or REJECT a change by its id (or a list, or "all"; with LAYER, all in
+    that text): accepting keeps it as it is, rejecting puts it back as it was. Lists every change with its id, kind,
+    words, who, when and text. Word documents carry them both ways. One step of undo."""
+    a = {"on": on, "show": show, "name": name, "layer": layer, "accept": accept, "reject": reject}
+    return await acall("track_changes", {k: v for k, v in a.items() if v is not None})
 
 
 @mcp.tool()

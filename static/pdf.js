@@ -3,7 +3,10 @@
 // to right, then top to bottom), each page the frame's size (a pixel to a point) with a picture of it at 1, 2 or 3
 // times its size inside, kept losslessly. With no frames, one page of the whole composition at the playhead. Each
 // page is named after its frame in the file's bookmarks, so a deck of screens opens with its pages listed. The pages
-// are pictures: their text is drawn, not typed, so it cannot be picked out or searched. Agents use export_pdf.
+// are pictures, with their words laid over them unseen, where they are drawn, so a reader finds, picks and copies
+// them. Links work: a layer that opens a link or goes to another screen when tapped (as in a prototype), every web
+// and mail address in the text, and each line of a table of contents, which goes to its heading's page. Agents use
+// export_pdf.
 // For print, Export for print adds a bleed round each page (what reaches past a frame's edge prints there, and the
 // frame's fill carries on into it), crop marks outside it in registration colour, and the trim and bleed boxes a
 // print shop's software reads, at 300 dots an inch.
@@ -26,6 +29,40 @@ const Pdf = (() => {
     return all.map(L => ({ L, xy: at(L) })).sort((a, b) => Math.abs(a.xy[1] - b.xy[1]) > 40 ? a.xy[1] - b.xy[1] : a.xy[0] - b.xy[0]).map(q => q.L);
   }
   // one page: its picture as RGB on the page's colour behind it, and its size in points
+  // ----- links and words over a page, in points from its top left -----
+  const URLS = /(?:https?:\/\/|www\.)[^\s<>"'()]+[^\s<>"'().,;:!?]|[\w.+-]+@[\w-]+(?:\.[\w-]+)+/g;
+  const linkOf = u => /^www\./i.test(u) ? 'https://' + u : /@/.test(u) && !/^\w+:/.test(u) ? 'mailto:' + u : u;
+  const okLink = u => /^(https?:\/\/|mailto:)[^\s]+$/i.test(String(u || '').trim());
+  function extras(src, ox, oy, w, h) {
+    const t = time, links = [], words = [], inPage = new Set();
+    if (src) { const take = G => { for (const K of S.layers) if (K.parent === G.id) { inPage.add(K.id); if (K.type === 'group') take(K); } }; take(src); }
+    const on = L => (src ? inPage.has(L.id) : true) && !L.hidden && visibleAt(L, t);
+    const clip = ([l, tp, r, b]) => { const R = [Math.max(0, l - ox), Math.max(0, tp - oy), Math.min(w, r - ox), Math.min(h, b - oy)]; return R[2] > R[0] + .5 && R[3] > R[1] + .5 ? R : null; };
+    const toCanvas = (L, o, u, v) => { const a = (o.rotation || 0) * Math.PI / 180, sx = o.scale * o.sx, sy = o.scale * o.sy, G = groupOf(L), x = o.x + u * sx * Math.cos(a) - v * sy * Math.sin(a), y = o.y + u * sx * Math.sin(a) + v * sy * Math.cos(a); return G ? toGroup(G, t, x, y) : [x, y]; };
+    const area = pts => [Math.min(...pts.map(q => q[0])), Math.min(...pts.map(q => q[1])), Math.max(...pts.map(q => q[0])), Math.max(...pts.map(q => q[1]))];
+    const tocPages = typeof Fields !== 'undefined' ? Fields.frames() : [];
+    for (const L of S.layers) {
+      if (!on(L) || L.type === 'camera' || (L.type === 'group' && L.p.frame)) continue;
+      // tapped, as in a prototype: a link, or another screen
+      for (const it of L.proto || []) if (it.on === 'tap' && (it.act === 'link' && okLink(it.url) || it.act === 'go' && it.to != null)) {
+        const b = box(L, t), G = groupOf(L), R = clip(area([[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([u, v]) => { const x = b.x + u * b.ex, y = b.y + v * b.ey; return G ? toGroup(G, t, x, y) : [x, y]; })));
+        if (R) links.push(it.act === 'link' ? { r: R, url: it.url.trim() } : { r: R, frame: it.to }); break;
+      }
+      if (L.type !== 'text' || typeof TextCaret === 'undefined') continue;
+      const lay = TextCaret.layout(L, t); if (!lay) continue;
+      const o = lay.o, typed = String(o.text), rot = Math.abs(o.rotation || 0) < .5 && !(groupOf(L) && Math.abs(state(groupOf(L), t).rotation || 0) >= .5), toc = /\{contents\}/i.test(String(L.p.text || ''));
+      for (const ln of lay.lines) {
+        const str = typed.slice(ln.a, ln.b); if (!str.trim()) continue;
+        const span = (i, j) => clip(area([toCanvas(L, o, ln.xs[i], ln.y - ln.h / 2), toCanvas(L, o, ln.xs[j], ln.y - ln.h / 2), toCanvas(L, o, ln.xs[j], ln.y + ln.h / 2), toCanvas(L, o, ln.xs[i], ln.y + ln.h / 2)]));
+        // the words, unseen, each where it is drawn: on lines that sit level (turned text keeps only its links)
+        const lead = str.length - str.trimStart().length, tail = str.trimEnd().length, R = span(lead, tail), sz = Math.abs(+o.size * o.scale * o.sy) || 12;
+        if (R && rot) for (const m of str.matchAll(/\S+/g)) { const r = span(m.index, m.index + m[0].length); if (r) words.push({ r, text: m[0], size: sz }); }
+        for (const m of str.matchAll(URLS)) { const r = span(m.index, m.index + m[0].length), u = linkOf(m[0]); if (r && okLink(u)) links.push({ r, url: u }); }
+        if (toc) { const m = /\t\s*(\d+)\s*$/.exec(str), F = m && tocPages[+m[1] - 1]; if (F && R) links.push({ r: R, frame: F.id }); }
+      }
+    }
+    return { links, words };
+  }
   async function pageOf(src, k, bleed = 0) {
     let c, w, h, name, B = null;
     if (src) {
@@ -73,7 +110,8 @@ const Pdf = (() => {
     if (B) c = B;
     const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data, rgb = new Uint8Array(c.width * c.height * 3);
     for (let i = 0, j = 0; i < d.length; i += 4, j += 3) { rgb[j] = d[i]; rgb[j + 1] = d[i + 1]; rgb[j + 2] = d[i + 2]; }
-    return { name, w, h, bleed: B ? bleed : 0, pw: c.width, ph: c.height, data: await deflate(rgb) };
+    let X = { links: [], words: [] }; try { const b = src ? canvasBox(src) : null; X = extras(src, b ? b.x - b.ex : 0, b ? b.y - b.ey : 0, w, h); } catch (e) { console.warn('PDF links and words', e); }
+    return { name, w, h, bleed: B ? bleed : 0, pw: c.width, ph: c.height, data: await deflate(rgb), fid: src?.id ?? null, ...X };
   }
   // the file: catalog, pages, a picture and a drawing per page, bookmarks with each page's name, and the cross-reference
   // crop marks: a quarter point thick, 18 points long, starting 3 points past the bleed, in every plate (registration)
@@ -92,6 +130,11 @@ const Pdf = (() => {
     const put = x => { const b = typeof x === 'string' ? enc.encode(x) : x; parts.push(b); len += b.length; };
     const obj = (n, body, stream) => { offs[n] = len; put(`${n} 0 obj\n`); put(body); if (stream) { put('\nstream\n'); put(stream); put('\nendstream'); } put('\nendobj\n'); };
     const n = pages.length, pageObj = i => 5 + i * 3, total = 4 + n * 3, outl = total + 1, firstMark = total + 2, lastObj = firstMark + n - 1;
+    // after the bookmarks: one font for the unseen words (its letters are their Unicode numbers, each half a size
+    // wide and stretched to the line), then each page's links
+    const anyWords = pages.some(p => p.words?.length), F0 = lastObj + 1, F1 = F0 + 1, F2 = F0 + 2, firstAnnot = anyWords ? F0 + 3 : F0;
+    const annots = []; let an = firstAnnot; pages.forEach(p => { annots.push((p.links || []).map(() => an++)); });
+    const endObj = an - 1, pageOfFrame = id => pages.findIndex(p => p.fid != null && p.fid === id);
     put('%PDF-1.7\n'); put(new Uint8Array([0x25, 0xe2, 0xe3, 0xcf, 0xd3, 0x0a]));
     obj(1, `<< /Type /Catalog /Pages 2 0 R /Outlines ${outl} 0 R /PageMode ${n > 1 ? '/UseOutlines' : '/UseNone'} >>`);
     obj(2, `<< /Type /Pages /Kids [${pages.map((_, i) => `${pageObj(i)} 0 R`).join(' ')}] /Count ${n} >>`);
@@ -103,14 +146,29 @@ const Pdf = (() => {
       // for print: the trim box is the page as cut, the bleed box what is printed past it, the media box the sheet with its marks
       const boxes = bl > 0 || p.marks ? ` /TrimBox [${f(m)} ${f(m)} ${f(m + p.w)} ${f(m + p.h)}] /BleedBox [${f(m - bl)} ${f(m - bl)} ${f(m + p.w + bl)} ${f(m + p.h + bl)}]` : '';
       const cs = p.marks ? ' /ColorSpace << /CS0 [/Separation /All /DeviceCMYK << /FunctionType 2 /Domain [0 1] /C0 [0 0 0 0] /C1 [1 1 1 1] /N 1 >>] >>' : '';
-      obj(P, `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${W} ${H}]${boxes} /Resources << /XObject << /Im0 ${P + 2} 0 R >>${cs} >> /Contents ${P + 1} 0 R >>`);
-      const draw = enc.encode(`q ${f(p.w + 2 * bl)} 0 0 ${f(p.h + 2 * bl)} ${f(m - bl)} ${f(m - bl)} cm /Im0 Do Q` + (p.marks ? ' ' + marksOf(p, m) : ''));
+      const fonts = p.words?.length ? ` /Font << /F0 ${F0} 0 R >>` : '', ann = annots[i].length ? ` /Annots [${annots[i].map(a => `${a} 0 R`).join(' ')}]` : '';
+      obj(P, `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${W} ${H}]${boxes} /Resources << /XObject << /Im0 ${P + 2} 0 R >>${cs}${fonts} >> /Contents ${P + 1} 0 R${ann} >>`);
+      // the words: invisible (3 Tr), each line stretched (Tz) to the width it is drawn at, its baseline a fifth up its box
+      const said = (p.words || []).map(q => { const cps = Array.from(q.text).map(ch => ch.codePointAt(0)).filter(c => c > 0 && c < 0xffff); if (!cps.length) return '';
+        const sz = Math.max(1, Math.min(q.r[3] - q.r[1], q.size)), wd = q.r[2] - q.r[0], tz = wd / (cps.length * .5 * sz) * 100;
+        return `/F0 ${f(sz)} Tf ${f(Math.max(1, Math.min(10000, tz)))} Tz 1 0 0 1 ${f(m + q.r[0])} ${f(m + p.h - q.r[3] + (q.r[3] - q.r[1]) * .2)} Tm <${cps.map(c => c.toString(16).padStart(4, '0')).join('')}> Tj`; }).filter(Boolean);
+      const draw = enc.encode(`q ${f(p.w + 2 * bl)} 0 0 ${f(p.h + 2 * bl)} ${f(m - bl)} ${f(m - bl)} cm /Im0 Do Q` + (p.marks ? ' ' + marksOf(p, m) : '') + (said.length ? ` BT 3 Tr ${said.join(' ')} ET` : ''));
       obj(P + 1, `<< /Length ${draw.length} >>`, draw);
       obj(P + 2, `<< /Type /XObject /Subtype /Image /Width ${p.pw} /Height ${p.ph} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /FlateDecode /Length ${p.data.length} >>`, p.data);
     });
     obj(outl, `<< /Type /Outlines /First ${firstMark} 0 R /Last ${lastObj} 0 R /Count ${n} >>`);
     pages.forEach((p, i) => obj(firstMark + i, `<< /Title ${hexText(p.name)} /Parent ${outl} 0 R /Dest [${pageObj(i)} 0 R /Fit]${i ? ` /Prev ${firstMark + i - 1} 0 R` : ''}${i < n - 1 ? ` /Next ${firstMark + i + 1} 0 R` : ''} >>`));
-    const xref = len, count = lastObj + 1;
+    if (anyWords) {
+      obj(F0, `<< /Type /Font /Subtype /Type0 /BaseFont /RiptideWords /Encoding /Identity-H /DescendantFonts [${F1} 0 R] /ToUnicode ${F2} 0 R >>`);
+      obj(F1, `<< /Type /Font /Subtype /CIDFontType2 /BaseFont /RiptideWords /CIDSystemInfo << /Registry (Adobe) /Ordering (Identity) /Supplement 0 >> /FontDescriptor << /Type /FontDescriptor /FontName /RiptideWords /Flags 4 /FontBBox [0 -200 500 800] /ItalicAngle 0 /Ascent 800 /Descent -200 /CapHeight 700 /StemV 80 >> /DW 500 /CIDToGIDMap /Identity >>`);
+      const cmap = enc.encode('/CIDInit /ProcSet findresource begin 12 dict begin begincmap /CIDSystemInfo << /Registry (Adobe) /Ordering (UCS) /Supplement 0 >> def /CMapName /Adobe-Identity-UCS def /CMapType 2 def 1 begincodespacerange <0000> <FFFF> endcodespacerange 1 beginbfrange <0000> <FFFF> <0000> endbfrange endcmap CMapName currentdict /CMap defineresource pop end end');
+      obj(F2, `<< /Length ${cmap.length} >>`, cmap);
+    }
+    // the links: a web or mail address, or another page of this file (a frame left out of the file links nowhere)
+    pages.forEach((p, i) => (p.links || []).forEach((q, j) => { const f = v => +v.toFixed(3), m = slugOf(p), r = `[${f(m + q.r[0])} ${f(m + p.h - q.r[3])} ${f(m + q.r[2])} ${f(m + p.h - q.r[1])}]`;
+      const to = q.url ? `/A << /S /URI /URI ${'(' + q.url.replace(/[\\()]/g, ch => '\\' + ch) + ')'} >>` : pageOfFrame(q.frame) >= 0 ? `/Dest [${pageObj(pageOfFrame(q.frame))} 0 R /Fit]` : '';
+      obj(annots[i][j], `<< /Type /Annot /Subtype /Link /Rect ${r} /Border [0 0 0] /F 4 ${to} >>`); }));
+    const xref = len, count = endObj + 1;
     put(`xref\n0 ${count}\n0000000000 65535 f \n`);
     for (let i = 1; i < count; i++) put(`${String(offs[i]).padStart(10, '0')} 00000 n \n`);
     put(`trailer\n<< /Size ${count} /Root 1 0 R /Info 3 0 R >>\nstartxref\n${xref}\n%%EOF\n`);
@@ -125,7 +183,7 @@ const Pdf = (() => {
     else pages.push(await pageOf(null, k, bleed));
     if (print) pages.forEach(p => { p.marks = print.marks !== false; });
     if (!pages.length) throw new Error('Nothing to print: the frames draw nothing at this moment');
-    return { bytes: write(pages, projectName || 'Riptide'), pages: pages.map(p => ({ name: p.name, width: Math.round(p.w), height: Math.round(p.h), pixels: [p.pw, p.ph], ...(print ? { bleed_pt: +p.bleed.toFixed(2), marks: !!p.marks } : {}) })) };
+    return { bytes: write(pages, projectName || 'Riptide'), pages: pages.map(p => ({ name: p.name, width: Math.round(p.w), height: Math.round(p.h), pixels: [p.pw, p.ph], links: (p.links || []).length, words: (p.words || []).length, ...(print ? { bleed_pt: +p.bleed.toFixed(2), marks: !!p.marks } : {}) })) };
   }
   async function exportNow(k, print = null) {
     status(print ? 'Making the PDF for print…' : 'Making the PDF…');
@@ -151,7 +209,7 @@ const Pdf = (() => {
     if (print && !(print.bleed >= 0 && print.bleed <= 20)) throw new Error('bleed_mm is 0 to 20');
     if (print?.dpi && !(print.dpi >= 36 && print.dpi <= 600)) throw new Error('dpi is 36 to 600');
     const was = time; if (a?.time != null) time = beatTime(a.time);
-    try { const r = await make(k, print); return { ok: true, pdf: b64(r.bytes), bytes: r.bytes.length, pages: r.pages, note: 'Each page is a picture of its frame, so its text cannot be picked out or searched' }; }
+    try { const r = await make(k, print); return { ok: true, pdf: b64(r.bytes), bytes: r.bytes.length, pages: r.pages, note: 'Each page is a picture of its frame, with its words laid over it unseen (so they can be searched and copied) and its links live' }; }
     finally { time = was; }
   };
   return { make, exportNow, write, frames };

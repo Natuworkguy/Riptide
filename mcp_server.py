@@ -5481,6 +5481,23 @@ async def export_animation(path: str, format: Literal["apng", "webp"] = "apng", 
 
 
 @mcp.tool()
+async def code_layer(kind: Literal["qr", "code128", "ean13"] = "qr", data: str | None = None, layer: str | int | None = None,
+                     error_correction: Literal["L", "M", "Q", "H"] | None = None, modules: Literal["square", "dots", "rounded"] | None = None,
+                     colour: str | None = None, paper: str | None = None, margin: int | None = None, digits: bool | None = None,
+                     x: float | None = None, y: float | None = None, width: float | None = None, height: float | None = None,
+                     name: str | None = None) -> dict:
+    """Add a QR code or barcode layer, or change LAYER (one made this way). KIND qr (any words or a web address in
+    DATA, ERROR_CORRECTION L, M, Q or H, the higher the more of it can be covered and still read; MODULES squares,
+    dots or rounded), code128 (letters, numbers and signs, as on parcels) or ean13 (12 digits of a product number;
+    the check digit is worked out, or checked if 13 are given). COLOUR is the dark part, PAPER the light part (none
+    for see-through), MARGIN the clear border in modules, DIGITS prints a barcode's digits under it. X, Y, WIDTH,
+    HEIGHT place it. The answer gives the QR code's version and size, or the barcode's digits. One step of undo."""
+    a = {"kind": kind, "data": data, "layer": layer, "error_correction": error_correction, "modules": modules, "colour": colour, "paper": paper,
+         "margin": margin, "digits": digits, "x": x, "y": y, "width": width, "height": height, "name": name}
+    return await acall("code_layer", {k: v for k, v in a.items() if v is not None})
+
+
+@mcp.tool()
 async def undo() -> dict:
     """Undo the last change in the editor."""
     return await acall("undo")

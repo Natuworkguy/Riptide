@@ -1627,6 +1627,19 @@ html:not(.calm) :is(.tb,.btn,.ib,.tool,.seg button,.mitem):active:not(:disabled)
 .tc-del{text-decoration:line-through}
 .tc-btns{display:flex;gap:6px;flex-wrap:wrap}
 .tc-none{color:var(--dim);font-size:13px;margin:0 0 16px}
+
+/* Book index */
+.modal.bindex{width:min(680px,calc(100vw - 32px))}
+.bx-note{color:var(--dim);font-size:12px;margin:0 0 14px}
+.bx-head,.bx-row{display:grid;grid-template-columns:1.2fr 1.2fr 1fr 1fr 80px;gap:8px;align-items:center}
+.bx-row .btn{width:100%}
+.bx-head{font-size:11px;color:var(--dim);margin:0 0 6px;text-align:left}
+.bx-head span{text-align:left}
+.bx-rows{display:flex;flex-direction:column;gap:8px;max-height:300px;overflow:auto;margin:0 0 12px}
+.bx-row .mfield{margin:0;min-width:0}
+.bx-add{display:flex;margin:0 0 16px}
+.bx-set{display:flex;flex-wrap:wrap;gap:12px 20px;margin:0 0 16px;font-size:13px}
+.bx-set label{display:flex;gap:6px;align-items:center}
 .fn-set label{display:grid;grid-template-columns:90px 1fr;gap:10px;align-items:center;font-size:12px;color:var(--dim)}
 .fn-set label.fn-again{display:flex;gap:6px;color:var(--text, inherit);font-size:13px}
 .fn-set .mfield{margin:0}

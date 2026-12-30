@@ -5188,6 +5188,20 @@ async def track_changes(on: bool | None = None, show: bool | None = None, name: 
 
 
 @mcp.tool()
+async def book_index(terms: list | None = None, add: list | None = None, remove: list[str] | None = None,
+                     mark: dict | None = None, place: str | bool | None = None, settings: dict | None = None) -> dict:
+    """A book's index: the words a reader looks up at the back, each with its pages, kept right as pages move.
+    TERMS sets the words to find (replacing them all), ADD adds or changes some, REMOVE takes some out: each a word
+    or {term, also: other forms such as "tide, tidal", under: a main entry to put it under, see: another entry it
+    points at instead of pages}. MARK {layer, words, entry, every} marks words where they stand in a text (ENTRY is
+    "Main: sub" to put it under another; EVERY marks each time the words come). PLACE puts a text showing the index
+    on that page (a frame's name or id; true for the last page). SETTINGS {letters: letter headings, ranges: 5-7
+    for pages in a row}. Says the index as it stands. Word documents carry it both ways. One step of undo."""
+    a = {"terms": terms, "add": add, "remove": remove, "mark": mark, "place": place, "settings": settings}
+    return await acall("book_index", {k: v for k, v in a.items() if v is not None})
+
+
+@mcp.tool()
 async def undo() -> dict:
     """Undo the last change in the editor."""
     return await acall("undo")

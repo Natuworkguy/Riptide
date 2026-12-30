@@ -103,9 +103,17 @@ const Docx = (() => {
     const FW = { PAGE: '{page}', NUMPAGES: '{pages}', SECTIONPAGES: '{pages}', DATE: '{date}', CREATEDATE: '{date}', SAVEDATE: '{date}', PRINTDATE: '{date}' };
     // numbered captions (SEQ) and page cross-references (PAGEREF, to a bookmark, set right once the pages are laid)
     const fieldOf = s => { const w = String(s || '').trim().split(/\s+/), k = (w[0] || '').toUpperCase();
-      if (k === 'SEQ' && w[1]) return `{count:${w[1].replace(/[{}:]/g, '')}}`; if (k === 'PAGEREF' && w[1]) return `{page of:#${w[1].replace(/[{}]/g, '')}}`; return FW[k] || null; };
+      if (k === 'SEQ' && w[1]) return `{count:${w[1].replace(/[{}:]/g, '')}}`; if (k === 'PAGEREF' && w[1]) return `{page of:#${w[1].replace(/[{}]/g, '')}}`;
+      // an index entry and the index (bookindex.js)
+      if (k === 'XE' && typeof BookIndex !== 'undefined') { const q = /XE\s+"([^"]*)"/i.exec(String(s)) || /XE\s+(\S+)/i.exec(String(s)); const e = q ? q[1].replace(/[{}]/g, '').replace(/\s+/g, ' ').trim() : '';
+        // an entry with words of its own in place of its pages ("See Moon") points at another entry
+        const see = /\\t\s+"\s*see(?:\s+also)?\s+([^"]+)"/i.exec(String(s)); if (see && e) { (C.sees ||= []).push([e, see[1]]); return null; }
+        return e ? `{entry:${e.slice(0, 80)}}` : null; }
+      if (k === 'INDEX' && typeof BookIndex !== 'undefined') return '{index}';
+      return FW[k] || null; };
     const lookOf = r => { const rs = att(kid(kid(r, 'rPr'), 'rStyle'), 'val'); return { ...base, ...(rs ? C.chain(rs).r : {}), ...rLook(kid(r, 'rPr'), C.T) }; };
-    let fc = null, tcCur = null;
+    // a field may run on over paragraphs (Word's index does): it goes on from the paragraph before
+    let fc = C.fc || null, tcCur = null;
     const walk = el => { for (const c of el.children) {
       // Word's tracked changes (trackchanges.js): what was added and taken out, with who and when
       if (['ins', 'del', 'moveFrom', 'moveTo'].includes(c.localName) && typeof Changes !== 'undefined') { const was = tcCur;
@@ -130,7 +138,7 @@ const Docx = (() => {
         if (t) runs.push({ t: R.caps ? t.toUpperCase() : t, R, cs: cs?.name, ...(tcCur ? { tc: tcCur } : {}) }); }
       else if (['hyperlink', 'ins', 'smartTag', 'sdt', 'sdtContent', 'fldSimple', 'customXml'].includes(c.localName)) walk(c);
     } };
-    walk(p);
+    walk(p); C.fc = fc && fc.on && fc.token ? fc : null;
     // its mark, for a list item
     let prefix = '', lvl = null;
     if (P.num && P.num.id !== '0' && C.nums.get(P.num.id)) { lvl = C.nums.get(P.num.id).get(P.num.lvl) || { fmt: 'bullet', text: '•', start: 1, p: {} };
@@ -265,6 +273,7 @@ const Docx = (() => {
     // each page cross-reference points at the layer its bookmark sits in, by a name only that layer has
     for (const L of made) if (L.type === 'text' && String(L.p.text).includes('{page of:#')) L.p.text = L.p.text.replace(/\{page of:#([^{}]+)\}/g, (m0, b) => { const T = marked.get(b); if (!T) return '?';
       T.name = String(T.name).replace(/[{}]/g, '').trim() || 'Text'; if (S.layers.some(X => X !== T && X.name === T.name)) T.name = `${T.name.slice(0, 34)} ${T.id}`; return `{page of:${T.name}}`; });
+    if (typeof BookIndex !== 'undefined') for (const [e, to] of C.sees || []) BookIndex.addSee(e, to);
     if (typeof Changes !== 'undefined') { for (const L of made) if (L.type === 'text' && L.p.tcSeen != null && L.p.tcSeen !== L.p.text) Changes.follow(L, false);
       if (C.tracks && !Changes.st().on) Changes.setOn(true); else if (Changes.st().on) Changes.adopt(made); }
     if (typeof Footnotes !== 'undefined') { for (const [id, q] of C.notes) Footnotes.notes()[id] = q.words || 'Note';
@@ -458,13 +467,23 @@ const Docx = (() => {
         // tracked changes (trackchanges.js): a run each, inside Word's own insertion or deletion
         const CH = (changes || []).filter(c => c.b > start && c.a < start + line.length); for (const c of CH) for (const v of [c.a - start, c.b - start]) if (v > 0 && v < line.length) cuts.add(v);
         const xs = [...cuts].sort((a, b) => a - b); let body = '';
+        // index entries (bookindex.js) as Word's own, where they stand; the index as Word's own field, which Word updates
+        const XE = (fields || []).filter(f => f.kind === 'entry' && f.a === f.b && f.a >= start && f.a <= start + line.length), IX = (fields || []).filter(f => f.kind === 'index');
+        const xe = f => `<w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText xml:space="preserve"> XE "${X(String(f.arg || '').replace(/"/g, "'").replace(/\s*:\s*/g, ':'))}" </w:instrText></w:r><w:r><w:fldChar w:fldCharType="end"/></w:r>`;
+        const at = v => { let x = ''; for (const f of IX) if (f.b - start === v && f.b >= start && f.b > f.a) x += '<w:r><w:fldChar w:fldCharType="end"/></w:r>';
+          for (const f of IX) if (f.a - start === v && f.a >= start) x += `<w:r><w:fldChar w:fldCharType="begin"/></w:r><w:r><w:instrText xml:space="preserve"> INDEX ${typeof BookIndex !== 'undefined' && S.bindex?.letters !== false ? '\\h "A" ' : ''}</w:instrText></w:r><w:r><w:fldChar w:fldCharType="separate"/></w:r>`;
+          for (const f of XE) if (f.a - start === v) x += xe(f); return x; };
         for (let j = 0; j + 1 < xs.length; j++) { const a = xs[j], b = xs[j + 1], piece = line.slice(a, b), st = segsOf.find(g => g.a - start <= a && g.b - start >= b)?.st, rp = st ? rOf(st) : rPr;
+          body += at(a);
           const fq = FL.find(f => f.a - start === a && f.b - start === b), fk = fq?.kind, tgt = fk === 'page of' ? BM.get(fq.arg) : null, ins = fk === 'count' ? ` SEQ ${String(fq.arg || 'Figure').replace(/[^A-Za-z0-9_]/g, '') || 'Figure'} \\* ARABIC ` : tgt ? ` PAGEREF _Rt${tgt} \\h ` : { page: ' PAGE ', pages: ' NUMPAGES ', date: ' DATE \\@ "MMMM d, yyyy" ' }[fk];
           const r1 = piece === '\t' ? `<w:r>${rp}<w:tab/></w:r>` : `<w:r>${rp}<w:t xml:space="preserve">${(typeof Hyph !== 'undefined' ? Hyph.soft(piece) : String(piece)).split('\u00AD').map(X).join('</w:t><w:softHyphen/><w:t xml:space="preserve">')}</w:t></w:r>`;
           // a footnote's number (footnotes.js): Word's own footnote, numbered by Word
           if (fk === 'note' && fq.id) { if (!FN.has(fq.id)) FN.set(fq.id, FN.size + 1); body += `<w:r><w:rPr><w:vertAlign w:val="superscript"/></w:rPr><w:${NK}Reference w:id="${FN.get(fq.id)}"/></w:r>`; continue; }
           const run = ins ? `<w:fldSimple w:instr="${X(ins)}">${r1}</w:fldSimple>` : r1, cg = CH.find(c => c.a - start <= a && c.b - start >= b);
           body += cg ? revision(cg, cg.k === 'del' ? run.replace(/<w:t( |>)/g, '<w:delText$1').replace(/<\/w:t>/g, '</w:delText>') : run) : run; }
+        body += at(line.length);
+        if (typeof BookIndex !== 'undefined' && !/\{(index|contents)\}/i.test(String(L.p.text ?? ''))) for (const e of BookIndex.found(line)) body += xe({ arg: e });
+        if (typeof BookIndex !== 'undefined' && gi === 0 && i === 0 && k === 0) for (const [e, to] of BookIndex.sees()) body += xe({ arg: e }).replace('" </w:instrText>', `" \\t "See ${X(to.replace(/"/g, "'"))}" </w:instrText>`);
         // comments on this text: their range from its first line to the end of its last
         const ids = (CM.get(L.id) || []).flatMap(cmIds);
         if (ids.length && k === 0) body = ids.map(i => `<w:commentRangeStart w:id="${i}"/>`).join('') + body;

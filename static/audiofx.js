@@ -400,15 +400,17 @@ registerProcessor('riptide-pitch', RiptidePitch);`;
 
   // ---------- the export: each owner's chain in the offline mix; noise reduction done on the recordings first ----------
   const OFF = new WeakMap();
+  // where a sound leaves for the mix: its place in the surround speakers (surround.js), or straight in
+  const toMix = (ctx, o) => typeof Surround !== 'undefined' ? Surround.toMix(ctx, o) : ctx.destination;
   function busIn(ctx, B) {
     let m = OFF.get(ctx); if (!m) OFF.set(ctx, m = new Map()); const key = 'b:' + B.id;
     if (!m.has(key)) { const g = ctx.createGain(); g.gain.value = B.muted ? 0 : Math.max(0, Math.min(1, B.volume ?? 1));
-      if (on(B.fx)) { const ch = chain(ctx, B.fx, false); setChain(ch, B.fx, false); g.connect(ch.in); ch.out.connect(ctx.destination); } else g.connect(ctx.destination);
+      if (on(B.fx)) { const ch = chain(ctx, B.fx, false); setChain(ch, B.fx, false); g.connect(ch.in); ch.out.connect(toMix(ctx, B)); } else g.connect(toMix(ctx, B));
       m.set(key, { in: g }); }
     return m.get(key).in;
   }
   async function input(ctx, o, zeroGain) {
-    const fx = fxGet(o), B = busFor(o), dest = B ? busIn(ctx, B) : ctx.destination; if (!on(fx)) return dest;
+    const fx = fxGet(o), B = busFor(o), dest = B ? busIn(ctx, B) : toMix(ctx, o); if (!on(fx)) return dest;
     let m = OFF.get(ctx); if (!m) OFF.set(ctx, m = new Map());
     const key = keyOf(o); if (!m.has(key)) { const ch = chain(ctx, fx, false); setChain(ch, fx, zeroGain); ch.out.connect(dest); m.set(key, ch); }
     return m.get(key).in;
@@ -478,12 +480,12 @@ registerProcessor('riptide-pitch', RiptidePitch);`;
     const sr = buf.sampleRate, n = buf.length, step = Math.round(sr * .1), S100 = Math.floor(n / step); let peak = 0;
     const z = new Float64Array(S100), [s1, s2] = kw(sr);
     for (let c = 0; c < buf.numberOfChannels; c++) {
-      const x = buf.getChannelData(c); let x1 = 0, x2 = 0, y1 = 0, y2 = 0, u1 = 0, u2 = 0, w1 = 0, w2 = 0, acc = 0;
+      const x = buf.getChannelData(c), G = typeof Surround !== 'undefined' ? Surround.weight(buf, c) : 1; let x1 = 0, x2 = 0, y1 = 0, y2 = 0, u1 = 0, u2 = 0, w1 = 0, w2 = 0, acc = 0;
       for (let i = 0; i < S100 * step; i++) {
         const v = x[i], a = Math.abs(v); if (a > peak) peak = a;
         const y = s1[0] * v + s1[1] * x1 + s1[2] * x2 - s1[3] * y1 - s1[4] * y2; x2 = x1; x1 = v; y2 = y1; y1 = y;
         const w = y - 2 * u1 + u2 - s2[3] * w1 - s2[4] * w2; u2 = u1; u1 = y; w2 = w1; w1 = w;
-        acc += w * w; if ((i + 1) % step === 0) { z[(i + 1) / step - 1] += acc / step; acc = 0; }
+        acc += w * w; if ((i + 1) % step === 0) { z[(i + 1) / step - 1] += acc / step * G; acc = 0; }
       }
       for (let i = S100 * step; i < n; i++) { const a = Math.abs(x[i]); if (a > peak) peak = a; }
     }
@@ -566,7 +568,8 @@ registerProcessor('riptide-pitch', RiptidePitch);`;
     const key = keyOf(o), f = norm(fxGet(o)), eq = EQS.find(([, , v]) => Object.keys(v).every(k => Math.abs(f[k] - v[k]) < .01));
     const row = k => `<div class="row afx" title="${TIPS[k] || ''}"><label data-scrub="${STEPS[k]}">${LABELS[k]}</label><input data-afxp="${k}" data-owner="${key}" value="${fv(k, f[k])}" inputmode="decimal" spellcheck="false"><em class="unit">${UNITS[k]}</em></div>`;
     const m = MEAS.get(key);
-    return `<div class="sec afxsec" data-owner="${key}"><div class="sech">Clean up sound</div><div class="grid">
+    const sur = typeof Surround !== 'undefined' ? Surround.sectionHTML(o) : '';
+    return `${sur}<div class="sec afxsec" data-owner="${key}"><div class="sech">Clean up sound</div><div class="grid">
       <div class="btnrow wide afxbtns"><button class="tb small" data-afx="voice" data-owner="${key}" title="Noise reduction, hum, a voice EQ, level and de-essing chosen from the recording, then matched to −18 LUFS">Clean up voice</button><button class="tb small" data-afx="bed" data-owner="${key}" title="Make room for a voice: the middle scooped out, evened out and set at −28 LUFS">Music under a voice</button>${on(f) ? `<button class="tb small" data-afx="reset" data-owner="${key}">Reset</button>` : ''}</div>
       ${row('nr')}${row('lowcut')}${row('gate')}${f.gate < 0 ? row('gateRange') : ''}
       <div class="row wide afx"><label>Hum</label><div class="seg afxseg">${[[0, 'Off'], [50, '50 Hz'], [60, '60 Hz']].map(([v, l]) => `<button data-afx="hum" data-v="${v}" data-owner="${key}" class="${f.hum === v ? 'on' : ''}">${l}</button>`).join('')}</div></div>
@@ -594,6 +597,7 @@ registerProcessor('riptide-pitch', RiptidePitch);`;
       <p class="pnote">${n} track${n === 1 ? '' : 's'} play${n === 1 ? 's' : ''} through it before the mix.</p>
       <div class="row afx"><label data-scrub="1">Volume</label><input data-afxv="vol" data-owner="${key}" value="${Math.round((B.volume ?? 1) * 100)}" inputmode="decimal" spellcheck="false"><em class="unit">%</em></div>
       <div class="btnrow wide"><button class="tb small${B.muted ? ' on' : ''}" data-afx="mute" data-owner="${key}">${B.muted ? 'Muted' : 'Mute'}</button><button class="tb small" data-afx="busrename" data-owner="${key}">Rename</button><button class="tb small" data-afx="busdelete" data-owner="${key}">Delete bus</button></div>
+      ${typeof Surround !== 'undefined' ? Surround.rowsHTML(B) : ''}
       <div class="row wide afx"><label>EQ</label><button class="selectbtn" data-afxmenu="eq" data-owner="${key}"><span>${eq ? eq[1] : 'Your own'}</span>${ICON.chev}</button></div>
       <div class="wide afxeqwrap"><canvas class="afxeq" data-owner="${key}"></canvas></div>
       ${row('lowcut')}${row('low')}${row('mid')}${row('midF')}${row('pres')}${row('high')}${row('level')}${row('gain')}
@@ -608,6 +612,7 @@ registerProcessor('riptide-pitch', RiptidePitch);`;
   function mixHTML() {
     const cur0 = MIX.find(x => x[0] === (S.mix?.loud ?? null)) || MIX[0], m = MEAS.get('mix');
     return `<div class="sec afxsec"><div class="sech">The whole mix</div><div class="grid">
+      ${typeof Surround !== 'undefined' ? Surround.mixRowHTML() : ''}
       <div class="row wide afx"><label>On export</label><button class="selectbtn" data-afxmenu="mix"><span>${cur0[1]}</span>${ICON.chev}</button></div>
       <p class="pnote afxnote" data-meas="mix">${m && isFinite(m.lufs) ? mixNote(m) : 'Every export is limited so it never clips. Pick a loudness to bring the whole mix to it.'}</p>
       <div class="btnrow wide"><button class="tb small" data-afx="measure">Measure the mix</button></div></div></div>`;
@@ -620,6 +625,7 @@ registerProcessor('riptide-pitch', RiptidePitch);`;
       <div class="row afx"><label data-scrub="1">Volume</label><input data-afxv="vol" data-owner="t:${T.id}" value="${Math.round((T.volume ?? 1) * 100)}" inputmode="decimal" spellcheck="false"><em class="unit">%</em></div>
       <div class="row afx"><label data-scrub="1" title="Left or right: -100 is all left, 100 all right, 0 the middle">Pan</label><input data-afxv="pan" data-owner="t:${T.id}" value="${Math.round(T.pan || 0)}" inputmode="decimal" spellcheck="false"><em class="unit">${(T.pan || 0) < 0 ? 'L' : (T.pan || 0) > 0 ? 'R' : ''}</em></div>
       <div class="row wide afx"><label title="Tracks on a bus play through its own level and sound together before the mix">Bus</label><button class="selectbtn" data-afxmenu="bus" data-owner="t:${T.id}"><span>${busFor(T) ? esc(busFor(T).name) : 'None: straight to the mix'}</span>${ICON.chev}</button></div>
+      ${typeof Surround !== 'undefined' ? Surround.rowsHTML(T) : ''}
       <div class="btnrow wide"><button class="tb small${T.muted ? ' on' : ''}" data-afx="mute" data-owner="t:${T.id}">${T.muted ? 'Muted' : 'Mute'}</button><button class="tb small${T.duck ? ' on' : ''}" data-afx="duck" data-owner="t:${T.id}" title="Dip this track while a video clip's own sound is loud, like someone talking">${T.duck ? 'Ducks under voices' : 'Duck under voices'}</button></div>
       </div></div>${sectionsHTML(T)}${busFor(T) ? busHTML(busFor(T)) : ''}${mixHTML()}`;
   }
@@ -698,7 +704,7 @@ registerProcessor('riptide-pitch', RiptidePitch);`;
   Pn.addEventListener('change', e => { if (e.target.dataset?.afxv) commit(); });
   Pn.addEventListener('input', e => {
     const t = e.target, k = t.dataset?.afxp, v = parseFloat(t.value);
-    if (t.dataset?.afxv === 'vol') { const T = ownerAt(t.dataset.owner); if (T && !isNaN(v)) { T.volume = Math.max(0, Math.min(1, v / 100)); syncAudio(); } return; }
+    if (t.dataset?.afxv === 'vol') { const T = ownerAt(t.dataset.owner); if (T && !isNaN(v)) { T.volume = Math.max(0, Math.min(1, v / 100)); if (isBus(T)) liveSet(T); syncAudio(); } return; }
     if (t.dataset?.afxv === 'pan') { const T = ownerAt(t.dataset.owner); if (T && !isNaN(v)) { T.pan = Math.max(-100, Math.min(100, Math.round(v))); if (!T.pan) delete T.pan; syncAudio(); const u = t.parentElement.querySelector('.unit'); if (u) u.textContent = v < 0 ? 'L' : v > 0 ? 'R' : ''; } return; }
     if (!k || isNaN(v)) return; const o = ownerAt(t.dataset.owner); if (!o) return;
     const f = norm(fxGet(o)); f[k] = clampF(k, v); fxPut(o, f); liveSet(o);
@@ -794,6 +800,6 @@ registerProcessor('riptide-pitch', RiptidePitch);`;
     },
   });
 
-  return { DEF, FIELDS, EQS, TARGETS, MIX, norm, on, cleans, fxGet, fxPut, keyOf, ownerBy, bind, unbind, balance, input, sourceBuffer, keepPitch, loudness, limit, master, kw,
+  return { DEF, FIELDS, EQS, TARGETS, MIX, norm, on, cleans, fxGet, fxPut, keyOf, ownerBy, busFor, isBus, bind, unbind, balance, input, sourceBuffer, keepPitch, loudness, limit, master, kw,
     measure, match, cleanVoice, musicBed, analyseOwner, sampleVoice, clipHTML, sectionsHTML, fxOut, CL, live: LV, get workletReady() { return LV.wk; } };
 })();

@@ -5574,6 +5574,21 @@ async def sound_buses(action: Literal["list", "new", "assign", "set", "delete"] 
 
 
 @mcp.tool()
+async def surround_sound(speakers: Literal["stereo", "5.1"] | None = None, track: str | None = None, layer: str | None = None,
+                         bus: str | None = None, place: Literal["front", "centre", "around", "rear", "angle"] | None = None,
+                         angle: float | None = None, low_end: float | None = None) -> dict:
+    """Surround sound. SPEAKERS 5.1 mixes the project in six channels (left, right, centre, low end, left and right
+    behind) and every export carries them (a 5.1 WAV from export_audio, 5.1 sound in mp4, webm and mov); stereo goes
+    back to two. Then place an audio TRACK, a video LAYER's own sound or a BUS (a track on a bus goes with its bus):
+    PLACE front (left and right, as in stereo), centre (voices), around (front and behind, for music or a crowd),
+    rear, or angle with ANGLE in degrees (0 straight ahead, -30 the left speaker, 110 the right one behind, 180
+    straight behind); LOW_END 0 to 1 sends that much of its bass under 120 Hz to the subwoofer as well. With no
+    arguments it lists where everything is placed. audio_levels gives each channel's level at a moment."""
+    a = {"speakers": speakers, "track": track, "layer": layer, "bus": bus, "place": place, "angle": angle, "low_end": low_end}
+    return await acall("surround_sound", {k: v for k, v in a.items() if v is not None})
+
+
+@mcp.tool()
 async def undo() -> dict:
     """Undo the last change in the editor."""
     return await acall("undo")

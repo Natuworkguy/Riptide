@@ -259,15 +259,22 @@ registerProcessor('riptide-pitch', RiptidePitch);`;
     return ANA.get(skey);
   }
 
-  // ---------- owners: an audio track, or a video layer's own sound ----------
+  // ---------- owners: an audio track, a video layer's own sound, or a bus ----------
+  // A bus (S.buses) is where several tracks go before the mix: they play through its own level, mute, EQ, level
+  // control, reverb and echo, all together. Clean-up that works on recordings (noise reduction, de-essing, the gate,
+  // pitch) stays on each track, since a bus has none of its own.
+  const isBus = o => !!o && o.kind === 'bus';
   const isTrack = o => !!o && Array.isArray(o.clips);
-  const keyOf = o => isTrack(o) ? 't:' + o.id : 'v:' + o.id;
-  const ownerBy = key => !key ? null : key[0] === 't' ? tracks().find(T => 't:' + T.id === key) : S.layers.find(L => L.type === 'video' && 'v:' + L.id === key);
-  const fxGet = o => isTrack(o) ? o.fx : o?.afx;
-  const fxPut = (o, f) => { const v = f && on(f) ? norm(f) : null; if (isTrack(o)) { if (v) o.fx = v; else delete o.fx; } else if (v) o.afx = v; else delete o.afx; };
-  const nameOf = o => isTrack(o) ? o.name : `${o.name}'s sound`;
+  const keyOf = o => isBus(o) ? 'b:' + o.id : isTrack(o) ? 't:' + o.id : 'v:' + o.id;
+  const ownerBy = key => !key ? null : key[0] === 'b' ? (S.buses || []).find(B => 'b:' + B.id === key) : key[0] === 't' ? tracks().find(T => 't:' + T.id === key) : S.layers.find(L => L.type === 'video' && 'v:' + L.id === key);
+  const fxGet = o => isTrack(o) || isBus(o) ? o.fx : o?.afx;
+  const BUS_OFF = ['nr', 'deess', 'gate', 'pitch'];
+  const fxPut = (o, f) => { if (f && isBus(o)) { f = { ...f }; for (const k of BUS_OFF) f[k] = DEF[k]; } const v = f && on(f) ? norm(f) : null; if (isTrack(o) || isBus(o)) { if (v) o.fx = v; else delete o.fx; } else if (v) o.afx = v; else delete o.afx; };
+  const nameOf = o => isBus(o) ? `the ${o.name} bus` : isTrack(o) ? o.name : `${o.name}'s sound`;
+  const busFor = o => { if (!o || isBus(o)) return null; const id = isTrack(o) ? o.bus : o.p?.bus; return id ? (S.buses || []).find(B => B.id === id) || null : null; };
   // each recording an owner plays, as [key, how to get its decoded sound]
   function sourcesOf(o) {
+    if (isBus(o)) return [];
     if (isTrack(o)) return [...new Set(o.clips.map(c => c.sound))].filter(s => SND[s]).map(s => ['s:' + s, () => decodeSound(s)]);
     return o?.p?.asset ? [['v:' + o.p.asset, () => clipSound(o.p.asset)]] : [];
   }
@@ -320,7 +327,7 @@ registerProcessor('riptide-pitch', RiptidePitch);`;
   }
 
   // ---------- the preview: each playing element whose owner has clean-up on goes through its owner's chain ----------
-  const LV = { ac: null, wk: null, wkOK: false, master: null, chains: new Map(), routes: new Map() };
+  const LV = { ac: null, wk: null, wkOK: false, master: null, chains: new Map(), routes: new Map(), buses: new Map() };
   function liveCtx() {
     if (!LV.ac) {
       LV.ac = new (window.AudioContext || window.webkitAudioContext)();
@@ -332,10 +339,22 @@ registerProcessor('riptide-pitch', RiptidePitch);`;
     if (LV.ac.state === 'suspended') LV.ac.resume().catch(() => {});
     return LV.ac;
   }
+  // a bus in the preview: its level, then its own chain when it has one, into the master
+  function liveBus(B) {
+    const ac = liveCtx(); let b = LV.buses.get(B.id);
+    if (!b) { b = { g: ac.createGain(), ch: null }; b.g.connect(LV.master); LV.buses.set(B.id, b); }
+    const want = on(B.fx);
+    if (want && !b.ch) { b.ch = chain(ac, B.fx, false); try { b.g.disconnect(); } catch (_) {} b.g.connect(b.ch.in); b.ch.out.connect(LV.master); }
+    else if (!want && b.ch) { try { b.g.disconnect(); b.ch.out.disconnect(); } catch (_) {} b.ch = null; b.g.connect(LV.master); }
+    if (b.ch) setChain(b.ch, B.fx);
+    b.g.gain.setTargetAtTime(B.muted ? 0 : Math.max(0, Math.min(1, B.volume ?? 1)), ac.currentTime, .015);
+    return b.g;
+  }
+  const liveOut = o => { const B = busFor(o); return B ? liveBus(B) : LV.master; };
   function liveChain(key, o, fx) {
     let ch = LV.chains.get(key);
-    if (!ch) { ch = chain(liveCtx(), fx, LV.wkOK); ch.out.connect(LV.master); LV.chains.set(key, ch); }
-    else setChain(ch, fx);
+    if (!ch) { ch = chain(liveCtx(), fx, LV.wkOK); ch.dest = liveOut(o); ch.out.connect(ch.dest); LV.chains.set(key, ch); }
+    else { setChain(ch, fx); const d = liveOut(o); if (ch.dest !== d) { try { ch.out.disconnect(); } catch (_) {} ch.out.connect(d); ch.dest = d; } }
     // noise reduction learns from the owner's recordings once they are read
     const sig = sourcesOf(o).map(s => s[0]).join();
     if (ch.wk && cleans(fx) && ch.sig !== sig) { ch.sig = sig; analyseOwner(o).then(a => { if (a && LV.chains.get(key) === ch) ch.wk.port.postMessage({ profile: a.profile, psr: a.psr }); }); }
@@ -366,9 +385,10 @@ registerProcessor('riptide-pitch', RiptidePitch);`;
   // all left to 1 all right) puts it through the balance too
   function bind(el, key, fx, vol, pan = 0) {
     let r = LV.routes.get(el);
-    if (!r && !on(fx) && !pan) return false;
-    const o = ownerBy(key); if (!o) return false;
-    const ac = liveCtx(), dest = on(fx) ? liveChain(key, o, fx).in : LV.master;
+    const o = ownerBy(key);
+    if (!r && !on(fx) && !pan && !busFor(o)) return false;
+    if (!o) return false;
+    const ac = liveCtx(), dest = on(fx) ? liveChain(key, o, fx).in : liveOut(o);
     if (!r) { const src = ac.createMediaElementSource(el), g = ac.createGain(), p = balance(ac); src.connect(g).connect(p.in); p.out.connect(dest); r = { src, g, p, key, dest }; LV.routes.set(el, r); }
     else if (r.key !== key || r.dest !== dest) { try { r.p.out.disconnect(); } catch (_) {} r.p.out.connect(dest); r.key = key; r.dest = dest; }
     r.g.gain.setTargetAtTime(Math.max(0, vol), ac.currentTime, .015); r.p.set(pan, ac.currentTime);
@@ -376,14 +396,21 @@ registerProcessor('riptide-pitch', RiptidePitch);`;
     return true;
   }
   function unbind(el) { const r = LV.routes.get(el); if (!r) return; try { r.src.disconnect(); r.g.disconnect(); r.p?.disconnect(); } catch (_) {} LV.routes.delete(el); }
-  function liveSet(o) { const key = keyOf(o), ch = LV.chains.get(key); if (ch) liveChain(key, o, fxGet(o)); }
+  function liveSet(o) { if (isBus(o)) { if (LV.ac) liveBus(o); return; } const key = keyOf(o), ch = LV.chains.get(key); if (ch) liveChain(key, o, fxGet(o)); }
 
   // ---------- the export: each owner's chain in the offline mix; noise reduction done on the recordings first ----------
   const OFF = new WeakMap();
+  function busIn(ctx, B) {
+    let m = OFF.get(ctx); if (!m) OFF.set(ctx, m = new Map()); const key = 'b:' + B.id;
+    if (!m.has(key)) { const g = ctx.createGain(); g.gain.value = B.muted ? 0 : Math.max(0, Math.min(1, B.volume ?? 1));
+      if (on(B.fx)) { const ch = chain(ctx, B.fx, false); setChain(ch, B.fx, false); g.connect(ch.in); ch.out.connect(ctx.destination); } else g.connect(ctx.destination);
+      m.set(key, { in: g }); }
+    return m.get(key).in;
+  }
   async function input(ctx, o, zeroGain) {
-    const fx = fxGet(o); if (!on(fx)) return ctx.destination;
+    const fx = fxGet(o), B = busFor(o), dest = B ? busIn(ctx, B) : ctx.destination; if (!on(fx)) return dest;
     let m = OFF.get(ctx); if (!m) OFF.set(ctx, m = new Map());
-    const key = keyOf(o); if (!m.has(key)) { const ch = chain(ctx, fx, false); setChain(ch, fx, zeroGain); ch.out.connect(ctx.destination); m.set(key, ch); }
+    const key = keyOf(o); if (!m.has(key)) { const ch = chain(ctx, fx, false); setChain(ch, fx, zeroGain); ch.out.connect(dest); m.set(key, ch); }
     return m.get(key).in;
   }
   const CLEANED = new WeakMap();
@@ -559,6 +586,20 @@ registerProcessor('riptide-pitch', RiptidePitch);`;
       ${row('pitch')}${row('verb')}${row('verbSize')}${row('echo')}${row('echoMs')}${row('echoFb')}
       </div></div>`;
   }
+  // a bus's own settings: its level and mute, then the parts of clean-up that work on a mix of tracks
+  function busHTML(B) {
+    const key = keyOf(B), f = norm(fxGet(B)), eq = EQS.find(([, , v]) => Object.keys(v).every(k => Math.abs(f[k] - v[k]) < .01)), n = tracks().filter(T => T.bus === B.id).length;
+    const row = k => `<div class="row afx" title="${TIPS[k] || ''}"><label data-scrub="${STEPS[k]}">${LABELS[k]}</label><input data-afxp="${k}" data-owner="${key}" value="${fv(k, f[k])}" inputmode="decimal" spellcheck="false"><em class="unit">${UNITS[k]}</em></div>`;
+    return `<div class="sec afxsec" data-owner="${key}"><div class="sech">Bus: ${esc(B.name)}</div><div class="grid">
+      <p class="pnote">${n} track${n === 1 ? '' : 's'} play${n === 1 ? 's' : ''} through it before the mix.</p>
+      <div class="row afx"><label data-scrub="1">Volume</label><input data-afxv="vol" data-owner="${key}" value="${Math.round((B.volume ?? 1) * 100)}" inputmode="decimal" spellcheck="false"><em class="unit">%</em></div>
+      <div class="btnrow wide"><button class="tb small${B.muted ? ' on' : ''}" data-afx="mute" data-owner="${key}">${B.muted ? 'Muted' : 'Mute'}</button><button class="tb small" data-afx="busrename" data-owner="${key}">Rename</button><button class="tb small" data-afx="busdelete" data-owner="${key}">Delete bus</button></div>
+      <div class="row wide afx"><label>EQ</label><button class="selectbtn" data-afxmenu="eq" data-owner="${key}"><span>${eq ? eq[1] : 'Your own'}</span>${ICON.chev}</button></div>
+      <div class="wide afxeqwrap"><canvas class="afxeq" data-owner="${key}"></canvas></div>
+      ${row('lowcut')}${row('low')}${row('mid')}${row('midF')}${row('pres')}${row('high')}${row('level')}${row('gain')}
+      ${row('verb')}${row('verbSize')}${row('echo')}${row('echoMs')}${row('echoFb')}
+      </div></div>`;
+  }
   function mixNote(m) {
     const now = `The mix is ${lu(m.lufs)} LUFS, loudest moment ${lu(m.short)} LUFS, peaks at ${sgn(m.peak)} dB.`;
     const o = m.out; if (!o || o.loud !== (S.mix?.loud ?? null) || !isFinite(o.lufs)) return now;
@@ -578,8 +619,9 @@ registerProcessor('riptide-pitch', RiptidePitch);`;
       <p class="pnote">On ${esc(T.name)}, ${fmtTime(c.start)} to ${fmtTime(c.start + c.len)}${c.fadeIn || c.fadeOut ? ', with fades' : ''}. Clean-up works on the whole track.</p>
       <div class="row afx"><label data-scrub="1">Volume</label><input data-afxv="vol" data-owner="t:${T.id}" value="${Math.round((T.volume ?? 1) * 100)}" inputmode="decimal" spellcheck="false"><em class="unit">%</em></div>
       <div class="row afx"><label data-scrub="1" title="Left or right: -100 is all left, 100 all right, 0 the middle">Pan</label><input data-afxv="pan" data-owner="t:${T.id}" value="${Math.round(T.pan || 0)}" inputmode="decimal" spellcheck="false"><em class="unit">${(T.pan || 0) < 0 ? 'L' : (T.pan || 0) > 0 ? 'R' : ''}</em></div>
+      <div class="row wide afx"><label title="Tracks on a bus play through its own level and sound together before the mix">Bus</label><button class="selectbtn" data-afxmenu="bus" data-owner="t:${T.id}"><span>${busFor(T) ? esc(busFor(T).name) : 'None: straight to the mix'}</span>${ICON.chev}</button></div>
       <div class="btnrow wide"><button class="tb small${T.muted ? ' on' : ''}" data-afx="mute" data-owner="t:${T.id}">${T.muted ? 'Muted' : 'Mute'}</button><button class="tb small${T.duck ? ' on' : ''}" data-afx="duck" data-owner="t:${T.id}" title="Dip this track while a video clip's own sound is loud, like someone talking">${T.duck ? 'Ducks under voices' : 'Duck under voices'}</button></div>
-      </div></div>${sectionsHTML(T)}${mixHTML()}`;
+      </div></div>${sectionsHTML(T)}${busFor(T) ? busHTML(busFor(T)) : ''}${mixHTML()}`;
   }
   // the EQ's curve, as the filters really shape it, from 20 Hz to 20 kHz
   let EQCTX = null;
@@ -632,7 +674,9 @@ registerProcessor('riptide-pitch', RiptidePitch);`;
     if (act === 'bed') { const r = await busy(b, 'Listening…', () => musicBed(o)); refresh(); return status(`${nameOf(o)} sits under a voice: the middle scooped out, evened out${r.loud ? ', at −28 LUFS' : ''}`); }
     if (act === 'reset') { fxPut(o, null); MEAS.delete(keyOf(o)); liveSet(o); refresh(); return status(`${nameOf(o)} plays as recorded`); }
     if (act === 'hum') { const f = norm(fxGet(o)); f.hum = +b.dataset.v; fxPut(o, f); liveSet(o); refresh(); return status(f.hum ? `Taking out ${f.hum} Hz hum and its harmonics` : 'Hum removal off'); }
-    if (act === 'mute') { o.muted = !o.muted; syncAudio(); return refresh(); }
+    if (act === 'mute') { o.muted = !o.muted; if (isBus(o)) liveSet(o); syncAudio(); return refresh(); }
+    if (act === 'busrename') { const to = (await UI.prompt('Rename the bus', o.name, 'Rename'))?.trim(); if (!to) return; commit(); o.name = to; refresh(); return status(`The bus is ${to} now`); }
+    if (act === 'busdelete') { commit(); removeBus(o); syncAudio(); refresh(); return status(`Deleted the ${o.name} bus: its tracks go straight to the mix`); }
     if (act === 'duck') { o.duck = !o.duck; syncAudio(); return refresh(); }
   });
   Pn.addEventListener('click', e => {
@@ -640,6 +684,10 @@ registerProcessor('riptide-pitch', RiptidePitch);`;
     if (which === 'mix') return UI.menu(b, MIX.map(([v, l]) => ({ value: String(v), label: l })), String(S.mix?.loud ?? null), v => {
       if (v === 'null') delete S.mix; else S.mix = { ...(S.mix || {}), loud: +v }; refresh(); status(v === 'null' ? 'The export plays the mix as it is, limited so it never clips' : `The export brings the whole mix to ${lu(+v)} LUFS`); });
     if (!o) return;
+    if (which === 'bus') return UI.menu(b, [{ value: '', label: 'None: straight to the mix' }, ...(S.buses || []).map(B => ({ value: B.id, label: B.name })), { value: '__new', label: 'New bus…', group: 'More' }], o.bus || '', async v => {
+      if (v === '__new') { const name = (await UI.prompt('Name the bus', freeBus(), 'Make'))?.trim(); if (!name) return; commit(); const B = newBus(name); o.bus = B.id; }
+      else { commit(); if (v) o.bus = v; else delete o.bus; }
+      syncAudio(); refresh(); status(o.bus ? `${o.name} plays through the ${busFor(o).name} bus` : `${o.name} goes straight to the mix`); });
     if (which === 'eq') return UI.menu(b, EQS.map(([v, l]) => ({ value: v, label: l })), null, v => {
       const f = norm(fxGet(o)); Object.assign(f, EQS.find(x => x[0] === v)[2]); fxPut(o, f); liveSet(o); refresh(); status(`EQ: ${EQS.find(x => x[0] === v)[1]}`); });
     if (which === 'match') return UI.menu(b, TARGETS.map(([v, , l]) => ({ value: String(v), label: l })), null, async v => {
@@ -698,11 +746,16 @@ registerProcessor('riptide-pitch', RiptidePitch);`;
   function ownerArg(a) {
     if (a.layer != null) { const L = S.layers.find(l => l.id === +a.layer) || S.layers.find(l => l.name === String(a.layer));
       if (!L) throw new Error(`No layer ${JSON.stringify(a.layer)}. Call get_project for ids.`); if (L.type !== 'video') throw new Error(`${L.name} is a ${L.type} layer; only video layers have their own sound`); return L; }
+    if (a.bus != null) { const v = String(a.bus), B = (S.buses || []).find(x => x.id === v || x.name === v); if (!B) throw new Error(`no bus ${JSON.stringify(a.bus)}. Buses: ${(S.buses || []).map(x => x.name).join(', ') || 'none'}`); return B; }
     if (a.track != null) { const ts = tracks(), v = String(a.track), T = ts.find(x => x.id === v) || ts.find(x => x.name === v) || (/^\d+$/.test(v) ? ts[+v - 1] : null);
       if (!T) throw new Error(`no audio track ${JSON.stringify(a.track)}. Tracks: ${ts.map((x, i) => `${i + 1} ${x.name} (${x.id})`).join(', ') || 'none'}`); return T; }
     return null;
   }
   const said = (msg, extra) => { refresh(); status('Agent: ' + msg); return { ok: true, message: msg, ...extra }; };
+  const freeBus = () => { let i = (S.buses || []).length + 1, n = `Bus ${i}`; while ((S.buses || []).some(B => B.name === n)) n = `Bus ${++i}`; return n; };
+  function newBus(name) { const B = { kind: 'bus', id: 'b' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5), name, volume: 1 }; (S.buses ||= []).push(B); return B; }
+  function removeBus(B) { for (const T of tracks()) if (T.bus === B.id) delete T.bus; for (const L of S.layers) if (L.p?.bus === B.id) delete L.p.bus; S.buses = (S.buses || []).filter(x => x !== B); if (!S.buses.length) delete S.buses;
+    const lb = LV.buses.get(B.id); if (lb) { try { lb.g.disconnect(); lb.ch?.out.disconnect(); } catch (_) {} LV.buses.delete(B.id); } }
   Object.assign(LIVE.ops, {
     clean_audio: async a => {
       if (a.mix_loudness !== undefined) { const v = a.mix_loudness; if (v == null || v === 'off' || v === false) delete S.mix; else { const n = +v; if (!isFinite(n) || n > -5 || n < -40) throw new Error('mix_loudness is a LUFS figure like -14 (online), -16 (podcast) or -23 (broadcast), or "off"'); S.mix = { ...(S.mix || {}), loud: n }; } }
@@ -720,6 +773,20 @@ registerProcessor('riptide-pitch', RiptidePitch);`;
       let m = null; if (a.match_loudness != null) { m = await match(o, +a.match_loudness); if (!m) throw new Error(`${nameOf(o)} has no sound to measure`); did.push(`matched to ${a.match_loudness} LUFS (gain ${sgn(m.gain)} dB)`); }
       liveSet(o);
       return said(`${nameOf(o)}: ${did.join('; ') || 'unchanged'}`, { owner: keyOf(o), settings: fxOut(fxGet(o)), on: on(fxGet(o)), mix_loudness: S.mix?.loud ?? null });
+    },
+    sound_buses: a => {
+      const act = a?.action || 'list', findT = v => { const ts = tracks(), s2 = String(v), T = ts.find(x => x.id === s2) || ts.find(x => x.name === s2) || (/^\d+$/.test(s2) ? ts[+s2 - 1] : null); if (!T) throw new Error(`no audio track ${JSON.stringify(v)}`); return T; };
+      const findB = v => { const B = (S.buses || []).find(x => x.id === String(v) || x.name === String(v)); if (!B) throw new Error(`no bus ${JSON.stringify(v)}. Buses: ${(S.buses || []).map(x => x.name).join(', ') || 'none'}`); return B; };
+      const out = B => ({ id: B.id, name: B.name, volume: B.volume ?? 1, muted: !!B.muted, tracks: tracks().filter(T => T.bus === B.id).map(T => T.name), settings: fxOut(fxGet(B)) });
+      if (act === 'list') return { ok: true, buses: (S.buses || []).map(out) };
+      commit();
+      if (act === 'new') { const name = String(a?.name || '').trim() || freeBus(); if ((S.buses || []).some(B => B.name === name)) throw new Error(`There is already a bus called ${name}`);
+        const B = newBus(name); if (a.volume != null) B.volume = Math.max(0, Math.min(1, +a.volume)); for (const t of [].concat(a?.tracks ?? [])) findT(t).bus = B.id; syncAudio(); return said(`made the ${name} bus`, out(B)); }
+      if (act === 'assign') { const B = a?.name == null || a.name === '' ? null : findB(a.name), ts = [].concat(a?.tracks ?? []).map(findT); if (!ts.length) throw new Error('tracks: the tracks to send');
+        for (const T of ts) { if (B) T.bus = B.id; else delete T.bus; } syncAudio(); return said(B ? `${ts.map(T => T.name).join(', ')} play through ${B.name}` : `${ts.map(T => T.name).join(', ')} go straight to the mix`, B ? out(B) : {}); }
+      if (act === 'set') { const B = findB(a?.name); if (a.volume != null) B.volume = Math.max(0, Math.min(1, +a.volume)); if (a.muted != null) B.muted = !!a.muted; if (a.rename) B.name = String(a.rename); liveSet(B); syncAudio(); return said(`the ${B.name} bus set`, out(B)); }
+      if (act === 'delete') { const B = findB(a?.name); removeBus(B); syncAudio(); return said(`deleted the ${B.name} bus`, {}); }
+      throw new Error('action is list, new, assign, set or delete');
     },
     measure_loudness: async a => {
       const o = ownerArg(a), m = await measure(o); if (!m) throw new Error('nothing to measure: no sound there yet');

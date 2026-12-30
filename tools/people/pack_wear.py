@@ -7,7 +7,7 @@ import trimesh
 mat_=D['mat'];tr=D['tri'];keep=np.isin(mat_,[0,1,20,2,3,8,10]);lo=tr.min(1)
 used_all=np.unique(tr[keep]);mapA=np.full(len(V),-1);mapA[used_all]=np.arange(len(used_all));skinA=mapA[used]  # point numbers as the people file has them
 assert len(used_all)==34522,len(used_all)
-ORDER='undertop undershorts tee fitted tank longsleeve shirt sweater chunky hoodie turtleneck polo offshoulder jacket blazer cardigan denimjacket vest jeans slim trousers joggers shorts leggings skirt longskirt pleats dress sneakers boots loafers'.split()
+ORDER='undertop undershorts tee fitted tank longsleeve shirt sweater chunky hoodie turtleneck polo offshoulder jacket blazer cardigan denimjacket vest coat puffer jeans slim trousers joggers shorts leggings skirt longskirt pleats dress sneakers boots loafers'.split()
 H={'wears':{}};ch=[]
 def put(n,a): a=np.ascontiguousarray(a);ch.append(a);return [str(a.dtype),list(a.shape)]
 limbs=np.where(wa>.5,np.where(x>0,1,2),0)
@@ -40,7 +40,7 @@ for n in ORDER:
     # what of the body is wholly under it
     inner=X[(d>1.6)|(lab>0)&(lab!=2)];cov=[]
     if len(inner):
-        tc=cKDTree(X);dc,ic=tc.query(PB,k=1);v=((X[ic]-PB)*NB).sum(1);lat=np.linalg.norm((X[ic]-PB)-v[:,None]*NB,axis=1);lim=9 if n in('skirt','longskirt','pleats','dress') else 5;c=(d[ic]>1.7)&(v>(-1.6 if po else -.6))&(v<lim+(3 if po else 0))&(lat<(4 if po else 2.4))
+        tc=cKDTree(X);dc,ic=tc.query(PB,k=1);v=((X[ic]-PB)*NB).sum(1);lat=np.linalg.norm((X[ic]-PB)-v[:,None]*NB,axis=1);lim=9 if n in('skirt','longskirt','pleats','dress','coat') else 5;c=(d[ic]>1.7)&(v>(-1.6 if po else -.6))&(v<lim+(3 if po else 0))&(lat<(4 if po else 2.4))
         if po: tc=cKDTree(CU);dc,ic=tc.query(P,k=1);v=((CU[ic]-P)*N).sum(1);lat=np.linalg.norm((CU[ic]-P)-v[:,None]*N,axis=1);c&=(d[ic]>1.7)&(v>-.6)&(v<lim)&(lat<2.4)
         if po: c&=~((y>134)&(np.hypot(x,z+.6)<(17 if n=='offshoulder' else 12.4)))
         if shoe: c=(y<(15.2 if n=='boots' else 6.0 if n=='sneakers' else 4.4))&(wl>.5)
@@ -48,6 +48,9 @@ for n in ORDER:
             nb=np.array([k for k in cKDTree(P).query(P,k=9)[1]])
             for _ in range(8): c=c|(c[nb].mean(1)>.62)
             c&=~((y>134)&(np.hypot(x,z+.6)<(17 if n=='offshoulder' else 12.4)))
+        if po and np.abs(CU[:,0]).max()>50: # and never past where a cuff ends, as it hangs
+            for g in(1,-1):
+                me=(x*g>0)&(wa>.5);at=lambda p:PB[me&(np.linalg.norm(P-p,axis=1)<5.5)].mean(0);e0,w0=at(A[g][1]),at(A[g][2]);u=(w0-e0)/np.linalg.norm(w0-e0);cf=(CU[:,0]*g>38)&(d<.25);end=np.percentile((X[cf]-e0)@u,8);c&=~(me&(np.abs(x)>38)&((PB-e0)@u>end-1.0))
         cov=skinA[np.where(c)[0]]
     lo_,hi_=X.min(0),X.max(0);q=np.round((X-lo_)/(hi_-lo_)*65535).astype('<u2');assert len(X)<65536
     H['wears'][n]={'n':len(X),'t':len(F),'lo':lo_.round(4).tolist(),'hi':hi_.round(4).tolist(),'kind':str(w['kind']),'layer':int(w['layer']),'lift':float(w['lift']) if 'lift' in w else 0,

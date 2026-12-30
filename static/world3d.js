@@ -643,6 +643,12 @@ const World = (() => {
       return [r[0], r[1] + (+P.lift || 0), r[2]]; }
     return keyed(P, 'at', t, P.at || [0, 0, 0]);
   }
+  // where a prop stands at T and which way it faces, in metres
+  function standing(P, t) {
+    const at = placeOf(P, t), turn = keyed(P, 'turn', t, P.turn || [0, 0, 0]), spin = P.spin || [0, 0, 0], e = new T.Euler(...[0, 1, 2].map(i => deg((+turn[i] || 0) + (+spin[i] || 0) * t)), 'YXZ');
+    const h = P.plan && World.planAt?.(P, t) ? World.planAt(P, t).yaw : P.face === 'travel' ? heading(P, t) : null; if (h != null) e.y = P.plan ? h : h + deg(+turn[1] || 0);
+    return new T.Matrix4().makeRotationFromEuler(e).setPosition(+at[0] || 0, +at[1] || 0, +at[2] || 0);
+  }
   // which way a prop is going at T: for 'face the way it travels'
   function heading(P, t) {
     if (P.plan && World.planAt) { const m = World.planAt(P, t); if (m) return m.yaw; }
@@ -1399,7 +1405,7 @@ const World = (() => {
   const World = { LETTERBOXES, RENDERS, SKIES, GROUNDS, tex, stateKey,
     CHOICES: { sky: SKIES, ground: GROUNDS, render: RENDERS, style: LOOKS, letterbox: LETTERBOXES, hands: HANDS, pov: [['false', 'Off'], ['true', 'On']], boxed: [['false', 'Cropped to it'], ['true', 'Fitted in it']] }, FIELDS, DEFAULTS, LABELS, COLORS, NUMBERS, GROUPS, STEP, PRESETS, PARTS, FINISHES: Object.keys(FINISHES), FINISH_LOOKS: FINISHES,
     GLSL: { NOISE, SKY }, airFor, look, sunDir,
-    shows, draw, stage, shoot, worldOf, camera, gl, ensureIds, findPart, finish, custom, M, lin, deg, partGeometry, materialProps, materialValue, MATERIAL_FIELDS, keyed, heading, placeOf, rng, rebuild,
+    shows, draw, stage, shoot, worldOf, camera, gl, ensureIds, findPart, finish, custom, M, lin, deg, partGeometry, materialProps, materialValue, MATERIAL_FIELDS, keyed, heading, placeOf, standing, rng, rebuild,
     get renderer() { return renderer; }, get available() { return !!T; }, prepareFrame, bars, worldTime, propCamera, shotAt, partMatrix,
     // bumped when something props are built from finishes loading (a model, a texture), so they are built again
     version: 0, stageHooks: [], envHooks: [] };

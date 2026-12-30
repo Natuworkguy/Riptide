@@ -129,7 +129,7 @@ const Human = (() => {
   const frame = (dir, up) => { const a = dir.clone().normalize(), b = up.clone().addScaledVector(a, -up.dot(a)).normalize(); return new T.Matrix4().makeBasis(a, b, a.clone().cross(b)); };
   const between = (d0, u0, d1, u1) => new T.Quaternion().setFromRotationMatrix(frame(d1, u1).multiply(frame(d0, u0).transpose()));
   // a wide skirt holds the arms out a little
-  const fullOf = W => { const o = W && Human.wear?.outfit(W), k = { pleats: .12, skirt: .02, dress: .03, sweater: .06, hoodie: .05, chunky: .04, shirt: .03, cardigan: .06, blazer: .04, jacket: .04, denimjacket: .05, vest: .05, tee: .04, longsleeve: .04, polo: .04, turtleneck: .03 }; return o ? Math.max(...[o.top.kind, o.bottom.kind, o.over.kind].map(n => k[n] || 0)) : 0; };
+  const fullOf = W => { const o = W && Human.wear?.outfit(W), k = { pleats: .12, skirt: .02, dress: .03, sweater: .045, hoodie: .045, chunky: .04, shirt: .02, cardigan: .05, blazer: .035, jacket: .04, denimjacket: .045, vest: .04, coat: .05, puffer: .07, tee: .02, longsleeve: .02, polo: .02 }; return o ? Math.max(...[o.top.kind, o.bottom.kind, o.over.kind].map(n => k[n] || 0)) : 0; };
   function rest(J, W) {
     const { H } = D, full = fullOf(W), at = n => J[H.boneAt[n]], I = () => new T.Quaternion(), R = H.bones.map(I);
     for (const [s, g] of [['Left', 1], ['Right', -1]]) {
@@ -137,10 +137,13 @@ const Human = (() => {
       const set = (re, q) => H.bones.forEach((b, i) => { if (re.test(b)) R[i].copy(q); });
       // an arm held out lifts its shoulder; let down, the shoulder settles
       set(RegExp(`^${s}Shoulder`), I().setFromAxisAngle(V3(0, 0, 1), -g * .21));
-      set(RegExp(`^${s}Arm`), between(u, hinge, V3(g * (.125 + full), -1, 0), X));
-      set(RegExp(`^${s}ForeArm`), between(f, hinge, V3(g * (.05 + full * 1.2), -1, .3), X));
+      set(RegExp(`^${s}Arm`), between(u, hinge, V3(g * (.115 + full * .8), -1, 0), X));
+      set(RegExp(`^${s}ForeArm`), between(f, hinge, V3(g * (-.035 + full * .9), -1, .3), X));
       const across = at(s + 'HandIndex1').clone().sub(at(s + 'HandPinky1')), hd = at(s + 'HandMiddle1').clone().sub(at(s + 'Hand'));
       set(RegExp(`^${s}Hand`), between(hd, across, V3(g * .02, -1, .2), V3(0, 0, 1)));
+      // a thumb at rest lies along the hand, just ahead of the first finger
+      const tb = at(s + 'HandThumb2').clone().sub(at(s + 'HandThumb1')).applyQuaternion(R[H.boneAt[s + 'Hand']]).normalize(), way = V3(-g * .22, -1, .62).normalize(), fold = I().slerp(I().setFromUnitVectors(tb, way), .8);
+      set(RegExp(`^${s}HandThumb`), fold.multiply(R[H.boneAt[s + 'Hand']]));
       const th = at(s + 'Leg').clone().sub(at(s + 'UpLeg')), sh = at(s + 'Foot').clone().sub(at(s + 'Leg'));
       set(RegExp(`^${s}UpLeg`), I().setFromUnitVectors(th.normalize(), V3(g * .045, -1, .02).normalize()));
       set(RegExp(`^${s}Leg`), I().setFromUnitVectors(sh.normalize(), V3(g * .02, -1, -.045).normalize()));

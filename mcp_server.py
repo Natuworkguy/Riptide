@@ -1347,7 +1347,9 @@ async def make_person(person: str | None = None, layer: str | None = None, who: 
       wear {top, over, bottom, shoes: {kind, color, pattern, color2, scale}}, e.g. {"top": {"kind": "shirt",
         "color": "#c9d6e2", "pattern": "stripes"}, "bottom": {"kind": "jeans"}}; a top of kind "dress" needs no bottom.
         Any piece also takes hem and sleeve (cm taken up), and close (-60 looser to 95 close to the body); a top takes
-        tuck (true or false). glasses is worn the same way: {"glasses": {"kind": "round", "color": "#1b1715"}}
+        tuck (true or false). glasses is worn the same way: {"glasses": {"kind": "round", "color": "#1b1715"}}.
+        "live": true lets the clothes move as cloth: skirts swing, sleeves and hems lag behind and settle (heavier to
+        draw, so leave it off for people far away)
     Changes are added to what they already have; null takes one out. height is in metres, face the way they face in
     degrees. expression moves the face by hand, {movement: 0 to 100}, with the usual 52 names (mouthSmile, browInnerUp,
     jawOpen, eyeBlink_L...), on top of mood. list=true returns every slider, style and garment instead. A portrait lens

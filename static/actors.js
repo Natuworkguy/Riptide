@@ -1318,6 +1318,11 @@ material.sheenRoughness = mix( .75, .35, hairAmt );`)
     if (bone.face_MBottomLip) { bone.face_MBottomLip.position.z += .005 * m.round - .0035 * tuck; bone.face_MBottomLip.position.y += .004 * tuck + .001 * press; }
     if (m.talking && bone.mixamorigHead) bone.mixamorigHead.quaternion.multiply(new T.Quaternion().setFromEuler(new T.Euler(deg(1.6 * Math.sin(t * 5.3) * (.4 + m.open)), deg(1.2 * Math.sin(t * 2.1)), 0)));
   }
+  // someone as they stand at T, posed and no more
+  function bare(P, t) {
+    const g = realPerson({ ...P, dist: P.keys?.at?.length >= 2 && (P.move === 'walk' || P.move === 'run') ? travelled(P, t) : null }, t); World.poseHook?.(g, P, t);
+    if (SKATE.includes(P.move)) g.position.y = boardFor(P, t).position.y; return g;
+  }
   World.custom.person = (P, t = 0) => {
     const moving = P.keys?.at?.length >= 2, g = new T.Group(), o = { ...P, dist: moving && (P.move === 'walk' || P.move === 'run') ? travelled(P, t) : null };
     // a real-looking person unless asked for the old mannequin; the mannequin while the body is still loading
@@ -1328,6 +1333,8 @@ material.sheenRoughness = mix( .75, .35, hairAmt );`)
       const mouth = mouthAt(P, t);
       shapeMouth(real, mouth, t);
       World.faceHook?.(real, P, t, mouth);
+      // clothes let go to move of themselves: they need how the body stood a moment ago too
+      if (typeof Human !== 'undefined' && Human?.cloth && +P.who?.wear?.live) Human.cloth.live(real, P, t, k => bare(P, k), k => World.standing(P, k));
       g.add(real);
       // on a board: side-on to it, both going up together in a trick
       if (SKATE.includes(P.move)) { const b = boardFor(P, t); real.position.y = b.position.y; g.add(b); }

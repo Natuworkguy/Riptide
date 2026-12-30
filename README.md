@@ -244,6 +244,7 @@ Think of Riptide as one app: a free, open source replacement for Figma, Blender,
   cannot be a control. Agents use `list_controls`, `set_control`, `add_control`, `save_template` and `add_template`.
 - Pattern fills (Gradient, Pattern, on any shape or text): dots in rows or staggered, stripes, checks, a grid,
 - Make a pattern: pick shapes, drawings, text or pictures and Make a pattern turns them into one tile that repeats without a seam (anything crossing its edge carried round), in a grid or in bricks by row or by column, with room between if wanted. The tile goes into Media and fills a new rectangle over the page as a Pattern fill at the shapes' own size; Remake the pattern brings it up to date after the shapes change. Agents use make_pattern.
+- Fillable PDFs: any box, oval, shape or text can be a form field (words on one line or several, a tick box, one of a set, a pick from a list), with a name, how it starts and whether it must be filled; exported PDFs can then be typed in, ticked and picked in any PDF reader. Placing a PDF form brings its fields in as fields again. Agents use form_field.
   crosses, zigzags, waves, triangles, a honeycomb, or a picture from Media, repeated across the shape. Fill is the
   marks' colour and Fill 2 the ground (empty for clear). Tile sets the size of one repeat, Mark % the size of each
   mark, Pattern angle turns it, Pattern X and Y slide it, and Scroll X and Y move it on its own, pixels a second. All

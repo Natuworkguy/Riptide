@@ -5435,6 +5435,23 @@ async def make_pattern(layers: list[str | int] | None = None, layout: str = "gri
 
 
 @mcp.tool()
+async def form_field(layer: str | int | None = None, kind: str | None = None, name: str | None = None, starts_as: str | None = None,
+                     choices: list[str] | None = None, ticked: bool | None = None, required: bool | None = None,
+                     letter_size: float | None = None, list: bool = False) -> dict:
+    """Make LAYER (a box, oval, drawn shape or text) a form field that people fill in once the frames are exported
+    as a PDF (export_pdf): KIND text (one line), lines (several), check (a tick box), radio (one of a set: buttons
+    with the same NAME, STARTS_AS being each one's choice), choice (pick from CHOICES), or none to stop it being one.
+    NAME is the field's name in the PDF, STARTS_AS its starting words or choice, TICKED for a tick box or the set's
+    picked button, REQUIRED if it must be filled, LETTER_SIZE in pixels (0 fits the box). A text layer becomes the
+    field itself, its words the starting words. LIST gives every field. Placing a PDF (place_pdf) brings its form
+    fields in as fields again. One step of undo."""
+    if list:
+        return await acall("form_field", {"list": True})
+    a = {"layer": layer, "kind": kind, "name": name, "starts_as": starts_as, "choices": choices, "ticked": ticked, "required": required, "letter_size": letter_size}
+    return await acall("form_field", {k: v for k, v in a.items() if v is not None})
+
+
+@mcp.tool()
 async def undo() -> dict:
     """Undo the last change in the editor."""
     return await acall("undo")

@@ -435,7 +435,7 @@ const PdfIn = (() => {
   async function place(bytes, name = 'document.pdf') {
     const F = await open(bytes), pages = await pagesOf(F); if (!pages.length) throw new Error('it has no pages');
     commit(); const h0 = hi, empty = !S.layers.length, gap = 80, top0 = empty ? gap : S.h + gap, notes = new Set(), made = [], frames = [], pics = new Map();
-    let ox = gap, maxH = 0, texts = 0, shapes = 0, pictures = 0;
+    let ox = gap, maxH = 0, texts = 0, shapes = 0, pictures = 0, fields = 0;
     const ctx = document.createElement('canvas').getContext('2d');
     for (let pi = 0; pi < pages.length && pi < 200; pi++) {
       let R; try { R = await read(F, pages[pi], notes); } catch (e) { notes.add(`page ${pi + 1} (could not be read)`); continue; }
@@ -492,6 +492,7 @@ const PdfIn = (() => {
           put('image', { asset: ids[0], x: r2(page._ox + mx), y: r2(page._oy + my), w: r2(w), h: r2(h), rotation: r2(rot), opacity: it.ca ?? 1, radius: 0, ...(det < 0 ? { sy: -1 } : {}) }, 'Picture'); pictures++; }
       }
       flushShapes(); await flushText();
+      try { fields += await fieldsOf(F, pages[pi], put, page._ox, page._oy); } catch (e) { notes.add('some form fields'); }
     }
     if (pages.length > 200) notes.add(`pages after 200 (${pages.length - 200} left out)`);
     if (!frames.length) throw new Error('none of its pages could be read');
@@ -500,8 +501,47 @@ const PdfIn = (() => {
     tidyGroups(); setSelection(frames.map(F2 => F2.id)); refresh(true); commit();
     if (hi > h0 + 1) { hist.splice(h0 + 1, hi - h0 - 1); hi = h0 + 1; updateHistoryButtons(); }
     const left = [...notes];
-    status(`Placed ${name}: ${frames.length} page${frames.length === 1 ? '' : 's'} as frames, ${texts} text layers, ${shapes} shapes, ${pictures} pictures` + (left.length ? `; not kept: ${left.slice(0, 3).join(', ')}${left.length > 3 ? '…' : ''}` : ''));
-    return { pages: frames.length, frames: frames.map(F2 => F2.name), text_layers: texts, shapes, pictures, not_kept: left };
+    status(`Placed ${name}: ${frames.length} page${frames.length === 1 ? '' : 's'} as frames, ${texts} text layers, ${shapes} shapes, ${pictures} pictures${fields ? `, ${fields} form field${fields === 1 ? '' : 's'}` : ''}` + (left.length ? `; not kept: ${left.slice(0, 3).join(', ')}${left.length > 3 ? '…' : ''}` : ''));
+    return { pages: frames.length, frames: frames.map(F2 => F2.name), text_layers: texts, shapes, pictures, form_fields: fields, not_kept: left };
+  }
+  // ----- form fields: each widget on the page as a layer that is a form field again (pdfform.js) -----
+  const txt = v => v instanceof Uint8Array ? (v[0] === 254 && v[1] === 255 ? (() => { let o = ''; for (let i = 2; i + 1 < v.length; i += 2) o += String.fromCharCode(v[i] << 8 | v[i + 1]); return o; })()
+    : v[0] === 239 && v[1] === 187 && v[2] === 191 ? new TextDecoder().decode(v.subarray(3)) : latin(v)) : typeof v === 'string' ? v : v instanceof Name ? v.n : '';
+  const mkColour = a => !Array.isArray(a) || !a.length ? null : a.length === 1 ? hex([+a[0], +a[0], +a[0]]) : a.length === 3 ? hex(a.map(Number)) : a.length === 4 ? hex([0, 1, 2].map(i => (1 - +a[i]) * (1 - +a[3]))) : null;
+  async function fieldsOf(F, pg, put, ox, oy) {
+    const annots = await F.get(pg.node.Annots); if (!Array.isArray(annots) || typeof PdfForm === 'undefined') return 0;
+    const [x0, y0, x1, y1] = pg.box.map(Number), W = Math.abs(x1 - x0), H = Math.abs(y1 - y0), rot = pg.rot;
+    let base = [K, 0, 0, -K, -Math.min(x0, x1) * K, Math.max(y0, y1) * K], PW = W * K, PH = H * K;
+    if (rot === 90) { base = mul(base, [0, 1, -1, 0, PH, 0]); [PW, PH] = [PH, PW]; } else if (rot === 180) base = mul(base, [-1, 0, 0, -1, PW, PH]); else if (rot === 270) { base = mul(base, [0, -1, 1, 0, 0, PW]); [PW, PH] = [PH, PW]; }
+    let n = 0; const sets = new Map();
+    for (const ref of annots) {
+      const a = await F.get(ref); if (!a || !isName(a.Subtype, 'Widget')) continue;
+      // the field is the widget or the parents above it: kind, flags and value come down from them, names join with dots
+      const chain = []; for (let d = a, k = 0; d && k < 8; k++) { chain.push(d); d = d.Parent ? await F.get(d.Parent) : null; }
+      const inh = async key => { for (const x of chain) if (x[key] != null) return F.get(x[key]); return null; };
+      const FT = nm(await inh('FT')); if (!['Tx', 'Btn', 'Ch'].includes(FT)) continue;
+      const ff = +(await inh('Ff')) || 0, parts = []; for (const x of chain) if (x.T != null) parts.unshift(txt(await F.get(x.T)));
+      const R = (await F.get(a.Rect)) || []; if (R.length < 4) continue;
+      const pts = [[+R[0], +R[1]], [+R[2], +R[3]], [+R[0], +R[3]], [+R[2], +R[1]]].map(([x, y]) => [base[0] * x + base[2] * y + base[4], base[1] * x + base[3] * y + base[5]]);
+      const l = Math.min(...pts.map(q => q[0])), t = Math.min(...pts.map(q => q[1])), w = Math.max(...pts.map(q => q[0])) - l, h = Math.max(...pts.map(q => q[1])) - t; if (w < 1 || h < 1) continue;
+      const p = { ffName: parts.join('.') || `Field ${n + 1}`, ffNeeded: !!(ff & 2) };
+      if (FT === 'Tx') Object.assign(p, { ffKind: ff & 4096 ? 'lines' : 'text', ffValue: txt(await inh('V')) });
+      else if (FT === 'Ch') { const opt = (await inh('Opt')) || [], list = [];
+        for (let o of opt) { o = await F.get(o); list.push(Array.isArray(o) ? txt(await F.get(o[1] ?? o[0])) : txt(o)); }
+        const V = await inh('V'); Object.assign(p, { ffKind: 'choice', ffOptions: list.join(', '), ffValue: Array.isArray(V) ? txt(await F.get(V[0])) : txt(V) }); }
+      else { if (ff & 65536) continue;   // a push button does nothing a form keeps
+        const radio = !!(ff & 32768), N = await F.get((await F.get(a.AP))?.N), on = N && typeof N === 'object' && !(N instanceof Uint8Array) ? Object.keys(N).find(k => k !== 'Off' && !/^(Length|Type|Subtype|BBox|Resources|Filter|Matrix)$/.test(k)) : null;
+        const AS = nm(await F.get(a.AS)), V = nm(await inh('V'));
+        Object.assign(p, { ffKind: radio ? 'radio' : 'check', ffOn: AS ? AS !== 'Off' : V != null && V !== 'Off', ...(radio ? { ffValue: on || `Choice ${(sets.get(p.ffName) || 0) + 1}` } : {}) });
+        if (radio) sets.set(p.ffName, (sets.get(p.ffName) || 0) + 1); }
+      const da = txt(await inh('DA')), sz = /([\d.]+)\s+Tf/.exec(da); if (['text', 'lines', 'choice'].includes(p.ffKind) && sz && +sz[1] > 0) p.ffSize = r2(+sz[1] * K);
+      // its look from the reader's own colours for it: background and border, or nothing over the page's drawing
+      const MK = (await F.get(a.MK)) || {}, bg = mkColour(await F.get(MK.BG)), bc = mkColour(await F.get(MK.BC)), bw = +((await F.get(a.BS))?.W ?? 1) * K;
+      const round = p.ffKind === 'radio';
+      put(round ? 'ellipse' : 'rect', { x: r2(ox + l + w / 2), y: r2(oy + t + h / 2), w: r2(w), h: r2(h), fill: bg || '#ffffff00', stroke: bc || '#00000000', strokeWidth: bc ? r2(Math.max(.5, bw)) : 0, ...(round ? {} : { radius: 0 }), ...p }, p.ffName.slice(0, 40));
+      n++;
+    }
+    return n;
   }
   // a path that is one box along the page's edges
   function rectOf(p) { if (p.length !== 5 || p[0][0] !== 'M' || p[4][0] !== 'Z' || p.slice(1, 4).some(s => s[0] !== 'L')) return false; const q = p.slice(0, 4).map(s => [s[1], s[2]]);

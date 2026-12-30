@@ -4963,6 +4963,23 @@ async def fix_spelling(word: str | None = None, to: str | None = None, layer: st
 
 
 @mcp.tool()
+async def list_actions() -> dict:
+    """The project's actions (steps recorded once in Actions… to play again), each with its steps in words and whether
+    each is on, and the name of the one being recorded, if any."""
+    return await acall("list_actions", {})
+
+
+@mcp.tool()
+async def play_action(name: str, layers: list[str | int] | None = None) -> dict:
+    """Play the action NAME: its steps done again on LAYERS (ids or names) or on the picked layers, one step of undo.
+    Changes recorded on a picked layer go to these; changes on another layer go to the layer of that name; moves are
+    a share of the canvas, and added layers keep their place on it as a share of its size. Returns the layers picked
+    after it (an added layer is picked, as when it was recorded)."""
+    a = {"name": name, "layers": layers}
+    return await acall("play_action", {k: v for k, v in a.items() if v is not None})
+
+
+@mcp.tool()
 async def check_edit() -> dict:
     """Look the cut over for what an editor would fix before it goes out: gaps where only the background shows,
     flash frames (a clip on screen under a quarter second), transitions longer than their clip, clips that run past

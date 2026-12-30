@@ -1650,6 +1650,16 @@ html:not(.calm) :is(.tb,.btn,.ib,.tool,.seg button,.mitem):active:not(:disabled)
 .pat-row .btn{width:100%}
 .pat-n{font-size:12px;color:var(--dim);text-align:right}
 .pat-add{display:flex;margin:0 0 16px}
+
+/* Baseline grid */
+.modal.bgrid{width:min(480px,calc(100vw - 32px))}
+.bg-note{color:var(--dim);font-size:12px;margin:0 0 14px}
+.bg-row{display:grid;grid-template-columns:170px 1fr 24px;gap:10px;align-items:center;margin:0 0 10px;font-size:13px}
+.bg-row > span:first-child{color:var(--dim);font-size:12px}
+.bg-row .mfield{margin:0}
+.bg-unit{color:var(--dim);font-size:12px}
+.bg-flags{display:flex;flex-wrap:wrap;gap:12px 20px;margin:6px 0 16px;font-size:13px}
+.bg-flags label{display:flex;gap:6px;align-items:center}
 .fn-set label{display:grid;grid-template-columns:90px 1fr;gap:10px;align-items:center;font-size:12px;color:var(--dim)}
 .fn-set label.fn-again{display:flex;gap:6px;color:var(--text, inherit);font-size:13px}
 .fn-set .mfield{margin:0}

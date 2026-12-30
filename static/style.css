@@ -1504,3 +1504,8 @@ html:not(.calm) :is(.tb,.btn,.ib,.tool,.seg button,.mitem):active:not(:disabled)
 .rm-srow em{font-style:normal;color:var(--dim);font-size:11px}
 .rm-srow label{display:flex;align-items:center;gap:6px;font-size:12px;white-space:nowrap}
 .rm-n{font-size:11px;color:var(--dim)}
+/* Credits: make end credits, roll or crawl */
+.modal.credits{width:min(520px,calc(100vw - 32px))}
+.modal.credits textarea.mfield{height:auto;min-height:150px;padding:8px;resize:vertical;line-height:1.5}
+.cr-grid{display:grid;grid-template-columns:max-content 1fr;gap:8px 14px;align-items:center;margin:0 0 16px}
+.cr-grid .mfield{margin:0}

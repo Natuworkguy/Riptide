@@ -4943,6 +4943,26 @@ async def preflight(bleed_mm: float = 3, sharp_ppi: float = 250, soft_ppi: float
 
 
 @mcp.tool()
+async def check_spelling(suggestions: int = 5) -> dict:
+    """Check the spelling of every text layer on this page against an American English dictionary and the project's
+    own words. Words in capitals, words with digits, web and mail addresses and {fields} are left alone. Returns each
+    word it does not know with its layer id and name, where it starts in the layer's text (AT), and up to SUGGESTIONS
+    right words near it, the likeliest first, and the project's own words."""
+    return await acall("check_spelling", {"suggestions": suggestions})
+
+
+@mcp.tool()
+async def fix_spelling(word: str | None = None, to: str | None = None, layer: str | int | None = None, at: int | None = None,
+                       all: bool = False, add: list[str] | None = None) -> dict:
+    """Change a misspelled WORD TO another, in one LAYER (the first one there, or the one starting at AT, as
+    check_spelling gave it) or, with no layer or ALL, every one in every text layer on this page as a whole word.
+    Styled words keep their looks. Or ADD words (names, brands, terms) to the project's own words, known from now on.
+    One step of undo."""
+    a = {"word": word, "to": to, "layer": layer, "at": at, "all": all or None, "add": add}
+    return await acall("fix_spelling", {k: v for k, v in a.items() if v is not None})
+
+
+@mcp.tool()
 async def check_edit() -> dict:
     """Look the cut over for what an editor would fix before it goes out: gaps where only the background shows,
     flash frames (a clip on screen under a quarter second), transitions longer than their clip, clips that run past

@@ -1536,3 +1536,12 @@ html:not(.calm) :is(.tb,.btn,.ib,.tool,.seg button,.mitem):active:not(:disabled)
 .sced .human-in .acts{display:flex;flex-wrap:wrap;gap:8px;justify-content:flex-start;margin:2px 0 6px}
 .sced .human-sub{margin-top:8px;font-size:11.5px;color:var(--dim)}
 .sced .human-sub:first-child{margin-top:0}
+/* Spelling: going through the words it does not know */
+.modal.spell{width:min(520px,calc(100vw - 32px))}
+.sp-context{padding:10px 12px;border:1px solid var(--line);border-radius:var(--r);line-height:1.6;margin:0 0 14px;white-space:pre-wrap;word-break:break-word}
+.sp-context mark{background:rgba(232,69,60,.25);color:inherit;border-radius:2px;padding:0 1px}
+.sp-line{display:grid;grid-template-columns:max-content 1fr;gap:12px;align-items:center;margin:0 0 10px}
+.sp-line .mfield{margin:0}
+.sp-sugs{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 16px}
+.sp-sugs em{color:var(--dim);font-style:normal;font-size:12px}
+.modal.spell .mbtns{flex-wrap:wrap;row-gap:8px}

@@ -4245,9 +4245,10 @@ async function mixBuffer(t0, t1, only = null) {
     src.buffer = FX ? await FX.sourceBuffer(T, raw) : raw;
     // left or right: the same balance the preview plays through (none in the middle)
     const dest = FX ? await FX.input(ctx, T, !!only) : ctx.destination;
-    if (FX && (T.pan || c.pan || c.pk?.length)) {
+    if (FX && (T.pan || c.pan || c.pk?.length || c.place)) {
       const pn = FX.balance(ctx), at = u => panOf(T, c, c.in + (u - c.start));
-      if (c.pk?.length && b - a > 1e-3) { const n = Math.max(2, Math.ceil((b - a) * 100) + 1), P = []; for (let k = 0; k < n; k++) P.push(at(a + (b - a) * k / (n - 1))); pn.curve(P, a - t0, b - a); }
+      // a sound placed in a world (spatial.js) moves from side to side as the camera turns and passes it
+      if ((c.pk?.length || c.place) && b - a > 1e-3) { const n = Math.max(2, Math.ceil((b - a) * 100) + 1), P = []; for (let k = 0; k < n; k++) P.push(at(a + (b - a) * k / (n - 1))); pn.curve(P, a - t0, b - a); }
       else pn.set(at(a));
       src.connect(g).connect(pn.in); pn.out.connect(dest);
     } else src.connect(g).connect(dest);
@@ -6196,6 +6197,7 @@ function soundClipItems(T, c) {
     { label: 'Split at the playhead', kbd: 'S', disabled: time <= c.start || time >= c.start + c.len, act: () => splitAudio(c.id) },
     ...(c.vk?.length ? [{ label: 'Remove level points', act: () => { delete c.vk; syncAudio(true); refresh(); } }] : []),
     ...(typeof Crossfade !== 'undefined' ? Crossfade.clipItems(T, c) : []),
+    ...(typeof Spatial !== 'undefined' ? Spatial.clipItems(T, c) : []),
     ...(c.fadeIn || c.fadeOut ? [{ label: 'Remove fades', act: () => { c.fadeIn = 0; c.fadeOut = 0; delete c.fiShape; delete c.foShape; syncAudio(true); refresh(); } }] : []),
     '-',
     { label: 'Delete', icon: ICON.trash, danger: true, act: () => deleteClip(c.id) },

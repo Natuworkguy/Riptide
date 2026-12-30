@@ -225,12 +225,13 @@ const Docx = (() => {
     // pages: frames in reading order, then whatever is on no frame; on each, top to bottom, then left to right
     const frames = S.layers.filter(L => L.type === 'group' && L.p.frame).map(F => ({ F, b: bounds(F, t), o: state(F, t) })).sort((a, b) => Math.abs(a.o.y - b.o.y) > 40 ? a.o.y - b.o.y : a.o.x - b.o.x);
     const of = L => { let G = groupOf(L); while (G && !G.p.frame) G = groupOf(G); return G; };
-    const texts = S.layers.filter(L => L.type === 'text' && !L.hidden), out = [];
+    const texts = S.layers.filter(L => (L.type === 'text' || (L.type === 'table' && typeof Table !== 'undefined')) && !L.hidden), out = [];
     const order = ls => ls.map(L => ({ L, o: state(L, t) })).sort((a, b) => { const ay = a.o.y - bounds(a.L, t).h / 2, by = b.o.y - bounds(b.L, t).h / 2; return Math.abs(ay - by) > 4 ? ay - by : a.o.x - b.o.x; });
     // what sits on one line together (a list's mark and its words, a table row's cells) is one paragraph
     const rows = items => { const out2 = []; for (const it of items) { const top = it.o.y - bounds(it.L, t).h / 2, last = out2[out2.length - 1];
-        if (last && Math.abs(last.top - top) <= 3) last.parts.push(it); else out2.push({ top, parts: [it] }); }
-      return out2.map(r => { const main = r.parts.reduce((a, b) => caseOnly(b.o).length > caseOnly(a.o).length ? b : a);
+        if (it.L.type === 'table') { out2.push({ top, parts: [it], table: true }); continue; }
+        if (last && !last.table && Math.abs(last.top - top) <= 3) last.parts.push(it); else out2.push({ top, parts: [it] }); }
+      return out2.map(r => { if (r.table) return { L: r.parts[0].L, o: r.parts[0].o, table: true }; const main = r.parts.reduce((a, b) => caseOnly(b.o).length > caseOnly(a.o).length ? b : a);
         const sep = r.parts.length > 1 && r.parts[0].L.name === 'List mark' ? ' ' : '\t', segments = [], fields = []; let at = 0;
         // each part's styled words (marks.js), where they fall in the joined line
         const text = r.parts.map((q, j) => { const raw = caseOnly(q.o); if (j) at += sep.length;
@@ -251,9 +252,34 @@ const Docx = (() => {
   const tabsXml = o => { if (typeof Tabs === 'undefined') return ''; const st = Tabs.stops(o).map(q => [q.x, q.al, q.lead]), ev = Tabs.every(o);
     if (Math.abs(ev - 48) > .5) { const last = st.length ? st[st.length - 1][0] : 0; for (let x = (Math.floor(last / ev) + 1) * ev; x < Math.max(960, last + ev * 8); x += ev) st.push([x, 'left']); }
     return st.length ? `<w:tabs>${st.map(([x, al, ld]) => `<w:tab w:val="${al}"${LEAD[ld] ? ` w:leader="${LEAD[ld]}"` : ''} w:pos="${Math.round(x * 15)}"/>`).join('')}</w:tabs>` : ''; };
+  // a table layer (table.js) as Word's own table: its columns, rows, joined cells, fills, lines and words, as wide as
+  // it is, or the page's width when it is wider
+  function tableXml(o) {
+    const Y = Table.layout(o), TW = 15, room = 9360, k = Math.min(1, room / Math.max(1, Y.W * TW)), tw = px => Math.max(1, Math.round(px * TW * k));
+    const lw = Math.max(0, +o.tlineW || 0), grid = o.tgrid || 'rows', col = c => (resolveColor(c) || '#000000').replace('#', '').slice(0, 6).toUpperCase();
+    const bd = (tag, on) => on && lw > 0 ? `<w:${tag} w:val="single" w:sz="${Math.max(2, Math.round(lw * .75 * 8))}" w:space="0" w:color="${col(o.tline)}"/>` : `<w:${tag} w:val="nil"/>`;
+    const all = grid === 'all', outer = all || grid === 'outer';
+    const borders = `<w:tblBorders>${bd('top', outer)}${bd('left', outer)}${bd('bottom', outer)}${bd('right', outer)}${bd('insideH', all || grid === 'rows')}${bd('insideV', all)}</w:tblBorders>`;
+    const pad = tw(Y.pad), sz = Math.max(2, Math.round(Y.sz * .75 * 2)), font = X(o.font || 'Inter'), cover = new Map();
+    for (const q of Y.cells) for (let r = q.r; r < q.r + q.rs; r++) for (let c = q.c; c < q.c + q.cs; c++) cover.set(`${r},${c}`, q);
+    const band = o.tband || null;
+    const rows = Y.R.map((row, r) => { let cells = '';
+      for (let c = 0; c < Y.n; c++) { const q = cover.get(`${r},${c}`); if (!q) continue; if (q.c !== c) continue;
+        const w = tw(Y.xs[c + q.cs] - Y.xs[c]), span = q.cs > 1 ? `<w:gridSpan w:val="${q.cs}"/>` : '', hd = q.r < Y.head;
+        if (q.r !== r) { cells += `<w:tc><w:tcPr><w:tcW w:w="${w}" w:type="dxa"/>${span}<w:vMerge/></w:tcPr><w:p/></w:tc>`; continue; }
+        const vm = q.rs > 1 ? '<w:vMerge w:val="restart"/>' : '', fill = hd ? o.theadFill : band && (r - Y.head) % 2 === 1 ? band : o.tfill;
+        const under = grid === 'header' && r + q.rs === Y.head && lw > 0 ? `<w:tcBorders>${bd('bottom', true)}</w:tcBorders>` : '';
+        const num = o.tnum !== false && !hd && Table.NUM.test(String(q.text).trim()), jc = num ? 'right' : o.talign === 'center' ? 'center' : o.talign === 'right' ? 'right' : 'left';
+        const rPr = `<w:rPr><w:rFonts w:ascii="${font}" w:hAnsi="${font}"/>${hd ? '<w:b/>' : ''}<w:color w:val="${col(hd ? o.theadText : o.ttext)}"/><w:sz w:val="${sz}"/></w:rPr>`;
+        const paras = String(q.text).split('\n').map(l => `<w:p><w:pPr><w:jc w:val="${jc}"/><w:spacing w:before="0" w:after="0"/></w:pPr>${l ? `<w:r>${rPr}<w:t xml:space="preserve">${X(l)}</w:t></w:r>` : ''}</w:p>`).join('');
+        cells += `<w:tc><w:tcPr><w:tcW w:w="${w}" w:type="dxa"/>${span}${vm}${under}<w:shd w:val="clear" w:color="auto" w:fill="${col(fill)}"/><w:vAlign w:val="center"/></w:tcPr>${paras}</w:tc>`; }
+      return `<w:tr><w:trPr>${r < Y.head ? '<w:tblHeader/>' : ''}<w:trHeight w:val="${tw(Y.ys[r + 1] - Y.ys[r])}"/></w:trPr>${cells}</w:tr>`; }).join('');
+    return `<w:tbl><w:tblPr><w:tblW w:w="${tw(Y.W)}" w:type="dxa"/>${borders}<w:tblLayout w:type="fixed"/><w:tblCellMar><w:top w:w="${pad}" w:type="dxa"/><w:left w:w="${pad}" w:type="dxa"/><w:bottom w:w="${pad}" w:type="dxa"/><w:right w:w="${pad}" w:type="dxa"/></w:tblCellMar><w:tblLook w:val="04A0" w:firstRow="${Y.head ? 1 : 0}" w:lastRow="0" w:firstColumn="0" w:lastColumn="0" w:noHBand="${band ? 0 : 1}" w:noVBand="1"/></w:tblPr><w:tblGrid>${Y.xs.slice(1).map((x, i) => `<w:gridCol w:w="${tw(x - Y.xs[i])}"/>`).join('')}</w:tblGrid>${rows}</w:tbl>`;
+  }
   function documentXml(groups) {
     const ps = [];
-    groups.forEach((g, gi) => g.items.forEach(({ L, o, text, segments, fields }, i) => {
+    groups.forEach((g, gi) => g.items.forEach(({ L, o, text, segments, fields, table }, i) => {
+      if (table) { if (gi > 0 && i === 0) ps.push('<w:p><w:pPr><w:pageBreakBefore/></w:pPr></w:p>'); ps.push(tableXml(o), '<w:p><w:pPr><w:spacing w:after="160"/></w:pPr></w:p>'); return; }
       const jc = { center: 'center', right: 'right', justify: 'both' }[o.align] || 'left', sz = Math.max(2, Math.round(o.size * .75 * 2)), col = (resolveColor(o.fill) || '#000000').replace('#', '').slice(0, 6);
       const rOf = st => { const f = st?.font || o.font || 'Inter', w = st?.weight ?? o.weight, it = st?.italic ?? o.italic, szs = +st?.size > 0 ? Math.round(+st.size * 0.75 * 2) : sz, c2 = st?.fill ? (resolveColor(st.fill) || '#000000').replace('#', '').slice(0, 6) : col;
         return `<w:rPr><w:rFonts w:ascii="${X(f)}" w:hAnsi="${X(f)}"/>${(+w || 400) >= 600 ? '<w:b/>' : ''}${it ? '<w:i/>' : ''}${o.tcase === 'small' ? '<w:smallCaps/>' : ''}${st?.strike ? '<w:strike/>' : ''}${st?.track != null ? `<w:spacing w:val="${Math.round(+st.track * 15)}"/>` : ''}<w:color w:val="${c2}"/><w:sz w:val="${szs}"/>${st?.underline ? '<w:u w:val="single"/>' : ''}${st?.highlight ? `<w:shd w:val="clear" w:color="auto" w:fill="${(resolveColor(st.highlight) || '#ffff00').replace('#', '').slice(0, 6).toUpperCase()}"/>` : ''}${st?.pos === 'sup' ? '<w:vertAlign w:val="superscript"/>' : st?.pos === 'sub' ? '<w:vertAlign w:val="subscript"/>' : ''}</w:rPr>`; };

@@ -339,6 +339,14 @@ const SlidesIn = (() => {
     <a:firstRow><a:tcTxStyle b="on"><a:schemeClr val="lt1"/></a:tcTxStyle><a:tcStyle><a:tcBdr><a:bottom>${ln(38100, 'lt1')}</a:bottom></a:tcBdr>${fillX('accent1')}</a:tcStyle></a:firstRow>
   </a:tblStyle></a:tblStyleLst>`;
   function tableStyles(root) { const m = new Map(); for (const r of [root, new DOMParser().parseFromString(BUILT_IN, 'application/xml').documentElement]) for (const t of kids(r, 'tblStyle')) if (!m.has(t.getAttribute('styleId'))) m.set(t.getAttribute('styleId'), t); return m; }
+  // how a table's words sit: the alignment most words have, and whether its numbers sit to the right on their own
+  function alignOf(cells, head) {
+    const NUM = typeof Table !== 'undefined' ? Table.NUM : /^[-+]?[\d.,]+%?$/, words = cells.filter(c => c.look && c.text.trim()), count = {};
+    const nums = words.filter(c => c.ri >= head && NUM.test(c.text.trim())), rest = words.filter(c => !nums.includes(c));
+    for (const c of rest) count[c.look.align || 'left'] = (count[c.look.align || 'left'] || 0) + 1;
+    const talign = Object.entries(count).sort((x, y) => y[1] - x[1])[0]?.[0] || 'left';
+    return { talign: talign === 'justify' ? 'left' : talign, tnum: nums.length > 0 && nums.every(c => c.look.align === 'right') && talign !== 'right' };
+  }
   function tableParts(tbl, box, T, out, name, styles) {
     const cols = kids(kid(tbl, 'tblGrid'), 'gridCol').map(c => num(c, 'w') / EMU), rows = kids(tbl, 'tr'), pr0 = kid(tbl, 'tblPr'), on = a => pr0?.getAttribute(a) === '1';
     const style = styles?.get(kid(pr0, 'tableStyleId')?.textContent?.trim()) || null;
@@ -348,24 +356,47 @@ const SlidesIn = (() => {
       if (on('lastCol') && ci === cols.length - 1) ps.push('lastCol'); if (on('firstCol') && ci === 0) ps.push('firstCol');
       if (on('lastRow') && ri === rows.length - 1) ps.push('lastRow'); if (on('firstRow') && ri === 0) ps.push('firstRow');
       return ps.map(n => kid(style, n)).filter(Boolean); };
-    let y = box.y;
+    let y = box.y; const cells = [], grid = rows.map(() => cols.map(() => '')), at0 = out.length;
     rows.forEach((tr, ri) => { const h = num(tr, 'h') / EMU; let x = box.x;
       kids(tr, 'tc').forEach((tc, ci) => { const span = num(tc, 'gridSpan', 1), rspan = num(tc, 'rowSpan', 1), w = cols.slice(ci, ci + span).reduce((s, v) => s + v, 0) || cols[ci] || 0;
-        if (tc.getAttribute('hMerge') === '1' || tc.getAttribute('vMerge') === '1') { x += cols[ci] || 0; return; }
+        if (tc.getAttribute('hMerge') === '1' || tc.getAttribute('vMerge') === '1') { if (grid[ri]) grid[ri][ci] = tc.getAttribute('hMerge') === '1' ? '<' : '^'; x += cols[ci] || 0; return; }
         const hh = rows.slice(ri, ri + rspan).reduce((s, r) => s + num(r, 'h') / EMU, 0) || h, pr = kid(tc, 'tcPr'), cb = { x, y, w, h: hh, rot: 0, fh: false, fv: false }, sp = partsAt(ri, ci);
         let fill = fillOf(pr, T), line = lineOf(kid(pr, 'lnB') || kid(pr, 'lnT') || kid(pr, 'lnL'), null, T), hex = null, bold = false;
         for (const part of sp) { const ts = kid(part, 'tcStyle'), tx = kid(part, 'tcTxStyle');
           if (!kid(pr, 'solidFill') && !kid(pr, 'gradFill') && !kid(pr, 'noFill')) { const f = fillOf(kid(ts, 'fill'), T); if (f) fill = f; }
           const bd = kid(ts, 'tcBdr'), e = bd && ['bottom', 'insideH', 'top', 'insideV', 'left'].map(n => at(bd, n + '/ln')).find(Boolean); if (e && !kid(pr, 'lnB')) line = lineOf(e, null, T);
           if (tx) { hex = colourOf(tx, T) || hex; if (tx.getAttribute('b') === 'on') bold = true; } }
-        out.push({ kind: 'shape', name: `${name} cell ${ri + 1}.${ci + 1}`, box: cb, prst: 'rect', adj: {}, fill: fill || { kind: 'none' }, line: line || (style ? null : { c: '#bfbfbf', w: 1 }) });
+        const cell = { ri, ci, span, rspan, fill: fill || { kind: 'none' }, line: line || (style ? null : { c: '#bfbfbf', w: 1 }), hex, bold, pad: num(pr, 'marL', 91440) / EMU, text: '' }; cells.push(cell);
+        for (let a = 0; a < rspan; a++) for (let b = 0; b < span; b++) if ((a || b) && grid[ri + a]) grid[ri + a][ci + b] = b ? '<' : '^';
+        out.push({ kind: 'shape', name: `${name} cell ${ri + 1}.${ci + 1}`, box: cb, prst: 'rect', adj: {}, fill: cell.fill, line: cell.line });
         const tx = kid(tc, 'txBody');
         if (tx) { let bp = kid(tx, 'bodyPr'); if (!bp) { bp = tx.ownerDocument.createElementNS(tx.namespaceURI, 'a:bodyPr'); tx.prepend(bp); }
           for (const [a, m] of [['lIns', 'marL'], ['rIns', 'marR'], ['tIns', 'marT'], ['bIns', 'marB']]) if (pr?.hasAttribute(m)) bp.setAttribute(a, pr.getAttribute(m));
           if (pr?.getAttribute('anchor')) bp.setAttribute('anchor', pr.getAttribute('anchor'));
-          const t = textLayer(tx, cb, [], T, { sz: 1800, hex, b: bold }); if (t) out.push({ kind: 'text', name: `${name} ${ri + 1}.${ci + 1}`, ...t }); }
-        x += w; });
+          const t = textLayer(tx, cb, [], T, { sz: 1800, hex, b: bold }); if (t) { out.push({ kind: 'text', name: `${name} ${ri + 1}.${ci + 1}`, ...t }); cell.text = t.groups.map(g => g.p.text).join('\n'); cell.look = t.groups[0].p; } }
+        grid[ri][ci] = cell.text; x += w; });
       y += h; });
+    // a table whose cells look as one table layer can show them (one fill for its header, one or two for its rows
+    // in turn, one line, one look of words) comes in as one: its cells stay a table to edit
+    const solidOf = f => f?.kind === 'solid' ? f.c : f?.kind === 'none' ? '#ffffff00' : null;
+    // a header the table does not mark as one: a first row all in a fill no other row has (as some apps write it)
+    const fillRow = r => new Set(cells.filter(c => c.ri === r).map(c => String(solidOf(c.fill)).toLowerCase())), rest = new Set(cells.filter(c => c.ri > 0).map(c => String(solidOf(c.fill)).toLowerCase()));
+    const head = on('firstRow') ? 1 : rows.length > 1 && fillRow(0).size === 1 && !rest.has([...fillRow(0)][0]) ? 1 : 0;
+    const role = c => c.ri < head ? 'h' : (c.ri - head) % 2 ? 'b2' : 'b1', fills = {}, inks = {}, sizes = [], lines = new Map(), fonts = new Set(); let ok = cells.length > 0;
+    for (const c of cells) { const f = solidOf(c.fill); if (f == null) { ok = false; break; } (fills[role(c)] ||= new Set()).add(f.toLowerCase());
+      if (c.look) { (inks[c.ri < head ? 'h' : 'b'] ||= new Set()).add(String(c.look.fill).toLowerCase()); sizes.push(+c.look.size || 0); fonts.add(c.look.font); }
+      const lk = c.line ? `${String(c.line.c).toLowerCase()}|${Math.round((c.line.w || 1) * 4) / 4}` : 'none'; if (c.ri >= head) lines.set(lk, (lines.get(lk) || 0) + 1); }
+    // the lines the body's cells have most (a header's heavier rule under it is a style's, not the grid's)
+    if (ok && Object.values(fills).every(x => x.size === 1) && Object.values(inks).every(x => x.size === 1) && fonts.size <= 1) {
+      const one = k => [...(fills[k] || [])][0], ln = [...lines.entries()].sort((x, y) => y[1] - x[1])[0]?.[0] || 'none', [lc, lw] = ln === 'none' ? ['#d5dae2', 0] : ln.split('|'), sz = sizes.length ? sizes.sort((a, b) => a - b)[sizes.length >> 1] : 18 / 0.75;
+      const body = one('b1') || '#ffffff', band = one('b2') && one('b2') !== body ? one('b2') : '';
+      const write = typeof Table !== 'undefined' ? Table.write(grid) : grid.map(r => r.join(' | ')).join('\n');
+      out.length = at0;
+      out.push({ kind: 'table', name, box: { x: box.x, y: box.y, w: cols.reduce((a, b) => a + b, 0) || box.w, h: rows.reduce((a, r) => a + num(r, 'h') / EMU, 0) || box.h, rot: 0, fh: false, fv: false },
+        p: { tcells: write, thead: head, tfill: body, tband: band, theadFill: one('h') || body, ttext: [...(inks.b || ['#000000'])][0], theadText: [...(inks.h || inks.b || ['#000000'])][0],
+          tline: lc, tlineW: +lw, tgrid: +lw > 0 ? 'all' : 'none', tcols: cols.map(c => Math.round(c * 100) / 100).join(' '), tpad: Math.round((cells[0].pad || 9.6) * 100) / 100,
+          tsize: Math.round(sz * 100) / 100, font: [...fonts][0] || 'Inter', ...alignOf(cells, head), tradius: 0 } });
+    }
   }
   // ----- making the layers -----
   async function asset(zip, rels, rid, crop, cache) {
@@ -392,6 +423,8 @@ const SlidesIn = (() => {
         if (id == null) { notes.pictures++; put('rect', { ...pos, w, h, fill: '#d9d9d9', radius: 0 }, `${q.name} (picture this browser cannot show)`); continue; }
         put('image', { asset: id, ...pos, w, h, opacity: q.alpha, radius: q.geom === 'ellipse' ? Math.min(w, h) / 2 : 0,
           ...(q.line ? { stroke: q.line.c, strokeWidth: q.line.w } : { strokeWidth: 0 }) }, q.name);
+      } else if (q.kind === 'table') {
+        put('table', { ...pos, w, h, ...q.p }, q.name);
       } else if (q.kind === 'chart') {
         put('chart', { ...NEW_LAYER.chart, ...pos, w, h, ...q.p }, q.name);
       } else if (q.kind === 'standin') {

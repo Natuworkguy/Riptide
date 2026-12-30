@@ -5525,6 +5525,20 @@ async def export_animated_svg(path: str, fps: Literal[10, 12, 15, 24, 25, 30, 60
 
 
 @mcp.tool()
+async def object_styles(action: Literal["list", "new", "update", "apply", "detach", "rename", "delete"] = "list", name: str | None = None,
+                        from_layer: str | int | None = None, layers: list[str | int] | None = None, sections: list[str] | None = None,
+                        to: str | None = None) -> dict:
+    """Object styles: a named look that shapes, lines, text and pictures share (fill and gradient, line, corners,
+    dashes and ends, layer styles such as shadow and glow, effects, outline). ACTION new makes NAME from FROM_LAYER's
+    look (SECTIONS limits it, from Style, Dashes and ends, Layer styles, Effects, Outline) and gives it to LAYERS;
+    update makes NAME what FROM_LAYER now looks like, on every layer that uses it; apply gives NAME to LAYERS;
+    detach frees LAYERS from their style, keeping their look; rename renames NAME TO; delete removes NAME, its layers
+    keeping their look; list gives every style, its layers and the ones changed by hand. One step of undo."""
+    a = {"action": action, "name": name, "from_layer": from_layer, "layers": layers, "sections": sections, "to": to}
+    return await acall("object_styles", {k: v for k, v in a.items() if v is not None})
+
+
+@mcp.tool()
 async def undo() -> dict:
     """Undo the last change in the editor."""
     return await acall("undo")

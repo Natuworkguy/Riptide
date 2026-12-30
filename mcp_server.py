@@ -5365,7 +5365,8 @@ async def export_epub(path: str, title: str | None = None, author: str | None = 
 async def shape_land(layer: str | int | None = None, start: str | None = None, across: float | None = None, seed: int | None = None,
                      strokes: list[dict] | None = None, snow_line: float | None = None, water_level: float | str | None = None,
                      height_map: str | None = None,
-                     high: float | None = None, low: float | None = None, probe: list[list[float]] | None = None) -> dict:
+                     high: float | None = None, low: float | None = None, probe: list[list[float]] | None = None,
+                     stand_props: bool = False) -> dict:
     """A world's own land, sculpted and painted (its ground becomes Shaped land). START begins again from hills,
     flat, mountains, dunes or island, ACROSS metres wide (SEED changes the start's shapes). STROKES are brush strokes:
     {tool: raise | lower | smooth | flatten | paint | plant, at: [x, z] or points: [[x, z], ...], size (metres
@@ -5374,9 +5375,10 @@ async def shape_land(layer: str | int | None = None, start: str | None = None, a
     middle. Plants grow as thickly as painted, the same every time, never on cliffs (but rocks). Unpainted land is rock where steep and snow above
     SNOW_LINE metres (0: none). WATER_LEVEL fills it with a lake or the sea up to that height in metres, with sandy
     shores just above ("none" takes the water away). HEIGHT_MAP is a grey picture file (black LOW, white HIGH metres). PROBE gives the
-    height at places [[x, z], ...]. Says the land's lowest and highest. One step of undo."""
+    height at places [[x, z], ...]. STAND_PROPS stands every prop on the land where it is (after the strokes). Says
+    the land's lowest and highest. One step of undo."""
     a = {"layer": layer, "start": start, "across": across, "seed": seed, "strokes": strokes, "snow_line": snow_line, "water_level": water_level,
-         "high": high, "low": low, "probe": probe}
+         "high": high, "low": low, "probe": probe, "stand_props": stand_props or None}
     if height_map:
         data, name = _file_b64(height_map, 30e6)
         kind = {"jpg": "jpeg", "jpeg": "jpeg", "webp": "webp"}.get(name.rsplit(".", 1)[-1].lower(), "png")

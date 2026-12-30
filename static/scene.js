@@ -452,8 +452,11 @@ const SceneEd = (() => {
     n.updateMatrixWorld(true);
     const b3 = new T.Box3().setFromObject(n); if (b3.isEmpty()) return;
     const mine = new Set(); n.traverse(x => mine.add(x));
-    const others = [...(B.props ? [B.props] : []), ...(B.members || [])], ray = new T.Raycaster(), c = b3.getCenter(new T.Vector3()), sz = b3.getSize(new T.Vector3());
+    const others = [...(B.props ? [B.props] : []), ...(B.members || []), ...(B.solid || [])], ray = new T.Raycaster(), c = b3.getCenter(new T.Vector3()), sz = b3.getSize(new T.Vector3());
     let top = gnd;
+    // ground a module lays down that knows its own height (shaped land): its height under the middle, even when the
+    // prop is sunk into it
+    for (const s of B.solid || []) { const h = s.userData.heightAt?.(c.x, c.z); if (Number.isFinite(h) && h > top) top = h; }
     // the middle and four points in from the corners, cast down from halfway up it
     for (const [fx, fz] of [[0, 0], [-.35, -.35], [.35, -.35], [-.35, .35], [.35, .35]]) {
       ray.set(new T.Vector3(c.x + fx * sz.x, b3.min.y + sz.y / 2, c.z + fz * sz.z), new T.Vector3(0, -1, 0));

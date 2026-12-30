@@ -2,7 +2,7 @@
 // A brush, an eraser and a paint bucket, and selections (a rectangle, an ellipse, a lasso, a magic wand that takes
 // colours like the one clicked, and a colour range that takes them anywhere, softly) that keep paint inside them; a
 // selection can be refined (fitted to hair, smoothed, moved, hardened or feathered), filled, cleared, turned inside
-// out or copied to a layer of its own. Nothing is painted over the file itself: a painted picture is the file and the list of
+// out, saved under a name and brought back later, or copied to a layer of its own. Nothing is painted over the file itself: a painted picture is the file and the list of
 // what was done to it (its "paint"), replayed when it is drawn, so every stroke is one step of undo and the project
 // keeps one copy of the picture. Crops, healing and development stay on top of the paint. Any layer can first be
 // turned into a picture of what it shows, to paint on that.
@@ -393,9 +393,22 @@ const Pixels = (() => {
     im = new Image(); im.onload = () => render(); im.src = url; PATCH.set(url, im); return im;
   }
   // one step of paint on the picture C (W by H); the selection after it
+  // saved selections: a step keeps the selection under a name, and a later step brings it back (in place of what is
+  // selected, with it, taken from it, or only where both are), so they replay with the rest. Kept per surface.
+  const SLOTS = new Map(); let SLOTS_NOW = null;
+  const copyOf = (m, w, h) => { const o = canvasOf(w, h); o.getContext('2d').drawImage(m, 0, 0); return o; };
+  function slotsFor(key, fresh) { if (fresh || !SLOTS.has(key)) SLOTS.set(key, new Map()); return SLOTS.get(key); }
+  const savedNames = paint => { const out = []; for (const op of paint || []) { if (op.do === 'savesel' && op.name && !out.includes(op.name)) out.push(op.name); if (op.do === 'delsel') { const i = out.indexOf(op.name); if (i >= 0) out.splice(i, 1); } } return out; };
   function apply(c, op, sel, w, h) {
     const a = (op.opacity ?? 100) / 100;
     switch (op.do) {
+      case 'savesel': if (SLOTS_NOW && sel && op.name) SLOTS_NOW.set(String(op.name), copyOf(sel, w, h)); return sel;
+      case 'delsel': SLOTS_NOW?.delete(String(op.name)); return sel;
+      case 'loadsel': {
+        const m = SLOTS_NOW?.get(String(op.name)); if (!m) return sel;
+        if (!sel || !op.mode || op.mode === 'new') return copyOf(m, w, h);
+        const o = copyOf(sel, w, h), g = o.getContext('2d'); g.globalCompositeOperation = op.mode === 'subtract' ? 'destination-out' : op.mode === 'intersect' ? 'destination-in' : 'source-over'; g.drawImage(m, 0, 0); return o;
+      }
       case 'select': {
         let m = maskOf(c, op, w, h); if (op.invert) m = invert(m, w, h);
         if ((op.mode === 'add' || op.mode === 'subtract') && sel) {
@@ -441,7 +454,7 @@ const Pixels = (() => {
     const sig = sigOf(a.paint), have = IMG[id];
     if (have && have._sig === sig && have._base === base) return have;
     const [w, h] = sizeOf(base), cv = canvasOf(w, h), c = cv.getContext('2d', { willReadFrequently: true }); c.drawImage(base, 0, 0);
-    let sel = null; WAIT = false; for (const op of a.paint) sel = apply(c, op, sel, w, h);
+    let sel = null; WAIT = false; SLOTS_NOW = slotsFor(id, true); try { for (const op of a.paint) sel = apply(c, op, sel, w, h); } finally { SLOTS_NOW = null; }
     // a filled hole still loading: drawn again once it is in
     Object.assign(cv, { complete: true, naturalWidth: w, naturalHeight: h, _sig: WAIT ? 'wait:' + sig : sig, _base: base });
     IMG[id] = cv; SEL.set(id, sel); return cv;
@@ -462,7 +475,7 @@ const Pixels = (() => {
   function add(L, op) {
     const id = paintable(L), A = S.assets[id]; A.paint.push(op); SIG.delete(A.paint);
     const im = IMG[id];
-    if (im?._sig && ready(im._base)) { const [w, h] = sizeOf(im); SEL.set(id, apply(im.getContext('2d', { willReadFrequently: true }), op, SEL.get(id) || null, w, h)); im._sig = sigOf(A.paint); }
+    if (im?._sig && ready(im._base)) { const [w, h] = sizeOf(im); SLOTS_NOW = slotsFor(id); try { SEL.set(id, apply(im.getContext('2d', { willReadFrequently: true }), op, SEL.get(id) || null, w, h)); } finally { SLOTS_NOW = null; } im._sig = sigOf(A.paint); }
     return A;
   }
   // ===== painted masks =====
@@ -480,7 +493,7 @@ const Pixels = (() => {
     const sig = sigOf(P.paint); let m = MASKS.get(L.id);
     if (m && m.sig === sig && m.cv.width === P.w && m.cv.height === P.h) return m;
     const c0 = canvasOf(P.w, P.h), c = c0.getContext('2d', { willReadFrequently: true }); c.fillStyle = '#fff'; c.fillRect(0, 0, P.w, P.h);
-    let sel = null; for (const op of P.paint) sel = apply(c, op, sel, P.w, P.h);
+    let sel = null; SLOTS_NOW = slotsFor('m' + L.id, true); try { for (const op of P.paint) sel = apply(c, op, sel, P.w, P.h); } finally { SLOTS_NOW = null; }
     m = { cv: c0, sig, alpha: null }; MASKS.set(L.id, m); SEL.set('m' + L.id, sel); return m;
   }
   // how much of the layer shows, as the alpha of a sheet: the mask's brightness (a cleared part hides too)
@@ -494,7 +507,7 @@ const Pixels = (() => {
   function addMask(L, op) {
     const P = ensureMask(L); P.paint.push(op); SIG.delete(P.paint);
     const m = MASKS.get(L.id);
-    if (m && m.cv.width === P.w && m.cv.height === P.h) { SEL.set('m' + L.id, apply(m.cv.getContext('2d', { willReadFrequently: true }), op, SEL.get('m' + L.id) || null, P.w, P.h)); m.sig = sigOf(P.paint); m.alpha = null; }
+    if (m && m.cv.width === P.w && m.cv.height === P.h) { SLOTS_NOW = slotsFor('m' + L.id); try { SEL.set('m' + L.id, apply(m.cv.getContext('2d', { willReadFrequently: true }), op, SEL.get('m' + L.id) || null, P.w, P.h)); } finally { SLOTS_NOW = null; } m.sig = sigOf(P.paint); m.alpha = null; }
     return P;
   }
   // the step goes to whatever the tool paints on: the mask, or the picture
@@ -654,7 +667,7 @@ const Pixels = (() => {
       <div class="grp" data-show="clone heal" data-pic><span class="lab" data-src></span></div>
       ${range('Size', 'size', 1, 400, 'brush erase liquify clone heal tone focus')}${range('Strength', 'strength', 1, 100, 'liquify tone focus')}${range('Hardness', 'hard', 0, 100, 'brush erase clone heal')}${range('Smoothing', 'smooth', 0, 100, 'brush erase clone heal tone focus liquify')}<div class="grp" data-show="brush erase"><button class="tb small" data-act="press" title="With a pen or a stylus, pressing harder paints a wider line">Pen pressure</button></div>${range('Opacity', 'opacity', 1, 100, 'brush erase bucket gradient clone heal')}${range('Tolerance', 'tol', 0, 100, 'bucket wand')}
       <div class="grp" data-show="range"><span class="lab">Range</span><button class="tb small pmenu" data-pmenu="crange"><span></span><em>▾</em></button></div>${range('Fuzziness', 'fuzz', 0, 100, 'range')}
-      <div class="grp" data-show="sel"><button class="tb small" data-act="invert" title="Select what is not selected (⇧⌘I)">Invert</button><button class="tb small" data-act="deselect" title="Select nothing (⌘D)">Deselect</button>
+      <div class="grp" data-show="sel"><button class="tb small pmenu" data-saved title="Keep this selection under a name, and bring back one kept before">Saved<em>▾</em></button><button class="tb small" data-act="invert" title="Select what is not selected (⇧⌘I)">Invert</button><button class="tb small" data-act="deselect" title="Select nothing (⌘D)">Deselect</button>
         <button class="tb small" data-act="fill" title="Fill the selection with the colour">Fill</button><button class="tb small" data-act="clear" title="Clear what is selected (⌫)">Delete</button>
         <button class="tb small" data-act="around" data-pic title="Take out what is selected and rebuild it from what is round it (⇧⌫)">Fill from around</button>
         <button class="tb small" data-act="copy" data-pic title="Copy what is selected to a layer of its own (⌘J)">To a layer</button>
@@ -703,6 +716,7 @@ const Pixels = (() => {
     if (b.dataset.tone) { tool.tone = keep.tone = b.dataset.tone; sync(); return paintOver(); }
     if (b.dataset.focus) { tool.focus = keep.focus = b.dataset.focus; sync(); return paintOver(); }
     // Tip and Mirror: a short menu each, so the bar stays small over the picture
+    if (b.dataset.saved != null) return savedMenu(b);
     if (b.dataset.pmenu) { const k = b.dataset.pmenu, list = k === 'tip' ? TIPS : k === 'sym' ? SYM : k === 'crange' ? CRANGES : PERSP;
       UI.menu(b, list.map(([value, label]) => ({ value, label })), tool[k] || list[0][0], v => { tool[k] = keep[k] = v; sync(); paintOver();
         if (k === 'crange') { if (v === 'sampled') status('Click a colour in the picture to select it everywhere; ⇧-click adds another, ⌥-click takes one away'); else rangeSelect(layerOf(), null); }
@@ -765,6 +779,24 @@ const Pixels = (() => {
       return setTimeout(() => { try { const r = fillAround(L); refresh(); sync(); paintOver(); status(`Filled ${r.pixels.toLocaleString()} pixels from what is round them`); } catch (e) { status(e.message); } }, 30);
     }
     refresh(); sync(); paintOver();
+  }
+  // ----- saved selections, from the bar -----
+  const paintOf = L => (onMask() ? L.pmask?.paint : S.assets[L.p.asset]?.paint) || [];
+  function savedMenu(b) {
+    const L = layerOf(); if (!L) return; const names = savedNames(paintOf(L)), has = !!selection(L), items = [];
+    if (has) items.push({ value: 'save', label: 'Save the selection…' });
+    for (const n of names) { items.push({ value: 'new:' + n, label: n, group: 'Bring back' });
+      if (has) items.push({ value: 'add:' + n, label: `Add ${n}`, group: 'With what is selected' }, { value: 'subtract:' + n, label: `Take away ${n}`, group: 'With what is selected' }, { value: 'intersect:' + n, label: `Only where ${n} is too`, group: 'With what is selected' });
+      items.push({ value: 'del:' + n, label: `Forget ${n}`, group: 'Forget' }); }
+    if (!items.length) return status('Select something first, then Saved keeps it under a name');
+    UI.menu(b, items, '', async v => {
+      if (v === 'save') { const n = await UI.prompt('Name for this selection', `Selection ${names.length + 1}`, 'Save'); if (!n?.trim()) return;
+        addTo(L, { do: 'savesel', name: n.trim() }); refresh(); sync(); paintOver(); return status(`Saved the selection as ${n.trim()}`); }
+      const [m, ...rest] = v.split(':'), n = rest.join(':');
+      if (m === 'del') { addTo(L, { do: 'delsel', name: n }); refresh(); sync(); return status(`Forgot ${n}`); }
+      addTo(L, { do: 'loadsel', name: n, mode: m }); refresh(); sync(); paintOver();
+      status(m === 'new' ? `${n} is selected again` : m === 'add' ? `Added ${n} to the selection` : m === 'subtract' ? `Took ${n} out of the selection` : `Kept only where ${n} is selected too`);
+    });
   }
   // what is selected, taken out and rebuilt from what is round it (inpaint.js)
   function fillAround(L) {
@@ -1023,7 +1055,8 @@ const Pixels = (() => {
   COMMANDS.push({ group: 'Image', label: 'Turn into a picture (to paint on it)', keys: [], run: async () => {
     const L = cur(); try { const P = await rasterize(L); refresh(); status(`${P.name} is a picture now: paint on it with Paint and select`); } catch (e) { status(e.message); } } });
   const findL = ref => { const L = S.layers.find(l => l.id === +ref) || S.layers.find(l => l.name === String(ref)); if (!L) throw new Error(`No layer ${JSON.stringify(ref)}`); return L; };
-  const OPS = new Set(['brush', 'erase', 'bucket', 'gradient', 'select', 'deselect', 'invert', 'refine', 'fill', 'clear', 'liquify', 'clone', 'heal', 'tone', 'focus']);
+  const OPS = new Set(['brush', 'erase', 'bucket', 'gradient', 'select', 'deselect', 'invert', 'refine', 'fill', 'clear', 'liquify', 'clone', 'heal', 'tone', 'focus', 'savesel', 'loadsel', 'delsel']);
+  const STEP_NAMES = { save_selection: 'savesel', load_selection: 'loadsel', forget_selection: 'delsel' };
   let filled = null;
   Object.assign(LIVE.ops, {
     // the perspective guides painting shows: KIND off, one, two or three; POINTS the vanishing points as shares of the
@@ -1045,10 +1078,13 @@ const Pixels = (() => {
       const im = imageFor(L.p.asset); if (!ready(im)) throw new Error(`${L.name}'s picture is still loading`);
       const [w, h] = sizeOf(im); let n = 0, piece = null;
       for (const s of a.steps || []) {
-        const op = { ...s, do: s.do };
+        const op = { ...s, do: STEP_NAMES[s.do] || s.do };
+        if (['savesel', 'loadsel', 'delsel'].includes(op.do)) { if (!String(op.name || '').trim()) throw new Error(`A ${s.do} step needs name`); op.name = String(op.name).trim();
+          if (op.do === 'loadsel') { op.mode = op.mode || 'new'; if (!['new', 'add', 'subtract', 'intersect'].includes(op.mode)) throw new Error('mode is new, add, subtract or intersect');
+            if (!savedNames(S.assets[L.p.asset]?.paint).includes(op.name)) throw new Error(`No saved selection "${op.name}" on ${L.name}`); } }
         if (op.do === 'copy_to_layer') { imageFor(L.p.asset); piece = await toLayer(L, s.name); continue; }
         if (op.do === 'fill_around') { imageFor(L.p.asset); filled = fillAround(L); n++; continue; }
-        if (!OPS.has(op.do)) throw new Error(`Unknown step "${op.do}": brush, erase, bucket, gradient, liquify, clone, heal, tone, focus, select, deselect, invert, refine, fill, clear, fill_around or copy_to_layer`);
+        if (!OPS.has(op.do)) throw new Error(`Unknown step "${op.do}": brush, erase, bucket, gradient, liquify, clone, heal, tone, focus, select, deselect, invert, refine, fill, clear, fill_around, copy_to_layer, save_selection, load_selection or forget_selection`);
         if (op.do === 'select' && op.kind === 'range') { op.range ||= 'sampled'; if (!CRANGES.some(([k]) => k === op.range)) throw new Error(`range is ${CRANGES.map(([k]) => k).join(', ')}`);
           if (op.range === 'sampled' && !(op.at?.length || op.colors?.length)) throw new Error('A sampled colour range needs at: [[x, y], ...] points to take the colours from, or colors: ["#rrggbb", ...]'); }
         if (op.do === 'gradient' && !([op.a, op.b].every(q => Array.isArray(q) && q.length === 2 && q.every(Number.isFinite)))) throw new Error('A gradient step needs a: [x, y] where it starts and b: [x, y] where it ends');
@@ -1063,7 +1099,7 @@ const Pixels = (() => {
         add(L, op); imageFor(L.p.asset); n++;
       }
       refresh();
-      const r = { ok: true, message: `${n} step${n === 1 ? '' : 's'} of paint on ${L.name}`, layer: L.id, width: w, height: h, steps: S.assets[L.p.asset]?.paint?.length || 0, selected: !!selection(L, false), ...(piece ? { new_layer: piece.id } : {}), ...(filled ? { filled } : {}) };
+      const r = { ok: true, message: `${n} step${n === 1 ? '' : 's'} of paint on ${L.name}`, layer: L.id, width: w, height: h, steps: S.assets[L.p.asset]?.paint?.length || 0, selected: !!selection(L, false), saved_selections: savedNames(S.assets[L.p.asset]?.paint), ...(piece ? { new_layer: piece.id } : {}), ...(filled ? { filled } : {}) };
       filled = null; return r;
     },
     // steps of paint on a layer's mask, in the mask's own pixels over the layer's box (its size is in the answer):

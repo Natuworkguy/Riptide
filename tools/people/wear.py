@@ -37,11 +37,11 @@ def sweater(): top('sweater','wool',neck(8.3,.5),90,53.5,lambda Y:I(Y,[89,94,97,
 def hood(X,TT,b0=None):
     l=ringloop(X,TT,np.array([0,144,0]));q=even(X[l],96);c=q.mean(0);a=np.arctan2(q[:,0],q[:,2])%(2*np.pi);o=np.argsort(a);q=q[o];a=a[o];u=np.minimum(a,2*np.pi-a)/np.pi;d=(q-c)*[1,0,1];d/=np.linalg.norm(d,axis=1,keepdims=True);b=sm_(u,.12,.95) if b0 is None else np.full(len(u),b0);rows=[]
     for k in range(17):
-        t=k/16*np.pi*1.62-.25;R=1.05+2.0*b;hx=(1-np.cos(t))*R*(.8+1.35*b)-.35;hy=np.sin(t)*(1.4+1.5*b)-(np.clip(t-1.6,0,9)**1.35)*(.55+3.3*b);w=1+.10*np.sin(a*9+k*.4)*b;rows.append(q+d*((hx-(.45 if b0 else 0))*w)[:,None]+np.array([0,1.,0])*(hy+(1.0*np.clip(t+.25,0,1) if b0 else 0)+.35*np.sin(a*5+1.3)*b)[:,None])
+        t=k/16*np.pi*1.62-.25;R=1.05+2.0*b;hx=(1-np.cos(t))*R*(.8+1.35*b)-.35;hy=np.sin(t)*(1.4+1.5*b)-(np.clip(t-1.6,0,9)**1.35)*(.55+3.3*b);w=1+.10*np.sin(a*9+k*.4)*b;rows.append(q+d*((hx-(1.0 if b0 else 0))*w)[:,None]+np.array([0,1.,0])*(hy+(1.5*np.clip(t+.45,0,1) if b0 else 0)+.35*np.sin(a*5+1.3)*b)[:,None])
     A,B=grid(rows);return A,outward(A,B,c+np.array([0,1.,0]))
 def sm_(v,a,b): t=np.clip((v-a)/(b-a),0,1);return t*t*(3-2*t)
 def hoodie(): top('hoodie','fleece',neck(8.5,.5,back=.6),89,54,lambda Y:I(Y,[88,93,96,112,125,138,146],[1.05,1.07,1.30,1.32,1.20,1.07,1.02]),lambda s:I(s,[-5,3,25,46,50,55],[1.05,1.20,1.38,1.54,1.14,1.08]),.4,gap=.55,off=1.0,size=1.08,length=1.06,bend=.35,layer=2,extra=lambda X,TT:[(*hood(X,TT),0)])
-def chunky(): top('chunky','chunky',neck(11.2,1.2,back=1.0),97,53.5,lambda Y:I(Y,[95,101,104,112,125,138,146],[1.04,1.06,1.30,1.33,1.24,1.10,1.03]),lambda s:I(s,[-5,3,25,45,49,54],[1.05,1.18,1.42,1.78,1.12,1.06]),.55,gap=.6,off=1.1,size=1.08,length=1.05,bend=.45,layer=2,extra=lambda X,TT:[(*hood(X,TT,.34),0)])
+def chunky(): top('chunky','chunky',neck(11.2,1.2,back=1.0),97,53.5,lambda Y:I(Y,[95,101,104,112,125,138,146],[1.04,1.06,1.30,1.33,1.24,1.10,1.03]),lambda s:I(s,[-5,3,25,45,49,54],[1.05,1.18,1.42,1.78,1.12,1.06]),.55,gap=.6,off=1.1,size=1.08,length=1.05,bend=.45,layer=2,extra=lambda X,TT:[(*hood(X,TT,.40),5)])
 def jacket():
     def ex(X,TT):
         l=ringloop(X,TT,np.array([0,144,0]));return []

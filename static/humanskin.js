@@ -58,7 +58,7 @@ float spots(vec3 p,float cell,float share,float r0,float r1){vec3 q=p/cell,b=flo
 float blob(vec3 p,vec3 c,vec3 r){vec3 d=(p-c)/r;return exp(-dot(d,d));}
 vec3 mir(vec3 p){return vec3(abs(p.x),p.yz);}`;
   const VERT = `attribute vec3 rest;attribute vec3 restN;varying vec3 vP;varying vec3 vN;varying vec2 vU;uniform vec2 shift;void main(){vP=rest;vN=restN;vU=uv;gl_Position=vec4(uv*2.-1.+shift,0.,1.);}`;
-  const COMMON = `precision highp float;varying vec3 vP;varying vec3 vN;varying vec2 vU;uniform sampler2D mask;uniform bool isFace;uniform float seed,melanin,blood,freckle,age,poreAmt,oil,flush,beard,mottle,spotty;uniform vec4 lipColor,shadowColor,blushColor;uniform vec3 beardColor;uniform vec3 pts[24];
+  const COMMON = `precision highp float;varying vec3 vP;varying vec3 vN;varying vec2 vU;uniform sampler2D mask;uniform bool isFace;uniform float seed,melanin,blood,freckle,age,poreAmt,oil,flush,beard,mottle,spotty;uniform vec4 lipColor,shadowColor,blushColor;uniform vec3 beardColor;uniform vec4 browC;uniform vec3 pts[24];
 ${NOISE}
 #define LD(m) ((.502-(m).r)*2.)
 float lipOf(vec4 m){return smoothstep(-.035,.05,LD(m));}
@@ -166,7 +166,7 @@ void main(){
   float b=beardOf(p,m)*beard;float dots=.55+.45*smoothstep(-.1,.5,vn(s*24.)+.4*vn(s*47.));
   c=mix(c,mix(c*vec3(.60,.56,.54),beardColor,.18),clamp(b*.7*dots,0.,.8));rough=mix(rough,.55,b*.5);
   // the brow's own shadow under its hairs
-  c=mix(c,c*.8,smoothstep(.15,.8,m.b)*.15);
+  {float t=clamp((a.x-.98)/4.55,0.,1.),y=mix(163.95,164.08,soft)+mix(.42,.68,soft)*pow(sin(min(1.,t/.68)*1.5708),1.25)-(t>.68?mix(.42,.55,soft)*pow((t-.68)/.32,1.6):0.),h=mix(.62,.50,soft)*mix(1.,.3,smoothstep(.48,1.,t));c=mix(c,mix(c*.72,browC.rgb,.35),browC.a*exp(-pow((a.y-y)/h,2.)*1.3)*smoothstep(.5,1.7,a.x)*smoothstep(5.9,4.9,a.x)*step(6.,a.z)*(.8+.3*vn(s*9.)));}
  }
  rough+=.035*mid+.03*grain;
  gl_FragColor=vec4(clamp(c,.004,.95),clamp(rough,.2,.8));
@@ -223,7 +223,7 @@ void main(){vec3 px=dFdx(vP),py=dFdy(vP);float e=1./size;
   const packs = new Map();
   const SIZE = 2048;
   function draw(W) {
-    const L = lookOf(W), whole = ['stubble', 'short', 'full', 'long'].includes(W.hair?.beard), mk = W.makeup || {}, hair = W.hair || {}, key = JSON.stringify([L, mk, hair.beard, hair.shadow, Human.hair?.colorOf(W), W.fem > 0]);
+    const L = lookOf(W), whole = ['stubble', 'short', 'full', 'long'].includes(W.hair?.beard), mk = W.makeup || {}, hair = W.hair || {}, key = JSON.stringify([L, mk, hair.beard, hair.shadow, Human.hair?.colorOf(W), Math.round((+W.fem || 0) * 4), W.brows?.color, W.brows?.style === 'none']);
     if (packs.has(key)) return packs.get(key);
     const R = World.renderer; if (!R) return null;
     const { A, H } = Human.data, g = keep('bakeGeo', () => { const g = new T.BufferGeometry(); g.setAttribute('position', new T.BufferAttribute(new Float32Array(H.drawn * 3), 3)); const uv = new Float32Array(H.drawn * 2); for (let i = 0; i < uv.length; i++) uv[i] = A.uv[i] / 65535; g.setAttribute('uv', new T.BufferAttribute(uv, 2)); g.setAttribute('rest', new T.BufferAttribute(Human.spread(A.pos, 3), 3)); g.setAttribute('restN', new T.BufferAttribute(Human.spread(Human.normalsOf(A.pos), 3), 3)); return g; });
@@ -237,8 +237,8 @@ void main(){vec3 px=dFdx(vP),py=dFdy(vP);float e=1./size;
       ['Index', 'Middle', 'Ring', 'Pinky'].forEach((f, k) => pts[8 + i * 4 + k].copy(J(s + 'Hand' + f + '2')).addScaledVector(palm, .75));
       pts[16 + i].copy(J(s + 'ForeArm')).add(new T.Vector3(i ? -2 : 2, -1, -4.5)); pts[18 + i].copy(J(s + 'Leg')).add(new T.Vector3(0, 0, 6)); 
     });
-    const bc = colour(hair.beardColor || Human.hair?.COLORS[Human.hair.colorOf(W)] || Human.hair?.colorOf(W), '#3a2a20'), lip = colour(mk.lips, '#a03038'), sh = colour(mk.shadow, '#6b4a3a'), bl = colour(mk.blush, '#d06a60');
-    const U = { mask: { value: maskMap() }, isFace: { value: true }, seed: { value: L.seed }, melanin: { value: L.melanin }, blood: { value: L.blood }, freckle: { value: L.freckle * 1.6 }, age: { value: L.age }, poreAmt: { value: L.pores }, oil: { value: L.oil }, flush: { value: L.flush }, mottle: { value: L.mottle }, spotty: { value: L.spotty }, beard: { value: Math.max(num(hair.shadow, 0) / 100, whole ? .62 : 0) }, beardColor: { value: bc },
+    const bc = colour(hair.beardColor || Human.hair?.COLORS[Human.hair.colorOf(W)] || Human.hair?.colorOf(W), '#3a2a20'), br = colour((W.brows || {}).color || Human.hair?.COLORS[Human.hair.colorOf(W)] || Human.hair?.colorOf(W), '#3a2a20').multiplyScalar(.6), lip = colour(mk.lips, '#a03038'), sh = colour(mk.shadow, '#6b4a3a'), bl = colour(mk.blush, '#d06a60');
+    const U = { mask: { value: maskMap() }, isFace: { value: true }, seed: { value: L.seed }, melanin: { value: L.melanin }, blood: { value: L.blood }, freckle: { value: L.freckle * 1.6 }, age: { value: L.age }, poreAmt: { value: L.pores }, oil: { value: L.oil }, flush: { value: L.flush }, mottle: { value: L.mottle }, spotty: { value: L.spotty }, beard: { value: Math.max(num(hair.shadow, 0) / 100, whole ? .62 : 0) }, beardColor: { value: bc }, browC: { value: new T.Vector4(br.r, br.g, br.b, (W.brows || {}).style === 'none' ? 0 : .5) },
       lipColor: { value: new T.Vector4(lip.r, lip.g, lip.b, mk.lips ? num(mk.lipsAmount, 80) / 100 : 0) }, shadowColor: { value: new T.Vector4(sh.r, sh.g, sh.b, mk.shadow ? num(mk.shadowAmount, 50) / 100 : 0) }, blushColor: { value: new T.Vector4(bl.r, bl.g, bl.b, mk.blush ? num(mk.blushAmount, 50) / 100 : 0) }, pts: { value: pts }, jt: { value: jt }, soft: { value: clamp(.5 + .5 * num(W.fem, 0), 0, 1) }, rough0: { value: .64 }, shift: { value: new T.Vector2() }, tall: { value: null }, size: { value: SIZE } };
     const mat = f => new T.ShaderMaterial({ vertexShader: VERT, fragmentShader: f, uniforms: U, depthTest: false, depthWrite: false, side: T.DoubleSide, blending: T.NoBlending, toneMapped: false });
     const M = { c: mat(COLOUR), h: mat(HEIGHT), s: mat(SLOPE) }, scene = new T.Scene(), cam = new T.Camera(), mesh = new T.Mesh(g, M.c); mesh.frustumCulled = false; scene.add(mesh);
@@ -300,7 +300,7 @@ void RE_Direct_Skin(const in IncidentLight light,const in vec3 pos,const in vec3
       sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute vec3 rest;attribute vec3 restN;attribute vec3 skinInfo;varying vec3 vOwn;varying vec3 vRest;varying vec3 vRestN;varying vec3 vSkin;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvRest=rest;vRestN=restN;vSkin=skinInfo;vOwn=position*100.;');
       sh.fragmentShader = sh.fragmentShader
         .replace('#include <lights_physical_pars_fragment>', () => '#include <lights_physical_pars_fragment>\n' + SKIN_PARS + 'uniform float skinFine,scalpAmt,hairOn;uniform vec3 scalpColor,hairLo,hairSize;uniform highp sampler3D hairBox;varying vec3 vOwn;uniform vec2 hairLine[14],hairWho;\nfloat scalpHere(vec3 p){float l=hairLine[0].y;for(int i=1;i<14;i++){if(p.z<=hairLine[i].x){l=mix(hairLine[i-1].y,hairLine[i].y,smoothstep(0.,1.,(p.z-hairLine[i-1].x)/(hairLine[i].x-hairLine[i-1].x)));break;}l=hairLine[i].y;}\n if(p.z>4.)l+=hairWho.y+(hairWho.x<0.?-hairWho.x*.9*clamp(1.-abs(abs(p.x)-4.8)/2.6,0.,1.):0.);l+=.28*sin(p.x*2.7+p.z*1.9)+.16*sin(p.x*6.1-p.z*4.3);return smoothstep(-.1,1.5,p.y-l)*smoothstep(147.,149.,p.y)*(p.y<167.&&abs(p.x)>6.2&&p.z>-4.&&p.z<4.?smoothstep(.45,.75,vSkin.y):1.);}')
-        .replace('#include <roughnessmap_fragment>', 'float roughnessFactor=roughness*texture2D(map,vMapUv).a;')
+        .replace('#include <roughnessmap_fragment>', 'float roughnessFactor=mix(roughness*texture2D(map,vMapUv).a,.95,scalpAmt*scalpHere(vRest)*(vRest.y>147.?1.:0.));')
         .replace('#include <map_fragment>', '#include <map_fragment>\ndiffuseColor.rgb=mix(diffuseColor.rgb,scalpColor*(.6+.8*fract(sin(dot(floor(vRest*42.),vec3(12.9,78.2,37.7)))*43758.5)),scalpAmt*scalpHere(vRest)*(vRest.y>147.?1.:0.));')
         .replace('#include <normal_fragment_maps>', () => `skinMacro=normal;skinShade=vSkin.z;
  // under hair, as much light as the hair lets by
@@ -321,7 +321,7 @@ void RE_Direct_Skin(const in IncidentLight light,const in vec3 pos,const in vec3
   }
 
   // ----- eyes -----
-  const EYES = { brown: ['#4a2610', '#7d4a22'], hazel: ['#74491d', '#7d7440'], green: ['#6b5c34', '#647560'], blue: ['#8aa3b0', '#3f6b8f'], grey: ['#8d979c', '#56636c'], amber: ['#8a4f16', '#9c6a22'], black: ['#23130c', '#40261a'] };
+  const EYES = { brown: ['#4a2610', '#7d4a22'], hazel: ['#74491d', '#7d7440'], green: ['#6b5c34', '#647560'], blue: ['#8a9aa4', '#48667f'], grey: ['#8d979c', '#56636c'], amber: ['#8a4f16', '#9c6a22'], black: ['#23130c', '#40261a'] };
   const smooth01 = t => t * t * (3 - 2 * t), bell = x => Math.exp(-x * x);
   // the iris: bundles of fibres round a ragged collar, clefts in it, furrows, and a dark rim
   const PATTERNS = [[803, 73, .53, .98, .62, .54, 1], [491, 98, .44, .76, .39, .81, 1.1], [207, 95, .56, .85, .84, .38, .89], [983, 48, .54, .91, .58, .98, 1.05], [193, 87, .52, .88, .75, .71, .95]];

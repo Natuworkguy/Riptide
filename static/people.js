@@ -176,7 +176,7 @@ const People = (() => {
     if (talk) { const o = m.open; put('jawOpen', .46 * o); put('mouthLowerDown', .30 * o + .1 * m.wide); put('mouthUpperUp', .16 * o + .08 * m.wide); put('mouthStretch', .22 * m.wide); put('mouthSmile', .14 * m.wide); put('mouthFunnel', .5 * m.round); put('mouthPucker', .55 * m.round); put('mouthRollLower', .75 * (m.tuck || 0) + .3 * (m.press || 0)); put('mouthUpperUp', .25 * (m.tuck || 0)); put('mouthPress', .55 * (m.press || 0)); put('mouthRollUpper', .3 * (m.press || 0)); }
     else { put('mouthShrugLower', .09); put('mouthSmile', .15); }
     // eyes at rest are a little less than wide open, and the lids go with where they look
-    const lids = .06 + (+kit.W.lids || 0) / 100 * .35 - .06 * clamp(c.wide || 0, 0, 1);
+    const lids = .17 + (+kit.W.lids || 0) / 100 * .35 - .06 * clamp(c.wide || 0, 0, 1);
     look.forEach(([yaw, pitch], i) => { const s = i ? '_R' : '_L', out = i ? -yaw : yaw; put('eyeLookDown' + s, clamp(-pitch / 26, 0, 1)); put('eyeLookUp' + s, clamp(pitch / 26, 0, 1)); put('eyeLookOut' + s, clamp(out / 34, 0, 1)); put('eyeLookIn' + s, clamp(-out / 34, 0, 1)); });
     put('eyeSquint', .03); for (const s of ['_L', '_R']) { const was = w['eyeBlink' + s] || 0; w['eyeBlink' + s] = clamp(Math.max(lids + was, blink), 0, 1); if (blink > .3) { w['eyeWide' + s] = (w['eyeWide' + s] || 0) * (1 - blink); w['eyeLookDown' + s] = (w['eyeLookDown' + s] || 0) * (1 - blink); } }
     // set by hand: "face" on the person holds any of the 52 by name, 0 to 100

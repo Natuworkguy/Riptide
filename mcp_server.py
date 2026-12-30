@@ -5316,6 +5316,23 @@ async def chapters(format: str = "text", save: str | None = None) -> dict:
 
 
 @mcp.tool()
+async def perspective_grid(kind: int | None = None, vanishing_points: list[list[float]] | None = None, ground_point: list[float] | None = None,
+                           cell: float | None = None, cells: int | None = None, depth: float | None = None, show: bool | None = None,
+                           plane: str | None = None, put: list[str | int] | str | None = None, off: list[str | int] | str | None = None,
+                           reset: bool = False) -> dict:
+    """A perspective grid over the canvas, in one, two or three point perspective (KIND 1, 2 or 3), made from one true
+    camera so each cell is the same size in the scene. VANISHING_POINTS are canvas [x, y] points (one, two on one
+    horizon, or three); GROUND_POINT is where the walls meet the floor (below the horizon); CELL is one cell's
+    height there in pixels, CELLS how many each way; DEPTH is the lens for one point. PUT lays layers (names, ids or
+    "all") flat on PLANE: left, right or floor (and front in one point). A layer on the grid slides along its wall or
+    floor when its position changes, keeps its own size and turn there, and follows the grid when the grid moves.
+    OFF takes layers off. RESET starts the grid again. Says where everything is. One step of undo."""
+    a = {"kind": kind, "vanishing_points": vanishing_points, "ground_point": ground_point, "cell": cell, "cells": cells, "depth": depth,
+         "show": show, "plane": plane, "put": put, "off": off, "reset": reset or None}
+    return await acall("perspective_grid", {k: v for k, v in a.items() if v is not None})
+
+
+@mcp.tool()
 async def undo() -> dict:
     """Undo the last change in the editor."""
     return await acall("undo")

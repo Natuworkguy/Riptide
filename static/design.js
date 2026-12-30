@@ -457,6 +457,7 @@ const Design = (() => {
       && !(L.type === 'text' && (o.words || o.wordGap > 0 || o._drop)) && !(L.type === 'path' && (o.ink > 0 || o.reveal < .999 || +o.erase > 0))
       && !((L.type === 'wave' || L.type === 'arc') && (o.reveal < .999 || +o.erase > 0)) && !(typeof StrokeGrad !== 'undefined' && StrokeGrad.along(L, o));
     function vector(L, o, alpha) {
+      if (L.type === 'path' && typeof ArtBrush !== 'undefined') o = ArtBrush.look(L, o, t);
       const tr = fm(layerM(L, o)), op = alpha < .999 ? ` opacity="${r2(alpha)}"` : '', bl = blendOf(L);
       // a line in two colours (strokegrad.js) is a gradient in the space its shape is written in
       const SG = typeof StrokeGrad !== 'undefined' && StrokeGrad.on(o), sp = (w2, h2, cx = 0, cy = 0) => SG ? StrokeGrad.svgPaint(o, w2, h2, defs, cx, cy) : null;

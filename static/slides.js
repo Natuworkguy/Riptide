@@ -132,7 +132,7 @@ const Slides = (() => {
     const ok = new Set([...SAFE, ...Table.KEYS, 'w', 'h', 'tgrow', 'name']); for (const k in L.p) if (!ok.has(k) && !same(L.p[k], DEFAULTS[k])) return false;
     for (const k in L.keys) if (L.keys[k]?.length && !ok.has(k)) return false; return true; };
   async function layerXML(L, t, ox, oy, k, ctx) {
-    const o = state(L, t), M = chain(L, t), id = ++ctx.n, nm = X(L.name || L.type);
+    const o0 = state(L, t), o = L.type === 'path' && typeof ArtBrush !== 'undefined' ? ArtBrush.look(L, o0, t) : o0, M = chain(L, t), id = ++ctx.n, nm = X(L.name || L.type);
     if (L.type === 'table') { const b0 = place(M, 1, 1, ox, oy, k); return tablePlain(L, o, t) && b0.rot < .01 && !b0.flipV && M.a > 0 ? tableXML(L, o, M, ox, oy, k, id, nm) : picture(L, t, ox, oy, k, ctx); }
     if (L.type === 'image') { if (!plain(L, o, t) || !S.assets?.[L.p.asset] || (typeof Corners !== 'undefined' && Array.isArray(Corners.of(o, Math.abs(o.w), Math.abs(o.h))))) return picture(L, t, ox, oy, k, ctx);
       const A = S.assets[L.p.asset], m = /^data:image\/(png|jpe?g|gif|webp)/i.exec(A.src || ''); if (!m) return picture(L, t, ox, oy, k, ctx);

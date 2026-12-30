@@ -5814,6 +5814,19 @@ async def refine_key(layer: str, shrink: float | None = None, soften: float | No
 
 
 @mcp.tool()
+async def script_prompter(text: str | None = None, words_a_minute: int | None = None, size: int | None = None,
+                          mirror: bool | None = None, show: bool | None = None) -> dict:
+    """The script to read from while recording (a teleprompter), kept with the project. TEXT is the words to say;
+    WORDS_A_MINUTE how fast it scrolls (60 to 260); SIZE the type (18 to 72 px); MIRROR flips it for prompter glass;
+    SHOW opens or closes it in the editor. It scrolls by itself while a voice-over, camera or screen recording runs.
+    The answer gives the word count and how many minutes it takes to read at that speed."""
+    args: dict = {}
+    for k, v in (("text", text), ("words_a_minute", words_a_minute), ("size", size), ("mirror", mirror), ("show", show)):
+        if v is not None: args[k] = v
+    return await acall("script_prompter", args)
+
+
+@mcp.tool()
 async def undo() -> dict:
     """Undo the last change in the editor."""
     return await acall("undo")

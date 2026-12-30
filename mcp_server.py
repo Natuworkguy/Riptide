@@ -5642,6 +5642,25 @@ async def line_up(take: str, guide: str | None = None) -> dict:
 
 
 @mcp.tool()
+async def package_project(path: str, media: bool = True, fonts: bool = True, words: bool = True) -> dict:
+    """Package the open project for someone else, as one zip: the project file (.rip), a Media folder with every
+    picture, clip, sound and model as a file of its own, a Fonts folder with the font files the user added, the
+    words of the pages as a Word document (when there are any), and Contents.txt listing what each file is, which
+    layers use it, the fonts in use and where each comes from, and anything missing. PATH is the .zip file, or a
+    folder to write it into. MEDIA, FONTS and WORDS false leave those out."""
+    out = await acall("package_project", {"media": media, "fonts": fonts, "words": words}, timeout=300)
+    target = os.path.expanduser(path)
+    if os.path.isdir(target) or not target.lower().endswith(".zip"):
+        os.makedirs(target, exist_ok=True)
+        target = os.path.join(target, out["name"])
+    else:
+        os.makedirs(os.path.dirname(os.path.abspath(target)), exist_ok=True)
+    with open(target, "wb") as f:
+        f.write(base64.b64decode(out["zip"]))
+    return {"file": os.path.abspath(target), "files": out["files"], "missing": out["missing"], "contents": out["contents"]}
+
+
+@mcp.tool()
 async def undo() -> dict:
     """Undo the last change in the editor."""
     return await acall("undo")

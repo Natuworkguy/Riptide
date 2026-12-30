@@ -17,7 +17,7 @@ if (typeof Human !== 'undefined' && Human) (() => {
   const CROWN = [0, 172.5, -3], away = (p, c, dz = 0) => [p[0] - c[0], (p[1] - c[1]) * .4 - 1.5, p[2] - c[2] + dz];
   const front = p => sm(1, 7, p[2]) * sm(166, 171, p[1]), side = p => sm(4.5, 7, Math.abs(p[0])), low = p => sm(167, 160, p[1]), nape = p => sm(-2, -6, p[2]) * sm(166, 156, p[1]);
   // combed off a parting: away from the line x = at on either side, and back or forward a little
-  const parted = (at, back = -.25) => p => { const s = p[0] >= at ? 1 : -1, f = sm(-5, 0, p[2]); return [mix(p[0] * .8, s * 6, f), -3.2 - 3 * low(p), mix(-4, back * 6 + 1.5 * side(p) * back - 3.4 * front(p) * sm(170.8, 168.6, p[1]), f)]; };
+  const parted = (at, back = -.25) => p => { const s = p[0] >= at ? 1 : -1, f = sm(-5, 0, p[2]); return [mix(p[0] * .8, s * 6, f), -3.2 - 3 * low(p), mix(-4, back * 6 + 1.5 * side(p) * back - 1.5 * front(p) * sm(170.8, 168.6, p[1]), f)]; };
   const swept = (x = 0, up = 1.5) => p => [p[0] * .25 + x, up * front(p) - 1.6 * low(p) - 2 * nape(p), -6];
   const fringe = p => p[2] > 4.4 && p[1] > 167.2 && Math.abs(p[0]) < 5.4 + .25 * (p[2] - 4.4);
   const zoneOf = (st, c) => st.zone && st.zone(c) || (st.part != null ? (c[0] >= st.part ? 1 : -1) : 0);
@@ -101,7 +101,8 @@ if (typeof Human !== 'undefined' && Human) (() => {
       const r = root(d, W, {}); if (!r) continue; const c0 = [r.c0[0] * flip, r.c0[1], r.c0[2]], p = [on(r, P, 0), on(r, P, 1), on(r, P, 2)], nn = unit([on(r, N, 0), on(r, N, 1), on(r, N, 2)]);
       const layer = d.u(), jit = d.g(), part = zoneOf(st, c0), L0 = Math.max(.25, st.len(c0) * k * (1 + .07 * jit)) * mix(.45, 1, sm(.1, .8, r.g)), cutY = st.cut ? st.cut(c0) + mv[1] - (k - 1) * 22 + .35 * jit : -1e9;
       const pts = [p.slice()], stepN = st.cut || tie ? 80 : (n - 1) * 2, ds = L0 / stepN, dir = [0, 0, 0]; let len = 0;
-      const flowAt = x => { if (tie) return [tie[0] - x[0], tie[1] - x[1], tie[2] - x[2]]; const f = st.flow([(x[0] - mv[0]) * flip, x[1] - mv[1], x[2] - mv[2]], c0); f[0] *= flip; return f; };
+      const own = [d.g() * .9, d.g() * .4, d.g() * 1.1 + (st.part != null ? .8 : 0)], loose = st.cut ? 1 : 0;
+      const flowAt = x => { if (tie) return [tie[0] - x[0], tie[1] - x[1], tie[2] - x[2]]; const f = st.flow([(x[0] - mv[0]) * flip, x[1] - mv[1], x[2] - mv[2]], c0); f[0] *= flip; if (loose) { f[0] += own[0]; f[1] += own[1]; f[2] += own[2]; } return f; };
       const tang = (f, g) => { const t = f[0] * g[0] + f[1] * g[1] + f[2] * g[2]; f[0] -= t * g[0]; f[1] -= t * g[1]; f[2] -= t * g[2]; return unit(f); };
       let f = tang(flowAt(p), nn); const li = clamp(st.lift * (tie ? 1 : vol), 0, 1); for (let a = 0; a < 3; a++) dir[a] = nn[a] * li + f[a] * (1 - li) + .06 * d.g(); unit(dir);
       if (tie) {
@@ -321,15 +322,15 @@ void RE_Direct_Hair(const in IncidentLight light,const in vec3 pos,const in vec3
     const mesh = strandMesh(g, hairMaterial({ ...o, list: table([hg, hw, z3], m), many: m, move: table([z3, z3], m), guides: guideMap(rows, n), own: true, moves: true })); mesh.name = o.name; mesh.castShadow = !!o.shadow; mesh.userData.shorts = o.name.toLowerCase(); const tips = new Float32Array(m * 3); rows.forEach((r, i) => { for (let a = 0; a < 3; a++) tips[i * 3 + a] = r[(n - 1) * 4 + a] - r[a]; }); for (const [k, v] of [['roots', roots], ['tips', tips]]) Object.defineProperty(mesh.userData, k, { enumerable: false, value: v }); return mesh;
   }
   function brows(kit) {
-    const W = kit.W, b = W.brows || {}, thick = 1 + num(b.thickness, 0) / 100, f = clamp(num(W.fem, 0), -1, 1), d = Human.dice((+W.seed || 0) * 59 + 3), base = colour(W.brows?.color || colorOf(W)); const lum = base.r * .3 + base.g * .6 + base.b * .1; if (!W.brows?.color && lum > .05) base.multiplyScalar(.42); if (b.style === 'none') return null;
+    const W = kit.W, b = W.brows || {}, thick = 1 + num(b.thickness, 0) / 100, f = clamp(num(W.fem, 0), -1, 1), d = Human.dice((+W.seed || 0) * 59 + 3), base = colour(W.brows?.color || colorOf(W)); const lum = base.r * .3 + base.g * .6 + base.b * .1; if (!W.brows?.color && lum > .05) base.multiplyScalar(.55); if (b.style === 'none') return null;
     // the brow's line: low at the nose, rising to its arch two thirds of the way out, and down a little to a fine tail
     const fem = .5 + .5 * f, up = num(b.arch, 0) / 100 * .5, X0 = .98, X1 = 5.45 + .1 * fem, line = x => { const t = clamp((x - X0) / (X1 - X0), 0, 1), arch = mix(.55, .95, fem) + up; return 164.52 + arch * Math.sin(Math.min(1, t / .68) * 1.5708) ** 1.25 - (t > .68 ? (mix(.42, .55, fem) + up * .5) * ((t - .68) / .32) ** 1.6 : 0); };
-    const half = t => mix(.47, .33, fem) * thick ** .8 * mix(.72, 1, sm(0, .22, t)) * mix(1, .22, sm(.42, 1, t));
-    const roots = sow(Math.round(mix(1150, 820, fem) * clamp(thick, .1, 2)), d, { near: (x, y, z) => y > 163 && y < 167.5 && Math.abs(x) < 6.6 && z > 7 ? 1 : 0, at: (x, y) => { const ax = Math.abs(x), t = (ax - X0) / (X1 - X0); if (t < -.03 || t > 1.02) return 0; const o = Math.abs(y - line(ax)) / half(clamp(t, 0, 1)); return sm(1.12, .55, o) * mix(.28, 1, sm(-.03, .2, t)) * mix(1, .8, sm(.8, 1, t)); } });
+    const half = t => mix(.47, .38, fem) * thick ** .8 * mix(.72, 1, sm(0, .22, t)) * mix(1, .22, sm(.42, 1, t));
+    const roots = sow(Math.round(mix(1300, 1350, fem) * clamp(thick, .1, 2)), d, { near: (x, y, z) => y > 163 && y < 167.5 && Math.abs(x) < 6.6 && z > 7 ? 1 : 0, at: (x, y) => { const ax = Math.abs(x), t = (ax - X0) / (X1 - X0); if (t < -.03 || t > 1.02) return 0; const o = Math.abs(y - line(ax)) / half(clamp(t, 0, 1)); return sm(1.12, .55, o) * mix(.28, 1, sm(-.03, .2, t)) * mix(1, .8, sm(.8, 1, t)); } });
     return shorts(kit, roots, (r, p, n, d, m) => { const s = Math.sign(r.c0[0]) || 1, ax = Math.abs(r.c0[0]), t = clamp((ax - X0) / (X1 - X0), 0, 1), off = (r.c0[1] - line(ax)) / half(t), slope = Math.atan2(line(ax + .15) - line(ax - .15), .3);
       // up and out at the inner end, then along the brow, the upper hairs lying down to meet the lower ones coming up
-      let ang = slope + 1.02 * sm(.34, 0, t) + .16 - off * mix(.18, .42, sm(.1, .5, t)) + .13 * d.g(); const L = mix(.62, .80, sm(0, .4, t)) * mix(1, .62, sm(.6, 1, t)) * (.72 + .5 * d.u()) * (1 + num(b.length, 0) / 100), x = p.slice(), out = []; for (let a = 0; a < 3; a++) x[a] -= n[a] * .015;
-      for (let j = 0; j < m; j++) { const u = j / (m - 1), f = [s * Math.cos(ang), Math.sin(ang), 0], k = f[0] * n[0] + f[1] * n[1] + f[2] * n[2]; out.push(x.map((v, a) => v + n[a] * .075 * Math.sin(u * 2.4))); for (let a = 0; a < 3; a++) x[a] += (f[a] - n[a] * k) * L / (m - 1); ang -= (.55 * sm(.4, 0, t) + .12) / (m - 1); } return out; }, { name: 'Brows', color: '#' + base.getHexString(), wide: .0048, taper: .7, seg: 6, rough: .34, gloss: .35, salt: 2, shadow: false });
+      let ang = slope + .78 * sm(.34, 0, t) + .16 - off * mix(.18, .42, sm(.1, .5, t)) + .13 * d.g(); const L = mix(.62, .80, sm(0, .4, t)) * mix(1, .62, sm(.6, 1, t)) * (.72 + .5 * d.u()) * (1 + num(b.length, 0) / 100), x = p.slice(), out = []; for (let a = 0; a < 3; a++) x[a] -= n[a] * .015;
+      for (let j = 0; j < m; j++) { const u = j / (m - 1), f = [s * Math.cos(ang), Math.sin(ang), 0], k = f[0] * n[0] + f[1] * n[1] + f[2] * n[2]; out.push(x.map((v, a) => v + n[a] * .075 * Math.sin(u * 2.4))); for (let a = 0; a < 3; a++) x[a] += (f[a] - n[a] * k) * L / (m - 1); ang -= (.55 * sm(.4, 0, t) + .12) / (m - 1); } return out; }, { name: 'Brows', color: '#' + base.getHexString(), wide: .0042, taper: .7, seg: 6, rough: .34, gloss: .35, salt: 2, shadow: false });
   }
   // lashes: sown along the lids' edges, curving out and up from the top, down from the bottom
   function lashes(kit) {

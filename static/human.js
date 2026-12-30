@@ -44,7 +44,7 @@ const Human = (() => {
     for (let i = 0; i < n; i++) c[i] = d.g() * vary * (i ? .72 : .3);
     c[0] += f * 1.2; // the scans' first way of differing runs from big, heavy-browed faces to small, soft ones
     for (let i = 0; i < n; i++) c[i] = clamp(c[i], -2.4, 2.4);
-    const lean = f > 0 ? { jawWidth: -1.1, chinWidth: -.7, browRidge: -1.1, noseSize: -.5, noseWidth: -.4, upperLip: .5, lowerLip: .4, eyeSize: .9, cheekbones: .3 } : { jawWidth: .5, browRidge: .5, chinWidth: .4, eyeSize: .5 };
+    const lean = f > 0 ? { jawWidth: -1.1, chinWidth: -.7, browRidge: -1.1, noseSize: -.5, noseWidth: -.4, upperLip: .5, lowerLip: .4, eyeSize: 1.7, cheekbones: .3 } : { jawWidth: .5, browRidge: .5, chinWidth: .4, eyeSize: .8 };
     for (const [k, v] of Object.entries(lean)) { const w = D.H.controls.face[k]; for (let i = 0; i < n; i++) c[i] += w[i] * v * Math.abs(f); }
     // lips thin and noses and ears go on growing with the years
     const yrs = clamp((num(W.age, 28) - 35) / 40, 0, 1.2); if (yrs) for (const [k, v] of Object.entries({ upperLip: -1.5, lowerLip: -1.2, noseLength: .5, noseSize: .35, earSize: .8 })) { const w = D.H.controls.face[k]; if (w) for (let i = 0; i < n; i++) c[i] += w[i] * v * yrs; }

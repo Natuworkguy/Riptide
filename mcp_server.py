@@ -5620,6 +5620,17 @@ async def stop_motion(action: Literal["take", "make"] = "take", count: int | Non
 
 
 @mcp.tool()
+async def simplify_lines(layers: list[str] | None = None, amount: float = 40, keep_corners: bool = True) -> dict:
+    """The same shape with far fewer points, for drawn lines and shapes (path layers) with too many: a traced picture,
+    a placed PDF or SVG, a shaky line. LAYERS are names or ids (the picked layers when left out). AMOUNT 0 to 100 is
+    how far the line may move to lose points (40 when left out: hardly visibly); KEEP_CORNERS false smooths sharp
+    corners over too. Lines made with the Draw tool keep their strokes. Gives the points before and after; one step
+    of undo."""
+    a = {"layers": layers, "amount": amount, "keep_corners": keep_corners}
+    return await acall("simplify_lines", {k: v for k, v in a.items() if v is not None})
+
+
+@mcp.tool()
 async def undo() -> dict:
     """Undo the last change in the editor."""
     return await acall("undo")

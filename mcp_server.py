@@ -5498,6 +5498,28 @@ async def code_layer(kind: Literal["qr", "code128", "ean13"] = "qr", data: str |
 
 
 @mcp.tool()
+async def export_animated_svg(path: str, fps: Literal[10, 12, 15, 24, 25, 30, 60] = 24, start: float = 0, end: float | None = None,
+                              layers: list[str | int] | None = None, transparent: bool = False, loop: bool = True) -> dict:
+    """Write the film (START to END seconds, or only LAYERS) as one animated SVG that plays by itself in any browser
+    and web page, sharp at any size. Layers that never change are written once, ones that only move, turn, grow or
+    fade are written once and moved by the file's own animation, and ones that change otherwise are written as each
+    look they take, at FPS looks a second at most. TRANSPARENT leaves out the background; LOOP false plays it once
+    and holds the end. PATH is the file (.svg), or a folder to write into."""
+    args = {k: v for k, v in {"fps": fps, "start": start, "end": end, "layers": layers, "transparent": transparent, "loop": loop}.items() if v is not None}
+    out = await acall("export_animated_svg", args, timeout=600)
+    target = os.path.expanduser(path)
+    if os.path.isdir(target) or not target.lower().endswith(".svg"):
+        os.makedirs(target, exist_ok=True)
+        target = os.path.join(target, "animation.svg")
+    else:
+        os.makedirs(os.path.dirname(os.path.abspath(target)), exist_ok=True)
+    with open(target, "w", encoding="utf-8") as f:
+        f.write(out.pop("svg"))
+    out["file"] = os.path.abspath(target)
+    return out
+
+
+@mcp.tool()
 async def undo() -> dict:
     """Undo the last change in the editor."""
     return await acall("undo")

@@ -5710,6 +5710,16 @@ async def media_info(items: list[str] | None = None, rating: int | None = None, 
 
 
 @mcp.tool()
+async def enlarge_picture(layer: str, scale: int = 2, edges: Literal["crisp", "natural"] = "crisp") -> dict:
+    """Give a picture layer two, three or four times the pixels, its detail kept as well as plain maths can: spread
+    out smoothly, then put right again and again so that, shrunk back, it gives the picture it came from. crisp keeps
+    each new pixel within the colours of the pixels it came from (hard edges, no rims round them); natural is softer.
+    It doesn't invent detail that was never there. The layer keeps its place and size on the canvas; one undo step.
+    At most 16384 px a side and 100 million pixels."""
+    return await acall("enlarge_picture", {"layer": layer, "scale": scale, "edges": edges}, timeout=900)
+
+
+@mcp.tool()
 async def undo() -> dict:
     """Undo the last change in the editor."""
     return await acall("undo")

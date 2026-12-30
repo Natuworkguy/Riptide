@@ -5883,6 +5883,28 @@ async def picture_in_text(layer: str, picture: str | None = None, path: str | No
 
 
 @mcp.tool()
+async def deblur_picture(layer: str, kind: Literal["shake", "focus"] = "shake", direction: float | None = None,
+                         length: float | None = None, radius: float | None = None,
+                         strength: Literal["gentle", "normal", "strong"] = "normal", find_only: bool = False) -> dict:
+    """Take out blur from a picture layer by undoing it, not only sharpening its edges: SHAKE, a camera that moved in a
+    straight line while the shutter was open (DIRECTION in degrees as you see it, 0 side to side, 90 up and down, and
+    LENGTH in px; leave both out to read them from the picture), or FOCUS, a lens out of focus (RADIUS in px). How
+    hard it is undone follows the picture's own noise; STRENGTH gentle keeps more grain down, strong gets more back.
+    The result is a new picture in place of the old one, one step of undo. FIND_ONLY reads the shake and changes
+    nothing (sure near 1 means a clear straight shake). A shake that is not straight (a curve or a twist) is not undone
+    well this way."""
+    args: dict = {"layer": layer, "kind": kind, "strength": strength}
+    if find_only:
+        args["find_only"] = True
+    for k, v in (("direction", direction), ("length", length), ("radius", radius)):
+        if v is not None:
+            args[k] = v
+    if kind == "focus" and radius is None and not find_only:
+        raise RiptideError("radius: how big the out of focus blur is, in px")
+    return await acall("deblur_picture", args, timeout=600)
+
+
+@mcp.tool()
 async def undo() -> dict:
     """Undo the last change in the editor."""
     return await acall("undo")

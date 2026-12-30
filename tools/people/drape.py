@@ -139,6 +139,14 @@ def edge_distance(X,T):
 def pack(name,X,T,kind,thick,extra=(),edges=True,layer=1,cut=None):
     """extra: more pieces (X,T,tag) such as a collar or buttons. The tag of each point: 0 cloth, 1 rib, 2 button, 3 sole, 4 lace"""
     m0=X;own=np.arange(len(X));d=edge_distance(X if cut is None else cut,T) if edges else np.full(len(X),9.);n0=len(X);lab=np.zeros(len(X))
+    # the band at a hem is as deep all round as it hangs
+    if edges and cut is not None:
+        for l in loops(T):
+            l=np.array(l);c=cut[l]
+            if c[:,1].mean()<106 and abs(c[:,0].mean())<4 and np.abs(c[:,0]).max()>12:
+                near=(cut[:,1]<c[:,1].mean()+16)&(np.abs(cut[:,0])<26);rest=np.array([v for q in loops(T) if q[0]!=l[0] for v in q]);dh=cKDTree(X[l]).query(X)[0]
+                front=np.abs(c[:,0]).min()<8 and np.ptp(c[:,1])>20
+                if not front: d=np.where(near,np.minimum(dh,cKDTree(cut[rest]).query(cut)[0] if len(rest) else 99),d)
     if edges: X2,T2=rim(X,T,thick,1.3 if cut is None else .5);d=np.r_[d,np.zeros(len(X2)-n0)];lab=np.zeros(len(X2));X,T=X2,T2;own=rim.own
     for (a,b,t) in extra: T=np.concatenate([T,b+len(X)]);X=np.concatenate([X,a]);d=np.r_[d,np.full(len(a),9.)];lab=np.r_[lab,np.full(len(a),t)];own=np.r_[own,np.arange(len(own),len(own)+len(a))]
     # where each point was cut from, in the scans' stance: the weave and the seams go by it

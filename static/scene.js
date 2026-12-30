@@ -87,7 +87,7 @@ const SceneEd = (() => {
       <div class="seg"><button data-act="snap" class="on" title="Drop what you move onto the ground, or onto the top of what it is over (cameras and lights stay where you put them)">Snap</button></div>
       <div class="seg"><button data-act="speedlock"${ghost.speedLock ? ' class="on"' : ''} title="Ghost view: scrolling changes the speed in steady, fixed steps, for trackpads and Magic Mice">Speed lock</button></div>
       <div class="seg views"><button data-view="free" title="Fly round the scene">Free</button><button data-view="ghost" title="Fly through the scene  V">Ghost</button><button data-view="walk" title="Walk through the scene as a person would, with gravity, bumping into what is there  Shift V">Walk</button><button data-view="film" title="Look through the film camera">Film camera</button></div>
-      <span class="sp"></span><button class="tb small" data-act="shot" title="Save this view as a PNG, without the grid or handles">Screenshot</button><button class="tb primary" data-act="done">Done</button></header>
+      <span class="end"><button class="tb small" data-act="shot" title="Save this view as a PNG, without the grid or handles">Screenshot</button><button class="tb primary" data-act="done">Done</button></span></header>
       <aside class="outl"><div class="hd">Scene</div><div class="tree"></div></aside>
       <main class="vp"><canvas></canvas><div class="hint">Drag to orbit · right-drag to pan · scroll to zoom · click a prop to pick it</div></main>
       <aside class="insp"></aside>

@@ -437,10 +437,10 @@ void RE_Direct_Eye(const in IncidentLight light,const in vec3 pos,const in vec3 
     for (const n of ['face', 'body']) { const geo = by[n].geometry; geo.setAttribute('rest', R.rest); geo.setAttribute('restN', R.restN); geo.setAttribute('skinInfo', ia); if (pack) by[n].material = skinMaterial(n, pack); }
     kit.skin = pack;
     // the mouth: wet pink flesh that darkens going back, and teeth
-    const depth = (z0, z1, lo) => { const c = new Float32Array(H.drawn * 3); for (let i = 0; i < H.drawn; i++) { const z = A.pos[A.of[i] * 3 + 2], q = lo + (1 - lo) * sm(z0, z1, z - Math.abs(A.pos[A.of[i] * 3]) * .35); c[i * 3] = c[i * 3 + 1] = c[i * 3 + 2] = q; } return new T.BufferAttribute(c, 3); };
-    by.mouth.geometry.setAttribute('color', keep('mouthC', () => depth(5.5, 12, .03))); by.teeth.geometry.setAttribute('color', keep('teethC', () => depth(7.5, 12.2, .06)));
+    const depth = (z0, z1, lo, side = .35) => { const c = new Float32Array(H.drawn * 3); for (let i = 0; i < H.drawn; i++) { const z = A.pos[A.of[i] * 3 + 2], q = lo + (1 - lo) * sm(z0, z1, z - Math.abs(A.pos[A.of[i] * 3]) * side); c[i * 3] = c[i * 3 + 1] = c[i * 3 + 2] = q; } return new T.BufferAttribute(c, 3); };
+    by.mouth.geometry.setAttribute('color', keep('mouthC', () => depth(5.5, 12, .03))); by.teeth.geometry.setAttribute('color', keep('teethC', () => depth(8.2, 12.3, .05, .75)));
     by.mouth.material = keep('mouthM', () => new T.MeshPhysicalMaterial({ name: 'Mouth', color: '#a8504a', roughness: .32, clearcoat: .6, clearcoatRoughness: .18, vertexColors: true }));
-    const wh = clamp(num(W.teeth, 60) / 100, 0, 1), tc = new T.Color().setRGB(mix(.58, .88, wh), mix(.48, .83, wh), mix(.30, .74, wh));
+    const wh = clamp(num(W.teeth, 60) / 100, 0, 1), tc = new T.Color().setRGB(mix(.56, .82, wh), mix(.46, .77, wh), mix(.29, .68, wh));
     by.teeth.material = new T.MeshPhysicalMaterial({ name: 'Teeth', color: tc, roughness: .28, clearcoat: .7, clearcoatRoughness: .1, vertexColors: true });
     by.teeth.castShadow = by.mouth.castShadow = false;
     // the soft shade the lids and lashes throw on the ball (the scans' own film of tears isn't drawn: the ball is wet)

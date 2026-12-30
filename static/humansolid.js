@@ -4,12 +4,12 @@
 // as they are at that moment: skin with its colour and roughness as pictures, eyes painted, hair as ribbons.
 if (typeof Human !== 'undefined' && Human) (() => {
   const T = window.RiptideThree, { clamp, mix } = Human, CM = Human.CM;
-  const v = new T.Vector3(), n = new T.Vector3(), m = new T.Matrix4(), acc = new T.Vector3(), nacc = new T.Vector3();
+  const v = new T.Vector3(), n = new T.Vector3(), m = new T.Matrix4(), d_ = new T.Vector3(), acc = new T.Vector3(), nacc = new T.Vector3();
   // a hem or a cuff that was taken up is cut there, so the cloth ends in a clean line
   function trimmed(mesh, idx, lists, used) {
     const cut = mesh.material.userData.cloth?.trim?.value, R = mesh.geometry.attributes.rest; if (!cut || !(cut.x > 0 || cut.y < 900)) return;
     const left = new Float32Array(used.size), at = new Map(), out = []; for (const [i, k] of used) left[k] = Human.wear.left(R.getX(i), R.getY(i), R.getZ(i), cut);
-    const between = (a, b) => { if (a > b) [a, b] = [b, a]; const key = a * 131072 + b; let k = at.get(key); if (k == null) { k = lists[0][0].length / 3; at.set(key, k); const f = left[a] / (left[a] - left[b]); for (const [L, n] of lists) if (L.length) for (let c = 0; c < n; c++) L.push(L[a * n + c] * (1 - f) + L[b * n + c] * f); } return k; };
+    const between = (a, b) => { if (a > b) [a, b] = [b, a]; const key = a * 1048576 + b; let k = at.get(key); if (k == null) { k = lists[0][0].length / 3; at.set(key, k); const f = left[a] / (left[a] - left[b]); for (const [L, n] of lists) if (L.length) for (let c = 0; c < n; c++) L.push(L[a * n + c] * (1 - f) + L[b * n + c] * f); } return k; };
     for (let i = 0; i < idx.length; i += 3) { const p = []; for (let e = 0; e < 3; e++) { const a = idx[i + e], b = idx[i + (e + 1) % 3]; if (left[a] >= 0) p.push(a); if (left[a] >= 0 !== left[b] >= 0) p.push(between(a, b)); } for (let e = 2; e < p.length; e++) out.push(p[0], p[e - 1], p[e]); }
     idx.length = 0; for (const k of out) idx.push(k);
   }
@@ -17,7 +17,7 @@ if (typeof Human !== 'undefined' && Human) (() => {
   function posed(mesh) {
     const g = mesh.geometry, P = g.attributes.position, N = g.attributes.normal, I = g.attributes.skinIndex, W = g.attributes.skinWeight, used = new Map(), idx = [], pos = [], nor = [], uv = [], col = [], src = g.index.array, sk = mesh.skeleton, U = g.attributes.uv, C = g.attributes.color, info = g.attributes.clothInfo;
     sk.update(); const B = sk.boneMatrices;
-    for (const i of src) { let k = used.get(i); if (k == null) { k = used.size; used.set(i, k); acc.set(0, 0, 0); nacc.set(0, 0, 0); v.fromBufferAttribute(P, i); n.fromBufferAttribute(N, i);
+    for (const i of src) { let k = used.get(i); if (k == null) { k = used.size; used.set(i, k); acc.set(0, 0, 0); nacc.set(0, 0, 0); v.fromBufferAttribute(P, i); n.fromBufferAttribute(N, i); if (g.morphTargetsRelative) g.morphAttributes.position?.forEach((D, k) => { const f = mesh.morphTargetInfluences?.[k]; if (f) { v.addScaledVector(d_.fromBufferAttribute(D, i), f); n.addScaledVector(d_.fromBufferAttribute(g.morphAttributes.normal[k], i), f); } });
       for (let a = 0; a < 4; a++) { const w = W.getComponent(i, a); if (!w) continue; m.fromArray(B, I.getComponent(i, a) * 16); const e = m.elements; acc.x += (e[0] * v.x + e[4] * v.y + e[8] * v.z + e[12]) * w; acc.y += (e[1] * v.x + e[5] * v.y + e[9] * v.z + e[13]) * w; acc.z += (e[2] * v.x + e[6] * v.y + e[10] * v.z + e[14]) * w; nacc.x += (e[0] * n.x + e[4] * n.y + e[8] * n.z) * w; nacc.y += (e[1] * n.x + e[5] * n.y + e[9] * n.z) * w; nacc.z += (e[2] * n.x + e[6] * n.y + e[10] * n.z) * w; }
       nacc.normalize(); pos.push(acc.x, acc.y, acc.z); nor.push(nacc.x, nacc.y, nacc.z); if (U) uv.push(U.getX(i), U.getY(i)); if (C) col.push(C.getX(i), C.getY(i), C.getZ(i)); else if (info) { const o = .45 + .55 * info.getY(i); col.push(o, o, o); } } idx.push(k); }
     trimmed(mesh, idx, [[pos, 3], [nor, 3], [uv, 2], [col, 3]], used);

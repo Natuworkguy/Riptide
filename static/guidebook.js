@@ -892,7 +892,7 @@ const GUIDEBOOK = (() => {
        ['Or press <b>Drag points on the face</b> and pull a dot on the nose, lips, jaw or brows. Hold Alt to move one side only.', '#stage'],
        ['<b>Hair</b> sets the cut, colour, length, volume and wave. <b>Beard</b> and <b>Make-up and nails</b> are under it.', '#props'],
        ['<b>Brush the hair</b> to comb it, cut it, lift it or paint in a second colour.', '#stage'],
-       ['<b>Clothes</b> has tops, trousers, skirts, a blazer, a cardigan and shoes, each in any colour or pattern. <b>Drag the hems</b> to shorten them, or use the sliders for a closer fit.', '#props'],
+       ['<b>Clothes</b> has tops, trousers, skirts, jackets, a blazer, a cardigan, shoes and glasses, each in any colour or pattern. <b>Drag the hems</b> to shorten them, or use the sliders for a closer fit.', '#props'],
        ['Film them with a long lens: a camera 1.2 m away at 85 mm, and two soft lights. Expressions, lines and gestures work as on anyone else.', '#stage']],
       { hl: true, demo: () => { S.dur = 6; const w = world('studio'), L = lay(w); L.p.objects = (L.p.objects || []).filter(o => o.type !== 'person' && o.type !== 'camera');
         const { id } = LIVE.ops.make_person({ layer: w, person: 'Ana', who: Human.ui.PRESETS[0][1], at: [0, 0, 0], mood: 'smile', eyes: 'camera' });

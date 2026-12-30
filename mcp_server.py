@@ -5401,6 +5401,28 @@ async def shape_land(layer: str | int | None = None, start: str | None = None, a
 
 
 @mcp.tool()
+async def export_game(path: str, layer: str | None = None, title: str | None = None, at_time: float | str | None = None) -> dict:
+    """Write a 3D world (LAYER, or the picked or first one) as a game: one web page that anyone opens in a browser to
+    walk through it in the first person (mouse or finger to look, W A S D or the arrows to walk, Shift to run, Space to
+    jump; on a phone the left half walks). The ground, props, people and land come as built, lit by the world's sun
+    and sky, and what props do in the walk view comes too: doors, pickups, messages, a goal that ends the run with
+    its time, jump pads (set_behaviour). The page needs nothing else, so it can go on any web host. PATH is the file
+    (.html), or a folder to write game.html into. TITLE shows on its start screen and tab."""
+    args = {k: v for k, v in {"layer": layer, "title": title, "time": at_time}.items() if v is not None}
+    out = await acall("export_game", args, timeout=300)
+    target = os.path.expanduser(path)
+    if os.path.isdir(target) or not target.lower().endswith((".html", ".htm")):
+        os.makedirs(target, exist_ok=True)
+        target = os.path.join(target, "game.html")
+    else:
+        os.makedirs(os.path.dirname(os.path.abspath(target)), exist_ok=True)
+    with open(target, "wb") as f:
+        f.write(base64.b64decode(out.pop("html")))
+    out["file"] = os.path.abspath(target)
+    return out
+
+
+@mcp.tool()
 async def undo() -> dict:
     """Undo the last change in the editor."""
     return await acall("undo")

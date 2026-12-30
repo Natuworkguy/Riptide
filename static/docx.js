@@ -100,7 +100,9 @@ const Docx = (() => {
     const base = { ...C.defR, ...sty.r }, runs = [], pics = [], cmIds = []; let brk = false;
     // Word's page number, page count and date fields as fields (fields.js); others as the words they last showed
     const FW = { PAGE: '{page}', NUMPAGES: '{pages}', SECTIONPAGES: '{pages}', DATE: '{date}', CREATEDATE: '{date}', SAVEDATE: '{date}', PRINTDATE: '{date}' };
-    const fieldOf = s => FW[String(s || '').trim().split(/\s+/)[0].toUpperCase()] || null;
+    // numbered captions (SEQ) and page cross-references (PAGEREF, to a bookmark, set right once the pages are laid)
+    const fieldOf = s => { const w = String(s || '').trim().split(/\s+/), k = (w[0] || '').toUpperCase();
+      if (k === 'SEQ' && w[1]) return `{count:${w[1].replace(/[{}:]/g, '')}}`; if (k === 'PAGEREF' && w[1]) return `{page of:#${w[1].replace(/[{}]/g, '')}}`; return FW[k] || null; };
     const lookOf = r => { const rs = att(kid(kid(r, 'rPr'), 'rStyle'), 'val'); return { ...base, ...(rs ? C.chain(rs).r : {}), ...rLook(kid(r, 'rPr'), C.T) }; };
     let fc = null;
     const walk = el => { for (const c of el.children) {
@@ -145,7 +147,8 @@ const Docx = (() => {
     // raised and lowered letters may be set smaller by hand too; they are not another size of the paragraph
     // words in sizes of their own are kept as styled words, so a paragraph that mixes sizes is one layer as it is
     const mixed = false;
-    return { text, marks, mark: prefix.trim(), R: main, P: LP, style: own.style || C.normal, styleName: sty.name || '', pics, brk, mixed, empty: !runs.length, cmIds };
+    const bms = [...p.getElementsByTagNameNS('*', 'bookmarkStart')].map(b => att(b, 'name')).filter(Boolean);
+    return { text, marks, mark: prefix.trim(), R: main, P: LP, style: own.style || C.normal, styleName: sty.name || '', pics, brk, mixed, empty: !runs.length, cmIds, bms };
   }
   async function picture(dr, C, cache) {
     const blip = dr.getElementsByTagNameNS('*', 'blip')[0], rid = blip?.getAttribute('r:embed'), ext = dr.getElementsByTagNameNS('*', 'extent')[0];
@@ -163,7 +166,7 @@ const Docx = (() => {
     const PW = (+(att(pg, 'w') || 12240)) * TW, PH = (+(att(pg, 'h') || 15840)) * TW, M = { t: +(att(mar, 'top') ?? 1440) * TW, r: +(att(mar, 'right') ?? 1440) * TW, b: +(att(mar, 'bottom') ?? 1440) * TW, l: +(att(mar, 'left') ?? 1440) * TW };
     commit(); const h0 = hi, empty = !S.layers.length, gap = 80;
     const top0 = empty ? gap : S.h + gap; let page = null, y = 0, pages = [], mixed = 0, pics = 0, tables = 0;
-    const cache = new Map(), counters = new Map(), made = [], pinned = []; let prev = null;
+    const cache = new Map(), counters = new Map(), made = [], pinned = [], marked = new Map(); let prev = null;
     const newPage = () => { const n = pages.length, fx = gap + n * (PW + gap), fy = top0;
       page = makeLayer('group', { x: fx + PW / 2, y: fy + PH / 2, w: PW, h: PH, ax: fx + PW / 2, ay: fy + PH / 2, w0: PW, h0: PH, frame: true, clip: true, ffill: '#ffffff' }, `Page ${n + 1}`);
       page._ox = fx; page._oy = fy; pages.push(page); y = M.t; footH = 0; };
@@ -205,8 +208,8 @@ const Docx = (() => {
         if (!page) newPage();
         // a list item (lists.js): its mark hangs out to the left of its words, which keep their own edge as they wrap
         const hang = para.P.hanging || 18, item = para.mark ? { ...para, listProps: { list: 'custom', listMark: para.mark, listIndent: Math.round(hang * 100) / 100 }, tabOff: indent - M.l } : { ...para, tabOff: first - M.l };
-        if (!para.empty) { const t = await text(item, para.mark ? indent - hang : first, para.mark ? w + hang : w - (para.P.first || 0) + (para.P.hanging || 0), para.text.split('\n')[0].slice(0, 40) || 'Text'); const pg0 = page, ft = footOf(para, t.p.size); fit(before + t.h, ft); if (page !== pg0) { before = 0; footH = 0; } y += before;
-          const TL = lay(t, y); if (para.cmIds.length) pinned.push([TL, para.cmIds]); y += t.h; footH += page !== pg0 ? footOf(para, t.p.size) : ft;
+        if (!para.empty) { const t = await text(item, para.mark ? indent - hang : first, para.mark ? w + hang : w - (para.P.first || 0) + (para.P.hanging || 0), para.text.split('\n')[0].replace(/\{[^{}]*\}/g, '').replace(/\s+/g, ' ').trim().slice(0, 40) || 'Text'); const pg0 = page, ft = footOf(para, t.p.size); fit(before + t.h, ft); if (page !== pg0) { before = 0; footH = 0; } y += before;
+          const TL = lay(t, y); if (para.cmIds.length) pinned.push([TL, para.cmIds]); for (const b of para.bms) marked.set(b, TL); y += t.h; footH += page !== pg0 ? footOf(para, t.p.size) : ft;
           if (para.P.under) { const u = para.P.under; y += u.gap; put('path', { x: page._ox + indent + w / 2, y: page._oy + y, w, h: 1, vb: `0 0 ${w} 1`, pathd: `M0 0.5 L${w} 0.5`, pfill: false, stroke: u.c, strokeWidth: u.w, cap: 'butt' }, 'Rule'); y += u.w; }
           y += after; }
         else { const R = para.R, pt = R.pt || 11; y += before + (pt * 4 / 3) * lineHPct(para.P, pt) / 100 * (para.pics.length ? 0 : 1) + after; }
@@ -252,6 +255,9 @@ const Docx = (() => {
       }
     }
     if (!pages.length) newPage();
+    // each page cross-reference points at the layer its bookmark sits in, by a name only that layer has
+    for (const L of made) if (L.type === 'text' && String(L.p.text).includes('{page of:#')) L.p.text = L.p.text.replace(/\{page of:#([^{}]+)\}/g, (m0, b) => { const T = marked.get(b); if (!T) return '?';
+      T.name = String(T.name).replace(/[{}]/g, '').trim() || 'Text'; if (S.layers.some(X => X !== T && X.name === T.name)) T.name = `${T.name.slice(0, 34)} ${T.id}`; return `{page of:${T.name}}`; });
     if (typeof Footnotes !== 'undefined') { for (const [id, q] of C.notes) Footnotes.notes()[id] = q.words || 'Note';
       if (C.notes.size) { const pr = kid(sect, C.ends && !C.feet ? 'endnotePr' : 'footnotePr'), fmt = att(kid(pr, 'numFmt'), 'val'), again = att(kid(pr, 'numRestart'), 'val');
         const fmt0 = fmt || (C.ends && !C.feet ? 'lowerRoman' : '');
@@ -322,7 +328,7 @@ const Docx = (() => {
           if (LI) { let n = 0, pos = 0; tx = raw.split('\n').map(l => { const m = l.trim() ? Lists.markOf(q.o, n++) + '\t' : ''; pre.push([pos, m.length]); pos += l.length + 1; return m + l; }).join('\n'); }
           const move = v => v + pre.filter(([p0]) => p0 <= v).reduce((t2, [, n]) => t2 + n, 0);
           if (Marks.on(q.o)) for (const g of Marks.segs(q.o, 0, raw.length)) if (g.st) segments.push({ a: move(g.a) + at, b: move(g.b) + at, st: g.st });
-          if (typeof Fields !== 'undefined') for (const f of Fields.ranges(q.o)) fields.push({ a: move(f.a) + at, b: move(f.b) + at, kind: f.kind, id: f.id });
+          if (typeof Fields !== 'undefined') for (const f of Fields.ranges(q.o)) fields.push({ a: move(f.a) + at, b: move(f.b) + at, kind: f.kind, id: f.id, arg: f.arg });
           at += tx.length; return tx; }).join(sep);
         return { L: main.L, o: main.o, text, segments, fields }; }); };
     for (const { F } of frames) out.push({ page: F.name, items: rows(order(texts.filter(L => of(L) === F))) });
@@ -359,7 +365,11 @@ const Docx = (() => {
     return `<w:tbl><w:tblPr><w:tblW w:w="${tw(Y.W)}" w:type="dxa"/>${borders}<w:tblLayout w:type="fixed"/><w:tblCellMar><w:top w:w="${pad}" w:type="dxa"/><w:left w:w="${pad}" w:type="dxa"/><w:bottom w:w="${pad}" w:type="dxa"/><w:right w:w="${pad}" w:type="dxa"/></w:tblCellMar><w:tblLook w:val="04A0" w:firstRow="${Y.head ? 1 : 0}" w:lastRow="0" w:firstColumn="0" w:lastColumn="0" w:noHBand="${band ? 0 : 1}" w:noVBand="1"/></w:tblPr><w:tblGrid>${Y.xs.slice(1).map((x, i) => `<w:gridCol w:w="${tw(x - Y.xs[i])}"/>`).join('')}</w:tblGrid>${rows}</w:tbl>`;
   }
   // the project's character styles used in the text, each with a Word style id
-  let CS = new Map(), FN = new Map(), PS = new Map(), CM = new Map(), CMN = [];
+  let CS = new Map(), FN = new Map(), PS = new Map(), CM = new Map(), CMN = [], BM = new Map(), BMS = new Set();
+  // the layers page cross-references point to, each with a bookmark of its own
+  const bmIds = groups => { const m = new Map(); if (typeof Fields === 'undefined') return m;
+    for (const g of groups) for (const it of g.items) for (const f of it.fields || []) if (f.kind === 'page of' && f.arg != null && !m.has(f.arg)) { const T = Fields.target(f.arg, it.L); if (T) m.set(f.arg, T.id); }
+    return m; };
   // comments: each goes with the text its pin sits on (the smallest one), or the nearest on its page
   function cmAnchors(groups, t) {
     const m = new Map(), list = typeof Comments !== 'undefined' ? Comments.list() : []; CMN = []; if (!list.length) return m;
@@ -435,7 +445,7 @@ const Docx = (() => {
         const FL = (fields || []).filter(f => f.b > start && f.a < start + line.length); for (const f of FL) for (const v of [f.a - start, f.b - start]) if (v > 0 && v < line.length) cuts.add(v);
         const xs = [...cuts].sort((a, b) => a - b); let body = '';
         for (let j = 0; j + 1 < xs.length; j++) { const a = xs[j], b = xs[j + 1], piece = line.slice(a, b), st = segsOf.find(g => g.a - start <= a && g.b - start >= b)?.st, rp = st ? rOf(st) : rPr;
-          const fq = FL.find(f => f.a - start === a && f.b - start === b), fk = fq?.kind, ins = { page: ' PAGE ', pages: ' NUMPAGES ', date: ' DATE \\@ "MMMM d, yyyy" ' }[fk];
+          const fq = FL.find(f => f.a - start === a && f.b - start === b), fk = fq?.kind, tgt = fk === 'page of' ? BM.get(fq.arg) : null, ins = fk === 'count' ? ` SEQ ${String(fq.arg || 'Figure').replace(/[^A-Za-z0-9_]/g, '') || 'Figure'} \\* ARABIC ` : tgt ? ` PAGEREF _Rt${tgt} \\h ` : { page: ' PAGE ', pages: ' NUMPAGES ', date: ' DATE \\@ "MMMM d, yyyy" ' }[fk];
           const r1 = piece === '\t' ? `<w:r>${rp}<w:tab/></w:r>` : `<w:r>${rp}<w:t xml:space="preserve">${(typeof Hyph !== 'undefined' ? Hyph.soft(piece) : String(piece)).split('\u00AD').map(X).join('</w:t><w:softHyphen/><w:t xml:space="preserve">')}</w:t></w:r>`;
           // a footnote's number (footnotes.js): Word's own footnote, numbered by Word
           if (fk === 'note' && fq.id) { if (!FN.has(fq.id)) FN.set(fq.id, FN.size + 1); body += `<w:r><w:rPr><w:vertAlign w:val="superscript"/></w:rPr><w:${NK}Reference w:id="${FN.get(fq.id)}"/></w:r>`; continue; }
@@ -443,6 +453,7 @@ const Docx = (() => {
         // comments on this text: their range from its first line to the end of its last
         const ids = (CM.get(L.id) || []).flatMap(cmIds);
         if (ids.length && k === 0) body = ids.map(i => `<w:commentRangeStart w:id="${i}"/>`).join('') + body;
+        if (BMS.has(L.id) && k === 0) body = `<w:bookmarkStart w:id="${9000 + L.id}" w:name="_Rt${L.id}"/>` + body + `<w:bookmarkEnd w:id="${9000 + L.id}"/>`;
         if (ids.length && k === lines.length - 1) body += ids.map(i => `<w:commentRangeEnd w:id="${i}"/><w:r><w:commentReference w:id="${i}"/></w:r>`).join('');
         ps.push(`<w:p><w:pPr>${o.tstyle && PS.has(o.tstyle) ? `<w:pStyle w:val="${PS.get(o.tstyle)}"/>` : ''}${k === 0 ? brk : ''}${line.includes('\t') && caseOnly(o).includes('\t') ? tabsXml(o) : ''}<w:spacing w:after="${k === lines.length - 1 ? 160 : Math.round((+o.paraGap || 0) * 15)}" w:line="${Math.round((o.lineh ?? 110) / 117 * 240)}" w:lineRule="auto"/><w:jc w:val="${jc}"/></w:pPr>${body}</w:p>`); });
     }));
@@ -450,7 +461,7 @@ const Docx = (() => {
   }
   function write(t = time) {
     const groups = reading(t); if (!groups.length) throw new Error('there is no text to write');
-    CS = csIds(groups); FN = new Map(); PS = psIds(groups); CM = cmAnchors(groups, t); NK = noteSet().place === 'end' ? 'endnote' : 'footnote';
+    BM = bmIds(groups); BMS = new Set(BM.values()); CS = csIds(groups); FN = new Map(); PS = psIds(groups); CM = cmAnchors(groups, t); NK = noteSet().place === 'end' ? 'endnote' : 'footnote';
     const files = [
       ['[Content_Types].xml', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>'],
       ['_rels/.rels', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>'],

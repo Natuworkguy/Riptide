@@ -8,10 +8,12 @@
 // their looks around a field, slide decks get live slide numbers and dates, and Word documents live page numbers, page
 // counts and dates, both ways. Insert a field from the {} button over the edit box. Agents use text_field.
 const Fields = (() => {
-  const LIST = [['page', 'Page number'], ['pages', 'Page count'], ['page name', 'Page name'], ['contents', 'Table of contents'], ['timecode', 'Timecode'], ['frame', 'Frame number'], ['date', 'Date'], ['project', 'Project name']];
+  const LIST = [['count', 'Numbered caption (Figure 1, Table 2…)'], ['page of', 'Page of… (a cross-reference)'], ['number of', 'Number of… (a caption elsewhere)'], ['words of', 'Words of… (a heading elsewhere)'], ['page', 'Page number'], ['pages', 'Page count'], ['page name', 'Page name'], ['contents', 'Table of contents'], ['timecode', 'Timecode'], ['frame', 'Frame number'], ['date', 'Date'], ['project', 'Project name']];
   const KINDS = LIST.map(f => f[0]);
   // {page} but not inside a spreadsheet fill's {{Column}}
-  const RE = () => new RegExp(`(?<!\\{)\\{(${[...KINDS].sort((a, b) => b.length - a.length).join('|')})\\}(?!\\})`, 'gi');
+  // some take what they are about after a colon: {count:Figure}, {page of:Method}
+  const RE = () => new RegExp(`(?<!\\{)\\{(${[...KINDS].sort((a, b) => b.length - a.length).join('|')})(?::([^{}]{1,80}))?\\}(?!\\})`, 'gi');
+  const ARGS = { count: ['What is numbered (Figure, Table, Photo…)', 'Figure'], 'page of': ['The layer or heading it points to', ''], 'number of': ['The layer whose caption number it shows', ''], 'words of': ['The layer or heading whose words it shows', ''] };
   const has = s => typeof s === 'string' && s.includes('{') && RE().test(s);
 
   // ----- what each one says -----
@@ -29,7 +31,12 @@ const Fields = (() => {
   const two = n => String(n).padStart(2, '0');
   function timecode(t) { const r = fps(), f = Math.max(0, Math.round(t * r)), s = Math.floor(f / r); return `${two(Math.floor(s / 3600))}:${two(Math.floor(s / 60) % 60)}:${two(s % 60)}:${two(f % r)}`; }
   const dateText = () => new Date().toLocaleDateString(navigator.language || 'en-US', { year: 'numeric', month: 'long', day: 'numeric' });
-  function value(kind, L, t, ctx) {
+  function value(kind, L, t, ctx, arg = null, nth = {}) {
+    if (kind === 'count') { const k = String(arg || 'Figure').toLowerCase(), i = nth[k] = (nth[k] || 0) + 1; return String((counts().before.get(L.id)?.get(k) || 0) + i); }
+    if (kind === 'page of' || kind === 'number of' || kind === 'words of') { const T = target(arg, L); if (!T) return '?';
+      if (kind === 'page of') { ctx.pages ||= frames(); const P = pageOf(T), i = P ? ctx.pages.indexOf(P) : -1; return i >= 0 ? String(i + 1) : '1'; }
+      if (kind === 'number of') { const m = new RegExp(RE().source, 'i').exec(String(T.p.text || '')); if (!m || m[1].toLowerCase() !== 'count') return '?'; return String((counts().before.get(T.id)?.get(String(m[2] || 'Figure').trim().toLowerCase()) || 0) + 1); }
+      return String(T.p.text || '').replace(/\{[^}]*\}/g, '').replace(/\s+/g, ' ').trim(); }
     // kinds other parts add (window.FIELD_VALUES, by kind), such as {notes} from footnotes.js
     if (window.FIELD_VALUES?.[kind]) return String(window.FIELD_VALUES[kind](L, t, ctx) ?? '');
     if (kind === 'timecode') return timecode(t);
@@ -45,6 +52,28 @@ const Fields = (() => {
     if (kind === 'contents') return contents(ctx, L);
     return '';
   }
+  // ----- numbered captions and what points at them -----
+  // every text in reading order: pages, then top to bottom and left to right on each, then the words on no page
+  function reading() {
+    const P = frames(), texts = S.layers.filter(L => L.type === 'text' && !L.hidden);
+    const key = L => { const F = pageOf(L), i = F ? P.indexOf(F) : -1, w = Math.abs(+L.p.wrapW || 0); return [i < 0 ? P.length : i, +L.p.y || 0, (+L.p.x || 0) - w / 2]; };
+    return texts.sort((a, b) => { const A = key(a), B = key(b); return A[0] - B[0] || (Math.abs(A[1] - B[1]) > 4 ? A[1] - B[1] : A[2] - B[2]); });
+  }
+  // how many of each kind of caption come before each text (worked out once for all the texts drawn together)
+  let counted = null;
+  function counts() {
+    if (counted && counted.layers === S.layers) return counted;
+    const before = new Map(), run = new Map(), re = new RegExp(`(?<!\\{)\\{count(?::([^{}]{1,80}))?\\}(?!\\})`, 'gi');
+    for (const L of reading()) { before.set(L.id, new Map(run)); for (const m of String(L.p.text || '').matchAll(re)) { const k = String(m[1] || 'Figure').trim().toLowerCase(); run.set(k, (run.get(k) || 0) + 1); } }
+    counted = { layers: S.layers, before }; queueMicrotask(() => { counted = null; }); return counted;
+  }
+  // what a cross-reference points to: a layer by its name, or else a text whose words start that way
+  function target(name, self) {
+    const n = String(name || '').trim().toLowerCase(); if (!n) return null;
+    const words = L => String(L.p.text || '').replace(/\{[^}]*\}/g, '').replace(/\s+/g, ' ').trim().toLowerCase();
+    return S.layers.find(L => L !== self && String(L.name || '').toLowerCase() === n) || S.layers.find(L => L !== self && L.type === 'text' && words(L).startsWith(n)) || null;
+  }
+
   // ----- a table of contents: the headings on the pages, in reading order, each with its page number -----
   const HEAD = /^(h(\d)|heading\s*(\d)?|title|chapter|section)\b/i;
   const levelOf = L => { const m = HEAD.exec(String(L.p.tstyle || '')); return m ? Math.max(1, +(m[2] || m[3] || 1)) : 1; };
@@ -63,8 +92,9 @@ const Fields = (() => {
   function apply(L, o, t) {
     if (L.type !== 'text' || !has(o.text) || (typeof editingId !== 'undefined' && editingId === L.id)) return o;
     const src = o.text, re = RE(), ctx = {}, shifts = [], ranges = []; let out = '', at = 0, m;
-    while ((m = re.exec(src))) { const kind = m[1].toLowerCase(), v = value(kind, L, t, ctx); out += src.slice(at, m.index);
-      ranges.push({ a: out.length, b: out.length + v.length, kind }); shifts.push([m.index, m[0].length, v.length]); out += v; at = m.index + m[0].length; }
+    let nth = {};
+    while ((m = re.exec(src))) { const kind = m[1].toLowerCase(), arg = m[2] != null ? m[2].trim() : null, v = value(kind, L, t, ctx, arg, nth); out += src.slice(at, m.index);
+      ranges.push({ a: out.length, b: out.length + v.length, kind, ...(arg != null ? { arg } : {}) }); shifts.push([m.index, m[0].length, v.length]); out += v; at = m.index + m[0].length; }
     out += src.slice(at);
     // a position in the typed words, in the words shown (one inside a field goes to its start, or its end)
     const map = (p, end) => { let d = 0; for (const [i, len, vl] of shifts) { if (p >= i + len) d += vl - len; else if (p > i) return i + d + (end ? vl : 0); else break; } return p + d; };
@@ -92,7 +122,9 @@ const Fields = (() => {
     wrap.addEventListener('click', e => { const b = e.target.closest('button'); if (!b) return; e.stopPropagation();
       if (b.dataset.f === 'open') { menu.hidden = !menu.hidden; return; }
       const a = Math.min(ta.selectionStart, ta.selectionEnd), z = Math.max(ta.selectionStart, ta.selectionEnd);
-      ta.setRangeText(`{${b.dataset.f}}`, a, z, 'end'); menu.hidden = true; ta.dispatchEvent(new Event('input')); ta.focus(); });
+      const k = b.dataset.f, put = v => { ta.setRangeText(v, a, z, 'end'); menu.hidden = true; ta.dispatchEvent(new Event('input')); ta.focus(); };
+      if (ARGS[k]) { menu.hidden = true; UI.prompt(ARGS[k][0], ARGS[k][1], 'Put in').then(v => { ta.focus(); ta.setSelectionRange(a, z); if (v != null && String(v).trim()) put(`{${k}:${String(v).trim().replace(/[{}]/g, '')}}`); }); return; }
+      put(`{${k}}`); });
     return wrap;
   }
   (window.TEXT_BAR_ITEMS ||= []).push(barItem);
@@ -100,18 +132,20 @@ const Fields = (() => {
   // ----- for an agent -----
   function insert(L, kind, at) {
     if (L.type !== 'text') throw new Error(`"${L.name}" is not a text layer`);
-    const k = String(kind || '').toLowerCase().replace(/^\{|\}$/g, '').trim(); if (!KINDS.includes(k)) throw new Error(`no field called ${kind}: use ${KINDS.join(', ')}`);
+    const raw = String(kind || '').replace(/^\{|\}$/g, '').trim(), [k0, ...rest] = raw.split(':'), k = k0.toLowerCase().trim(), arg = rest.join(':').trim();
+    if (!KINDS.includes(k)) throw new Error(`no field called ${kind}: use ${KINDS.join(', ')}`);
+    if (ARGS[k] && !arg && k !== 'count') throw new Error(`{${k}} needs what it points to, as {${k}:Name}`);
     const s = String(L.p.text ?? ''), i = at == null || at === '' || +at < 0 ? s.length : Math.min(s.length, Math.round(+at));
-    setProp(L, 'text', s.slice(0, i) + `{${k}}` + s.slice(i));
+    setProp(L, 'text', s.slice(0, i) + `{${k}${arg ? ':' + arg.replace(/[{}]/g, '') : ''}}` + s.slice(i));
     return i;
   }
   if (typeof LIVE !== 'undefined') Object.assign(LIVE.ops, {
     text_field: a => {
-      const list = LIST.map(([k, label]) => ({ field: `{${k}}`, means: label }));
+      const list = LIST.map(([k, label]) => ({ field: ARGS[k] ? `{${k}:${ARGS[k][1] || 'Name'}}` : `{${k}}`, means: label }));
       if (a?.layer == null) return { ok: true, fields: list };
       const L = S.layers.find(l => l.id === +a.layer) || S.layers.find(l => l.name === a.layer); if (!L) throw new Error(`No layer ${JSON.stringify(a.layer)}`);
       if (a.field) { const i = insert(L, a.field, a.at); commit(); refresh(); const o = state(L, time); return { ok: true, layer: L.id, put_at: i, text: L.p.text, shows: o.text }; }
-      const o = state(L, time); return { ok: true, layer: L.id, text: L.p.text, shows: o.text, fields: ranges(o).map(f => ({ field: `{${f.kind}}`, shows: o.text.slice(f.a, f.b) })), all: list };
+      const o = state(L, time); return { ok: true, layer: L.id, text: L.p.text, shows: o.text, fields: ranges(o).map(f => ({ field: `{${f.kind}${f.arg != null ? ':' + f.arg : ''}}`, shows: o.text.slice(f.a, f.b) })), all: list };
     },
   });
   // In contents: a text that goes in a table of contents whatever its style
@@ -129,5 +163,5 @@ const Fields = (() => {
   if (typeof COMMANDS !== 'undefined') COMMANDS.push({ group: 'Layer', label: 'Table of contents (headings and their page numbers)', keys: [], run: () => { const L = addContents(); status(`${L.name}: each heading on the pages with its page number, kept up to date`); } });
   if (typeof LIVE !== 'undefined') LIVE.ops.table_of_contents = a => { if (a.frame != null) { const F = S.layers.find(L => String(L.id) === String(a.frame) || L.name === a.frame); if (!F) throw new Error(`No frame ${a.frame}`); setSelection([F.id]); }
     const L = addContents(); const o = state(L, time); return { ok: true, layer: L.id, lines: String(o.text).split('\n'), message: `${L.name} lists ${String(o.text).split('\n').length} heading${String(o.text).split('\n').length === 1 ? '' : 's'}` }; };
-  return { LIST, KINDS, has, apply, ranges, cut, value, timecode, frames, pageOf, insert, contents: ctx => contents(ctx || { pages: frames() }, null) };
+  return { LIST, KINDS, has, apply, ranges, cut, value, timecode, frames, pageOf, insert, target, counts, contents: ctx => contents(ctx || { pages: frames() }, null) };
 })();

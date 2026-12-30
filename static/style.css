@@ -1613,3 +1613,6 @@ html:not(.calm) :is(.tb,.btn,.ib,.tool,.seg button,.mitem):active:not(:disabled)
 .fn-set label{display:grid;grid-template-columns:90px 1fr;gap:10px;align-items:center;font-size:12px;color:var(--dim)}
 .fn-set label.fn-again{display:flex;gap:6px;color:var(--text, inherit);font-size:13px}
 .fn-set .mfield{margin:0}
+
+/* Take out */
+.to-say{grid-column:1 / -1;font-size:11px;line-height:1.45;color:var(--dim);padding:2px 2px 4px;white-space:normal}

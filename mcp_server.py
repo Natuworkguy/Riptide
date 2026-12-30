@@ -5215,6 +5215,19 @@ async def render_pass(layer: str | int | None = None, pass_: str | None = None, 
 
 
 @mcp.tool()
+async def pattern_styles(rules: list[dict] | None = None, add: list[dict] | None = None, remove: int | None = None) -> dict:
+    """Styles by pattern: a character style put by itself on every stretch of words that fits a pattern, as words are
+    typed and edited (prices in bold, every email address underlined). Each rule is {ready: one of the ready-made
+    patterns (numbers, prices, percent, dates, times, emails, web, phones, hashtags, handles, quotes, brackets,
+    caps), or words: a word or list of words, or pattern: a pattern of your own; style: the character style (make it
+    with character_styles first); text_style: only in texts of that text style; match_case}. RULES sets them all,
+    ADD adds some, REMOVE takes out the rule of that number. Says each rule and how many stretches it styles. Styling
+    by hand still wins. One step of undo."""
+    a = {"rules": rules, "add": add, "remove": remove}
+    return await acall("pattern_styles", {k: v for k, v in a.items() if v is not None})
+
+
+@mcp.tool()
 async def undo() -> dict:
     """Undo the last change in the editor."""
     return await acall("undo")

@@ -85,14 +85,19 @@ const Docx = (() => {
     if (fx) for (const f of kids(fx, 'footnote')) { const ty = att(f, 'type'); if (ty && ty !== 'normal') continue;
       const ps = [...f.getElementsByTagNameNS('*', 'p')].map(p => [...p.getElementsByTagNameNS('*', 't')].map(t => t.textContent).join('')).filter(s => s.trim());
       fn.set(att(f, 'id'), ps.join(' ').replace(/\s+/g, ' ').trim()); }
-    return { T, defR, defP, chain, cstyle, used: new Map(), fn, notes: new Map(), normal: normal || 'Normal', nums, rels, zip, defTab, hyph };
+    // comments (comments.js): who, when, the words, and which answer which and which are done
+    const cx = await zip.xml('word/comments.xml'), cms = new Map();
+    if (cx) { const ex = await zip.xml('word/commentsExtended.xml'), info = new Map(); if (ex) for (const e of ex.getElementsByTagNameNS('*', 'commentEx')) info.set(e.getAttribute('w15:paraId'), { parent: e.getAttribute('w15:paraIdParent'), done: e.getAttribute('w15:done') === '1' });
+      for (const c of kids(cx, 'comment')) { const ps = [...c.getElementsByTagNameNS('*', 'p')], last = ps[ps.length - 1], pid = last?.getAttribute('w14:paraId');
+        cms.set(att(c, 'id'), { by: att(c, 'author') || 'Someone', at: Date.parse(att(c, 'date') || '') || Date.now(), text: ps.map(p => [...p.getElementsByTagNameNS('*', 't')].map(t => t.textContent).join('')).join('\n').trim(), pid, ...(info.get(pid) || {}) }); } }
+    return { T, defR, defP, chain, cstyle, used: new Map(), fn, notes: new Map(), cms, normal: normal || 'Normal', nums, rels, zip, defTab, hyph };
   }
   const roman = n => { const v = [[1000, 'm'], [900, 'cm'], [500, 'd'], [400, 'cd'], [100, 'c'], [90, 'xc'], [50, 'l'], [40, 'xl'], [10, 'x'], [9, 'ix'], [5, 'v'], [4, 'iv'], [1, 'i']]; let s = ''; for (const [k, r] of v) while (n >= k) { s += r; n -= k; } return s; };
   const mark = (fmt, n) => fmt === 'bullet' ? '' : fmt === 'lowerLetter' ? String.fromCharCode(96 + ((n - 1) % 26) + 1) : fmt === 'upperLetter' ? String.fromCharCode(64 + ((n - 1) % 26) + 1) : fmt === 'lowerRoman' ? roman(n) : fmt === 'upperRoman' ? roman(n).toUpperCase() : String(n);
   // ----- a paragraph as one look and its words -----
   function paragraph(p, C, counters, tableP = {}) {
     const pPr = kid(p, 'pPr'), own = pLook(pPr), sty = C.chain(own.style || C.normal), P = { ...C.defP, ...tableP, ...sty.p, ...own };
-    const base = { ...C.defR, ...sty.r }, runs = [], pics = []; let brk = false;
+    const base = { ...C.defR, ...sty.r }, runs = [], pics = [], cmIds = []; let brk = false;
     // Word's page number, page count and date fields as fields (fields.js); others as the words they last showed
     const FW = { PAGE: '{page}', NUMPAGES: '{pages}', SECTIONPAGES: '{pages}', DATE: '{date}', CREATEDATE: '{date}', SAVEDATE: '{date}', PRINTDATE: '{date}' };
     const fieldOf = s => FW[String(s || '').trim().split(/\s+/)[0].toUpperCase()] || null;
@@ -106,6 +111,8 @@ const Docx = (() => {
         if (it && fc && !fc.on) { fc.instr += it.textContent; continue; }
         if (fc?.on && fc.token) continue; }
       if (c.localName === 'fldSimple' && fieldOf(att(c, 'instr'))) { const r = [...c.children].find(x => x.localName === 'r'); runs.push({ t: fieldOf(att(c, 'instr')), R: r ? lookOf(r) : base }); continue; }
+      // a comment's mark: the comment goes with this paragraph
+      if (c.localName === 'r' && kid(c, 'commentReference')) { cmIds.push(att(kid(c, 'commentReference'), 'id')); continue; }
       // a footnote's number: the note, in the look of the words before it (footnotes.js)
       if (c.localName === 'r' && kid(c, 'footnoteReference') && typeof Footnotes !== 'undefined') { const wid = att(kid(c, 'footnoteReference'), 'id');
         if (C.fn.has(wid)) { let id = [...C.notes].find(([, q]) => q.wid === wid)?.[0]; if (!id) { do id = 'w' + Math.random().toString(36).slice(2, 7); while (C.notes.has(id) || Footnotes.notes()[id]); C.notes.set(id, { wid, words: C.fn.get(wid) }); }
@@ -137,7 +144,7 @@ const Docx = (() => {
     // raised and lowered letters may be set smaller by hand too; they are not another size of the paragraph
     // words in sizes of their own are kept as styled words, so a paragraph that mixes sizes is one layer as it is
     const mixed = false;
-    return { text, marks, mark: prefix.trim(), R: main, P: LP, style: own.style || C.normal, styleName: sty.name || '', pics, brk, mixed, empty: !runs.length };
+    return { text, marks, mark: prefix.trim(), R: main, P: LP, style: own.style || C.normal, styleName: sty.name || '', pics, brk, mixed, empty: !runs.length, cmIds };
   }
   async function picture(dr, C, cache) {
     const blip = dr.getElementsByTagNameNS('*', 'blip')[0], rid = blip?.getAttribute('r:embed'), ext = dr.getElementsByTagNameNS('*', 'extent')[0];
@@ -155,7 +162,7 @@ const Docx = (() => {
     const PW = (+(att(pg, 'w') || 12240)) * TW, PH = (+(att(pg, 'h') || 15840)) * TW, M = { t: +(att(mar, 'top') ?? 1440) * TW, r: +(att(mar, 'right') ?? 1440) * TW, b: +(att(mar, 'bottom') ?? 1440) * TW, l: +(att(mar, 'left') ?? 1440) * TW };
     commit(); const h0 = hi, empty = !S.layers.length, gap = 80;
     const top0 = empty ? gap : S.h + gap; let page = null, y = 0, pages = [], mixed = 0, pics = 0, tables = 0;
-    const cache = new Map(), counters = new Map(), made = []; let prev = null;
+    const cache = new Map(), counters = new Map(), made = [], pinned = []; let prev = null;
     const newPage = () => { const n = pages.length, fx = gap + n * (PW + gap), fy = top0;
       page = makeLayer('group', { x: fx + PW / 2, y: fy + PH / 2, w: PW, h: PH, ax: fx + PW / 2, ay: fy + PH / 2, w0: PW, h0: PH, frame: true, clip: true, ffill: '#ffffff' }, `Page ${n + 1}`);
       page._ox = fx; page._oy = fy; pages.push(page); y = M.t; footH = 0; };
@@ -198,7 +205,7 @@ const Docx = (() => {
         // a list item (lists.js): its mark hangs out to the left of its words, which keep their own edge as they wrap
         const hang = para.P.hanging || 18, item = para.mark ? { ...para, listProps: { list: 'custom', listMark: para.mark, listIndent: Math.round(hang * 100) / 100 }, tabOff: indent - M.l } : { ...para, tabOff: first - M.l };
         if (!para.empty) { const t = await text(item, para.mark ? indent - hang : first, para.mark ? w + hang : w - (para.P.first || 0) + (para.P.hanging || 0), para.text.split('\n')[0].slice(0, 40) || 'Text'); const pg0 = page, ft = footOf(para, t.p.size); fit(before + t.h, ft); if (page !== pg0) { before = 0; footH = 0; } y += before;
-          lay(t, y); y += t.h; footH += page !== pg0 ? footOf(para, t.p.size) : ft;
+          const TL = lay(t, y); if (para.cmIds.length) pinned.push([TL, para.cmIds]); y += t.h; footH += page !== pg0 ? footOf(para, t.p.size) : ft;
           if (para.P.under) { const u = para.P.under; y += u.gap; put('path', { x: page._ox + indent + w / 2, y: page._oy + y, w, h: 1, vb: `0 0 ${w} 1`, pathd: `M0 0.5 L${w} 0.5`, pfill: false, stroke: u.c, strokeWidth: u.w, cap: 'butt' }, 'Rule'); y += u.w; }
           y += after; }
         else { const R = para.R, pt = R.pt || 11; y += before + (pt * 4 / 3) * lineHPct(para.P, pt) / 100 * (para.pics.length ? 0 : 1) + after; }
@@ -249,6 +256,12 @@ const Docx = (() => {
     const W = gap + pages.length * (PW + gap);
     // the canvas grows to hold the pages where they were laid (never moving what was there)
     if (empty) { S.w = Math.min(8192, Math.round(W)); S.h = Math.min(8192, Math.round(PH + 2 * gap)); } else { S.w = Math.min(8192, Math.max(S.w, Math.round(W))); S.h = Math.min(8192, Math.round(top0 + PH + gap)); }
+    // each comment pinned at the right end of its paragraph's first line, shown all through; answers go under the first
+    if (typeof Comments !== 'undefined' && C.cms.size) { const byPid = new Map();
+      for (const [L, ids] of pinned) ids.forEach((id, k) => { const q = C.cms.get(id); if (!q || !q.text) return; const par = q.parent && byPid.get(q.parent);
+        if (par) { par.replies.push({ by: q.by, text: q.text, at: q.at }); if (q.pid) byPid.set(q.pid, par); return; }
+        const b = bounds(L, 0), o = state(L, 0), c = Comments.add({ text: q.text, by: q.by, t: 0, end: S.dur, x: o.x + b.w / 2 + 14 + 26 * k, y: o.y - b.h / 2 + 10 });
+        c.at = q.at; c.done = !!q.done; if (q.pid) byPid.set(q.pid, c); }); }
     tidyGroups(); setSelection(pages.map(F => F.id)); refresh(true); commit();
     if (hi > h0 + 1) { hist.splice(h0 + 1, hi - h0 - 1); hi = h0 + 1; updateHistoryButtons(); }
     const said = [`Placed ${name}: ${pages.length} page${pages.length === 1 ? '' : 's'} as frames, ${made.filter(L => L.type === 'text').length} text layers`];
@@ -342,7 +355,29 @@ const Docx = (() => {
     return `<w:tbl><w:tblPr><w:tblW w:w="${tw(Y.W)}" w:type="dxa"/>${borders}<w:tblLayout w:type="fixed"/><w:tblCellMar><w:top w:w="${pad}" w:type="dxa"/><w:left w:w="${pad}" w:type="dxa"/><w:bottom w:w="${pad}" w:type="dxa"/><w:right w:w="${pad}" w:type="dxa"/></w:tblCellMar><w:tblLook w:val="04A0" w:firstRow="${Y.head ? 1 : 0}" w:lastRow="0" w:firstColumn="0" w:lastColumn="0" w:noHBand="${band ? 0 : 1}" w:noVBand="1"/></w:tblPr><w:tblGrid>${Y.xs.slice(1).map((x, i) => `<w:gridCol w:w="${tw(x - Y.xs[i])}"/>`).join('')}</w:tblGrid>${rows}</w:tbl>`;
   }
   // the project's character styles used in the text, each with a Word style id
-  let CS = new Map(), FN = new Map(), PS = new Map();
+  let CS = new Map(), FN = new Map(), PS = new Map(), CM = new Map(), CMN = [];
+  // comments: each goes with the text its pin sits on (the smallest one), or the nearest on its page
+  function cmAnchors(groups, t) {
+    const m = new Map(), list = typeof Comments !== 'undefined' ? Comments.list() : []; CMN = []; if (!list.length) return m;
+    const items = groups.flatMap(g => g.items.filter(it => !it.table)), boxOf = L => { const b = bounds(L, t), o = state(L, t); return { l: o.x - b.w / 2, r: o.x + b.w / 2, t: o.y - b.h / 2, b: o.y + b.h / 2, a: b.w * b.h }; };
+    const bx = new Map(items.map(it => [it.L.id, boxOf(it.L)]));
+    for (const c of list) { let best = null, bd = Infinity;
+      for (const it of items) { const q = bx.get(it.L.id), inside = c.x >= q.l && c.x <= q.r && c.y >= q.t && c.y <= q.b, d = inside ? -1e9 + q.a : Math.hypot(Math.max(q.l - c.x, 0, c.x - q.r), Math.max(q.t - c.y, 0, c.y - q.b));
+        if (d < bd) { bd = d; best = it; } }
+      if (!best) continue; const n = CMN.length; CMN.push({ c, n }); (m.get(best.L.id) || m.set(best.L.id, []).get(best.L.id)).push(n); }
+    return m;
+  }
+  function commentsXml() {
+    const day = at => new Date(at || Date.now()).toISOString().replace(/\.\d+Z$/, 'Z'), ini = s => String(s || '').split(/\s+/).map(w => w[0] || '').join('').slice(0, 3).toUpperCase();
+    const one = (id, pid, by, at, text) => `<w:comment w:id="${id}" w:author="${X(by || 'Someone')}" w:date="${day(at)}" w:initials="${X(ini(by))}">${String(text || '').split('\n').map((l, i, a) => `<w:p${i === a.length - 1 ? ` w14:paraId="${pid}"` : ''}><w:r><w:t xml:space="preserve">${X(l)}</w:t></w:r></w:p>`).join('')}</w:comment>`;
+    let out = '', ex = '', id = 0; const hex = n => (0x10000000 + n).toString(16).toUpperCase();
+    for (const { c } of CMN) { const me = id++, pid = hex(me); out += one(me, pid, c.by, c.at, c.text); ex += `<w15:commentEx w15:paraId="${pid}" w15:done="${c.done ? 1 : 0}"/>`;
+      for (const r of c.replies || []) { const rid = id++, rp = hex(rid); out += one(rid, rp, r.by, r.at, r.text); ex += `<w15:commentEx w15:paraId="${rp}" w15:paraIdParent="${pid}" w15:done="${c.done ? 1 : 0}"/>`; } }
+    const ns = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:w14="http://schemas.microsoft.com/office/word/2010/wordml" xmlns:w15="http://schemas.microsoft.com/office/word/2012/wordml"';
+    return [`<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:comments ${ns}>${out}</w:comments>`, `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w15:commentsEx ${ns}>${ex}</w15:commentsEx>`];
+  }
+  // a comment's Word ids: the comment and each of its answers, which Word shows under it
+  const cmIds = n => { let id = 0; for (const q of CMN) { if (q.n === n) return [...Array(1 + (q.c.replies || []).length)].map((_, k) => id + k); id += 1 + (q.c.replies || []).length; } return []; };
   const psIds = groups => { const m = new Map(), taken = new Set(['Normal']);
     for (const g of groups) for (const it of g.items) { const n = it.L?.p?.tstyle; if (!n || m.has(n) || typeof TextStyles === 'undefined' || !TextStyles.all()[n]) continue;
       const h = /^heading\s*([1-9])$/i.exec(n); let id = h ? `Heading${h[1]}` : /^title$/i.test(n) ? 'Title' : /^subtitle$/i.test(n) ? 'Subtitle' : ('Rt' + String(n).replace(/[^A-Za-z0-9]/g, '')).slice(0, 30) || 'RtText', k = 2;
@@ -395,13 +430,17 @@ const Docx = (() => {
           // a footnote's number (footnotes.js): Word's own footnote, numbered by Word
           if (fk === 'note' && fq.id) { if (!FN.has(fq.id)) FN.set(fq.id, FN.size + 1); body += `<w:r><w:rPr><w:vertAlign w:val="superscript"/></w:rPr><w:footnoteReference w:id="${FN.get(fq.id)}"/></w:r>`; continue; }
           body += ins ? `<w:fldSimple w:instr="${X(ins)}">${r1}</w:fldSimple>` : r1; }
+        // comments on this text: their range from its first line to the end of its last
+        const ids = (CM.get(L.id) || []).flatMap(cmIds);
+        if (ids.length && k === 0) body = ids.map(i => `<w:commentRangeStart w:id="${i}"/>`).join('') + body;
+        if (ids.length && k === lines.length - 1) body += ids.map(i => `<w:commentRangeEnd w:id="${i}"/><w:r><w:commentReference w:id="${i}"/></w:r>`).join('');
         ps.push(`<w:p><w:pPr>${o.tstyle && PS.has(o.tstyle) ? `<w:pStyle w:val="${PS.get(o.tstyle)}"/>` : ''}${k === 0 ? brk : ''}${line.includes('\t') && caseOnly(o).includes('\t') ? tabsXml(o) : ''}<w:spacing w:after="${k === lines.length - 1 ? 160 : Math.round((+o.paraGap || 0) * 15)}" w:line="${Math.round((o.lineh ?? 110) / 117 * 240)}" w:lineRule="auto"/><w:jc w:val="${jc}"/></w:pPr>${body}</w:p>`); });
     }));
     return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>${ps.join('')}<w:sectPr><w:pgSz w:w="12240" w:h="15840"/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440" w:header="720" w:footer="720" w:gutter="0"/></w:sectPr></w:body></w:document>`;
   }
   function write(t = time) {
     const groups = reading(t); if (!groups.length) throw new Error('there is no text to write');
-    CS = csIds(groups); FN = new Map(); PS = psIds(groups);
+    CS = csIds(groups); FN = new Map(); PS = psIds(groups); CM = cmAnchors(groups, t);
     const files = [
       ['[Content_Types].xml', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>'],
       ['_rels/.rels', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>'],
@@ -414,9 +453,11 @@ const Docx = (() => {
     }
     // character styles, by name in Word's Styles too
     if (CS.size || PS.size) { files[0][1] = files[0][1].replace('</Types>', '<Override PartName="/word/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.styles+xml"/></Types>'); files.push(['word/styles.xml', stylesXml()]); }
+    if (CMN.length) { const [cx, ex] = commentsXml(); files[0][1] = files[0][1].replace('</Types>', '<Override PartName="/word/comments.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.comments+xml"/><Override PartName="/word/commentsExtended.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.commentsExtended+xml"/></Types>'); files.push(['word/comments.xml', cx], ['word/commentsExtended.xml', ex]); }
     if (FN.size) { files[0][1] = files[0][1].replace('</Types>', '<Override PartName="/word/footnotes.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.footnotes+xml"/></Types>'); files.push(['word/footnotes.xml', footnotesXml()]); }
     const rels = [files.some(f => f[0] === 'word/settings.xml') && '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/settings" Target="settings.xml"/>', (CS.size || PS.size) && '<Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>',
-      FN.size && '<Relationship Id="rId3" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/footnotes" Target="footnotes.xml"/>'].filter(Boolean);
+      FN.size && '<Relationship Id="rId3" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/footnotes" Target="footnotes.xml"/>',
+      CMN.length && '<Relationship Id="rId4" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/comments" Target="comments.xml"/><Relationship Id="rId5" Type="http://schemas.microsoft.com/office/2011/relationships/commentsExtended" Target="commentsExtended.xml"/>'].filter(Boolean);
     if (rels.length) files.push(['word/_rels/document.xml.rels', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">${rels.join('')}</Relationships>`]);
     return { bytes: Cad.zip(files), pages: groups.length, paragraphs: groups.reduce((s, g) => s + g.items.length, 0) };
   }

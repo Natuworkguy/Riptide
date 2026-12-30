@@ -1,0 +1,141 @@
+// ---------- a made person's clothes ----------
+// Each garment was cut from the body's own surface a little bigger than it, sewn up, and let fall on the body as cloth
+// (tools/people/), so its folds are folds. Here it is fitted to the person: every point goes where the bit of body
+// under it went, clear of the skin and of what is worn beneath, and moves with the same bones. Its cloth (jersey,
+// twill, knitted wool, leather...) is drawn close to from a small woven tile, with stitched hems and ribbed cuffs.
+if (typeof Human !== 'undefined' && Human) (() => {
+  const T = window.RiptideThree, { clamp, mix, num } = Human, CM = Human.CM;
+  let C = null;
+  Human.ALSO.push(async () => {
+    const res = await fetch('human/wear.bin.gz'); if (!res.ok) return; const buf = await Human.unpack(new Uint8Array(await res.arrayBuffer()));
+    const hl = new DataView(buf.buffer).getUint32(4, true), H = JSON.parse(new TextDecoder().decode(buf.subarray(8, 8 + hl))), K = { uint16: Uint16Array, uint8: Uint8Array }; let at = 8 + hl;
+    for (const w of Object.values(H.wears)) for (const [name, type, shape] of w.a) { const n = shape.reduce((a, b) => a * b, 1); w[name] = new K[type](buf.buffer, at, n); at += Math.ceil(n * K[type].BYTES_PER_ELEMENT / 4) * 4; }
+    C = H.wears;
+  });
+  const WEARS = {
+    top: { none: 'None', tee: 'T-shirt', fitted: 'Fitted T-shirt', tank: 'Tank top', longsleeve: 'Long sleeves', shirt: 'Shirt', sweater: 'Sweater', hoodie: 'Hoodie', dress: 'Dress' },
+    over: { none: 'None', jacket: 'Open jacket' },
+    bottom: { none: 'None', jeans: 'Jeans', slim: 'Slim jeans', trousers: 'Wide trousers', joggers: 'Joggers', shorts: 'Shorts', leggings: 'Leggings', skirt: 'Skirt' },
+    shoes: { none: 'None', sneakers: 'Sneakers', boots: 'Boots', loafers: 'Loafers' },
+  };
+  const PATTERNS = { plain: 'Plain', stripes: 'Stripes', check: 'Check', dots: 'Dots', block: 'Two colours' };
+  // what someone wears when nobody has said: picked by their seed
+  function outfit(W) {
+    const w = W.wear || {}, d = Human.dice((+W.seed || 0) * 71 + 11), f = num(W.fem, 0), any = l => l[Math.floor(d.u() * l.length)];
+    const tops = f > .2 ? ['tee', 'fitted', 'sweater', 'shirt', 'tank', 'longsleeve', 'hoodie', 'dress'] : ['tee', 'shirt', 'sweater', 'hoodie', 'longsleeve', 'tee'], bottoms = f > .2 ? ['jeans', 'slim', 'trousers', 'skirt', 'leggings'] : ['jeans', 'slim', 'trousers', 'joggers'];
+    const shades = ['#e9e6df', '#22252b', '#5b6f86', '#8a3b34', '#48614a', '#c9a77c', '#6d6078', '#2f4a68', '#b9bfc4', '#a65c3a'], jean = ['#33475f', '#1f2937', '#5f7691', '#22252b'], cloth = ['#2b2d33', '#8b7d68', '#4a4f45', '#b5a58c'];
+    const D = { top: any(tops), topC: any(shades), bot: any(bottoms), jean: any(jean), cloth: any(cloth), shoe: any(f > .2 ? ['sneakers', 'boots', 'loafers', 'sneakers'] : ['sneakers', 'boots', 'sneakers']), shoeC: any(['#e8e6e1', '#1e1c1b', '#5a3a26', '#e8e6e1']) };
+    const piece = (slot, kind, color) => { const p = typeof w[slot] === 'string' ? { kind: w[slot] } : w[slot] || {}; const k = p.kind || kind; return { kind: C?.[k] ? k : 'none', color: p.color || color, color2: p.color2, pattern: p.pattern || 'plain', scale: p.scale }; };
+    const top = piece('top', D.top, D.topC), bottom = piece('bottom', D.bot, ['jeans', 'slim'].includes(w.bottom?.kind || D.bot) ? D.jean : D.cloth); if (top.kind === 'dress') bottom.kind = 'none';
+    return { top, bottom, over: piece('over', 'none', '#2a2420'), shoes: piece('shoes', D.shoe, w.shoes?.kind === 'boots' || D.shoe !== 'sneakers' ? (D.shoeC === '#e8e6e1' ? '#3a2a20' : D.shoeC) : D.shoeC), under: w.under?.color || '#d9d4cc' };
+  }
+
+  // ----- cloth, close to: small tiles of height, drawn once a kind -----
+  const tiles = {}, sat = v => clamp(v, 0, 1);
+  // [size of the tile in cm, how deep its relief is, roughness, soft fuzz at the edges, how much light and dark the weave adds]
+  const KIND = { knit: [1.6, .55, .86, .35, .22], woven: [1.0, .5, .78, .18, .18], denim: [1.3, .8, .82, .15, .55], wool: [5.2, 1.5, .95, .8, .45], fleece: [2.2, .5, .97, .75, .15], leather: [3.4, .75, .46, 0, .12], silk: [.7, .15, .38, .1, .05], stretch: [1.0, .3, .62, .15, .1], canvas: [1.0, .8, .85, .1, .3] };
+  function tile(kind) {
+    if (tiles[kind]) return tiles[kind];
+    const n = 256, h = new Float32Array(n * n), TAU = Math.PI * 2, W = v => v - Math.floor(v), bump = (x, w) => { const t = Math.abs(W(x) - .5) * 2; return Math.sqrt(Math.max(0, 1 - (t / w) ** 2)); };
+    const noise = (() => { const g = Float32Array.from({ length: 4096 }, (_, i) => (Math.sin(i * 127.1) * 43758.5453 % 1 + 1) % 1), s = t => t * t * (3 - 2 * t); return (x, y, p) => { const i = Math.floor(x), j = Math.floor(y), u = s(x - i), v = s(y - j), q = (a, b) => g[(((a % p + p) % p) * 57 + ((b % p + p) % p) * 131) & 4095]; return mix(mix(q(i, j), q(i + 1, j), u), mix(q(i, j + 1), q(i + 1, j + 1), u), v); }; })();
+    for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) { const u = x / n, v = y / n; let q = 0;
+      if (kind === 'knit' || kind === 'stretch' || kind === 'fleece') { const c = 14, r = 12, a = W(u * c), s = a < .5 ? 1 : -1, t = v * r + s * (a - (a < .5 ? .25 : .75)) * 1.4; q = bump(a * 2, .95) * (.55 + .45 * Math.sin(t * TAU)); if (kind === 'fleece') q = .35 * q + .65 * noise(u * 40, v * 40, 40); }
+      else if (kind === 'woven' || kind === 'canvas' || kind === 'silk') { const c = kind === 'canvas' ? 12 : 22, a = u * c, b = v * c, o = (Math.floor(a) + Math.floor(b)) & 1; q = o ? bump(a, .95) * (.6 + .4 * bump(b, 1.3)) : bump(b, .95) * (.6 + .4 * bump(a, 1.3)) * .92; q *= .85 + .3 * noise(a, b * .2, c); }
+      else if (kind === 'denim') { const c = 20, a = u * c, b = v * c, k = ((Math.floor(a) - Math.floor(b)) % 4 + 4) % 4; q = k === 0 ? bump(b, 1) * .45 : bump(a, .95) * (.75 + .25 * Math.sin((b - a) * TAU / 4)); q *= .8 + .4 * noise(a, b * .15, c); }
+      else if (kind === 'wool') { const c = 8, r = 9, a = W(u * c), s = a < .5 ? 1 : -1, t = v * r + s * (a - (a < .5 ? .25 : .75)) * 1.7; q = bump(a * 2, 1) * (.45 + .55 * Math.sqrt(sat(.5 + .5 * Math.sin(t * TAU)))) + .12 * noise(u * 64, v * 64, 64); }
+      else if (kind === 'leather') { let f1 = 9, f2 = 9; const c = 22, a = u * c, b = v * c; for (let j = -1; j <= 1; j++) for (let i = -1; i <= 1; i++) { const ci = Math.floor(a) + i, cj = Math.floor(b) + j, m = (z, w) => ((z % w) + w) % w, px = noise(m(ci, c) * 7 + .5, m(cj, c) * 3 + .5, 4096), py = noise(m(ci, c) * 5 + .5, m(cj, c) * 11 + .5, 4096), d = Math.hypot(ci + px - a, cj + py - b); if (d < f1) { f2 = f1; f1 = d; } else if (d < f2) f2 = d; } q = sat((f2 - f1) * 2.4) * .8 + .2 * noise(u * 8, v * 8, 8); }
+      h[y * n + x] = q; }
+    const out = new Uint8Array(n * n * 4), at = (x, y) => h[((y + n) % n) * n + (x + n) % n]; for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) { const k = (y * n + x) * 4; out[k] = clamp(128 + (at(x + 1, y) - at(x - 1, y)) * 150, 0, 255); out[k + 1] = clamp(128 + (at(x, y + 1) - at(x, y - 1)) * 150, 0, 255); out[k + 2] = sat(at(x, y)) * 255; out[k + 3] = 255; }
+    const t = new T.DataTexture(out, n, n); t.wrapS = t.wrapT = T.RepeatWrapping; t.magFilter = T.LinearFilter; t.minFilter = T.LinearMipmapLinearFilter; t.generateMipmaps = true; t.anisotropy = 8; t.needsUpdate = true; return tiles[kind] = t;
+  }
+  const colour = (v, d) => { const c = new T.Color(); try { c.set(v || d); } catch { c.set(d); } return c; };
+  const RIB = { sweater: 4.6, hoodie: 4.6, jacket: 4.2, joggers: 4.2, tee: 0, longsleeve: 0 };
+  function clothMaterial(name, p, w) {
+    const K = KIND[w.kind] || KIND.knit, base = colour(p.color, '#888888'), m = new T.MeshPhysicalMaterial({ color: base, roughness: K[2], side: T.DoubleSide, sheen: K[3], sheenRoughness: .55, sheenColor: base.clone().lerp(new T.Color(1, 1, 1), .35) }); m.name = 'Cloth ' + name;
+    if (w.kind === 'leather') { m.clearcoat = .22; m.clearcoatRoughness = .38; } if (w.kind === 'silk') { m.sheen = .5; m.sheenRoughness = .3; }
+    const second = colour(p.color2, '#f2efe8'), pat = ['plain', 'stripes', 'check', 'dots', 'block'].indexOf(p.pattern), shoe = w.lift > 0;
+    const U = { weave: { value: tile(w.kind) }, cloth: { value: new T.Vector4(K[0], K[1], K[4], RIB[name] || 0) }, second: { value: second }, pat: { value: new T.Vector4(Math.max(0, pat), num(p.scale, 1), w.kind === 'denim' ? 1 : 0, shoe ? 1 : 0) }, front: { value: name === 'shirt' ? 1 : 0 }, soleC: { value: colour(p.color2, base.getHSL({}).l > .35 ? '#ece9e2' : '#1a1817') } };
+    Object.defineProperty(m.userData, 'cloth', { enumerable: false, value: U });
+    m.onBeforeCompile = sh => { Object.assign(sh.uniforms, U);
+      sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute vec3 rest;attribute vec4 clothInfo;attribute vec3 restN;varying vec3 vRest,vRestN;varying vec4 vInfo;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvRest=rest;vRestN=restN;vInfo=clothInfo;');
+      sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
+uniform sampler2D weave;uniform vec4 cloth,pat;uniform float front;uniform vec3 second,soleC;varying vec3 vRest,vRestN;varying vec4 vInfo;float clothO,clothRough;vec3 clothG;
+float ch(vec2 p){return fract(sin(dot(p,vec2(12.9898,78.233)))*43758.5453);}
+float cn(vec3 p){vec3 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);float n=i.x+i.y*57.+i.z*113.;vec4 a=fract(sin(vec4(n,n+1.,n+57.,n+58.))*43758.5453),b=fract(sin(vec4(n+113.,n+114.,n+170.,n+171.))*43758.5453);vec4 c=mix(a,b,f.z);vec2 d=mix(c.xz,c.yw,f.x);return mix(d.x,d.y,f.y);}`)
+        .replace('#include <map_fragment>', `#include <map_fragment>
+{ vec3 W=pow(abs(normalize(vRestN)),vec3(5.));W/=W.x+W.y+W.z;float d=vInfo.x*20.4,tag=floor(vInfo.z*6.375+.5);clothO=vInfo.y;vec3 q=vRest/cloth.x;
+ vec4 a=texture2D(weave,q.zy),b=texture2D(weave,q.xz),c=texture2D(weave,q.xy);float hgt=a.b*W.x+b.b*W.y+c.b*W.z;
+ clothG=vec3(0.,a.y-.502,a.x-.502)*W.x+vec3(b.x-.502,0.,b.y-.502)*W.y+vec3(c.x-.502,c.y-.502,0.)*W.z;float relief=cloth.y;
+ vec3 col=diffuseColor.rgb;float across=abs(vRestN.z)>abs(vRestN.x)?vRest.x:vRest.z,up=vRest.y;
+ // a pattern, along and across the cloth
+ if(pat.x>.5&&tag<.5){float s=pat.y;if(pat.x<1.5)col=mix(col,second,smoothstep(.46,.54,abs(fract(up/(3.2*s))-.5)*2.));
+  else if(pat.x<2.5){float h1=smoothstep(.45,.55,abs(fract(up/(4.4*s))-.5)*2.),v1=smoothstep(.45,.55,abs(fract(across/(4.4*s))-.5)*2.);col=mix(col,second,(h1+v1)*.5);col=mix(col,second*.5,.35*smoothstep(.93,.97,max(abs(fract(up/(4.4*s))-.5),abs(fract(across/(4.4*s))-.5))*2.));}
+  else if(pat.x<3.5){vec2 g=vec2(across,up)/(2.2*s);float o=mod(floor(g.y),2.)*.5;vec2 f=fract(g+vec2(o,0.))-.5;col=mix(col,second,1.-smoothstep(.20,.24,length(f)));}
+  else col=mix(col,second,step(up,122.));}
+ col*=1.+cloth.z*(hgt-.6);
+ // worn denim: paler where it is rubbed, dark at the seams
+ if(pat.z>.5&&tag<.5){float wear=smoothstep(.35,.9,vRestN.z)*(exp(-pow((up-68.)/17.,2.))+.8*exp(-pow((up-46.)/9.,2.)))*(.55+.45*cn(vRest*.35));float w2=smoothstep(.55,.85,cn(vRest*vec3(.9,2.4,.9)))*exp(-pow((up-84.)/6.,2.))*smoothstep(.4,.9,vRestN.z);col=mix(col,col*1.5+vec3(.05,.055,.06),clamp(wear*.5+w2*.35,0.,.75));col*=.88+.24*cn(vRest*vec3(3.,.4,3.));
+  float leg=abs(abs(vRest.x)-9.-(90.-up)*.10);col*=1.-.0*leg;}
+ clothRough=1.;
+ if(front>.5&&tag<.5&&vRestN.z>.2&&vRest.y<139.&&abs(vRest.x)<4.){float e=abs(vRest.x-1.7),f=abs(vRest.x+1.7);col*=1.-.38*(1.-smoothstep(.03,.12,e));float dh=smoothstep(.2,.3,abs(fract(vRest.y*2.4)-.5));col*=1.-.16*dh*(1.-smoothstep(.02,.05,min(abs(vRest.x-1.4),abs(vRest.x+1.4))));}
+ if(tag<.5){
+  float line=0.;
+  if(cloth.w>.5&&d<cloth.w){ // ribs, running away from the edge
+   float ang=vRest.y<118.&&abs(vRest.x)<26.&&vRest.y>60.?atan(vRest.x,vRest.z+.5)*15.:abs(vRest.x)>30.?atan(vRest.y-111.,vRest.z-12.)*4.2:atan(abs(vRest.x)-15.,vRest.z+3.)*5.;
+   float r=cos(ang*7.5);col*=.72+.28*smoothstep(-.8,.4,r);clothG+=vec3(cos(ang),0.,-sin(ang))*sin(ang*7.5)*.10;line=1.-smoothstep(.0,.12,abs(d-cloth.w+.1));}
+  else if(pat.w<.5){float h1=pat.z>.5?1.35:2.05,s1=abs(d-h1),s2=abs(d-h1-.32);float dash=smoothstep(.18,.32,abs(fract((vRest.x+vRest.y+vRest.z)*2.6)-.5));vec3 th=pat.z>.5?vec3(.42,.24,.09):col*1.25;col=mix(col,th,(1.-smoothstep(.025,.055,min(s1,s2)))*dash*.7);col*=1.-.22*(1.-smoothstep(.0,.22,s1));line=0.;}
+  else {float s1=abs(d-.7);col*=1.-.35*(1.-smoothstep(.02,.07,s1));}
+  col*=1.-.35*line;
+ } else if(tag<2.5){col=mix(second,vec3(.85,.83,.78),.5);relief=0.;clothRough=.35;if(pat.x<.5)col=mix(col,diffuseColor.rgb,.35);}
+ else if(tag<3.5){col=soleC*(.92+.08*cn(vRest*3.));relief=0.;clothRough=.7;float gr=smoothstep(.75,.95,abs(sin(vRest.y*9.)))*step(vRest.y,.6);col*=1.-.18*gr;if(vRest.y<-1.)col*=.8;}
+ else {col=mix(soleC,vec3(1.),.1)*.95;relief*=.5;}
+ clothG*=relief;diffuseColor.rgb=clamp(col,0.,1.); }`)
+        .replace('#include <roughnessmap_fragment>', 'float roughnessFactor=clamp(roughness*clothRough,.2,1.);')
+        .replace('#include <normal_fragment_maps>', `{ vec3 px=dFdx(-vViewPosition),py=dFdy(-vViewPosition),rx=dFdx(vRest),ry=dFdy(vRest);float hx=dot(clothG,rx),hy=dot(clothG,ry);vec3 r1=cross(py,normal),r2=cross(normal,px);float dt=dot(px,r1),s=length(px)/max(1e-6,length(rx));normal=normalize(abs(dt)*normal-sign(dt)*(hx*r1+hy*r2)*s*faceDirection); }`)
+        .replace('#include <aomap_fragment>', '{ float o_=mix(clothO,1.,.12);reflectedLight.indirectDiffuse*=o_;reflectedLight.indirectSpecular*=o_*o_;reflectedLight.directDiffuse*=mix(.55,1.,smoothstep(0.,.75,clothO)); }')
+        .replace('#include <opaque_fragment>', 'if(!(outgoingLight.r>=0.&&outgoingLight.g>=0.&&outgoingLight.b>=0.&&outgoingLight.r+outgoingLight.g+outgoingLight.b<1e4))outgoingLight=diffuseColor.rgb*.3;outgoingLight=min(outgoingLight,vec3(3.5));\n#include <opaque_fragment>');
+    };
+    m.customProgramCacheKey = () => 'riptide-cloth';
+    return m;
+  }
+
+  // ----- fitting it to the person -----
+  const slim = (() => { let P = null; return () => { if (P) return P; const { H, A } = Human.data; P = new Float32Array(A.pos); const on = A.bsOn, s = -1.05 * H.bsMax[0] / 32767; for (let i = 0; i < on.length; i++) for (let a = 0; a < 3; a++) P[on[i] * 3 + a] += A.bsF[i * 3 + a] * s; return P; }; })();
+  const normals = (P, idx) => { const N = new Float32Array(P.length); for (let i = 0; i < idx.length; i += 3) { const a = idx[i] * 3, b = idx[i + 1] * 3, c = idx[i + 2] * 3, ux = P[b] - P[a], uy = P[b + 1] - P[a + 1], uz = P[b + 2] - P[a + 2], vx = P[c] - P[a], vy = P[c + 1] - P[a + 1], vz = P[c + 2] - P[a + 2], x = uy * vz - uz * vy, y = uz * vx - ux * vz, z = ux * vy - uy * vx; for (const q of [a, b, c]) { N[q] += x; N[q + 1] += y; N[q + 2] += z; } } for (let i = 0; i < N.length; i += 3) { const l = Math.hypot(N[i], N[i + 1], N[i + 2]) || 1; N[i] /= l; N[i + 1] /= l; N[i + 2] /= l; } return N; };
+  const hash = (P, size) => { const m = new Map(); for (let i = 0; i < P.length / 3; i++) { const k = (Math.floor(P[i * 3] / size) + 128) * 65536 + (Math.floor(P[i * 3 + 1] / size) + 64) * 256 + Math.floor(P[i * 3 + 2] / size) + 128; const l = m.get(k); l ? l.push(i) : m.set(k, [i]); } return m; };
+  const nearest = (m, P, x, y, z, size, r) => { let b = -1, d = r * r; const X = Math.floor(x / size) + 128, Y = Math.floor(y / size) + 64, Z = Math.floor(z / size) + 128; for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) for (let k = -1; k <= 1; k++) { const l = m.get((X + i) * 65536 + (Y + j) * 256 + Z + k); if (l) for (const q of l) { const e = (P[q * 3] - x) ** 2 + (P[q * 3 + 1] - y) ** 2 + (P[q * 3 + 2] - z) ** 2; if (e < d) { d = e; b = q; } } } return b; };
+  const restOf = w => w.rest0 ||= (() => { const X = new Float32Array(w.n * 3); for (let i = 0; i < w.n; i++) for (let a = 0; a < 3; a++) X[i * 3 + a] = w.lo[a] + w.pos[i * 3 + a] / 65535 * (w.hi[a] - w.lo[a]); return X; })();
+  function fit(name, S, under) {
+    const w = C[name], X0 = restOf(w), X = new Float32Array(X0), R = slim(), n = w.n, gap = w.layer > 1 ? .45 : .16;
+    for (let i = 0; i < n; i++) { let sx = 0, sy = 0, sz = 0, nx = 0, ny = 0, nz = 0, px = 0, py = 0, pz = 0, s = 0; for (let k = 0; k < 5; k++) { const b = w.by[i * 5 + k] * 3, q = w.bw[i * 5 + k]; if (!q) continue; s += q; sx += (S.P[b] - R[b]) * q; sy += (S.P[b + 1] - R[b + 1]) * q; sz += (S.P[b + 2] - R[b + 2]) * q; nx += S.N[b] * q; ny += S.N[b + 1] * q; nz += S.N[b + 2] * q; px += S.P[b] * q; py += S.P[b + 1] * q; pz += S.P[b + 2] * q; }
+      const o = i * 3; X[o] += sx / s; X[o + 1] += sy / s; X[o + 2] += sz / s; if (w.lift) continue; const l = Math.hypot(nx, ny, nz) || 1; nx /= l; ny /= l; nz /= l; const h = (X[o] - px / s) * nx + (X[o + 1] - py / s) * ny + (X[o + 2] - pz / s) * nz; if (h < gap && h > -3) { const p = Math.min(gap - h, .8); X[o] += nx * p; X[o + 1] += ny * p; X[o + 2] += nz * p; } }
+    // clear of what is worn beneath it, pushed out smoothly rather than point by point, and that hidden where this lies over it
+    const push = new Float32Array(n * 3); let pushed = false;
+    for (const u of under) { const near = 2.2, m = hash(u.X, near); for (let i = 0; i < n; i++) { const o = i * 3, q = nearest(m, u.X, X[o], X[o + 1], X[o + 2], near, near); if (q < 0) continue; const nx = u.N[q * 3], ny = u.N[q * 3 + 1], nz = u.N[q * 3 + 2], h = (X[o] - u.X[q * 3]) * nx + (X[o + 1] - u.X[q * 3 + 1]) * ny + (X[o + 2] - u.X[q * 3 + 2]) * nz, g = w.lift ? -9 : .3; if (h < g) { const p = Math.min(g - h, 2); if (p * p > push[o] ** 2 + push[o + 1] ** 2 + push[o + 2] ** 2) { push[o] = nx * p; push[o + 1] = ny * p; push[o + 2] = nz * p; pushed = true; } } } }
+    if (pushed) { const E = w.idx; for (let pass = 0; pass < 6; pass++) { const s = new Float32Array(n * 3), c = new Uint16Array(n); for (let i = 0; i < E.length; i += 3) for (let e = 0; e < 3; e++) { const a = E[i + e], b = E[i + (e + 1) % 3]; for (let q = 0; q < 3; q++) { s[a * 3 + q] += push[b * 3 + q]; s[b * 3 + q] += push[a * 3 + q]; } c[a]++; c[b]++; } for (let i = 0; i < n; i++) if (c[i]) { const o = i * 3, l0 = Math.hypot(push[o], push[o + 1], push[o + 2]), l1 = Math.hypot(s[o], s[o + 1], s[o + 2]) / c[i]; if (l1 > l0 * .98) for (let q = 0; q < 3; q++) push[o + q] = s[o + q] / c[i]; } } for (let i = 0; i < n * 3; i++) X[i] += push[i]; }
+    for (let i = 0; i < n; i++) { const q = w.own[i] * 3, o = i * 3; if (q !== o) for (let a = 0; a < 3; a++) X[o + a] = X0[o + a] + X[q + a] - X0[q + a]; }
+    const N = normals(X, w.idx); for (const u of under) { const m = hash(X, 2.6); u.hide ||= new Uint8Array(u.X.length / 3); for (let i = 0; i < u.X.length / 3; i++) { const q = nearest(m, X, u.X[i * 3], u.X[i * 3 + 1], u.X[i * 3 + 2], 2.6, 2.6); if (q >= 0 && w.info[q * 4] / 12.5 > 2.2 && (X[q * 3] - u.X[i * 3]) * N[q * 3] + (X[q * 3 + 1] - u.X[i * 3 + 1]) * N[q * 3 + 1] + (X[q * 3 + 2] - u.X[i * 3 + 2]) * N[q * 3 + 2] > .02) u.hide[i] = 1; } }
+    return { name, w, X, N, X0 };
+  }
+  function meshOf(f, p, sk, g) {
+    const { A } = Human.data, w = f.w, geo = new T.BufferGeometry(), n = w.n, P = new Float32Array(n * 3); for (let i = 0; i < n * 3; i++) P[i] = f.X[i] * CM;
+    geo.setAttribute('position', new T.BufferAttribute(P, 3)); geo.setAttribute('normal', new T.BufferAttribute(f.N, 3)); geo.setAttribute('rest', new T.BufferAttribute(f.X0, 3)); geo.setAttribute('restN', new T.BufferAttribute(w.restN ||= normals(f.X0, w.idx), 3)); geo.setAttribute('clothInfo', new T.BufferAttribute(w.info, 4, true));
+    if (!w.si) { w.si = new Uint16Array(n * 4); w.sw = new Float32Array(n * 4); const acc = new Map(); for (let i = 0; i < n; i++) { acc.clear(); for (let k = 0; k < 5; k++) { const b = w.by[i * 5 + k], q = w.bw[i * 5 + k]; if (q) for (let a = 0; a < 4; a++) { const v = A.sw[b * 4 + a] * q; if (v) acc.set(A.si[b * 4 + a], (acc.get(A.si[b * 4 + a]) || 0) + v); } } const L = [...acc].sort((a, b) => b[1] - a[1]).slice(0, 4), s = L.reduce((a, b) => a + b[1], 0) || 1; L.forEach(([b, v], a) => { w.si[i * 4 + a] = b; w.sw[i * 4 + a] = v / s; }); } }
+    geo.setAttribute('skinIndex', new T.BufferAttribute(w.si, 4)); geo.setAttribute('skinWeight', new T.BufferAttribute(w.sw, 4));
+    let idx = w.idx; if (f.hide) { const o = []; for (let i = 0; i < idx.length; i += 3) if (!(f.hide[idx[i]] && f.hide[idx[i + 1]] && f.hide[idx[i + 2]])) o.push(idx[i], idx[i + 1], idx[i + 2]); idx = new Uint16Array(o); } geo.setIndex(new T.BufferAttribute(idx, 1));
+    const m = new T.SkinnedMesh(geo, clothMaterial(f.name, p, w)); m.name = 'Wear ' + f.name; m.frustumCulled = false; m.bind(sk, new T.Matrix4()); m.castShadow = m.receiveShadow = true; m.boundingSphere = geo.boundingSphere = new T.Sphere(new T.Vector3(0, .9, 0), 1.6); g.add(m); return m;
+  }
+  Human.PARTS_OF.push((g, kit) => {
+    if (!C) return; const { A } = Human.data, W = kit.W, O = outfit(W), S = kit.S, sk = g.children.find(m => m.isSkinnedMesh).skeleton, worn = [], put = (name, p, under) => { const f = fit(name, S, under); f.p = p; worn.push(f); return f; };
+    const base = { color: O.under, pattern: 'plain' }; const has = k => O[k].kind !== 'none';
+    if (!has('top')) put('undertop', base, []); if (!has('bottom') || O.bottom.kind === 'skirt') put('undershorts', base, []);
+    if (has('shoes')) put(O.shoes.kind, O.shoes, []); 
+    let b = null; if (has('bottom')) b = put(O.bottom.kind, O.bottom, [...worn]); let t = null; if (has('top')) t = put(O.top.kind, O.top, worn.filter(f => !f.w.lift)); if (has('over')) put(O.over.kind, O.over, worn.filter(f => !f.w.lift));
+    const cov = new Uint8Array(Human.data.H.n); for (const f of worn) for (const i of f.w.cov) cov[i] = 1;
+    for (const f of worn) if (!f.hide || f.hide.some(v => !v)) meshOf(f, f.p, sk, g);
+    // the skin under the clothes is left out, so it can never show through them
+    for (const m of g.children) if (m.name === 'face' || m.name === 'body') { const idx = m.geometry.index.array, o = []; for (let i = 0; i < idx.length; i += 3) if (!(cov[A.of[idx[i]]] && cov[A.of[idx[i + 1]]] && cov[A.of[idx[i + 2]]])) o.push(idx[i], idx[i + 1], idx[i + 2]); m.geometry.setIndex(new T.BufferAttribute(new Uint16Array(o), 1)); }
+    kit.lift = has('shoes') ? C[O.shoes.kind].lift : 0; kit.outfit = O;
+  });
+  Human.wear = { WEARS, PATTERNS, outfit, get pieces() { return C; } };
+})();

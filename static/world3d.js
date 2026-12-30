@@ -1030,7 +1030,7 @@ const World = (() => {
       ao.render = (...a) => {
         const hidden = [];
         ao.scene?.traverse(n => { if (!n.visible) return; const m = n.material, ms = Array.isArray(m) ? m : [m];
-          if (n.isSprite || n.isPoints || ((n.isMesh || n.isLine) && ms.some(x => x && (x.blending === T.AdditiveBlending || (x.transparent && !x.depthWrite))))) { n.visible = false; hidden.push(n); } });
+          if (n.isSprite || n.isPoints || n.userData.fine || ((n.isMesh || n.isLine) && ms.some(x => x && (x.blending === T.AdditiveBlending || (x.transparent && !x.depthWrite))))) { n.visible = false; hidden.push(n); } });
         try { drawAo(...a); } finally { for (const n of hidden) n.visible = true; }
       };
       const haze = new T.ShaderPass(HAZE), drawHaze = haze.render.bind(haze);
@@ -1057,6 +1057,8 @@ const World = (() => {
       for (const p of [render, haze, ao, bokeh, rays, clean, style, bloom, view, out, film]) if (p) composer.addPass(p);
       passes = { render, clean, haze, ao, view, bokeh, rays, bloom, out, film, style };
     }
+    // fine hair needs its edges worked out from several samples a pixel; anything else doesn't pay for them
+    let fine = 0; scene.traverse(n => { if (n.userData.fine) fine = typeof Human !== 'undefined' && Human?.hair ? Human.hair.samples : 4; }); if (composer.renderTarget1.samples !== fine) for (const rt of [composer.renderTarget1, composer.renderTarget2]) { rt.samples = fine; rt.dispose(); }
     composer.setSize(W, H); passes.clean.uniforms.uPx.value.set(1 / W, 1 / H);
     for (const p of [passes.render, passes.ao, passes.bokeh]) { p.scene = scene; p.camera = cam; }
     return passes;
@@ -1078,7 +1080,7 @@ const World = (() => {
   // swap a part when what it is built from changed
   function rebuild(B, name, key, make) {
     if (B.keys[name] === key) return B[name];
-    if (B[name]) { B.scene.remove(B[name]); B[name].traverse?.(x => { if (x.isMesh || x.isPoints) { x.geometry?.dispose?.(); x.material?.dispose?.(); } }); }
+    if (B[name]) { B.scene.remove(B[name]); B[name].traverse?.(x => { if ((x.isMesh || x.isPoints) && !x.userData.keep) { x.geometry?.dispose?.(); x.material?.dispose?.(); } }); }
     B.keys[name] = key; B[name] = key == null ? null : make();
     if (B[name]) B.scene.add(B[name]);
     return B[name];

@@ -107,7 +107,11 @@ Think of Riptide as one app: a free, open source replacement for Figma, Blender,
   Header rows are bold on their own fill, Bands colour every other row, Lines draws all the cell lines, the rows, the
   line under the header, the outside or none, Columns gives their widths as shares ("2 1 1") or each fits its
   words, and numbers sit at the right. Words wrap in their cells and rows grow to fit them. Grow in shows the rows
-  one after another. Agents use table and table_cell
+  one after another. A table goes into slide decks and Word documents as their own table (columns, rows, joined
+  cells, fills, lines and words; its corners square there), and a deck's table whose cells look as one table can
+  (one fill for the header, one or two for the rows in turn, one line, one look of words) comes in as a table
+  layer, with its alignment and right-hand numbers; other deck tables, and Word's, come in cell by cell as before.
+  Agents use table and table_cell
 - Spelling (Edit: Check spelling…): words in text layers checked against an American English dictionary and the
   project's own words. Words it does not know get a wavy red line under them on the canvas while working, never in
   an export (View: Show spelling mistakes turns it off). Check spelling goes through them one by one, in context,

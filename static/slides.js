@@ -103,8 +103,37 @@ const Slides = (() => {
     return `<a:custGeom><a:avLst/><a:gdLst/><a:ahLst/><a:cxnLst/><a:rect l="0" t="0" r="r" b="b"/><a:pathLst>${body}</a:pathLst></a:custGeom>`;
   }
   // ----- one layer, as slide XML -----
+  // a table (table.js) as the deck's own table: its columns, rows, joined cells, fills, lines and words; turned, with
+  // effects, or part way through growing in, it goes in as a picture. Its corners go in square.
+  function tableXML(L, o, M, ox, oy, k, id, nm) {
+    const Y = Table.layout(o), b = place(M, Y.W, Y.H, ox, oy, k), s = b.scale * k, lw = Math.max(0, +o.tlineW || 0), grid = o.tgrid || 'rows';
+    // the box is where the layer's middle is: a table taller than its box hangs down from the box's top
+    const top = place(M.translate(0, (Y.H - Math.abs(o.h)) / 2), Y.W, Y.H, ox, oy, k);
+    const lnX = (tag, on) => on && lw > 0 ? `<a:${tag} w="${Math.max(1, Math.round(lw * s * EMU))}">${solid(o.tline)}</a:${tag}>` : `<a:${tag} w="0"><a:noFill/></a:${tag}>`;
+    const sz = hd => Math.max(100, Math.round(Y.sz * s * 0.75 * 100)), font = X(o.font || 'Inter'), cover = new Map();
+    for (const q of Y.cells) for (let r = q.r; r < q.r + q.rs; r++) for (let c = q.c; c < q.c + q.cs; c++) cover.set(`${r},${c}`, q);
+    const band = o.tband ? o.tband : null, rows = Y.R.length;
+    const tr = Y.R.map((row, r) => `<a:tr h="${E((Y.ys[r + 1] - Y.ys[r]) * s)}">${row.map((_, c) => {
+      const q = cover.get(`${r},${c}`); if (!q) return '<a:tc><a:txBody><a:bodyPr/><a:lstStyle/><a:p/></a:txBody><a:tcPr/></a:tc>';
+      if (q.r !== r || q.c !== c) return `<a:tc${q.r !== r ? ' vMerge="1"' : ''}${q.c !== c ? ' hMerge="1"' : ''}><a:txBody><a:bodyPr/><a:lstStyle/><a:p><a:endParaRPr lang="en-US"/></a:p></a:txBody><a:tcPr/></a:tc>`;
+      const hd = r < Y.head, num = o.tnum !== false && !hd && Table.NUM.test(String(q.text).trim()), al = num ? 'r' : o.talign === 'center' ? 'ctr' : o.talign === 'right' ? 'r' : 'l';
+      const last = r + q.rs >= rows, lastC = c + q.cs >= Y.n;
+      const sides = { lnL: grid === 'all' || (grid === 'outer' && c === 0), lnR: grid === 'all' || (grid === 'outer' && lastC), lnT: grid === 'all' || (grid === 'outer' && r === 0),
+        lnB: grid === 'all' || (grid === 'rows' && !last) || (grid === 'header' && r + q.rs === Y.head) || (grid === 'outer' && last) };
+      const fillC = hd ? o.theadFill : band && (r - Y.head) % 2 === 1 ? band : o.tfill;
+      const paras = String(q.text).split('\n').map(line => `<a:p><a:pPr algn="${al}"/>${line ? `<a:r><a:rPr lang="en-US" sz="${sz(hd)}" b="${hd ? 1 : 0}" dirty="0">${solid(hd ? o.theadText : o.ttext)}<a:latin typeface="${font}"/><a:cs typeface="${font}"/></a:rPr><a:t>${X(line)}</a:t></a:r>` : ''}<a:endParaRPr lang="en-US" sz="${sz(hd)}"/></a:p>`).join('');
+      const m = E(Y.pad * s);
+      return `<a:tc${q.cs > 1 ? ` gridSpan="${q.cs}"` : ''}${q.rs > 1 ? ` rowSpan="${q.rs}"` : ''}><a:txBody><a:bodyPr/><a:lstStyle/>${paras}</a:txBody><a:tcPr marL="${m}" marR="${m}" marT="${m}" marB="${m}" anchor="ctr">${lnX('lnL', sides.lnL)}${lnX('lnR', sides.lnR)}${lnX('lnT', sides.lnT)}${lnX('lnB', sides.lnB)}${solid(fillC)}</a:tcPr></a:tc>`;
+    }).join('')}</a:tr>`).join('');
+    const cols = Y.xs.slice(1).map((x, i) => `<a:gridCol w="${E((x - Y.xs[i]) * s)}"/>`).join('');
+    return `<p:graphicFrame><p:nvGraphicFramePr><p:cNvPr id="${id}" name="${nm}"/><p:cNvGraphicFramePr><a:graphicFrameLocks noGrp="1"/></p:cNvGraphicFramePr><p:nvPr/></p:nvGraphicFramePr>${xfrm(top, 'p:xfrm')}<a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/table"><a:tbl><a:tblPr${Y.head ? ' firstRow="1"' : ''}${band ? ' bandRow="1"' : ''}/><a:tblGrid>${cols}</a:tblGrid>${tr}</a:tbl></a:graphicData></a:graphic></p:graphicFrame>`;
+  }
+  const tablePlain = (L, o, t) => { if (typeof Table === 'undefined' || maskOn(L) || transitionAt(L, t) || (+o.tgrow > 0 && t - lin(L) < +o.tgrow)) return false;
+    const ok = new Set([...SAFE, ...Table.KEYS, 'w', 'h', 'tgrow', 'name']); for (const k in L.p) if (!ok.has(k) && !same(L.p[k], DEFAULTS[k])) return false;
+    for (const k in L.keys) if (L.keys[k]?.length && !ok.has(k)) return false; return true; };
   async function layerXML(L, t, ox, oy, k, ctx) {
     const o = state(L, t), M = chain(L, t), id = ++ctx.n, nm = X(L.name || L.type);
+    if (L.type === 'table') { const b0 = place(M, 1, 1, ox, oy, k); return tablePlain(L, o, t) && b0.rot < .01 && !b0.flipV && M.a > 0 ? tableXML(L, o, M, ox, oy, k, id, nm) : picture(L, t, ox, oy, k, ctx); }
     if (L.type === 'image') { if (!plain(L, o, t) || !S.assets?.[L.p.asset] || (typeof Corners !== 'undefined' && Array.isArray(Corners.of(o, Math.abs(o.w), Math.abs(o.h))))) return picture(L, t, ox, oy, k, ctx);
       const A = S.assets[L.p.asset], m = /^data:image\/(png|jpe?g|gif|webp)/i.exec(A.src || ''); if (!m) return picture(L, t, ox, oy, k, ctx);
       const ext = m[1].toLowerCase() === 'jpg' ? 'jpeg' : m[1].toLowerCase();

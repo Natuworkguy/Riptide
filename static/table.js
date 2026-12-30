@@ -21,6 +21,7 @@ const Table = (() => {
   (window.GROUP_SHOW ||= {}).Table = L => L.type === 'table';
   COLORS.push('tfill', 'theadFill', 'tband', 'ttext', 'theadText', 'tline'); FLAGS.add('tnum');
   NEW_LAYER.table = { w: 760, h: 300, name: 'Table' };
+  const BASE = () => { const { name, ...p } = NEW_LAYER.table; return p; };
   FRAMED_TYPES.add('table');
   TEXT_P.push('tcells', 'tcols');
   ICON.table = ic('<rect x="2.5" y="3" width="11" height="10" rx="1.5"/><path d="M2.5 6.5h11M2.5 9.8h11M6.2 3v10M9.8 3v10"/>');
@@ -170,7 +171,7 @@ const Table = (() => {
   function fromRows(R, name = 'Table', o = {}) {
     R = R.slice(0, 500).map(r => r.slice(0, 50).map(v => String(v ?? ''))); if (!R.length) throw new Error('That has no rows');
     const n = Math.max(...R.map(r => r.length)), W = Math.min(S.w * .9, Math.max(360, n * 180)), H = Math.min(S.h * .9, R.length * 48);
-    const L = makeLayer('table', { ...NEW_LAYER.table, w: W, h: H, x: o.x ?? S.w / 2, y: o.y ?? S.h / 2, tcells: write(R), ...(o.p || {}) }, name); L.in = 0; L.out = S.dur;
+    const L = makeLayer('table', { ...BASE(), w: W, h: H, x: o.x ?? S.w / 2, y: o.y ?? S.h / 2, tcells: write(R), ...(o.p || {}) }, name); L.in = 0; L.out = S.dur;
     setSelection([L.id]); commit(); refresh(); return L;
   }
   async function fromFile(f) {
@@ -191,7 +192,7 @@ const Table = (() => {
       const set = { tcells: cells, thead: a.header_rows, tfill: a.fill, theadFill: a.header_fill, tband: a.bands, ttext: a.text_colour, theadText: a.header_text, tline: a.line_colour, tlineW: a.line_width,
         tgrid: a.lines, tcols: Array.isArray(a.columns) ? a.columns.join(' ') : a.columns, tpad: a.padding, tsize: a.text_size, font: a.font, talign: a.align, tnum: a.numbers_right, tradius: a.corners, tgrow: a.grow, w: a.width, h: a.height, x: a.x, y: a.y };
       if (set.tgrid != null && !FRAME_CHOICES.tgrid.some(k => k[0] === set.tgrid)) throw new Error(`lines is ${FRAME_CHOICES.tgrid.map(k => k[0]).join(', ')}`);
-      if (!L) { L = makeLayer('table', { ...NEW_LAYER.table, x: S.w / 2, y: S.h / 2 }, a.name || 'Table'); L.in = 0; L.out = S.dur; }
+      if (!L) { L = makeLayer('table', { ...BASE(), x: S.w / 2, y: S.h / 2 }, a.name || 'Table'); L.in = 0; L.out = S.dur; }
       for (const [k, v] of Object.entries(set)) if (v != null) L.p[k] = v;
       commit(); refresh(); const R = rows(L.p); return { ok: true, message: `${L.name}: ${R.length} rows of ${R[0].length}`, layer: L.id, rows: R };
     },
@@ -204,5 +205,5 @@ const Table = (() => {
       if (a.text == null) return { ok: true, text: R[r][c] }; R[r][c] = String(a.text); L.p.tcells = write(R); commit(); refresh(); return { ok: true, message: `${L.name} row ${r + 1}, column ${c + 1}: ${a.text}`, rows: rows(L.p) };
     },
   });
-  return { rows, write, spans, layout, draw, fromRows, fromFile, csvRows, edit, addRow, addCol, delRow, delCol };
+  return { KEYS, NUM, rows, write, spans, layout, draw, fromRows, fromFile, csvRows, edit, addRow, addCol, delRow, delCol, fontOf };
 })();

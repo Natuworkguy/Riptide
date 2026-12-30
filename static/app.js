@@ -5141,6 +5141,7 @@ function exportDialog() {
         `<button data-k="${k}" data-v="${v}" class="${o[k] == v ? 'on' : ''}" ${k === 'range' && v === 'markers' && mk.length < 2 ? 'disabled title="Add two markers first"' : k === 'range' && v === 'shot' && !candidate ? 'disabled title="Put the playhead inside one 3D world, and select its layer if several are visible"' : ''}>${t}</button>`).join('')}</div></div>`).join('')}
         <div class="ff"><label>Background</label><button class="check ${alphaOK(o, still()) && o.alpha ? 'on' : ''}" data-alpha ${alphaOK(o, still()) ? '' : 'disabled title="MP4, GIF and JPEG cannot be transparent"'}><i></i>Transparent</button></div>
         ${!still() && ['mp4', 'webm', 'mov'].includes(o.format) && mk.length ? `<div class="ff"><label>Chapters</label><button class="check ${o.chapters !== false ? 'on' : ''}" data-chapters title="Each marker starts a chapter, named by the marker; players list them"><i></i>From the markers</button></div>` : ''}
+        ${(window.EXPORT_ROWS || []).map(r => r.html(o, still()) || '').join('')}
         ${still() ? '' : `<div class="ff"><label>Audio</label><button class="check ${canAudio && o.audio ? 'on' : ''}" data-audio ${canAudio ? '' : 'disabled'}><i></i>${hasAudio() ? `Include audio (${nt} track${nt > 1 ? 's' : ''})` : hasSound() ? 'Include the clips\' sound' : 'No audio'}</button></div>`}
         ${canAudio && o.audio && typeof AudioFX !== 'undefined' ? `<div class="ff"><label>Loudness</label><button class="selectbtn" data-loud title="Bring the whole mix to the loudness a platform plays at. Every export is limited so it never clips."><span>${loudName}</span>${ICON.chev}</button></div>` : ''}</div>
         <p class="formnote">${still() ? `${s} px · frame at ${fmtTime(time)}` : `${s} px · ${fmtTime(a)} to ${fmtTime(b)} · ${frames} frames${number ? ` · Shot ${number} · ${esc(label)}` : ''}${o.format === 'png' ? ' · zipped' : ''}`}${big ? '<br>Large frames: rendering and uploading will take a while.' : ''}</p>
@@ -5157,6 +5158,7 @@ function exportDialog() {
         if (v === 'null') delete S.mix; else S.mix = { ...(S.mix || {}), loud: +v }; draw(); });
       else if (b.dataset.alpha !== undefined) { o.alpha = !o.alpha; o.preset = 'custom'; draw(); }
       else if (b.dataset.chapters !== undefined) { o.chapters = o.chapters === false; draw(); }
+      else if (b.dataset.xrow !== undefined) (window.EXPORT_ROWS || []).find(r => r.key === b.dataset.xrow)?.click(b, o, draw);
       else if (b.dataset.presets !== undefined) {
         const mine = savedPresets();
         UI.menu(b, [...EXPORT_PRESETS.map(([value, label]) => ({ value, label, group: 'Presets' })), ...Object.keys(mine).map(n => ({ value: n, label: n, group: 'Yours' })),
@@ -5178,6 +5180,7 @@ function exportDialog() {
       }
     });
     const key = e => { if (!document.body.contains(wrap)) return removeEventListener('keydown', key, true);
+      if ([...document.querySelectorAll('.modal-wrap')].pop() !== wrap) return;    // a window opened over this one has the keys
       if (e.key === 'Escape') { e.stopPropagation(); close(null); } if (e.key === 'Enter') { e.stopPropagation(); wrap.querySelector('[data-ok]').click(); } };
     addEventListener('keydown', key, true);
   });
@@ -5199,6 +5202,8 @@ $('#export').onclick = async () => {
 const save1 = (blob, name) => { const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(blob), download: name }); a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 60000); };
 // One export, as the dialog set it up (O holds its span: start, end, frames, duration), into a file's bytes.
 // SAY gets each stage's words and PROGRESS the share of frames done.
+// what a module draws over every exported frame (window.EXPORT_OVER: each draws on the frame, given its number)
+function overExport(ctx, f, o, W, H) { for (const h of window.EXPORT_OVER || []) try { h(ctx, { t: time, frame: f, o, W, H }); } catch (e) { console.warn(e); } }
 async function runExport(o, say = () => {}, progress = () => {}) {
   const keep = time, sel0 = sel, F = exportFrame(o), { W, H } = F, alpha = !!o.alpha && alphaOK(o, false);
   const oc = document.createElement('canvas'); oc.width = W; oc.height = H; const octx = oc.getContext('2d');
@@ -5209,7 +5214,7 @@ async function runExport(o, say = () => {}, progress = () => {}) {
     if (AQ) {
       say('Loading fonts…'); await Fonts.ready(S.layers); const w = await AQ.begin({ W, H, fps: o.fps, alpha, quality: o.quality, loops: o.loops || 0 });
       for (let f = 0; f < frames; f++) {
-        time = o.first == null ? o.start + f / o.fps : (o.first + f) / o.fps; await seekVideos(time); renderScene(octx, time, F.k, { ...F.opt, transparent: alpha, fps: o.fps });
+        time = o.first == null ? o.start + f / o.fps : (o.first + f) / o.fps; await seekVideos(time); renderScene(octx, time, F.k, { ...F.opt, transparent: alpha, fps: o.fps }); overExport(octx, f, o, W, H);
         await w.add(oc); const p = (f + 1) / frames; progress(p); say(`Rendering ${Math.round(p * 100)}%`); if (f % 10 === 0) { render(); placeHead(); }
       }
       say('Packing…'); const blob = await w.finish();
@@ -5219,7 +5224,7 @@ async function runExport(o, say = () => {}, progress = () => {}) {
     if (SQ) {
       say('Loading fonts…'); await Fonts.ready(S.layers); const files = [], pad = String(Math.max(1, frames - 1)).length;
       for (let f = 0; f < frames; f++) {
-        time = o.first == null ? o.start + f / o.fps : (o.first + f) / o.fps; await seekVideos(time); renderScene(octx, time, F.k, { ...F.opt, transparent: alpha, fps: o.fps });
+        time = o.first == null ? o.start + f / o.fps : (o.first + f) / o.fps; await seekVideos(time); renderScene(octx, time, F.k, { ...F.opt, transparent: alpha, fps: o.fps }); overExport(octx, f, o, W, H);
         const b = await SQ.write(oc, { alpha }); files.push({ name: `${projectName}_${String(f).padStart(Math.max(4, pad), '0')}.${o.format}`, data: new Uint8Array(await b.arrayBuffer()) });
         const p = (f + 1) / frames; progress(p); say(`Rendering ${Math.round(p * 100)}%`); if (f % 10 === 0) { render(); placeHead(); }
       }
@@ -5232,7 +5237,7 @@ async function runExport(o, say = () => {}, progress = () => {}) {
     const { id } = await (await api('/api/export', { method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ fps: o.fps, format: o.format, quality: o.quality, alpha, ...(o.chapters !== false && typeof Chapters !== 'undefined' ? { chapters: Chapters.list(o.first != null ? o.first / o.fps : o.start, o.duration) } : {}) }) })).json();
     for (let f = 0; f < frames; f++) {
-      time = o.first == null ? o.start + f / o.fps : (o.first + f) / o.fps; await seekVideos(time); renderScene(octx, time, F.k, { ...F.opt, transparent: alpha, fps: o.fps });
+      time = o.first == null ? o.start + f / o.fps : (o.first + f) / o.fps; await seekVideos(time); renderScene(octx, time, F.k, { ...F.opt, transparent: alpha, fps: o.fps }); overExport(octx, f, o, W, H);
       const blob = await new Promise(r => oc.toBlob(r, 'image/png'));
       await api(`/api/export/${id}/frame/${f}`, { method: 'POST', body: blob });
       const p = (f + 1) / frames; progress(p); say(`Rendering ${Math.round(p * 100)}%`);
@@ -5295,7 +5300,7 @@ async function runQueue() {
 async function exportStill(o) {
   const F = exportFrame(o), { W, H } = F;
   const oc = document.createElement('canvas'); oc.width = W; oc.height = H;
-  await Fonts.ready(S.layers); await seekVideos(time); renderScene(oc.getContext('2d'), time, F.k, { ...F.opt, transparent: !!o.alpha && alphaOK(o, true) });
+  await Fonts.ready(S.layers); await seekVideos(time); renderScene(oc.getContext('2d'), time, F.k, { ...F.opt, transparent: !!o.alpha && alphaOK(o, true) }); overExport(oc.getContext('2d'), Math.round(time * FPS), { ...o, fps: o.fps || FPS }, oc.width, oc.height);
   const writer = window.STILL_WRITERS?.[o.img];
   const blob = writer ? await writer.write(oc, { alpha: !!o.alpha && alphaOK(o, true) }) : await new Promise(r => oc.toBlob(r, 'image/' + o.img, o.q));
   if (!blob) return UI.alert('Export failed', `This browser cannot encode ${o.img.toUpperCase()}.`);

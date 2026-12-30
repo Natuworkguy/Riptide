@@ -41,6 +41,8 @@ const Pdf = (() => {
     const toCanvas = (L, o, u, v) => { const a = (o.rotation || 0) * Math.PI / 180, sx = o.scale * o.sx, sy = o.scale * o.sy, G = groupOf(L), x = o.x + u * sx * Math.cos(a) - v * sy * Math.sin(a), y = o.y + u * sx * Math.sin(a) + v * sy * Math.cos(a); return G ? toGroup(G, t, x, y) : [x, y]; };
     const area = pts => [Math.min(...pts.map(q => q[0])), Math.min(...pts.map(q => q[1])), Math.max(...pts.map(q => q[0])), Math.max(...pts.map(q => q[1]))];
     const tocPages = typeof Fields !== 'undefined' ? Fields.frames() : [];
+    // form fields a reader can fill in (window.PDF_FORM, pdfform.js), each where its layer is
+    const fields = window.PDF_FORM ? window.PDF_FORM.gather({ on, clip, area, t }) : [];
     for (const L of S.layers) {
       if (!on(L) || L.type === 'camera' || (L.type === 'group' && L.p.frame)) continue;
       // tapped, as in a prototype: a link, or another screen
@@ -48,7 +50,7 @@ const Pdf = (() => {
         const b = box(L, t), G = groupOf(L), R = clip(area([[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([u, v]) => { const x = b.x + u * b.ex, y = b.y + v * b.ey; return G ? toGroup(G, t, x, y) : [x, y]; })));
         if (R) links.push(it.act === 'link' ? { r: R, url: it.url.trim() } : { r: R, frame: it.to }); break;
       }
-      if (L.type !== 'text' || typeof TextCaret === 'undefined') continue;
+      if (L.type !== 'text' || typeof TextCaret === 'undefined' || window.PDF_FORM?.hides(L)) continue;
       const lay = TextCaret.layout(L, t); if (!lay) continue;
       const o = lay.o, typed = String(o.text), rot = Math.abs(o.rotation || 0) < .5 && !(groupOf(L) && Math.abs(state(groupOf(L), t).rotation || 0) >= .5), toc = /\{contents\}/i.test(String(L.p.text || ''));
       for (const ln of lay.lines) {
@@ -61,7 +63,7 @@ const Pdf = (() => {
         if (toc) { const m = /\t\s*(\d+)\s*$/.exec(str), F = m && tocPages[+m[1] - 1]; if (F && R) links.push({ r: R, frame: F.id }); }
       }
     }
-    return { links, words };
+    return { links, words, fields };
   }
   async function pageOf(src, k, bleed = 0) {
     let c, w, h, name, B = null;
@@ -74,7 +76,7 @@ const Pdf = (() => {
       c = document.createElement('canvas'); c.width = Math.max(1, Math.round(w * k)); c.height = Math.max(1, Math.round(h * k));
       const g = c.getContext('2d'); g.fillStyle = '#ffffff'; g.fillRect(0, 0, c.width, c.height);
       try {
-        S.layers.forEach(X => { if (!keep.has(X.id)) X.hidden = true; });
+        S.layers.forEach(X => { if (!keep.has(X.id) || window.PDF_FORM?.hides(X)) X.hidden = true; });
         await Fonts.ready?.(S.layers); if (typeof seekVideos === 'function') await seekVideos(time);
         const o = document.createElement('canvas'); o.width = c.width; o.height = c.height;
         renderScene(o.getContext('2d'), time, k, { dx: -(b.x - b.ex) * k, dy: -(b.y - b.ey) * k, transparent: true });
@@ -93,6 +95,8 @@ const Pdf = (() => {
         }
       } finally { S.layers.forEach((X, i) => { if (was[i] === undefined) delete X.hidden; else X.hidden = was[i]; }); refresh(true, false); }
     } else {
+      const was = S.layers.map(X => X.hidden); S.layers.forEach(X => { if (window.PDF_FORM?.hides(X)) X.hidden = true; });
+      try {
       await Fonts.ready?.(S.layers); if (typeof seekVideos === 'function') await seekVideos(time);
       c = document.createElement('canvas'); c.width = Math.round(S.w * k); c.height = Math.round(S.h * k);
       const g = c.getContext('2d'); g.fillStyle = '#ffffff'; g.fillRect(0, 0, c.width, c.height);
@@ -106,11 +110,12 @@ const Pdf = (() => {
         renderScene(u.getContext('2d'), time, k, { dx: e, dy: e, transparent: true }); if (typeof exporting !== 'undefined') exporting = false;
         bg.drawImage(u, 0, 0); bg.drawImage(c, e, e);
       }
+      } finally { S.layers.forEach((X, i) => { if (was[i] === undefined) delete X.hidden; else X.hidden = was[i]; }); }
     }
     if (B) c = B;
     const d = c.getContext('2d').getImageData(0, 0, c.width, c.height).data, rgb = new Uint8Array(c.width * c.height * 3);
     for (let i = 0, j = 0; i < d.length; i += 4, j += 3) { rgb[j] = d[i]; rgb[j + 1] = d[i + 1]; rgb[j + 2] = d[i + 2]; }
-    let X = { links: [], words: [] }; try { const b = src ? canvasBox(src) : null; X = extras(src, b ? b.x - b.ex : 0, b ? b.y - b.ey : 0, w, h); } catch (e) { console.warn('PDF links and words', e); }
+    let X = { links: [], words: [], fields: [] }; try { const b = src ? canvasBox(src) : null; X = extras(src, b ? b.x - b.ex : 0, b ? b.y - b.ey : 0, w, h); } catch (e) { console.warn('PDF links and words', e); }
     return { name, w, h, bleed: B ? bleed : 0, pw: c.width, ph: c.height, data: await deflate(rgb), fid: src?.id ?? null, ...X };
   }
   // the file: catalog, pages, a picture and a drawing per page, bookmarks with each page's name, and the cross-reference
@@ -136,9 +141,11 @@ const Pdf = (() => {
     const annots = []; let an = firstAnnot; pages.forEach(p => { annots.push((p.links || []).map(() => an++)); });
     const endObj = an - 1, pageOfFrame = id => pages.findIndex(p => p.fid != null && p.fid === id);
     // pages in inks made for a printer's profile carry it, so the print shop knows what they were made for
-    const OI = pages.some(p => p.cmyk) && typeof PrintColour !== 'undefined' ? PrintColour.intentFor() : null, oiObj = OI ? endObj + 1 : 0;
+    const rectOf = (p, r) => { const f = v => +v.toFixed(3), m = slugOf(p); return [f(m + r[0]), f(m + p.h - r[3]), f(m + r[2]), f(m + p.h - r[1])]; };
+    const FORM = window.PDF_FORM && pages.some(p => p.fields?.length) ? window.PDF_FORM.plan(pages, endObj + 1, pageObj, rectOf) : null, formEnd = FORM ? FORM.next - 1 : endObj;
+    const OI = pages.some(p => p.cmyk) && typeof PrintColour !== 'undefined' ? PrintColour.intentFor() : null, oiObj = OI ? formEnd + 1 : 0;
     put('%PDF-1.7\n'); put(new Uint8Array([0x25, 0xe2, 0xe3, 0xcf, 0xd3, 0x0a]));
-    obj(1, `<< /Type /Catalog /Pages 2 0 R /Outlines ${outl} 0 R /PageMode ${n > 1 ? '/UseOutlines' : '/UseNone'}${OI ? ` /OutputIntents [<< /Type /OutputIntent /S /GTS_PDFX /OutputConditionIdentifier (Custom) /Info ${hexText(OI.name)} /DestOutputProfile ${oiObj} 0 R >>]` : ''} >>`);
+    obj(1, `<< /Type /Catalog /Pages 2 0 R /Outlines ${outl} 0 R /PageMode ${n > 1 ? '/UseOutlines' : '/UseNone'}${FORM ? ' ' + FORM.acroForm : ''}${OI ? ` /OutputIntents [<< /Type /OutputIntent /S /GTS_PDFX /OutputConditionIdentifier (Custom) /Info ${hexText(OI.name)} /DestOutputProfile ${oiObj} 0 R >>]` : ''} >>`);
     obj(2, `<< /Type /Pages /Kids [${pages.map((_, i) => `${pageObj(i)} 0 R`).join(' ')}] /Count ${n} >>`);
     const now = new Date(), pad = v => String(v).padStart(2, '0');
     obj(3, `<< /Title ${hexText(title)} /Producer ${hexText('Riptide')} /CreationDate (D:${now.getUTCFullYear()}${pad(now.getUTCMonth() + 1)}${pad(now.getUTCDate())}${pad(now.getUTCHours())}${pad(now.getUTCMinutes())}${pad(now.getUTCSeconds())}Z) >>`);
@@ -148,7 +155,7 @@ const Pdf = (() => {
       // for print: the trim box is the page as cut, the bleed box what is printed past it, the media box the sheet with its marks
       const boxes = bl > 0 || p.marks ? ` /TrimBox [${f(m)} ${f(m)} ${f(m + p.w)} ${f(m + p.h)}] /BleedBox [${f(m - bl)} ${f(m - bl)} ${f(m + p.w + bl)} ${f(m + p.h + bl)}]` : '';
       const cs = p.marks ? ' /ColorSpace << /CS0 [/Separation /All /DeviceCMYK << /FunctionType 2 /Domain [0 1] /C0 [0 0 0 0] /C1 [1 1 1 1] /N 1 >>] >>' : '';
-      const fonts = p.words?.length ? ` /Font << /F0 ${F0} 0 R >>` : '', ann = annots[i].length ? ` /Annots [${annots[i].map(a => `${a} 0 R`).join(' ')}]` : '';
+      const fonts = p.words?.length ? ` /Font << /F0 ${F0} 0 R >>` : '', links = [...annots[i], ...(FORM?.widgets[i] || [])], ann = links.length ? ` /Annots [${links.map(a => `${a} 0 R`).join(' ')}]` : '';
       obj(P, `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${W} ${H}]${boxes} /Resources << /XObject << /Im0 ${P + 2} 0 R >>${cs}${fonts} >> /Contents ${P + 1} 0 R${ann} >>`);
       // the words: invisible (3 Tr), each line stretched (Tz) to the width it is drawn at, its baseline a fifth up its box
       const said = (p.words || []).map(q => { const cps = Array.from(q.text).map(ch => ch.codePointAt(0)).filter(c => c > 0 && c < 0xffff); if (!cps.length) return '';
@@ -170,8 +177,9 @@ const Pdf = (() => {
     pages.forEach((p, i) => (p.links || []).forEach((q, j) => { const f = v => +v.toFixed(3), m = slugOf(p), r = `[${f(m + q.r[0])} ${f(m + p.h - q.r[3])} ${f(m + q.r[2])} ${f(m + p.h - q.r[1])}]`;
       const to = q.url ? `/A << /S /URI /URI ${'(' + q.url.replace(/[\\()]/g, ch => '\\' + ch) + ')'} >>` : pageOfFrame(q.frame) >= 0 ? `/Dest [${pageObj(pageOfFrame(q.frame))} 0 R /Fit]` : '';
       obj(annots[i][j], `<< /Type /Annot /Subtype /Link /Rect ${r} /Border [0 0 0] /F 4 ${to} >>`); }));
+    if (FORM) for (const q of FORM.objs) obj(q.n, q.body, q.stream);
     if (OI) obj(oiObj, `<< /N 4 /Length ${OI.bytes.length} >>`, OI.bytes);
-    const xref = len, count = (oiObj || endObj) + 1;
+    const xref = len, count = (oiObj || formEnd) + 1;
     put(`xref\n0 ${count}\n0000000000 65535 f \n`);
     for (let i = 1; i < count; i++) put(`${String(offs[i]).padStart(10, '0')} 00000 n \n`);
     put(`trailer\n<< /Size ${count} /Root 1 0 R /Info 3 0 R >>\nstartxref\n${xref}\n%%EOF\n`);
@@ -188,7 +196,7 @@ const Pdf = (() => {
     // in the printer's inks (printcolour.js): each page's picture as CMYK
     if (print?.cmyk && typeof PrintColour !== 'undefined') await PrintColour.pagesToInks(pages);
     if (!pages.length) throw new Error('Nothing to print: the frames draw nothing at this moment');
-    return { bytes: write(pages, projectName || 'Riptide'), pages: pages.map(p => ({ name: p.name, width: Math.round(p.w), height: Math.round(p.h), pixels: [p.pw, p.ph], links: (p.links || []).length, words: (p.words || []).length, ...(print ? { bleed_pt: +p.bleed.toFixed(2), marks: !!p.marks } : {}) })) };
+    return { bytes: write(pages, projectName || 'Riptide'), pages: pages.map(p => ({ name: p.name, width: Math.round(p.w), height: Math.round(p.h), pixels: [p.pw, p.ph], links: (p.links || []).length, words: (p.words || []).length, fields: (p.fields || []).length, ...(print ? { bleed_pt: +p.bleed.toFixed(2), marks: !!p.marks } : {}) })) };
   }
   async function exportNow(k, print = null) {
     status(print ? 'Making the PDF for print…' : 'Making the PDF…');

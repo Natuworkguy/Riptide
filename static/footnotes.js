@@ -7,7 +7,17 @@
 // change its words, go to it, or delete it (its number goes too). Word files get them as Word's own footnotes, and a
 // Word document's footnotes come in as these. Agents use footnote.
 const Footnotes = (() => {
-  Pages.SHARED.add('fnotes');
+  Pages.SHARED.add('fnotes'); Pages.SHARED.add('fnoteSet');
+  // where the notes go (at the foot of each page, or at the end), how they are numbered, and whether numbers start
+  // again on each page
+  const set = () => ({ place: 'foot', style: 'num', restart: false, ...(S.fnoteSet || {}) });
+  const ROMAN = [[1000, 'm'], [900, 'cm'], [500, 'd'], [400, 'cd'], [100, 'c'], [90, 'xc'], [50, 'l'], [40, 'xl'], [10, 'x'], [9, 'ix'], [5, 'v'], [4, 'iv'], [1, 'i']];
+  const SYM = ['*', '†', '‡', '§', '‖', '¶'];
+  function label(n) { const st = set().style;
+    if (st === 'roman') { let r = '', v = n; for (const [k, ch] of ROMAN) while (v >= k) { r += ch; v -= k; } return r; }
+    if (st === 'letter') { let r = '', v = n; while (v > 0) { v--; r = String.fromCharCode(97 + (v % 26)) + r; v = Math.floor(v / 26); } return r; }
+    if (st === 'symbol') return SYM[(n - 1) % SYM.length].repeat(Math.floor((n - 1) / SYM.length) + 1);
+    return String(n); }
   const TOKEN = () => /\{note:([a-z0-9]{3,12})\}/g;
   const notes = () => (S.fnotes ||= {});
   const newId = () => { let id; do id = Math.random().toString(36).slice(2, 8); while (notes()[id]); return id; };
@@ -21,8 +31,9 @@ const Footnotes = (() => {
     const frames = Fields.frames(), texts = S.layers.filter(hasNote);
     const key = L => { const F = frameOf(L), i = F ? frames.indexOf(F) : -1, w = Math.abs(+L.p.wrapW || 0); return [i < 0 ? frames.length : i, (+L.p.y || 0), (+L.p.x || 0) - w / 2]; };
     texts.sort((a, b) => { const A = key(a), B = key(b); return A[0] - B[0] || (Math.abs(A[1] - B[1]) > 4 ? A[1] - B[1] : A[2] - B[2]); });
-    const num = new Map(), where = new Map(); let n = 0;
-    for (const L of texts) for (const m of L.p.text.matchAll(TOKEN())) if (!num.has(m[1])) { num.set(m[1], ++n); where.set(m[1], L); }
+    const num = new Map(), where = new Map(), again = set().restart && set().place === 'foot'; let n = 0, page;
+    for (const L of texts) { const F = frameOf(L); if (again && F !== page) n = 0; page = F;
+      for (const m of L.p.text.matchAll(TOKEN())) if (!num.has(m[1])) { num.set(m[1], ++n); where.set(m[1], L); } }
     cache = { layers: S.layers, num, where }; queueMicrotask(() => { cache = null; });
     return cache;
   }
@@ -33,7 +44,7 @@ const Footnotes = (() => {
     o = apply0.call(this, L, o, t);
     if (L.type !== 'text' || L.p.fnArea || typeof o.text !== 'string' || !o.text.includes('{note:') || (typeof editingId !== 'undefined' && editingId === L.id)) return o;
     const N = numbering().num, src = o.text, shifts = [], ranges = [], ups = []; let out = '', at = 0;
-    for (const m of src.matchAll(TOKEN())) { const v = String(N.get(m[1]) ?? '?'); out += src.slice(at, m.index);
+    for (const m of src.matchAll(TOKEN())) { const v = N.has(m[1]) ? label(N.get(m[1])) : '?'; out += src.slice(at, m.index);
       ranges.push({ a: out.length, b: out.length + v.length, kind: 'note', id: m[1] }); ups.push({ a: out.length, b: out.length + v.length, pos: 'sup' });
       shifts.push([m.index, m[0].length, v.length]); out += v; at = m.index + m[0].length; }
     out += src.slice(at);
@@ -50,8 +61,8 @@ const Footnotes = (() => {
   function sync() {
     if (busy) return; busy = true; cache = null;
     try {
-      const { num, where } = numbering(), byPage = new Map();
-      for (const [id, n] of num) { const L = where.get(id), F = frameOf(L), k = F ? F.id : 'canvas'; if (!byPage.has(k)) byPage.set(k, { F, host: L, ids: [] }); byPage.get(k).ids.push([n, id]); }
+      const { num, where } = numbering(), byPage = new Map(), end = set().place === 'end', shown = end && S.layers.some(L => L.type === 'text' && /\{notes\}/i.test(String(L.p.text || ''))), last = end ? Fields.frames().slice(-1)[0] || null : null;
+      if (!shown) for (const [id, n] of num) { const L = where.get(id), F = end ? last : frameOf(L), k = F ? F.id : 'canvas'; if (!byPage.has(k)) byPage.set(k, { F, host: L, ids: [] }); byPage.get(k).ids.push([n, id]); }
       const made = S.layers.filter(L => L.p.fnArea != null), keep = new Set();
       for (const [k, { F, host, ids }] of byPage) {
         const box = F ? { l: F.p.x - Math.abs(F.p.w) / 2, t: F.p.y - Math.abs(F.p.h) / 2, w: Math.abs(F.p.w), h: Math.abs(F.p.h) } : { l: 0, t: 0, w: S.w, h: S.h };
@@ -59,7 +70,7 @@ const Footnotes = (() => {
         const hw = Math.abs(+host.p.wrapW || 0), hl = hw ? host.p.x - hw / 2 : null, inside = hl != null && hl >= box.l && hl + hw <= box.l + box.w;
         const m = Math.max(24, Math.round(box.w * 0.1)), left = inside ? hl : box.l + m, width = inside ? hw : box.w - 2 * m, bottom = box.t + box.h - (inside ? Math.max(24, Math.min(m, box.t + box.h - (host.p.y || 0))) : m);
         const size = Math.max(9, Math.round((+host.p.size || 32) * 0.72)), lines = [], marks = []; let len = 0;
-        for (const [n, id] of ids.sort((a, b) => a[0] - b[0])) { const s = `${n} ${String(notes()[id] ?? '').replace(/\s*\n\s*/g, ' ')}`; marks.push({ a: len, b: len + String(n).length, pos: 'sup' }); lines.push(s); len += s.length + 1; }
+        for (const [n, id] of ids.sort((a, b) => a[0] - b[0])) { const lb = label(n), s = `${lb} ${String(notes()[id] ?? '').replace(/\s*\n\s*/g, ' ')}`; marks.push({ a: len, b: len + lb.length, pos: 'sup' }); lines.push(s); len += s.length + 1; }
         let T = made.find(L => L.p.fnArea === k && L.type === 'text' && !keep.has(L)), R = made.find(L => L.p.fnArea === k && L.type === 'rect' && !keep.has(L));
         const p = { text: lines.join('\n'), marks, size, font: host.p.font || 'Inter', fill: host.p.fill || '#333333', weight: 400, italic: false, align: 'left', wrapW: Math.round(width), lineh: 125, x: Math.round(left + width / 2) };
         if (!T) { T = makeLayer('text', { ...p, y: bottom }, 'Footnotes'); T.p.fnArea = k; if (F) T.parent = F.id; }
@@ -81,6 +92,8 @@ const Footnotes = (() => {
       cache = null;
     } finally { busy = false; }
   }
+  (window.FIELD_VALUES ||= {}).notes = () => { const ls = list(); return ls.length ? ls.map(q => `${label(q.number)}. ${String(q.words).replace(/\s*\n\s*/g, ' ')}`).join('\n') : 'No notes yet'; };
+  if (!Fields.KINDS.includes('notes')) { Fields.KINDS.push('notes'); Fields.LIST.push(['notes', 'Notes (every footnote, for a page of notes)']); }
   const commit0 = window.commit;
   window.commit = function (...a) { try { sync(); } catch (e) { console.warn('footnotes', e); } return commit0.apply(this, a); };
 
@@ -118,10 +131,14 @@ const Footnotes = (() => {
       w.innerHTML = `<div class="modal fnotes"><h3>Footnotes</h3>
         ${ls.length ? `<ol class="fn-list">${ls.map(q => `<li data-id="${q.id}"><span class="fn-n">${q.number}</span><textarea class="mfield" rows="2" data-id="${q.id}">${esc(q.words)}</textarea><span class="fn-btns"><button class="btn" data-a="go" data-id="${q.id}">Go to</button><button class="btn" data-a="delete" data-id="${q.id}">Delete</button></span></li>`).join('')}</ol>`
           : '<p>No footnotes yet. While editing a text, put the cursor after a word and use ¹ over the box.</p>'}
+        <div class="fn-set"><label><span>Notes go</span><select class="mfield" data-s="place"><option value="foot" ${set().place === 'foot' ? 'selected' : ''}>At the foot of each page</option><option value="end" ${set().place === 'end' ? 'selected' : ''}>At the end (on the last page, or where a text has {notes})</option></select></label>
+          <label><span>Numbers</span><select class="mfield" data-s="style">${[['num', '1, 2, 3'], ['roman', 'i, ii, iii'], ['letter', 'a, b, c'], ['symbol', '*, †, ‡']].map(([v, t]) => `<option value="${v}" ${set().style === v ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
+          ${set().place === 'foot' ? `<label class="fn-again"><input type="checkbox" data-s="restart" ${set().restart ? 'checked' : ''}> Start again on each page</label>` : ''}</div>
         <div class="mbtns"><button class="btn primary" data-a="close">Done</button></div></div>`; };
     draw(); document.body.appendChild(w);
     w.addEventListener('pointerdown', e => { if (e.target === w) w.remove(); });
-    w.addEventListener('change', e => { const id = e.target.dataset.id; if (!id || e.target.tagName !== 'TEXTAREA') return; notes()[id] = e.target.value.trim() || 'Note'; commit(); refresh(); });
+    w.addEventListener('change', e => { const sk = e.target.dataset.s; if (sk) { S.fnoteSet = { ...set(), [sk]: e.target.type === 'checkbox' ? e.target.checked : e.target.value }; cache = null; commit(); refresh(); draw(); return; }
+      const id = e.target.dataset.id; if (!id || e.target.tagName !== 'TEXTAREA') return; notes()[id] = e.target.value.trim() || 'Note'; commit(); refresh(); });
     w.addEventListener('click', e => { const b = e.target.closest('[data-a]'); if (!b) return;
       if (b.dataset.a === 'close') return w.remove();
       if (b.dataset.a === 'go') { const q = list().find(x => x.id === b.dataset.id); if (q?.layer) { setSelection([q.layer.id]); refresh(); } w.remove(); return; }
@@ -133,7 +150,10 @@ const Footnotes = (() => {
   Object.assign(LIVE.ops, {
     footnote: a => {
       a ||= {};
-      const say = () => list().map(q => ({ number: q.number, words: q.words, layer: q.layer?.name }));
+      const say = () => list().map(q => ({ number: q.number, shows: label(q.number), words: q.words, layer: q.layer?.name }));
+      if (a.settings) { const v = a.settings, st = set();
+        if (v.place != null) st.place = v.place === 'end' ? 'end' : 'foot'; if (v.numbers != null || v.style != null) { const x = String(v.numbers ?? v.style); st.style = /rom|^i/.test(x) ? 'roman' : /let|^a/.test(x) ? 'letter' : /sym|\*/.test(x) ? 'symbol' : 'num'; }
+        if (v.restart != null) st.restart = !!v.restart; S.fnoteSet = st; cache = null; commit(); refresh(); return { ok: true, settings: set(), notes: say() }; }
       const byNum = n => list().find(q => q.number === +n);
       if (a.delete != null) { const q = byNum(a.delete); if (!q) throw new Error(`No footnote ${a.delete}`); remove(q.id); commit(); refresh(); return { ok: true, message: `deleted footnote ${a.delete}`, notes: say() }; }
       if (a.number != null && a.words != null) { const q = byNum(a.number); if (!q) throw new Error(`No footnote ${a.number}`); notes()[q.id] = String(a.words).trim() || 'Note'; commit(); refresh(); return { ok: true, notes: say() }; }
@@ -146,5 +166,5 @@ const Footnotes = (() => {
       return { ok: true, notes: say() };
     },
   });
-  return { notes, list, add, remove, numbering, sync, open, TOKEN };
+  return { notes, list, add, remove, numbering, sync, open, TOKEN, set, label };
 })();

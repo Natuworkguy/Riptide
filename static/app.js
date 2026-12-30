@@ -6395,8 +6395,9 @@ async function exportWorld(L, t, kind = 'glb') {
     world, camera: { pos: pos.toArray().map(rnd), dir: dir.toArray().map(rnd), fov: rnd(cam.fov) }, objects: list(o.objects) };
   // what is only for the editor (camera guides, light beams, dust drawn as points, shader-drawn sky and sea) stays
   // out; the engine makes its own sky, water and air from the settings
-  const roots = [B.land, B.props, ...(B.members || [])].filter(Boolean), hidden = [];
-  for (const r of roots) r.traverse(n => { if (n.visible && (n.userData.guide || n.userData.bulb || n.isPoints || n.material?.isShaderMaterial)) { n.visible = false; hidden.push(n); } });
+  // and the ground a module lays down (shaped land: land.js), without what runs on past it to the horizon
+  const roots = [B.land, ...(B.solid || []), B.props, ...(B.members || [])].filter(Boolean), hidden = [];
+  for (const r of roots) r.traverse(n => { if (n.visible && (n.userData.guide || n.userData.bulb || n.userData.endless || n.isPoints || n.material?.isShaderMaterial)) { n.visible = false; hidden.push(n); } });
   if (B.land) B.land.name = 'Ground';
   if (B.props) B.props.name = 'Props';
   const wrap = new T.Group(); wrap.name = L.name || 'Scene'; wrap.scale.setScalar(1 / M); wrap.position.y = -ground / M;

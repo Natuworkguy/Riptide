@@ -1726,3 +1726,16 @@ label.pt-p{grid-template-columns:110px 1fr}
 .pm-row{display:grid;grid-template-columns:130px 1fr;gap:10px;align-items:center;margin:0 0 12px;font-size:13px}
 .pm-row > span:first-child{color:var(--dim);font-size:12px}
 .pm-row .mfield{margin:0}
+
+/* the mix's spectrum, in the meter's details */
+.meterpop .mspecwrap{display:flex;flex-direction:column;gap:6px;margin-top:2px}
+.meterpop .mspeclab{display:flex;justify-content:space-between;align-items:center;gap:10px;font-size:11px;color:var(--dim)}
+.meterpop .mspeclab i{display:inline-block;width:10px;height:2px;margin:0 4px 0 8px;vertical-align:middle;border-radius:1px}
+.meterpop .mspeclab .kw{background:var(--dim)}
+.meterpop .mspeclab .kh{background:var(--accent, #4c8dff)}
+.meterpop .mspec{display:block;width:100%;height:auto;background:rgba(255,255,255,.03);border-radius:6px}
+.meterpop .mspec .sw{fill:none;stroke:var(--dim);stroke-width:1.2;opacity:.8}
+.meterpop .mspec .sh{fill:none;stroke:var(--accent, #4c8dff);stroke-width:1.6}
+.meterpop .mspec .sg{stroke:rgba(255,255,255,.08);stroke-width:1}
+.meterpop .mspec .st{fill:var(--dim);font-size:8px;text-anchor:middle}
+.meterpop .mspec .sl{text-anchor:start}

@@ -5,7 +5,8 @@
 // measure it. It meters the mix as the export will write it (every track and clip with its levels, fades, ducking
 // and clean-up, then the export's loudness and limiter), worked out again a moment after anything that changes the
 // sound. Click it for the whole mix's loudness and peak, the export's loudness target, and where the limiter has to
-// hold peaks down (where the mix would clip). Agents use audio_levels.
+// hold peaks down (where the mix would clip), with the mix's spectrum: how strong each part of the range is, from
+// the deepest bass to the highest treble, over the whole mix and at the playhead. Agents use audio_levels.
 const Meter = (() => {
   const BLOCK = .01, LONG = 180, MOST = 1200;    // 10 ms bars; past 3 minutes measured on a click (up to 20 minutes)
   let M = null, building = null, timer = 0, lastSig = '', drawn = '';
@@ -54,7 +55,9 @@ const Meter = (() => {
       }
     }
     const whole = AudioFX.loudness(buf);
-    M = { sig: s, dur, peaks, pw, overs, whole, gain: db(gain), target: target ?? null, channels: chs.length };
+    // one channel of the mix kept for its spectrum (the channels together, as a listener hears them)
+    const mono = new Float32Array(n); for (const x of chs) for (let i = 0; i < n; i++) mono[i] += x[i] / chs.length;
+    M = { sig: s, dur, peaks, pw, overs, whole, gain: db(gain), target: target ?? null, channels: chs.length, mono, sr };
   }
   // measured again a moment after the sound changes (never while it plays)
   function check() {
@@ -117,6 +120,38 @@ const Meter = (() => {
   // eslint-disable-next-line no-global-assign
   const refresh0 = refresh; refresh = function (...a) { const r = refresh0.apply(this, a); try { if (sig() !== lastSig) { lastSig = sig(); check(); } } catch (e) { console.warn(e); } return r; };
 
+  // ----- the spectrum: a third of an octave at a time, from 25 Hz to 20 kHz -----
+  // in dB against a full-scale tone, so a tone as loud as a file holds reads 0 in its band
+  const BANDS = [25, 31.5, 40, 50, 63, 80, 100, 125, 160, 200, 250, 315, 400, 500, 630, 800, 1000, 1250, 1600, 2000, 2500, 3150, 4000, 5000, 6300, 8000, 10000, 12500, 16000, 20000];
+  const NF = 8192, HANN = (() => { const w = new Float64Array(NF); for (let i = 0; i < NF; i++) w[i] = .5 - .5 * Math.cos(2 * Math.PI * i / NF); return w; })(), W2 = HANN.reduce((a, v) => a + v * v, 0);
+  function fft(re, im) { const n = re.length;
+    for (let i = 1, j = 0; i < n; i++) { let bit = n >> 1; for (; j & bit; bit >>= 1) j ^= bit; j ^= bit; if (i < j) { [re[i], re[j]] = [re[j], re[i]]; [im[i], im[j]] = [im[j], im[i]]; } }
+    for (let len = 2; len <= n; len <<= 1) { const a = -2 * Math.PI / len, wr = Math.cos(a), wi = Math.sin(a);
+      for (let i = 0; i < n; i += len) { let cr = 1, ci = 0; for (let k = 0; k < len / 2; k++) { const ur = re[i + k], ui = im[i + k], vr = re[i + k + len / 2] * cr - im[i + k + len / 2] * ci, vi = re[i + k + len / 2] * ci + im[i + k + len / 2] * cr;
+        re[i + k] = ur + vr; im[i + k] = ui + vi; re[i + k + len / 2] = ur - vr; im[i + k + len / 2] = ui - vi; const t = cr * wr - ci * wi; ci = cr * wi + ci * wr; cr = t; } } } }
+  // the power in each band, averaged over windows starting at each of STARTS
+  function bands(x, sr, starts) {
+    const pw = new Float64Array(NF / 2 + 1); let used = 0; const re = new Float64Array(NF), im = new Float64Array(NF);
+    for (const s0 of starts) { if (s0 < 0 || s0 + NF > x.length) continue; for (let i = 0; i < NF; i++) { re[i] = x[s0 + i] * HANN[i]; im[i] = 0; } fft(re, im);
+      for (let k = 0; k <= NF / 2; k++) pw[k] += (re[k] * re[k] + im[k] * im[k]) * (k === 0 || k === NF / 2 ? 1 : 2); used++; }
+    if (!used) return null; const ref = NF * W2 / 2 * used;
+    return BANDS.map(fc => { const lo = fc / 2 ** (1 / 6), hi = Math.min(sr / 2, fc * 2 ** (1 / 6)); let p = 0;
+      for (let k = Math.max(1, Math.ceil(lo * NF / sr)); k <= Math.floor(hi * NF / sr) && k <= NF / 2; k++) p += pw[k];
+      return { hz: fc, db: hi <= lo || p <= 0 ? null : Math.max(-120, Math.round(10 * Math.log10(p / ref) * 10) / 10) }; });
+  }
+  function spectrum(t) {
+    if (!M?.mono) return null; const x = M.mono, sr = M.sr;
+    if (t == null) { const n = Math.min(240, Math.max(1, Math.floor((x.length - NF) / (NF / 2)))), hop = Math.max(1, Math.floor((x.length - NF) / n)); return bands(x, sr, Array.from({ length: n }, (_, i) => i * hop)); }
+    const c = Math.round(t * sr); return bands(x, sr, [-1.5, -.5, .5].map(f => c + Math.round(f * NF / 2) - NF / 2).map(v => Math.max(0, Math.min(x.length - NF, v))));
+  }
+  function spectrumSVG(whole, here) {
+    const W = 280, H = 110, x = i => 6 + i / (BANDS.length - 1) * (W - 12), y = d => 6 + Math.min(1, Math.max(0, -(d ?? -90) / 90)) * (H - 22);
+    const line = (b, cls) => b ? `<polyline class="${cls}" points="${b.map((q, i) => `${x(i).toFixed(1)},${y(q.db).toFixed(1)}`).join(' ')}"/>` : '';
+    const grid = [-24, -48, -72].map(d => `<line class="sg" x1="6" x2="${W - 6}" y1="${y(d)}" y2="${y(d)}"/><text class="st sl" x="8" y="${y(d) - 2}">${d} dB</text>`).join('');
+    const ticks = [[2, '40'], [8, '160'], [16, '1k'], [22, '4k'], [27, '12k']].map(([i, l]) => `<text class="st" x="${x(i)}" y="${H - 4}">${l}</text>`).join('');
+    return `<svg class="mspec" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}">${grid}${ticks}${line(whole, 'sw')}${line(here, 'sh')}</svg>`;
+  }
+
   // ----- the details, on a click -----
   async function details() {
     if (!M || M.empty) return;
@@ -129,7 +164,8 @@ const Meter = (() => {
       ['Limiter', M.overs.length ? `holds peaks down at ${M.overs.slice(0, 4).map(o => mmss(o.from)).join(', ')}${M.overs.length > 4 ? ` and ${M.overs.length - 4} more` : ''}` : 'never needed'],
     ];
     const n = document.createElement('div'); n.className = 'meterpop';
-    n.innerHTML = rows.map(([k, v]) => `<div class="mrow"><span>${k}</span><b>${v}</b></div>`).join('')
+    const spec = M.long ? '' : `<div class="mspecwrap"><div class="mspeclab"><span>Spectrum</span><span><i class="kw"></i>Whole mix <i class="kh"></i>At the playhead</span></div>${spectrumSVG(spectrum(null), spectrum(time))}</div>`;
+    n.innerHTML = rows.map(([k, v]) => `<div class="mrow"><span>${k}</span><b>${v}</b></div>`).join('') + spec
       + (M.long ? '' : `<p class="note">The mix as the export will write it. ${M.overs.length ? 'Where the limiter works, the mix would clip: bring those parts down, or set a quieter export loudness.' : ''}</p>`)
       + `<div class="mbtns"><button class="btn" data-mloud>Export loudness…</button>${M.overs.length ? '<button class="btn" data-mgo>Go to the first</button>' : ''}</div>`;
     n.addEventListener('click', e => {
@@ -149,7 +185,8 @@ const Meter = (() => {
     return { ok: true, note: 'The mix as the export writes it (levels, fades, ducking, clean-up, then the export loudness and limiter). dB is the peak (0 is the most a file can hold), LUFS the loudness.',
       loudness_lufs: r1(m.whole?.lufs), loudest_3s_lufs: r1(m.whole?.short), peak_db: r1(m.whole?.peak), export_loudness: m.target, export_gain_db: r1(m.gain),
       limiter_holds_down: m.overs.slice(0, 20).map(o => ({ from: Math.round(o.from * 100) / 100, to: Math.round(o.to * 100) / 100, by_db: r1(o.over) })),
-      ...(times.length ? { at: times.map(t => { const v = at(+t); return { time: +t, left_db: r1(v.left), right_db: r1(v.right), loudness_3s_lufs: r1(v.short) }; }) } : {}) };
+      ...(times.length ? { at: times.map(t => { const v = at(+t); return { time: +t, left_db: r1(v.left), right_db: r1(v.right), loudness_3s_lufs: r1(v.short), ...(a?.spectrum ? { spectrum: spectrum(+t) } : {}) }; }) } : {}),
+      ...(a?.spectrum ? { spectrum: spectrum(null), spectrum_note: 'Each third of an octave, in dB against a tone as loud as a file can hold (0)' } : {}) };
   };
-  return { at, ready, check, paint, get mix() { return M; } };
+  return { at, ready, check, paint, spectrum, get mix() { return M; } };
 })();

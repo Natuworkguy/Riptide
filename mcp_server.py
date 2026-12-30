@@ -4866,6 +4866,38 @@ async def remake_presets(action: Literal["list", "save", "delete", "export", "im
 
 
 @mcp.tool()
+async def roll_credits(layer: str | int | None = None, direction: Literal["up", "down", "left", "right"] = "up",
+                       start: Literal["off", "here"] = "off", end: Literal["off", "bottom", "middle", "here"] = "off",
+                       speed: float | None = None, hold: float | None = None, steady: bool = True, ease: bool = False,
+                       stop: bool = False) -> dict:
+    """Roll a text layer or a group through the frame like end credits (up, or down), or crawl it across like a news
+    ticker (left: in from the right), at one steady speed over its time on the timeline. START off brings it in from
+    outside the frame, here starts where it is. END off takes it out of the frame; bottom or middle stops it with its
+    end in view there (a short card in the middle is centred) and holds HOLD seconds (2 if not given); here ends where
+    it is. SPEED in px a second sets its length instead (the timeline grows to fit). STEADY moves it the same whole
+    number of pixels every frame (no judder); EASE eases in and out instead. STOP takes the roll off. It is written as
+    two keyframes on its position. Returns where it starts and ends and the pixels a frame."""
+    a = {"layer": layer, "direction": direction, "start": start, "end": end, "speed": speed, "hold": hold, "steady": steady,
+         "ease": ease or None, "stop": stop or None}
+    return await acall("roll_credits", {k: v for k, v in a.items() if v is not None})
+
+
+@mcp.tool()
+async def make_credits(text: str, start: float | None = None, seconds: float | None = None, speed: float | None = None,
+                       end: Literal["off", "bottom", "middle"] = "off", hold: float | None = None, size: float | None = None,
+                       font: str | None = None, color: str | None = None, footage_credits: bool = True,
+                       name: str | None = None) -> dict:
+    """End credits that roll: TEXT has one credit a line, "Role: Name" (or "Role - Name", or a tab between) set either
+    side of the middle, any other line centred (the first line of a block is a bold heading), an empty line for room.
+    The credits of free footage used in the project are added (footage_credits). They make a group of text layers you
+    can edit, from START for SECONDS (the rest of the timeline if not given), rolled up at a steady speed (or SPEED px a
+    second), leaving the frame or stopping at the bottom or in the middle (END) for HOLD seconds."""
+    a = {"text": text, "start": start, "seconds": seconds, "speed": speed, "end": end, "hold": hold, "size": size, "font": font,
+         "color": color, "footage_credits": footage_credits, "name": name}
+    return await acall("make_credits", {k: v for k, v in a.items() if v is not None})
+
+
+@mcp.tool()
 async def check_edit() -> dict:
     """Look the cut over for what an editor would fix before it goes out: gaps where only the background shows,
     flash frames (a clip on screen under a quarter second), transitions longer than their clip, clips that run past

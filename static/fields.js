@@ -30,6 +30,8 @@ const Fields = (() => {
   function timecode(t) { const r = fps(), f = Math.max(0, Math.round(t * r)), s = Math.floor(f / r); return `${two(Math.floor(s / 3600))}:${two(Math.floor(s / 60) % 60)}:${two(s % 60)}:${two(f % r)}`; }
   const dateText = () => new Date().toLocaleDateString(navigator.language || 'en-US', { year: 'numeric', month: 'long', day: 'numeric' });
   function value(kind, L, t, ctx) {
+    // kinds other parts add (window.FIELD_VALUES, by kind), such as {notes} from footnotes.js
+    if (window.FIELD_VALUES?.[kind]) return String(window.FIELD_VALUES[kind](L, t, ctx) ?? '');
     if (kind === 'timecode') return timecode(t);
     if (kind === 'frame') return String(Math.max(0, Math.round(t * fps())));
     if (kind === 'date') return dateText();

@@ -3362,6 +3362,29 @@ async def focus_stack(layers: list[str | int]) -> dict:
 
 
 @mcp.tool()
+async def stack_photos(layers: list[str | int], mode: Literal["median", "mean", "lighten", "darken"] = "median") -> dict:
+    """Stack shots of one scene (picture layers, lined up first) into one: median takes out what moves (people
+    walking through, cars, birds: each pixel from the shots that agree there), mean averages them (noise smoothed,
+    water blurred), lighten keeps the brightest of each pixel (star trails, light painting), darken the darkest. The
+    result comes in as a new picture layer above them, and they are hidden."""
+    return await acall("stack_photos", {"layers": list(layers), "mode": mode}, timeout=300)
+
+
+@mcp.tool()
+async def long_exposure(clip: str, mode: Literal["mean", "lighten", "median", "darken"] = "mean",
+                        start: float | None = None, end: float | None = None, frames: int | None = None) -> dict:
+    """A still made from a clip's frames (CLIP by id or name; a still camera): mean is a long exposure (silky water,
+    a crowd blurred), lighten draws moving lights as lines (light trails), median takes out what moves. START and
+    END are timeline seconds inside the clip (all of it unless given); FRAMES 2 to 150 how many are read (every
+    frame unless given, at most 150, 40 for median). It comes in as a new picture layer above the clip."""
+    a: dict = {"clip": clip, "mode": mode}
+    for k, v in (("start", start), ("end", end), ("frames", frames)):
+        if v is not None:
+            a[k] = v
+    return await acall("long_exposure", a, timeout=300)
+
+
+@mcp.tool()
 async def panorama(layers: list[str | int], fov: float = 60, crop: bool = True) -> dict:
     """Stitch two or more overlapping photos (picture layers) into one wide panorama. fov is the camera's field of view
     across one photo in degrees (about 60 to 70 for a phone's main camera), used to bend the photos onto a cylinder so

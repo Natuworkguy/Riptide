@@ -170,7 +170,7 @@ const People = (() => {
   };
   const SIDED = new Set(['jawForward', 'jawLeft', 'jawOpen', 'jawRight', 'mouthClose', 'mouthFunnel', 'mouthLeft', 'mouthPucker', 'mouthRight', 'mouthRollLower', 'mouthRollUpper', 'mouthShrugLower', 'mouthShrugUpper']);
   // everyone smiles their own way: more with the corners or more with the upper lip, wide or narrow, one side ahead of the other
-  function smileOf(W) { const d = Human.dice((+W.seed || 0) * 89 + 37), g = () => clamp(d.g(), -1.7, 1.7), u = g(); return { corner: 1 - .08 * u + .07 * g(), upper: Math.max(.06, .25 + .10 * u), lower: Math.max(.02, .20 + .12 * g()), open: Math.max(0, .045 + .035 * g()), stretch: Math.max(0, .20 + .14 * g()), dimple: Math.max(0, .06 + .16 * g()), nose: Math.max(0, .01 + .04 * g()), eyes: .20 + .08 * g(), side: .10 * g() }; }
+  function smileOf(W) { const d = Human.dice((+W.seed || 0) * 89 + 37), g = () => clamp(d.g(), -1.7, 1.7), u = g(); return { corner: 1 - .08 * u + .07 * g(), upper: Math.max(.06, .25 + .10 * u), lower: Math.max(.02, .20 + .12 * g()), open: Math.max(0, .045 + .035 * g()), stretch: Math.max(0, .20 + .14 * g()), dimple: Math.max(0, .06 + .16 * g()), nose: Math.max(0, .01 + .04 * g()), eyes: .13 + .07 * g(), side: .10 * g() }; }
   // and no face is the same on both sides, or quite at rest: a brow higher, a lid lower, a mouth that sits a little to one side
   function restOf(W) { const d = Human.dice((+W.seed || 0) * 97 + 11), g = () => clamp(d.g(), -1.6, 1.6); return { brow: .09 * g(), browSide: .11 * g(), inner: .10 * g(), lid: .05 * g(), lidSide: .035 * g(), mouth: .05 * g(), jaw: .02 * g(), corner: .04 * g() }; }
   function madeFace(c, m, blink, look, P, kit) {
@@ -184,7 +184,7 @@ const People = (() => {
     if (talk) { const o = m.open; put('jawOpen', .46 * o); put('mouthLowerDown', .30 * o + .1 * m.wide); put('mouthUpperUp', .16 * o + .08 * m.wide); put('mouthStretch', .22 * m.wide); put('mouthSmile', .14 * m.wide); put('mouthFunnel', .5 * m.round); put('mouthPucker', .55 * m.round); put('mouthRollLower', .75 * (m.tuck || 0) + .3 * (m.press || 0)); put('mouthUpperUp', .25 * (m.tuck || 0)); put('mouthPress', .55 * (m.press || 0)); put('mouthRollUpper', .3 * (m.press || 0)); }
     else { put('mouthShrugLower', .09); put('mouthSmile', .15); }
     // eyes at rest are a little less than wide open, and the lids go with where they look
-    const lids = .20 + my.lid + (+kit.W.lids || 0) / 100 * .35 - .06 * clamp(c.wide || 0, 0, 1) - .13 * wide;
+    const lids = .12 + my.lid + (+kit.W.lids || 0) / 100 * .35 - .06 * clamp(c.wide || 0, 0, 1) - .13 * wide;
     look.forEach(([yaw, pitch], i) => { const s = i ? '_R' : '_L', out = i ? -yaw : yaw; put('eyeLookDown' + s, clamp(-pitch / 26, 0, 1)); put('eyeLookUp' + s, clamp(pitch / 26, 0, 1)); put('eyeLookOut' + s, clamp(out / 34, 0, 1)); put('eyeLookIn' + s, clamp(-out / 34, 0, 1)); });
     put('eyeSquint', .03); for (const s of ['_L', '_R']) { const was = w['eyeBlink' + s] || 0; w['eyeBlink' + s] = clamp(Math.max(lids + (s === '_L' ? 1 : -1) * my.lidSide + was, blink), 0, 1); if (blink > .3) { w['eyeWide' + s] = (w['eyeWide' + s] || 0) * (1 - blink); w['eyeLookDown' + s] = (w['eyeLookDown' + s] || 0) * (1 - blink); } }
     // set by hand: "face" on the person holds any of the 52 by name, 0 to 100

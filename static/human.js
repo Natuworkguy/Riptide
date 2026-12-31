@@ -39,16 +39,45 @@ const Human = (() => {
   function dice(seed) { let s = (Math.imul((+seed || 0) + 1, 2654435761) ^ 0x5bd1e995) >>> 0; const u = () => { s = (s + 0x6D2B79F5) >>> 0; let t = Math.imul(s ^ s >>> 15, 1 | s); t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
     return { u, g: () => Math.sqrt(-2 * Math.log(1 - u() * .999999)) * Math.cos(6.283185307 * u()) }; }
   // the head's coordinates: a dice's own face, moved toward feminine or masculine, then each slider's own way
-  const OWN = Object.entries({ eyeSpacing: .75, eyeSize: .6, eyeTilt: .7, eyeDepth: .6, browHeight: .5, noseWidth: .8, noseLength: .8, noseTip: .7, noseBridge: .8, mouthWidth: .75, upperLip: .6, lowerLip: .6, mouthHeight: .4, jawWidth: .8, chinLength: .6, chinWidth: .6, cheekbones: .6, cheekFullness: .8, faceLength: .7, forehead: .5, earOut: .6 });
-  function faceCoords(W) {
+  // What is measured on a face, in centimetres, as sizes of real adults' faces are published: for women, for men, and how
+  // much people differ. A dice throws each face its own set, from all over the range people have (narrow noses and
+  // broad ones, high bridges and low, long faces and short), and the scans' ways of differing are then solved to meet it.
+  // Left to themselves the scans' own first ways of differing give everyone much the same middling face.
+  const NORM = {
+    face: [13.1, 13.9, .50], jaw: [9.9, 11.0, .55], chin: [5.1, 5.9, .42], long: [6.15, 7.0, .42], lip: [1.92, 2.18, .22], nose: [4.85, 5.35, .32], wings: [3.28, 3.72, .34], tip: [1.76, 2.02, .22], root: [1.64, 1.95, .24], hump: [.02, .10, .10], point: [.10, -.03, .14],
+    corners: [3.20, 3.32, .25], outer: [8.85, 9.15, .36], lidUp: [.43, .385, .04], lidLow: [.43, .42, .04], tilt: [.19, .13, .12], ball: [-1.38, -1.52, .16], mouth: [5.0, 5.4, .36], upper: [.84, .74, .18], lower: [1.02, .96, .18], pout: [.05, 0, .14], chinOut: [-.48, -.36, .22], brow: [.76, 1.20, .17], browUp: [2.46, 2.14, .20], hollow: [.22, -.14, .27], front: [.16, -.14, .22], curl: [-.04, -.08, .08], part: [.055, .055, .012] };
+  const LM68 = [1225,1888,1052,367,1719,1722,2199,1447,966,3661,4390,3927,3924,2608,3272,4088,3443,268,493,1914,2044,1401,3615,4240,4114,2734,2509,978,4527,4942,4857,1140,2075,1147,4269,3360,1507,1542,1537,1528,1518,1511,3742,3751,3756,3721,3725,3732,5708,5695,2081,0,4275,6200,6213,6346,6461,5518,5957,5841,5702,5711,5533,6216,6207,6470,5517,5966];
+  let marks = null;
+  function markers() {
+    if (marks) return marks; const { H, A } = D, R = A.pos, F = new Set(); for (let i = 0; i < H.groups[0][1]; i++) F.add(A.of[A.idx[i]]);
+    const near = (x, y, z) => { let q = 0, d = 1e9; for (const v of F) { const e = (R[v * 3] - x) ** 2 + (R[v * 3 + 1] - y) ** 2 + (R[v * 3 + 2] - z) ** 2; if (e < d) { d = e; q = v; } } return q; }, two = (x, y, z) => [near(x, y, z), near(-x, y, z)];
+    let zy = 0, go = 0, wing = 0; for (const v of F) { const x = R[v * 3], y = R[v * 3 + 1], z = R[v * 3 + 2]; if (y > 158.5 && y < 161.5 && z > 4.8 && z < 7.5 && x > R[zy * 3]) zy = v; if (y > 153.6 && y < 154.8 && z > 2.6 && z < 5 && (!go || x > R[go * 3])) go = v; if (y > 158.4 && y < 159.4 && z > 13.1 && z < 13.7 && x < 2 && (!wing || x > R[wing * 3])) wing = v; }
+    const both = v => two(R[v * 3], R[v * 3 + 1], R[v * 3 + 2]), o = { zy: both(zy), go: both(go), wing: both(wing), sell: near(0, 163.05, 13.16), glab: near(0, 164.7, 13.25), sub: near(0, 157.55, 14.13), gn: near(0, 151.1, 12.4), pog: near(0, 152.8, 13.75), rhin: near(0, 160.9, 14.55), front: near(0, 167.9, 12.25), cheek: two(4.6, 155, 10), bone: two(4.4, 159.6, 11) };
+    o.l = LM68; const all = [...new Set([...LM68, ...Object.values(o).flat()])]; o.all = all; o.at = new Map(all.map((v, i) => [v, i])); const n = H.idMax.length, fine = H.chunks.find(c => c[0] === 'idF')[2][0];
+    o.J = new Float32Array(all.length * 3 * n); all.forEach((v, i) => { for (let k = 0; k < n; k++) { const src = k < fine ? A.idF : A.idC, off = ((k < fine ? k : k - fine) * H.n + v) * 3, s = H.idMax[k] / (k < fine ? 32767 : 127); for (let a = 0; a < 3; a++) o.J[(i * 3 + a) * n + k] = src[off + a] * s; } });
+    return marks = o;
+  }
+  function measures(c, fit) {
+    const o = markers(), { H, A } = D, n = H.idMax.length, R = A.pos, Q = new Float64Array(o.all.length * 3);
+    o.all.forEach((v, i) => { const p = [0, 0, 0]; for (let a = 0; a < 3; a++) { let s = R[v * 3 + a]; const r = (i * 3 + a) * n; for (let k = 0; k < n; k++) s += o.J[r + k] * c[k]; p[a] = s; } const q = fit ? fit(p[0], p[1], p[2], R[v * 3], R[v * 3 + 1], R[v * 3 + 2]) : p; Q.set(q, i * 3); });
+    const g = (v, a) => Q[o.at.get(v) * 3 + a], L = (k, a) => g(o.l[k], a), wide = p => g(p[0], 0) - g(p[1], 0), mid = (p, a) => (g(p[0], a) + g(p[1], a)) / 2, eyeZ = (L(42, 2) + L(39, 2)) / 2, eyeY = (L(42, 1) + L(45, 1) + L(39, 1) + L(36, 1)) / 4;
+    let ball = (H.eyes[0][1] + H.eyes[1][1]) / 2; for (let k = 0; k < n; k++) ball += c[k] * (A.idEye[k * 8 + 1] + A.idEye[k * 8 + 5]) / 2; if (fit) ball = fit(3, ball, 8, 3, H.eyes[0][1], 8)[1];
+    return { face: wide(o.zy), jaw: wide(o.go), chin: L(10, 0) - L(6, 0), long: g(o.sub, 1) - g(o.gn, 1), lip: g(o.sub, 1) - L(62, 1), nose: g(o.sell, 1) - g(o.sub, 1), wings: wide(o.wing), tip: L(30, 2) - g(o.sub, 2), root: g(o.sell, 2) - eyeZ, hump: g(o.rhin, 2) - (g(o.sell, 2) + (L(30, 2) - g(o.sell, 2)) * (g(o.sell, 1) - g(o.rhin, 1)) / Math.max(1, g(o.sell, 1) - L(30, 1))), point: L(30, 1) - g(o.sub, 1) - 1.75,
+      corners: L(42, 0) - L(39, 0), outer: L(45, 0) - L(36, 0), lidUp: (L(43, 1) + L(44, 1) + L(37, 1) + L(38, 1)) / 4 - ball, lidLow: ball - (L(46, 1) + L(47, 1) + L(40, 1) + L(41, 1)) / 4, tilt: (L(45, 1) - L(42, 1) + L(36, 1) - L(39, 1)) / 2, ball: eyeZ - g(o.glab, 2), mouth: L(54, 0) - L(48, 0), upper: L(51, 1) - L(62, 1), lower: L(66, 1) - L(57, 1), pout: (L(51, 2) + L(57, 2)) / 2 - g(o.sub, 2) - .15, chinOut: g(o.pog, 2) - L(57, 2), brow: (L(23, 2) + L(24, 2) + L(19, 2) + L(20, 2)) / 4 - eyeZ, browUp: (L(23, 1) + L(24, 1) + L(19, 1) + L(20, 1)) / 4 - eyeY, hollow: mid(o.cheek, 2) - mid(o.bone, 2) + 1.0, front: g(o.front, 2) - g(o.glab, 2) + .95, curl: (L(48, 1) + L(54, 1)) / 2 - (L(62, 1) + L(66, 1)) / 2, part: L(62, 1) - L(66, 1) };
+  }
+  function faceCoords(W, fit) {
     const n = D.H.idMax.length, c = new Float64Array(n), d = dice(W.seed), f = clamp(num(W.fem, 0), -1, 1), vary = num(W.variety, 1);
-    for (let i = 0; i < n; i++) c[i] = d.g() * vary * (i ? i < 26 ? .84 : 1 : .3);
-    c[0] += f * 1.2; // the scans' first way of differing runs from big, heavy-browed faces to small, soft ones
-    for (let i = 0; i < n; i++) c[i] = clamp(c[i], -2.5, 2.5);
-    // what is noticed first in a face, each thrown on its own; and how far it goes the usual way for a woman or a man
-    const own = dice((+W.seed || 0) * 97 + 41), go = .85 + .5 * own.u(); for (const [k, v] of OWN) { const w = D.H.controls.face[k], g = clamp(own.g(), -2, 2) * v * .72 * vary; if (w) for (let i = 0; i < n; i++) c[i] += w[i] * g; }
-    const lean = f > 0 ? { jawWidth: -1.1, chinWidth: -.7, browRidge: -1.1, noseSize: -.5, noseWidth: -.4, upperLip: .5, lowerLip: .4, eyeSize: 1.35, cheekbones: .3 } : { jawWidth: .5, browRidge: .5, chinWidth: .4, eyeSize: .8 };
-    for (const [k, v] of Object.entries(lean)) { const w = D.H.controls.face[k]; for (let i = 0; i < n; i++) c[i] += w[i] * v * go * Math.abs(f); }
+    for (let i = 0; i < n; i++) c[i] = clamp(d.g() * vary * (i ? .72 : .3), -1.9, 1.9);
+    c[0] += f * .5; // the scans' first way of differing runs from big, heavy-browed faces to small, soft ones
+    // this one's own measures: a few ways faces vary as a whole, and each part's own
+    const own = dice((+W.seed || 0) * 97 + 41), u = () => clamp(own.g(), -2, 2), broad = u(), lean = u(), size = u(), WAY = { wings: [.60, 0, .1], tip: [-.45, 0, .2], root: [-.55, 0, .1], upper: [.55, 0, 0], lower: [.50, 0, 0], pout: [.55, 0, 0], corners: [.35, 0, .15], face: [.15, -.35, .45], jaw: [0, -.45, .35], hollow: [.1, -.75, 0], long: [0, .25, .45], nose: [-.25, .25, .40], chin: [0, -.3, .2], hump: [-.35, .2, 0], mouth: [.3, 0, .3], outer: [0, 0, .5] };
+    const keys = Object.keys(NORM), want = keys.map(k => { const [a, b, s] = NORM[k], w = WAY[k] || [0, 0, 0], left = Math.sqrt(Math.max(.1, 1 - w[0] ** 2 - w[1] ** 2 - w[2] ** 2)); return mix(b, a, (f + 1) / 2) + s * vary * (w[0] * broad + w[1] * lean + w[2] * size + left * u()); });
+    for (let pass = 0; pass < 2; pass++) { // (the least change to the thrown face that brings every measure near what was asked)
+      const m0 = measures(c, fit), m = keys.length, G = keys.map(() => new Float64Array(n)), e = .5; for (let k = 0; k < n; k++) { const was = c[k]; c[k] = was + e; const q = measures(c, fit); c[k] = was; keys.forEach((K, i) => G[i][k] = (q[K] - m0[K]) / e); }
+      const M_ = keys.map((K, i) => { const r = new Float64Array(m + 1); for (let j = 0; j < m; j++) { let s = 0; for (let k = 0; k < n; k++) s += G[i][k] * G[j][k]; r[j] = s; } r[i] += (.35 * NORM[K][2]) ** 2; r[m] = want[i] - m0[K]; return r; });
+      for (let i = 0; i < m; i++) { let p = i; for (let j = i + 1; j < m; j++) if (Math.abs(M_[j][i]) > Math.abs(M_[p][i])) p = j; [M_[i], M_[p]] = [M_[p], M_[i]]; for (let j = 0; j < m; j++) if (j !== i) { const q = M_[j][i] / M_[i][i]; for (let k = i; k <= m; k++) M_[j][k] -= q * M_[i][k]; } }
+      M_.forEach((r, i) => { const y = r[m] / r[i]; for (let k = 0; k < n; k++) c[k] += G[i][k] * y; }); for (let k = 0; k < n; k++) c[k] = clamp(c[k], -3.2, 3.2);
+    }
     // lips thin and noses and ears go on growing with the years
     const yrs = clamp((num(W.age, 28) - 35) / 40, 0, 1.2); if (yrs) for (const [k, v] of Object.entries({ upperLip: -1.5, lowerLip: -1.2, noseLength: .5, noseSize: .35, earSize: .8 })) { const w = D.H.controls.face[k]; if (w) for (let i = 0; i < n; i++) c[i] += w[i] * v * yrs; }
     for (const [k, v] of Object.entries(W.face || {})) { const w = D.H.controls.face[k]; if (w && +v) for (let i = 0; i < n; i++) c[i] += w[i] * +v; }
@@ -93,15 +122,28 @@ const Human = (() => {
   // The scans' heads came out broader across the cheeks and jaw than heads are, men's faces longer too, and women's
   // crowns lower (set against tables of measured adults): brought back to those, as much for one person as another, so
   // who is broad stays broad. Eyes, nose and mouth keep nearly their own size, and so fill the face as they should.
-  function measured(P, J, eyes, W) {
-    const { H, A } = D, R = A.pos, m = (1 - clamp(num(W.fem, 0), -1, 1)) / 2, sm = (a, b, v) => { const t = clamp((v - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
-    const jaw = mix(.915, .855, m), cheek = mix(.950, .905, m), crown = mix(1.015, .975, m), mid = mix(1.02, .975, m), low = mix(1, .945, m), up = mix(.85, 0, m), back = mix(1.035, 1, m);
+  function measuring(W) {
+    const m = (1 - clamp(num(W.fem, 0), -1, 1)) / 2, sm = (a, b, v) => { const t = clamp((v - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
+    const jaw = mix(.915, .855, m), cheek = mix(.950, .905, m), crown = mix(1.015, .975, m), mid = mix(1.02, .975, m), low = mix(1, .945, m), up = mix(.85, 0, m), back = mix(1.035, 1, m), reach = mix(.20, .23, m);
     const across = y => y < 153 ? mix(1, jaw, sm(145, 151.5, y)) : y < 160 ? mix(jaw, cheek, sm(153, 160, y)) : mix(cheek, crown, sm(161.5, 169.5, y));
-    const at = (x, y, z, X, Y, Z) => { const on = sm(145, 151, Y), k = across(Y), a = Math.abs(X), i = mix(1, mid, on), w = sm(2.4, 7.0, a), f = i + (k - i) * w;
+    return (x, y, z, X, Y, Z) => { const on = sm(145, 151, Y), k = across(Y), a = Math.abs(X), i = mix(1, mid, on), w = sm(2.4, 7.0, a), f = i + (k - i) * w;
       // (the ears move in with the side of the head and keep their own size)
-      const e = Math.min(1, 7.6 / Math.max(a, 7.6)); return [x * (1 - e) + x * e * f, y + (Y < 162.4 ? (162.4 - Y) * (1 - low) * sm(141, 151.5, Y) : 0) + up * sm(167.5, 173.5, Y), Z < 0 && Y > 150 ? z * mix(1, back, sm(150, 158, Y) * sm(0, -5, Z)) : z]; };
+      const e = Math.min(1, 7.6 / Math.max(a, 7.6)), o = [x * (1 - e) + x * e * f, y + (Y < 162.4 ? (162.4 - Y) * (1 - low) * sm(141, 151.5, Y) : 0) + up * sm(167.5, 173.5, Y), Z < 0 && Y > 150 ? z * mix(1, back, sm(150, 158, Y) * sm(0, -5, Z)) : z];
+      // The scans' eyes open too short: their inner corners stop some two millimetres short of where a corner sits, so
+      // eyes read small and far apart. The corners reach in, lids and flesh with them.
+      if (Y > 160.8 && Y < 163.6 && Z > 9 && a < 3.2) { const k = (1 - sm(.25, 1.35, Math.abs(Y - 162.15))) * (a < 1.78 ? sm(.7, 1.78, a) : 1 - sm(1.78, 3.1, a)) * sm(9.4, 10.8, Z); o[0] -= Math.sign(X) * reach * k; o[1] -= .035 * k; }
+      return o; };
+  }
+  // the skin beyond an eye's outer corner lies over the ball, never inside it
+  let round_ = null;
+  function covered(P, eyes) {
+    const { H, A } = D, R = A.pos; round_ ||= [1, -1].map(s => { const l = new Set(); for (let i = 0; i < H.groups[0][1]; i++) { const v = A.of[A.idx[i]], x = R[v * 3] * s; if (x > 1.2 && x < 6.4 && Math.abs(R[v * 3 + 1] - 162.4) < 2.4 && R[v * 3 + 2] > 7.5) l.add(v); } return [...l]; });
+    eyes.forEach(([ex, ey, ez, r], j) => { const cz = ez - .12; for (const v of round_[j]) { const q = v * 3, x = P[q] - ex, y = P[q + 1] - ey, z = P[q + 2] - cz, d = Math.hypot(x, y, z), t = clamp((Math.abs(R[q]) - 4.35) / .7, 0, 1), e = clamp((Math.acos(clamp(z / d, -1, 1)) - 1.02) / .55, 0, 1), want = r * 1.012 * (1 - .17 * e * e * (3 - 2 * e)) + .035 + .10 * t * t * (3 - 2 * t); if (d < want) { const k = want / d; P[q] = ex + x * k; P[q + 1] = ey + y * k; P[q + 2] = cz + z * k; } } });
+  }
+  function measured(P, J, eyes, W) {
+    const { H, A } = D, R = A.pos, at = measuring(W);
     for (let v = 0; v < H.n; v++) { const q = v * 3; if (R[q + 1] < 141 || Math.abs(R[q]) > 12) continue; const o = at(P[q], P[q + 1], P[q + 2], R[q], R[q + 1], R[q + 2]); P[q] = o[0]; P[q + 1] = o[1]; P[q + 2] = o[2]; }
-    eyes.forEach((e, j) => { const E = H.eyes[j], o = at(e[0], e[1], e[2], E[0], E[1], E[2]); J[H.boneAt[j ? 'RightEye' : 'LeftEye']].add(V3(o[0] - e[0], o[1] - e[1], o[2] - e[2])); e[0] = o[0]; e[1] = o[1]; e[2] = o[2]; });
+    eyes.forEach((e, j) => { const E = H.eyes[j], o = at(e[0], e[1], e[2], E[0], E[1], 8); J[H.boneAt[j ? 'RightEye' : 'LeftEye']].add(V3(o[0] - e[0], o[1] - e[1], 0)); e[0] = o[0]; e[1] = o[1]; });
   }
 
   // ----- teeth: each a little its own way round, its own length and place -----
@@ -117,6 +159,9 @@ const Human = (() => {
   }
   function bite(P, W) {
     const d = dice((+W.seed || 0) * 101 + 23), k = num(W.crooked, 40) / 40 * num(W.variety, 1), worn = clamp((num(W.age, 28) - 30) / 45, 0, 1), g = () => clamp(d.g(), -2, 2); const gap = d.u() < .14 ? .035 + .03 * d.u() : 0;
+    // (a wide jaw spreads the scans' teeth apart in the middle: each half row comes in until its front teeth touch)
+    const shut = [true, false].map(u => { let l = 1e9, r = -1e9; for (const t of teeth()) if (t.upper === u && t.n === 0) for (const v of t.pts) if (t.mid[0] > 0) l = Math.min(l, P[v * 3]); else r = Math.max(r, P[v * 3]); return Math.max(0, l - r - .012) / 2; });
+    for (const t of teeth()) { const inward = shut[t.upper ? 0 : 1] * (Math.sign(t.mid[0]) || 1); if (inward) for (const v of t.pts) P[v * 3] -= inward; }
     for (const t of teeth()) { const r = [g(), g(), g(), g(), g(), g()], crowd = t.upper ? 1 : 1.5, yaw = r[0] * .055 * k * crowd * (t.n < 5 ? 1 : .4), roll = r[1] * .028 * k * crowd, tip = r[2] * .03 * k, dy = r[3] * .016 * k + (t.upper && t.n === 1 ? .055 : 0) + (t.upper && t.n === 2 ? -.015 : 0), dz = r[4] * .022 * k * crowd, wide = 1 + r[5] * .02 * k + (t.upper && t.n === 1 ? -.05 : 0), s = Math.sign(t.mid[0]) || 1;
       let cx = 0, cy = 0, cz = 0; for (const v of t.pts) { cx += P[v * 3]; cy += P[v * 3 + 1]; cz += P[v * 3 + 2]; } cx /= t.pts.length; cy /= t.pts.length; cz /= t.pts.length;
       for (const v of t.pts) { const q = v * 3; let x = (P[q] - cx) * wide, y = P[q + 1] - cy, z = P[q + 2] - cz; const a = x + yaw * z - roll * y, b = y + roll * x - tip * z, c = z - yaw * x + tip * y; P[q] = cx + a + (t.upper && t.n < 2 ? s * gap * (t.n ? .5 : 1) : 0); P[q + 1] = cy + b * (1 - .07 * worn) + dy + (t.upper ? .02 : -.02) * worn; P[q + 2] = cz + c + dz; } }
@@ -124,7 +169,7 @@ const Human = (() => {
 
   // ----- the shape: every point's place, arms held out as the scans stood, in centimetres -----
   function shape(W) {
-    const { H, A } = D, n = H.n, P = new Float32Array(A.pos), fc = faceCoords(W), bc = bodyCoords(W);
+    const { H, A } = D, n = H.n, P = new Float32Array(A.pos), fc = faceCoords(W, measuring(W)), bc = bodyCoords(W);
     for (let k = 0; k < fc.length; k++) {
       const w = fc[k]; if (Math.abs(w) < 1e-4) continue;
       const fine = H.chunks.find(c => c[0] === 'idF')[2][0], src = k < fine ? A.idF : A.idC, off = (k < fine ? k : k - fine) * n * 3, s = w * H.idMax[k] / (k < fine ? 32767 : 127);
@@ -138,7 +183,7 @@ const Human = (() => {
     }
     const eyes = H.eyes.map((e, j) => { const q = e.slice(); for (let k = 0; k < fc.length; k++) for (let a = 0; a < 4; a++) q[a] += fc[k] * A.idEye[(k * 2 + j) * 4 + a]; return q; });
     const J = H.joints.map(j => V3(...j)); J[H.boneAt.LeftEye].set(...eyes[0].slice(0, 3)); J[H.boneAt.RightEye].set(...eyes[1].slice(0, 3));
-    aged(P, W); uneven(P, J, eyes, W); measured(P, J, eyes, W); bite(P, W); stretch(P, J, eyes, W);
+    aged(P, W); uneven(P, J, eyes, W); measured(P, J, eyes, W); covered(P, eyes); bite(P, W); stretch(P, J, eyes, W);
     return { P, J, eyes, fc, bc };
   }
   // longer or shorter legs, arms, body and neck, wider or narrower shoulders: each bone's length scaled, what it
@@ -339,7 +384,7 @@ const Human = (() => {
     const P = f.P; P.set(S.P); let any = false;
     for (const [n, v] of Object.entries(w)) { const e = H.exAt[n]; if (!e || Math.abs(v) < .002) continue; any = true; const s = v * e.max / 32767; for (let i = e.from, end = e.from + e.n; i < end; i++) { const q = A.exI[i] * 3; P[q] += A.exD[i * 3] * s; P[q + 1] += A.exD[i * 3 + 1] * s; P[q + 2] += A.exD[i * 3 + 2] * s; } }
     // lids slide over the ball rather than through it
-    for (let j = 0; j < 2; j++) { const [ex, ey, ez, r0] = S.eyes[j], r = r0 * 1.012 + .035, cz = ez - .12, lid = kit.lids?.[j] || ((kit.lids ||= [])[j] = (() => { const l = []; for (let i = 0; i < H.groups[0][1]; i++) { const q = A.of[A.idx[i]]; l.push(q); } const near = [...new Set(l)].filter(q => Math.hypot(S.P[q * 3] - ex, S.P[q * 3 + 1] - ey, S.P[q * 3 + 2] - cz) < r + .55 && S.P[q * 3 + 2] > cz + .3); return near; })()); if (any) for (const q of lid) { const x = P[q * 3] - ex, y = P[q * 3 + 1] - ey, z = P[q * 3 + 2] - cz, d = Math.hypot(x, y, z), bulge = .2 * Math.exp(-((Math.hypot(x, y) / .78) ** 4)), want = r + bulge * .8; if (d < want && z > 0) { const k = want / d; P[q * 3] = ex + x * k; P[q * 3 + 1] = ey + y * k; P[q * 3 + 2] = cz + z * k; } } }
+    for (let j = 0; j < 2; j++) { const [ex, ey, ez, r0] = S.eyes[j], r = r0 * 1.012 + .035, cz = ez - .12, lid = kit.lids?.[j] || ((kit.lids ||= [])[j] = (() => { const l = []; for (let i = 0; i < H.groups[0][1]; i++) { const q = A.of[A.idx[i]]; l.push(q); } const near = [...new Set(l)].filter(q => Math.hypot(S.P[q * 3] - ex, S.P[q * 3 + 1] - ey, S.P[q * 3 + 2] - cz) < r + .55 && S.P[q * 3 + 2] > cz - .6); return near; })()); if (any) for (const q of lid) { const x = P[q * 3] - ex, y = P[q * 3 + 1] - ey, z = P[q * 3 + 2] - cz, d = Math.hypot(x, y, z), bulge = .2 * Math.exp(-((Math.hypot(x, y) / .78) ** 4)), e = clamp((Math.acos(clamp(z / d, -1, 1)) - 1.02) / .55, 0, 1), want = r * (1 - .17 * e * e * (3 - 2 * e)) + bulge * .8; if (d < want && z > 0) { const k = want / d; P[q * 3] = ex + x * k; P[q * 3 + 1] = ey + y * k; P[q * 3 + 2] = cz + z * k; } } }
     const N = any ? normalsOf(P) : S.N, of = A.of, p = f.pos.array, m = f.nor.array; for (let i = 0; i < of.length; i++) { const q = of[i] * 3, o = i * 3; p[o] = P[q] * CM; p[o + 1] = P[q + 1] * CM; p[o + 2] = P[q + 2] * CM; m[o] = N[q]; m[o + 1] = N[q + 1]; m[o + 2] = N[q + 2]; } f.pos.needsUpdate = f.nor.needsUpdate = true;
     // brows, lashes and beard go with the skin they grow from
     for (const [name, mat] of Object.entries(f.mats)) { const mesh = kit[name.toLowerCase()], roots = mesh.userData.roots, tex = mat.userData.hair.hairMove.value, d = tex.image.data, tip = mesh.userData.tips;
@@ -347,5 +392,5 @@ const Human = (() => {
         vb.set(S.N[r.a * 3], S.N[r.a * 3 + 1], S.N[r.a * 3 + 2]).normalize(); vc.set(N[r.a * 3], N[r.a * 3 + 1], N[r.a * 3 + 2]).normalize(); q0.setFromUnitVectors(vb, vc); va.fromArray(tip, i * 3); vb.copy(va).applyQuaternion(q0).sub(va); d[o + 4] = d[o] + vb.x; d[o + 5] = d[o + 1] + vb.y; d[o + 6] = d[o + 2] + vb.z; }); tex.needsUpdate = true; }
   }
 
-  return { load, teeth, body, wake, plain, build, shape, stance, get data() { return D; }, PARTS_OF, ALSO, unpack, express, CM, dice, normalsOf, spread, clamp, mix, num, V3, keyOf, made };
+  return { load, measures, measuring, NORM, teeth, body, wake, plain, build, shape, stance, get data() { return D; }, PARTS_OF, ALSO, unpack, express, CM, dice, normalsOf, spread, clamp, mix, num, V3, keyOf, made };
 })();

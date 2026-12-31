@@ -128,6 +128,8 @@ const Pdf = (() => {
       L.push(`${f(x + sx * a)} ${f(y)} m ${f(x + sx * b)} ${f(y)} l S`);      // across, on the trim line
       L.push(`${f(x)} ${f(y + sy * a)} m ${f(x)} ${f(y + sy * b)} l S`);      // up or down, on the trim line
     }
+    // a booklet's spread: a short dashed line at the top and bottom where it folds
+    if (p.fold) { const fx = f(x0 + p.w / 2); L.push(`[2 2] 0 d ${fx} ${f(y0 - a)} m ${fx} ${f(y0 - b)} l S ${fx} ${f(y1 + a)} m ${fx} ${f(y1 + b)} l S [] 0 d`); }
     return `q /CS0 CS 1 SCN ${MARK.w} w 0 J ${L.join(' ')} Q`;
   }
   function write(pages, title) {
@@ -187,7 +189,8 @@ const Pdf = (() => {
     return out;
   }
   // print: bleed in millimetres (a point is 1/72 inch), crop marks, and the scale that gives the dots per inch asked for
-  async function make(k = 2, print = null) {
+  // the pages, each a picture with its words, links and fields, before they are written into a file
+  async function build(k = 2, print = null) {
     const fs = frames(), pages = [], bleed = print ? Math.max(0, Math.min(20, +print.bleed || 0)) * 72 / 25.4 : 0;
     if (print?.dpi) k = Math.max(.5, Math.min(8, +print.dpi / 72));
     if (fs.length) { for (const F of fs) { const p = await pageOf(F, k, bleed); if (p) pages.push(p); } }
@@ -196,6 +199,10 @@ const Pdf = (() => {
     // in the printer's inks (printcolour.js): each page's picture as CMYK
     if (print?.cmyk && typeof PrintColour !== 'undefined') await PrintColour.pagesToInks(pages);
     if (!pages.length) throw new Error('Nothing to print: the frames draw nothing at this moment');
+    return pages;
+  }
+  async function make(k = 2, print = null) {
+    const pages = await build(k, print);
     return { bytes: write(pages, projectName || 'Riptide'), pages: pages.map(p => ({ name: p.name, width: Math.round(p.w), height: Math.round(p.h), pixels: [p.pw, p.ph], links: (p.links || []).length, words: (p.words || []).length, fields: (p.fields || []).length, ...(print ? { bleed_pt: +p.bleed.toFixed(2), marks: !!p.marks } : {}) })) };
   }
   async function exportNow(k, print = null) {
@@ -225,5 +232,5 @@ const Pdf = (() => {
     try { const r = await make(k, print); return { ok: true, pdf: b64(r.bytes), bytes: r.bytes.length, pages: r.pages, note: 'Each page is a picture of its frame, with its words laid over it unseen (so they can be searched and copied) and its links live' }; }
     finally { time = was; }
   };
-  return { make, exportNow, write, frames };
+  return { make, build, exportNow, write, frames, b64 };
 })();

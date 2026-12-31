@@ -5,7 +5,9 @@
 // is a drawn line like any other: its colour, width, dashes and ends (an arrow at both ends, a circle, none) are in
 // its panel, and Route and Gap in its Connector section change how it runs and how far it keeps from the boxes. If
 // either layer is deleted the line goes quiet. Tidy the diagram (right-click any joined layer) lays the whole of it
-// out in rows or columns with the lines crossing as little as they can. Agents use connect and tidy_diagram.
+// out in rows or columns with the lines crossing as little as they can, and with a joined layer picked Tab adds one
+// after it and Enter one beside it, for a mind map typed as fast as it is thought. Agents use connect, tidy_diagram
+// and grow_diagram.
 const Connectors = (() => {
   const ROUTES = [['straight', 'Straight'], ['elbow', 'Elbow'], ['curve', 'Curved']];
   Object.assign(DEFAULTS, { cRoute: 'straight', cGap: 8 });
@@ -158,5 +160,40 @@ const Connectors = (() => {
     const r = tidy(L, { direction: a.direction, gap: a.gap, spacing: a.spacing, route: a.route, animate: !!a.animate });
     return { ok: true, ...r, message: `tidied ${r.layers} layers into ${r.rows} ${r.direction === 'down' ? 'rows' : 'columns'}` };
   };
-  return { ROUTES, route, connect, shape, tidy };
+  // ----- growing a mind map from the keyboard -----
+  // With a joined layer picked, Tab adds one more after it (a copy of its look, joined by a line) and Enter one more
+  // beside it (after the one before it), the chart tidied round them and the new one picked, and a word in it ready to
+  // type over; so a mind map or a plan grows as fast as it can be typed. With a layer that is joined to nothing,
+  // Connect a new one (its right-click menu) starts it.
+  const joined = L => !!L && S.layers.some(C => C.conn && (C.conn.from === L.id || C.conn.to === L.id));
+  function grow(L, sibling = false) {
+    if (!L || L.conn || L.type === 'audio' || L.parent != null) throw new Error('Pick a layer of the chart');
+    const lead = sibling ? S.layers.find(C => C.conn && C.conn.to === L.id && byId(C.conn.from)) : null, P = lead ? byId(lead.conn.from) : L;
+    const axis = S.layers.find(C => C.conn && (C.conn.from === P.id || C.conn.to === P.id))?.conn.axis || 'across';
+    const N = JSON.parse(JSON.stringify(L)); N.id = uid++; delete N.parent; for (const k of ['x', 'y']) delete N.keys[k];
+    const n = S.layers.filter(x => x.type === L.type && /^Idea \d+$/.test(x.name)).length + 1; N.name = `Idea ${n}`;
+    if (N.type === 'text') N.p.text = 'New idea';
+    const b = canvasBox(P, time); N.p.x = b.x + (axis === 'down' ? 0 : b.ex * 2 + 120); N.p.y = b.y + (axis === 'down' ? b.ey * 2 + 90 : 0);
+    S.layers.splice(S.layers.indexOf(L) + 1, 0, N);
+    const look = S.layers.find(C => C.conn && C.conn.from === P.id) || S.layers.find(C => C.conn && C.conn.to === P.id);
+    const C = makeLayer('path', { ...NEW_LAYER.path, pathd: 'M0 0 L1 1', vb: '0 0 1 1', w: 1, h: 1, ...(look ? Object.fromEntries(['stroke', 'strokeWidth', 'endEnd', 'endStart', 'dashKind', 'cRoute', 'cGap'].map(k => [k, look.p[k]])) : { stroke: '#141413', strokeWidth: 3, endEnd: 'arrow', cRoute: 'curve', cGap: 8 }),
+      pfill: false, fill: '', cap: 'round', join: 'round' }, `${P.name} to ${N.name}`);
+    C.conn = { from: P.id, to: N.id, axis }; S.layers.splice(S.layers.indexOf(C), 1); S.layers.splice(Math.min(S.layers.indexOf(P), S.layers.indexOf(N)), 0, C);
+    try { tidy(N, { direction: axis === 'down' ? 'down' : 'right' }); } catch (e) { commit(); refresh(); }
+    setSelection([N.id]); refresh(); return N;
+  }
+  addEventListener('keydown', e => {
+    if (e.key !== 'Tab' && e.key !== 'Enter' || e.metaKey || e.ctrlKey || e.altKey || e.repeat) return;
+    if (e.target.matches?.('input,textarea,select,[contenteditable]') || document.querySelector('.modal-wrap, .palette, .ctx')) return;
+    const L = cur(); if (!joined(L) || L.conn || selLayers().length !== 1) return;
+    e.preventDefault(); e.stopPropagation();
+    try { const N = grow(L, e.key === 'Enter' || e.shiftKey); status(`${N.name}: Tab for one after it, Enter for one beside it`); if (N.type === 'text' && typeof editText === 'function') editText(N); } catch (err) { status(err.message); }
+  }, true);
+  (window.LAYER_MENU ||= []).push(L => !L || L.conn || L.type === 'audio' || L.parent != null || selLayers().length !== 1 ? [] : [{ label: joined(L) ? 'Add one after it (Tab)' : 'Connect a new one', act: () => { try { grow(L); } catch (e) { status(e.message); } } }]);
+  LIVE.ops.grow_diagram = async a => {
+    const L = S.layers.find(l => String(l.id) === String(a?.layer) || l.name === a?.layer); if (!L) throw new Error(`No layer ${JSON.stringify(a?.layer)}`);
+    const N = grow(L, !!a.beside); if (a.text != null && N.type === 'text') { N.p.text = String(a.text); commit(); refresh(); }
+    return { ok: true, layer: N.id, name: N.name, message: `${N.name} added ${a.beside ? 'beside' : 'after'} ${L.name}` };
+  };
+  return { ROUTES, route, connect, shape, tidy, grow };
 })();

@@ -41,16 +41,16 @@ const World = (() => {
     // space: black all round, lit by a far sun that shows no disk
     space: { zen: '#010103', hor: '#04050b', sun: '#ffffff', lit: '#000000', shade: '#000000', disk: 0, power: 1.2 },
   };
-  const FIELDS = ['sky', 'hdri', 'hdriTurn', 'hdriPower', 'sunEl', 'sunAz', 'sunPower', 'clouds', 'wind', 'gravity',
+  const FIELDS = ['todOn', 'tod', 'todLat', 'todMonth', 'todNorth', 'sky', 'hdri', 'hdriTurn', 'hdriPower', 'sunEl', 'sunAz', 'sunPower', 'clouds', 'wind', 'gravity',
     'ground', 'groundColor', 'floorFinish', 'water', 'waves', 'chop', 'swell', 'curl', 'waveDist', 'waveAngle', 'plants', 'grass', 'grassH', 'sway', 'swayLoop',
     'peaks', 'snow', 'trees', 'road',
     'pass', 'passProp', 'passNear', 'passFar',
     'fog', 'haze', 'hazeFall', 'hazeGlow', 'dust', 'eye', 'pov', 'hands', 'bob', 'sleeve', 'heading', 'pitch', 'travel', 'lens', 'focus', 'dof', 'exposure', 'bloom', 'grain', 'fringe', 'ao', 'render', 'proj', 'stereo', 'eyes', 'conv', 'style', 'ink', 'rim', 'samples', 'pace', 'clock', 'shutter', 'letterbox', 'boxed', 'godrays', 'flare', 'star', 'streaks', 'rain', 'rainPools', 'wet', 'snowfall', 'flake', 'aurora', 'auroraHue', 'objects', 'shots'];
-  const DEFAULTS = { pass: '', passProp: '', passNear: 0, passFar: 0, hdri: '', hdriTurn: 0, hdriPower: 100, floorFinish: '', sky: 'sunset', sunEl: 8, sunAz: 10, sunPower: 100, clouds: 45, wind: 4, gravity: 9.81, ground: 'ocean', groundColor: '#8a6a45',
+  const DEFAULTS = { todOn: false, tod: 15, todLat: 40, todMonth: 6, todNorth: 0, pass: '', passProp: '', passNear: 0, passFar: 0, hdri: '', hdriTurn: 0, hdriPower: 100, floorFinish: '', sky: 'sunset', sunEl: 8, sunAz: 10, sunPower: 100, clouds: 45, wind: 4, gravity: 9.81, ground: 'ocean', groundColor: '#8a6a45',
     water: '#0b4a46', waves: .6, chop: 50, swell: 0, curl: .5, waveDist: 45, waveAngle: -20, plants: '#c09a48', grass: 60, grassH: .9, sway: 3, swayLoop: false,
     peaks: 900, snow: 62, trees: 70, road: 7,
     fog: 8, haze: 0, hazeFall: 250, hazeGlow: 60, dust: 0, eye: 1.7, pov: false, hands: 'reach', bob: 0, sleeve: '#1f2833', heading: 0, pitch: 0, travel: 0, lens: 35, focus: 0, dof: 0, exposure: 0, bloom: 30, grain: 15, fringe: 10, ao: 0, render: 'preview', proj: 'flat', stereo: 'none', eyes: 6.4, conv: 0, style: 'natural', ink: 100, rim: 60, samples: 128, pace: 100, clock: '', shutter: 0, letterbox: 'none', boxed: false, godrays: 0, flare: 0, star: 0, streaks: 0, rain: 0, rainPools: false, wet: 0, snowfall: 0, flake: 100, aurora: 0, auroraHue: 0 };
-  const LABELS = { pass: 'Pass', passProp: 'Matte of', passNear: 'Nearest m', passFar: 'Farthest m', hdri: 'Sky photo', hdriTurn: 'Photo turn°', hdriPower: 'Photo light %', floorFinish: 'Ground finish', sky: 'Sky', sunEl: 'Sun height°', sunAz: 'Sun around°', sunPower: 'Sun %', clouds: 'Clouds %', wind: 'Wind m/s', gravity: 'Gravity m/s²',
+  const LABELS = { todOn: 'Time of day', tod: 'Hour', todLat: 'Latitude°', todMonth: 'Month', todNorth: 'North at°', pass: 'Pass', passProp: 'Matte of', passNear: 'Nearest m', passFar: 'Farthest m', hdri: 'Sky photo', hdriTurn: 'Photo turn°', hdriPower: 'Photo light %', floorFinish: 'Ground finish', sky: 'Sky', sunEl: 'Sun height°', sunAz: 'Sun around°', sunPower: 'Sun %', clouds: 'Clouds %', wind: 'Wind m/s', gravity: 'Gravity m/s²',
     ground: 'Ground', groundColor: 'Ground colour', water: 'Water', waves: 'Waves m', chop: 'Chop %', swell: 'Breaker m', curl: 'Curl',
     waveDist: 'Breaker at m', waveAngle: 'Breaker turn°', plants: 'Plants', grass: 'Plants %', grassH: 'Plant height m', sway: 'Sway m/s', swayLoop: 'Loop sway',
     peaks: 'Peaks m', snow: 'Snow line %', trees: 'Pines %', road: 'Road width m',
@@ -58,16 +58,21 @@ const World = (() => {
     fog: 'Fog', haze: 'Height fog', hazeFall: 'Fog thins over m', hazeGlow: 'Sun in fog %', dust: 'Dust', eye: 'Eye height m', heading: 'Look around°', pitch: 'Look up°', travel: 'Travel m', lens: 'Lens mm',
     focus: 'Focus m', dof: 'Depth of field', exposure: 'Exposure', bloom: 'Bloom', grain: 'Grain', fringe: 'Fringe', ao: 'Contact shade', render: 'Render', proj: 'Projection', stereo: 'Stereo 3D', eyes: 'Eyes cm apart', conv: 'Screen at m', style: 'Look', ink: 'Ink lines %', rim: 'Rim light %', samples: 'Samples', pace: 'World speed %', clock: 'Clock starts at s', boxed: 'In its box', shutter: 'Motion blur°', letterbox: 'Letterbox', godrays: 'Light shafts', flare: 'Lens flare', star: 'Sunstar', streaks: 'Light streaks', rain: 'Rain', rainPools: 'Rain pools', wet: 'Wet ground', snowfall: 'Snowfall', flake: 'Flake size %', aurora: 'Northern lights %', auroraHue: 'Lights hue°' };
   const COLORS = ['groundColor', 'water', 'plants', 'sleeve'];
-  const NUMBERS = FIELDS.filter(k => !['pass', 'passProp', 'sky', 'ground', 'objects', 'shots', 'swayLoop', 'rainPools', 'hdri', 'floorFinish', 'render', 'proj', 'stereo', 'style', 'letterbox', 'boxed', 'pov', 'hands', ...COLORS].includes(k));
-  const GROUPS = [['World', ['hdri', 'hdriTurn', 'hdriPower', 'sky', 'sunEl', 'sunAz', 'sunPower', 'clouds', 'wind', 'gravity', 'fog', 'haze', 'hazeFall', 'hazeGlow', 'dust', 'rain', 'rainPools', 'wet', 'snowfall', 'flake', 'aurora', 'auroraHue']],
+  const NUMBERS = FIELDS.filter(k => !['todOn', 'pass', 'passProp', 'sky', 'ground', 'objects', 'shots', 'swayLoop', 'rainPools', 'hdri', 'floorFinish', 'render', 'proj', 'stereo', 'style', 'letterbox', 'boxed', 'pov', 'hands', ...COLORS].includes(k));
+  const GROUPS = [['World', ['todOn', 'tod', 'todLat', 'todMonth', 'todNorth', 'hdri', 'hdriTurn', 'hdriPower', 'sky', 'sunEl', 'sunAz', 'sunPower', 'clouds', 'wind', 'gravity', 'fog', 'haze', 'hazeFall', 'hazeGlow', 'dust', 'rain', 'rainPools', 'wet', 'snowfall', 'flake', 'aurora', 'auroraHue']],
     ['Ground', ['ground', 'groundColor', 'floorFinish', 'water', 'waves', 'chop', 'swell', 'curl', 'waveDist', 'waveAngle', 'plants', 'grass', 'grassH', 'sway', 'swayLoop', 'peaks', 'snow', 'trees', 'road']],
     ['Lens', ['render', 'proj', 'stereo', 'eyes', 'conv', 'pass', 'passProp', 'passNear', 'passFar', 'style', 'ink', 'rim', 'samples', 'pace', 'clock', 'shutter', 'letterbox', 'boxed', 'godrays', 'flare', 'star', 'streaks', 'eye', 'pov', 'hands', 'bob', 'sleeve', 'heading', 'pitch', 'travel', 'lens', 'focus', 'dof', 'exposure', 'bloom', 'grain', 'fringe', 'ao']]];
-  const STEP = { gravity: .1, waves: .05, curl: .01, grassH: .05, eye: .05, exposure: .05 };
+  const STEP = { tod: .25, todMonth: 1, gravity: .1, waves: .05, curl: .01, grassH: .05, eye: .05, exposure: .05 };
   const deg = v => (+v || 0) * Math.PI / 180;
   const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
   const lin = hex => new T.Color(typeof hex === 'string' && hex[0] === '#' ? hex : '#808080');
   // which settings a world's ground and sky use: the rest are not shown for it
   function shows(k, o, keyed) {
+    // the time of day: its settings once it is on, and then the sun and the sky are its own
+    const tod = o.todOn === true || o.todOn === 'true';
+    if (['tod', 'todLat', 'todMonth', 'todNorth'].includes(k)) return tod;
+    if (k === 'sunEl' || k === 'sunAz') return !tod || keyed;
+    if (k === 'todOn') return !o.hdri;
     if (['water', 'waves', 'chop', 'swell'].includes(k)) return o.ground === 'ocean';
     if (['curl', 'waveDist', 'waveAngle'].includes(k)) return o.ground === 'ocean' && (o.swell > 0 || keyed);
     if (['plants', 'grass', 'grassH', 'sway', 'swayLoop'].includes(k)) return o.ground === 'field';
@@ -97,6 +102,21 @@ const World = (() => {
     return true;
   }
 
+  // ----- the time of day: where the sun is at an hour, a latitude and a month, and night falling -----
+  // The sun's height and bearing from the hour (local solar time), the latitude and the month (its declination at the
+  // middle of that month); north is towards the world's far side, turned by North at. Below the horizon the sky
+  // keeps its twilight to 6 degrees down, then passes to night between 6 and 12 as the stars come out, lit by a full
+  // moon opposite the sun.
+  const smooth = (a, b, x) => { const u = clamp((x - a) / (b - a), 0, 1); return u * u * (3 - 2 * u); };
+  function dayNight(o) {
+    if (!o || o._tod || !(o.todOn === true || o.todOn === 'true') || o.hdri) return o;
+    const h = (((+o.tod || 0) % 24) + 24) % 24, lat = deg(clamp(+o.todLat || 0, -89, 89)), day = Math.round((clamp(Math.round(+o.todMonth || 6), 1, 12) - .5) * 30.44);
+    const dec = deg(23.44) * Math.sin(2 * Math.PI * (284 + day) / 365), H = deg(15 * (h - 12));
+    const el = Math.asin(clamp(Math.sin(lat) * Math.sin(dec) + Math.cos(lat) * Math.cos(dec) * Math.cos(H), -1, 1)) * 180 / Math.PI;
+    const az = (Math.atan2(-Math.sin(H), Math.tan(dec) * Math.cos(lat) - Math.sin(lat) * Math.cos(H)) * 180 / Math.PI + 360) % 360 + (+o.todNorth || 0);
+    return { ...o, _tod: true, sky: o.sky === 'haze' ? 'haze' : 'day', sunEl: +el.toFixed(3), sunAz: +az.toFixed(3), _night: smooth(-6, -12, el), _stars: smooth(-3, -12, el), _moon: { el: Math.max(8, -el), az: az + 180 } };
+  }
+
   // ----- a seeded random, so a world is the same every time it is drawn -----
   function rng(seed) { let s = seed >>> 0 || 1; return () => (s = (s * 1664525 + 1013904223) >>> 0) / 4294967296; }
 
@@ -111,19 +131,21 @@ const World = (() => {
     uniform vec3 uSunDir, uZen, uHor, uSun, uLit, uShade;
     uniform float uClouds, uTime, uWind, uStars, uDisk, uFog, uPhys;
     uniform sampler2D uAir;
-    vec3 skyBase(vec3 d) {
-      if (uPhys > .5) {
-        // the air worked out for where the sun is (airSky): round the sky across, from the horizon up
-        vec2 uv = vec2(atan(d.x, -d.z) / 6.2831853 + .5, sqrt(asin(clamp(d.y, 0., 1.)) / 1.5707963));
-        vec3 a = texture2D(uAir, uv).rgb;
-        return d.y < 0. ? mix(a, a * .55, clamp(-d.y * 5., 0., 1.)) : a;
-      }
+    vec3 skyAir(vec3 d) {
+      // the air worked out for where the sun is (airSky): round the sky across, from the horizon up
+      vec2 uv = vec2(atan(d.x, -d.z) / 6.2831853 + .5, sqrt(asin(clamp(d.y, 0., 1.)) / 1.5707963));
+      vec3 a = texture2D(uAir, uv).rgb;
+      return d.y < 0. ? mix(a, a * .55, clamp(-d.y * 5., 0., 1.)) : a;
+    }
+    vec3 skyPal(vec3 d) {
       float y = max(d.y, 0.), mu = max(dot(d, uSunDir), 0.);
       vec3 c = mix(uHor, uZen, pow(y, .5));
       c += uSun * (pow(mu, 8.) * .22 + pow(mu, 64.) * .45) * (.35 + .65 * uDisk);
       if (d.y < 0.) c = mix(uHor, uHor * .55, clamp(-d.y * 5., 0., 1.));
       return c;
     }
+    // between the two as night falls (the time of day), one or the other otherwise
+    vec3 skyBase(vec3 d) { if (uPhys > .999) return skyAir(d); if (uPhys < .001) return skyPal(d); return mix(skyPal(d), skyAir(d), uPhys); }
     vec3 skyColor(vec3 d) {
       vec3 c = skyBase(d);
       float mu = dot(d, uSunDir);
@@ -251,6 +273,13 @@ const World = (() => {
   }
   // the colours the world is lit and hazed by: from the air worked out for the sun, or the sky's painted palette
   function look(o) {
+    // night falling (the time of day): the sunlit air and the moonlit night, mixed as the sun goes down
+    if (o._night > 0 && o._moon) {
+      const D = look({ ...o, _night: 0 }), N = look({ ...o, sky: 'night', sunEl: o._moon.el, sunAz: o._moon.az, _night: 0 }), w = o._night, mx = (a, b) => a.clone().lerp(b, w);
+      const elevM = clamp(Math.sin(deg(o._moon.el)) * 4 + .15, 0, 1), phys = D.air ? .2 + .9 * D.light : .35 + .9 * clamp(sunDir({ ...o, _night: 0 }).y * 4 + .15, 0, 1) * D.power;
+      return { air: D.air, airMix: D.air ? 1 - w : 0, pal: w > .5 ? N.pal : D.pal, zen: mx(D.zen, N.zen), hor: mx(D.hor, N.hor), fog: mx(D.fog, N.fog), sunTint: N.sunTint, skySun: mx(D.skySun, N.skySun),
+        lit: mx(D.lit, N.lit), shade: mx(D.shade, N.shade), light: D.light * (1 - w) + N.light * w, power: D.power * (1 - w) + N.power * w, disk: D.disk * (1 - w) + N.disk * w, uLight: phys * (1 - w) + (.35 + .9 * elevM * N.power) * w };
+    }
     const pal = PALETTE[o.sky] || PALETTE.sunset, air = airFor(o), c = v => new T.Color(v[0], v[1], v[2]);
     if (!air) {
       const elev = clamp(sunDir(o).y * 4 + .15, 0, 1), sun = lin(pal.sun);
@@ -1108,13 +1137,13 @@ const World = (() => {
     if (B[name]) B.scene.add(B[name]);
     return B[name];
   }
-  const sunDir = o => { const e = deg(clamp(+o.sunEl, -10, 90)), a = deg(o.sunAz); return new T.Vector3(Math.sin(a) * Math.cos(e), Math.sin(e), -Math.cos(a) * Math.cos(e)).normalize(); };
+  const sunDir = o => { if (o._night > 0 && o._moon) o = { sunEl: o._moon.el, sunAz: o._moon.az }; const e = deg(clamp(+o.sunEl, -10, 90)), a = deg(o.sunAz); return new T.Vector3(Math.sin(a) * Math.cos(e), Math.sin(e), -Math.cos(a) * Math.cos(e)).normalize(); };
 
   // the sky as light: what metal and glass reflect, made again only when the sky changes
   // (later modules add to what it reflects: a product studio's backdrop and the panels of its soft lights)
   function environment(B, o) {
     const extra = World.envHooks.map(h => h(o)).filter(Boolean);
-    const key = [o.sky, Math.round(o.sunEl), Math.round(o.sunAz), Math.round(o.clouds / 10), ...extra.map(x => x.key)].join('|');
+    const key = [o.sky, Math.round(o.sunEl), Math.round(o.sunAz), Math.round(o.clouds / 10), Math.round((o._night || 0) * 20), ...extra.map(x => x.key)].join('|');
     if (B.envKey === key) return B.env;
     if (!pmrem) return null;     // staged to be drawn elsewhere (the server): no light from the sky needed here
     const s = new T.Scene(), m = skyMesh(B.uniforms); m.scale.setScalar(100); s.add(m);
@@ -1135,10 +1164,10 @@ const World = (() => {
     const sun = sunDir(o), elev = clamp(sun.y * 4 + .15, 0, 1);
     // the sky
     U.uSunDir.value.copy(sun); U.uZen.value.copy(lk.zen); U.uHor.value.copy(lk.hor); U.uSun.value.copy(lk.skySun).multiplyScalar((o.sunPower ?? 100) / 100);
-    U.uLit.value.copy(lk.lit); U.uShade.value.copy(lk.shade); U.uPhys.value = lk.air ? 1 : 0; U.uAir.value = lk.air?.tex || null; U.uClouds.value = o.sky === 'studio' || o.sky === 'space' ? 0 : clamp((o.sky === 'overcast' ? Math.max(80, o.clouds) : +o.clouds) / 100, 0, 1);
-    U.uTime.value = t; U.uWind.value = +o.wind || 0; U.uStars.value = o.sky === 'night' ? 1 : o.sky === 'space' ? 2 : 0; U.uDisk.value = lk.disk; U.uFog.value = Math.max(0, +o.fog || 0) / 100 * .02;
+    U.uLit.value.copy(lk.lit); U.uShade.value.copy(lk.shade); U.uPhys.value = lk.air ? lk.airMix ?? 1 : 0; U.uAir.value = lk.air?.tex || null; U.uClouds.value = o.sky === 'studio' || o.sky === 'space' ? 0 : clamp((o.sky === 'overcast' ? Math.max(80, o.clouds) : +o.clouds) / 100, 0, 1);
+    U.uTime.value = t; U.uWind.value = +o.wind || 0; U.uStars.value = o._stars != null ? o._stars : o.sky === 'night' ? 1 : o.sky === 'space' ? 2 : 0; U.uDisk.value = lk.disk; U.uFog.value = Math.max(0, +o.fog || 0) / 100 * .02;
     U.uGround.value = ground; U.uWaves.value = Math.max(0, +o.waves || 0); U.uChop.value = clamp((+o.chop || 0) / 100, 0, 1.5);
-    U.uWater.value.copy(lin(o.water)); U.uLight.value = lk.air ? .2 + .9 * lk.light : .35 + .9 * elev * lk.power;
+    U.uWater.value.copy(lin(o.water)); U.uLight.value = lk.uLight ?? (lk.air ? .2 + .9 * lk.light : .35 + .9 * elev * lk.power);
     B.sky.position.copy(cam.position);
     // the light: the sun, and the sky all round
     B.sun.color.copy(lk.sunTint); B.sun.intensity = 3.2 * lk.light * (o.sunPower ?? 100) / 100;
@@ -1433,6 +1462,6 @@ const World = (() => {
     shows, draw, stage, shoot, worldOf, camera, gl, ensureIds, findPart, finish, custom, M, lin, deg, partGeometry, materialProps, materialValue, MATERIAL_FIELDS, keyed, heading, placeOf, standing, rng, rebuild,
     get renderer() { return renderer; }, get available() { return !!T; }, prepareFrame, loaded, bars, worldTime, propCamera, shotAt, partMatrix,
     // bumped when something props are built from finishes loading (a model, a texture), so they are built again
-    version: 0, stageHooks: [], envHooks: [] };
+    version: 0, stageHooks: [], envHooks: [], dayNight };
   return World;
 })();

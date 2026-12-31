@@ -64,17 +64,18 @@ const Beat = (() => {
     out.copyToChannel(d, 0); return { url: await readURL(wavBlob(out)), dur: len };
   }
   // the beat as a clip: a new one on a Beat track at the playhead, or the edited clip given its new sound
-  async function put(b, clipId = null, at = time) {
+  // opts.track: put it on that track; opts.quiet: leave the undo step to the caller (several clips made as one)
+  async function put(b, clipId = null, at = time, opts = {}) {
     b = norm(b); const { url, dur } = await renderWav(b), name = `Beat ${Math.round(S.bpm > 0 ? S.bpm : 120)}.wav`;
     if (clipId) { const [, c] = findClip(clipId); if (!c) throw new Error('That clip is gone');
       const sid = newId('s'); (S.sounds ||= {})[sid] = { name, dur }; SND[sid] = url; c.sound = sid; c.in = 0; c.len = Math.max(1 / FPS, Math.min(dur, S.dur - c.start)); c.beat = b;
       commit(); syncAudio(true); refresh(true); return c; }
-    let T = tracks().find(x => /^Beat/.test(x.name) && !x.clips.some(k => k.start < at + dur && k.start + k.len > at));
+    let T = opts.track ? tracks().find(x => x.id === opts.track) : tracks().find(x => /^Beat/.test(x.name) && !x.clips.some(k => k.start < at + dur && k.start + k.len > at));
     if (!T) { const names = new Set(tracks().map(x => x.name)); let nm = 'Beat'; for (let k = 2; names.has(nm); k++) nm = `Beat ${k}`; T = { id: newId('t'), name: nm, muted: false, volume: 1, clips: [] }; (S.audioTracks ||= []).push(T); }
     // made here rather than through adding a sound, so the clip and its pattern are one step to undo
     const sid = newId('s'); (S.sounds ||= {})[sid] = { name, dur }; SND[sid] = url;
     const start = frame(at < S.dur - .25 ? Math.max(0, at) : 0), c = { id: newId('c'), sound: sid, start, in: 0, len: Math.max(1 / FPS, Math.min(dur, S.dur - start)), fadeIn: 0, fadeOut: 0, beat: b };
-    T.clips.push(c); selClip = c.id; commit(); syncAudio(true); refresh(true); return c;
+    T.clips.push(c); selClip = c.id; if (!opts.quiet) { commit(); syncAudio(true); refresh(true); } return c;
   }
 
   // ----- the grid -----

@@ -90,7 +90,8 @@ const Melody = (() => {
     for (let r = 0; r * n < M.repeat * 16; r++) for (const x of M.notes) { const at = r * n + x.t; if (at < M.repeat * 16) notes.push({ i: M.inst, t: at / 4, n: x.n, d: Math.min(x.d, M.repeat * 16 - at) / 4, v: x.v * M.vol }); }
     return { bpm: S.bpm > 0 ? S.bpm : 120, room: .45, notes }; }
 
-  async function put(M, clipId = null, at = time) {
+  // opts.track: put it on that track; opts.quiet: leave the undo step to the caller (several clips made as one)
+  async function put(M, clipId = null, at = time, opts = {}) {
     M = norm(M); if (!M.notes.length) throw new Error('There are no notes yet');
     const label = [...OWN, ...REAL].find(([k]) => k === M.inst)[1], name = `${label} notes.wav`;
     let sid, dur;
@@ -100,10 +101,10 @@ const Melody = (() => {
     else { const r = await renderOwn(M); sid = newId('s'); dur = r.dur; (S.sounds ||= {})[sid] = { name, dur }; SND[sid] = r.url; }
     if (clipId) { const [, c] = findClip(clipId); if (!c) throw new Error('That clip is gone');
       c.sound = sid; c.in = 0; c.len = Math.max(1 / FPS, Math.min(dur, S.dur - c.start)); c.melody = M; commit(); syncAudio(true); refresh(true); return c; }
-    let T = tracks().find(x => x.name === label && !x.clips.some(k => k.start < at + dur && k.start + k.len > at));
+    let T = opts.track ? tracks().find(x => x.id === opts.track) : tracks().find(x => x.name === label && !x.clips.some(k => k.start < at + dur && k.start + k.len > at));
     if (!T) { const names = new Set(tracks().map(x => x.name)); let nm = label; for (let k = 2; names.has(nm); k++) nm = `${label} ${k}`; T = { id: newId('t'), name: nm, muted: false, volume: 1, clips: [] }; (S.audioTracks ||= []).push(T); }
     const start = frame(at < S.dur - .25 ? Math.max(0, at) : 0), c = { id: newId('c'), sound: sid, start, in: 0, len: Math.max(1 / FPS, Math.min(dur, S.dur - start)), fadeIn: 0, fadeOut: 0, melody: M };
-    T.clips.push(c); selClip = c.id; commit(); syncAudio(true); refresh(true); return c;
+    T.clips.push(c); selClip = c.id; if (!opts.quiet) { commit(); syncAudio(true); refresh(true); } return c;
   }
 
   // ----- the piano roll -----

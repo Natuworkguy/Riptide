@@ -4525,6 +4525,20 @@ async def colour_blind_view(see_as: Literal["none", "protan", "deutan", "tritan"
 
 
 @mcp.tool()
+async def make_seamless(layer: str | None = None, overlap: float = 0.15, even_light: float = 1.0, fill_canvas: bool = False,
+                        check_only: bool = False) -> dict:
+    """Make a picture layer (stones, grass, bark, cloth, a wall) into a tile that repeats with no seams, as a new
+    picture in its place. OVERLAP (0.04 to 0.3 of the side) is how much room the healing cut has; EVEN_LIGHT (0 to 1)
+    takes away a slow change of light across the picture first. FILL_CANVAS also adds a box over the canvas filled
+    with the tile repeated. CHECK_ONLY says how visible the join is now (the step at its edges against a step
+    inside it; about 1 means none shows) and changes nothing. LAYER by id or name, the selected one unless given."""
+    a: dict = {"overlap": overlap, "even_light": even_light, "fill_canvas": fill_canvas, "check_only": check_only}
+    if layer is not None:
+        a["layer"] = layer
+    return await acall("make_seamless", a)
+
+
+@mcp.tool()
 async def behind_subject(layer: str, photo: str | None = None, box: list[float] | None = None) -> dict:
     """Put words (or any layer) behind the subject of the photo under them, the magazine-cover look: the subject is
     cut out by itself and laid over LAYER as a picture layer that follows the photo, so the words run behind the

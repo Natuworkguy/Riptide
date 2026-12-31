@@ -1864,3 +1864,14 @@ label.pt-p{grid-template-columns:110px 1fr}
 .mt-dot.one{box-shadow:0 0 0 1.5px var(--dim)}
 .mt-dot.lit{background:var(--accent)}
 #metroBtn.beat{background:var(--accent);color:#fff}
+
+/* make it tile (seamless.js) */
+.modal.seamless{width:min(600px,calc(100vw - 32px))}
+.seamless .ff{display:flex;align-items:center;gap:10px;margin:12px 0}
+.seamless .ff label{width:80px;flex:none;color:var(--dim)}
+.seamless .seg{display:flex;gap:4px}
+.seamless .sl-check{display:flex;align-items:center;gap:8px;margin:12px 0;color:var(--dim)}
+.seamless .sl-two{display:flex;gap:12px;margin:14px 0}
+.seamless .sl-two figure{margin:0;flex:1;min-width:0}
+.seamless .sl-two img{width:100%;display:block;border-radius:var(--r)}
+.seamless .sl-two figcaption{margin-top:6px;color:var(--dim);font-size:12px}

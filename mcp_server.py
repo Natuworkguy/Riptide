@@ -4813,6 +4813,23 @@ async def sound_trick(clip: str, trick: Literal["reverse", "swell", "tape_stop",
 
 
 @mcp.tool()
+async def long_shadow(layer: str, kind: Literal["long", "radial", "none"] | None = None, length: float | None = None,
+                      angle: float | None = None, color: str | None = None, opacity: float | None = None,
+                      fade: float | None = None, softness: float | None = None, light_x: float | None = None,
+                      light_y: float | None = None) -> dict:
+    """A long shadow on a layer (LAYER by id or name): long runs off for LENGTH px (300) away from ANGLE degrees, where
+    the light comes from (135 is from the upper left, so it falls to the lower right), the flat design look; radial
+    casts it away from a light at LIGHT_X and LIGHT_Y percent of the frame (30, 20); none takes it off. COLOR (#000000),
+    OPACITY 0 to 100 (45), FADE 0 to 100 how much it dies away along its length (100), SOFTNESS px of blur (0)."""
+    a: dict = {"layer": layer}
+    for k, v in (("kind", kind), ("length", length), ("angle", angle), ("color", color), ("opacity", opacity), ("fade", fade),
+                 ("softness", softness), ("light_x", light_x), ("light_y", light_y)):
+        if v is not None:
+            a[k] = v
+    return await acall("long_shadow", a)
+
+
+@mcp.tool()
 async def scribble(layer: str, kind: Literal["scribble", "hatch", "cross", "engrave", "none"] | None = None,
                    ink: str | None = None, paper: str | None = None, width: float | None = None, gap: float | None = None,
                    angle: float | None = None, wobble: float | None = None, redraw: float | None = None,

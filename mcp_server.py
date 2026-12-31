@@ -3771,13 +3771,16 @@ async def tune_voice(track: str | None = None, clip: str | None = None, key: str
 
 @mcp.tool()
 async def repair_sound(clip: str | None = None, track: str | None = None, clipped: bool | None = None,
-                       clicks: float | None = None) -> dict:
+                       clicks: float | None = None, even: Literal["gently", "evenly", "tightly", "off"] | None = None) -> dict:
     """Repair a sound clip (CLIP, its id, or the first clip on TRACK). CLIPPED true fills in the peaks that were cut
     flat when the recording went over the top, drawn back in from the sound either side, and brings the clip down
     just enough for them to fit (false takes it off). CLICKS (0 to 100: 40 a little, 70 some, 100 a lot; 0 leaves
     them) takes out clicks, pops and crackle, the short bursts the sound around them could not have made, each filled
-    in from both sides. Done before the clip's other repairs, kept in exports. Returns how many peaks were filled in,
-    how many dB quieter the clip was made, and how many clicks were taken out."""
+    in from both sides. EVEN evens out a voice as a dialogue leveller does: each stretch of speech brought up or down
+    towards the voice's usual level (gently: about half of the way, slowly; evenly; tightly: all of the way), at most
+    18 dB, pauses held rather than lifted, peaks kept under full scale (off takes it off). Done before the clip's other
+    repairs, kept in exports. Returns how many peaks were filled in, how many dB quieter the clip was made, how many
+    clicks were taken out, and how far apart the voice's loud and quiet stretches were before and after."""
     a: dict = {}
     if clip is not None:
         a["clip"] = clip
@@ -3787,6 +3790,8 @@ async def repair_sound(clip: str | None = None, track: str | None = None, clippe
         a["clipped"] = clipped
     if clicks is not None:
         a["clicks"] = clicks
+    if even is not None:
+        a["even"] = even
     return await acall("repair_sound", a, timeout=300)
 
 

@@ -4,7 +4,11 @@
 // the sound either side of it, then brings the whole clip down just enough for the new peaks to fit; Take out clicks
 // (a little, some, a lot) finds the short bursts the sound around them could not have made, from how each sample
 // follows on from the ones before it, and fills each in from both sides. Both are clip edits (c.fix), heard once worked
-// out, kept in exports, undone like any edit, and done before the clip's other repairs. Agents use repair_sound.
+// out, kept in exports, undone like any edit, and done before the clip's other repairs. Even out a voice (gently,
+// evenly, tightly) rides the level as a dialogue leveller does: each stretch of speech is brought up or down towards
+// the voice's own usual level, at most 18 dB either way, the turns eased over half a second or more so it never pumps,
+// the pauses between phrases kept near as quiet as they were rather than lifted with the speech, and the loudest
+// peaks kept under full scale. Agents use repair_sound.
 const Repair = (() => {
   // ----- the sound's own way of going on: a short linear prediction, from a stretch of it -----
   function arOf(x, a, b, p) {
@@ -65,6 +69,45 @@ const Repair = (() => {
     return n;
   }
 
+  // ----- a voice evened out: its level ridden towards its own usual level, as a dialogue leveller does -----
+  // HOW: 1 gently (half of the way, slow), 2 evenly, 3 tightly (all of the way, quicker). Returns the spread of the
+  // speech's level before and after (the loud and quiet stretches, dB apart)
+  function even(chs, sr, how) {
+    const n = chs[0].length, hop = Math.round(sr * .1), win = Math.round(sr * .4), nw = Math.max(1, Math.ceil(n / hop));
+    // the level every 100 ms over 400 ms, with the low rumble (under about 100 Hz) left out
+    const lv = new Float64Array(nw), m = new Float64Array(n), k = Math.exp(-2 * Math.PI * 100 / sr); let lp = 0;
+    for (let i = 0; i < n; i++) { let v = 0; for (const x of chs) v += x[i]; v /= chs.length; lp = lp * k + v * (1 - k); m[i] = v - lp; }
+    const sq = new Float64Array(n + 1); for (let i = 0; i < n; i++) sq[i + 1] = sq[i] + m[i] * m[i];
+    for (let w = 0; w < nw; w++) { const c = w * hop + (hop >> 1), a = Math.max(0, c - (win >> 1)), b = Math.min(n, c + (win >> 1)); lv[w] = 10 * Math.log10((sq[b] - sq[a]) / Math.max(1, b - a) + 1e-12); }
+    // speech: the stretches well above the quiet between words (the quietest tenth, plus 12 dB, and not under -55 dB)
+    const sorted = [...lv].sort((x, y) => x - y), floor = sorted[Math.floor(nw * .1)], act = lv.map(v => v > Math.max(-55, floor + 12));
+    const actv = [...lv].filter((_, i) => act[i]).sort((x, y) => x - y); if (actv.length < 3) return { before: 0, after: 0, changed: false };
+    const target = actv[Math.floor(actv.length * .75)], share = how === 1 ? .55 : how === 3 ? 1 : .85, ease = how === 3 ? .35 : how === 1 ? .9 : .6;
+    // the gain wanted at each speech stretch; held through the pauses at the gain round them
+    const g = new Float64Array(nw); let last = null;
+    for (let w = 0; w < nw; w++) if (act[w]) { g[w] = Math.max(-18, Math.min(18, (target - lv[w]) * share)); last = g[w]; } else g[w] = NaN;
+    // (a pause is never lifted: it keeps the lower of the gains round it, and no more than as recorded)
+    const hold = new Float64Array(nw).fill(Infinity);
+    for (let w = 0, prev = null; w < nw; w++) { if (!isNaN(g[w])) { prev = w; continue; } let nx = w; while (nx < nw && isNaN(g[nx])) nx++;
+      const a = prev != null ? g[prev] : nx < nw ? g[nx] : 0, b = nx < nw ? g[nx] : a; for (let q = w; q < nx; q++) { g[q] = prev == null ? b : nx >= nw ? a : Math.min(a, b); hold[q] = Math.min(g[q], 0); } w = nx - 1; }
+    // eased over time so it never pumps (a smoothing over about EASE seconds each way)
+    const r = Math.max(1, Math.round(ease / .1)), gs = new Float64Array(nw);
+    for (let w = 0; w < nw; w++) { let acc = 0, ws = 0; for (let d = -r; d <= r; d++) { const q = w + d; if (q < 0 || q >= nw) continue; const wt = Math.exp(-d * d / (2 * (r / 2) ** 2)); acc += g[q] * wt; ws += wt; } gs[w] = acc / ws; }
+    // into and out of a pause over about 200 ms, so the room between phrases stays as quiet as it was
+    const q0 = gs.map((v, w) => Math.min(v, hold[w])); for (let w = 0; w < nw; w++) { let acc = 0, ws = 0; for (let d = -2; d <= 2; d++) { const q = w + d; if (q < 0 || q >= nw) continue; const wt = 3 - Math.abs(d); acc += q0[q] * wt; ws += wt; } gs[w] = Math.min(gs[w], acc / ws); }
+    // applied sample by sample, the gain drawn smoothly between the 100 ms steps
+    let peak = 0; for (const x of chs) for (let i = 0; i < n; i++) { const p = i / hop - .5, w0 = Math.max(0, Math.min(nw - 1, Math.floor(p))), w1 = Math.min(nw - 1, w0 + 1), f = Math.max(0, Math.min(1, p - w0));
+      x[i] *= Math.pow(10, (gs[w0] * (1 - f) + gs[w1] * f) / 20); const a = Math.abs(x[i]); if (a > peak) peak = a; }
+    // the loudest peaks kept under full scale: only the stretches that would go over are brought down, eased in and out
+    if (peak > .98) for (const x of chs) { const env = new Float64Array(n); let e = 0; const rel = Math.exp(-1 / (sr * .08));
+      for (let i = n - 1; i >= 0; i--) { e = Math.max(Math.abs(x[i]), e * rel); env[i] = e; } e = 0;
+      for (let i = 0; i < n; i++) { e = Math.max(env[i], e * rel); if (e > .98) x[i] *= .98 / e; } }
+    // how far apart the loud and quiet stretches of speech are, before and after (the middle 80% of them)
+    const after = new Float64Array(nw); for (let w = 0; w < nw; w++) after[w] = lv[w] + gs[w];
+    const spread = arr => { const v = [...arr].filter((_, i) => act[i]).sort((x, y) => x - y); return +(v[Math.floor(v.length * .9)] - v[Math.floor(v.length * .1)]).toFixed(1); };
+    return { before: spread(lv), after: spread(after), changed: true, target: +target.toFixed(1) };
+  }
+
   // ----- the clip's sound repaired, worked out once -----
   const sigOf = c => c.sound + '|' + JSON.stringify(c.fix || null);
   const DONE = new Map(), URLS = new Map(), INFO = new Map();
@@ -72,9 +115,9 @@ const Repair = (() => {
     const k = sigOf(c);
     if (!DONE.has(k)) { DONE.set(k, (async () => {
       const f = c.fix || {}, chs = []; for (let i = 0; i < raw.numberOfChannels; i++) chs.push(Float64Array.from(raw.getChannelData(i)));
-      const dc = f.clip ? declip(chs) : { runs: 0, gain: 1 }, ck = +f.clicks > 0 ? declick(chs, raw.sampleRate, +f.clicks) : 0;
+      const dc = f.clip ? declip(chs) : { runs: 0, gain: 1 }, ck = +f.clicks > 0 ? declick(chs, raw.sampleRate, +f.clicks) : 0, ev = +f.even > 0 ? even(chs, raw.sampleRate, +f.even) : null;
       const out = new AudioBuffer({ length: raw.length, numberOfChannels: raw.numberOfChannels, sampleRate: raw.sampleRate });
-      chs.forEach((x, i) => out.copyToChannel(Float32Array.from(x), i)); INFO.set(k, { clipped: dc.runs, lowered_db: +(20 * Math.log10(dc.gain)).toFixed(1), clicks: ck }); return out; })());
+      chs.forEach((x, i) => out.copyToChannel(Float32Array.from(x), i)); INFO.set(k, { clipped: dc.runs, lowered_db: +(20 * Math.log10(dc.gain)).toFixed(1), clicks: ck, ...(ev ? { spread_before_db: ev.before, spread_after_db: ev.after } : {}) }); return out; })());
       if (DONE.size > 8) DONE.delete(DONE.keys().next().value); }
     return DONE.get(k);
   }
@@ -84,21 +127,22 @@ const Repair = (() => {
     (async () => { const raw = await decodeSound(c.sound), b = await bufferFor(c, raw); URLS.set(k, URL.createObjectURL(wavBlob(b))); syncAudio(true); })().catch(() => URLS.delete(k));
     return null;
   }
-  const on = c => !!(c?.fix && (c.fix.clip || +c.fix.clicks > 0));
+  const on = c => !!(c?.fix && (c.fix.clip || +c.fix.clicks > 0 || +c.fix.even > 0));
   // what was found, once worked out
   async function report(c) { if (!on(c)) return { clipped: 0, lowered_db: 0, clicks: 0 }; await bufferFor(c, await decodeSound(c.sound)); return INFO.get(sigOf(c)); }
   async function set(c, change) {
-    const f = { ...(c.fix || {}), ...change }; if (!f.clip) delete f.clip; if (!(+f.clicks > 0)) delete f.clicks;
+    const f = { ...(c.fix || {}), ...change }; if (!f.clip) delete f.clip; if (!(+f.clicks > 0)) delete f.clicks; if (!(+f.even > 0)) delete f.even;
     if (Object.keys(f).length) c.fix = f; else delete c.fix;
     commit(); syncAudio(true); refresh();
     if (!on(c)) { status('Sound left as it was recorded'); return { clipped: 0, lowered_db: 0, clicks: 0 }; }
     status('Repairing the sound…'); const r = await report(c);
-    status([f.clip ? (r.clipped ? `Filled in ${r.clipped} clipped peaks${r.lowered_db < 0 ? `, the clip ${-r.lowered_db} dB quieter so they fit` : ''}` : 'No clipped peaks found') : null, +f.clicks > 0 ? (r.clicks ? `took out ${r.clicks} clicks` : 'no clicks found') : null].filter(Boolean).join('; '));
+    status([f.clip ? (r.clipped ? `Filled in ${r.clipped} clipped peaks${r.lowered_db < 0 ? `, the clip ${-r.lowered_db} dB quieter so they fit` : ''}` : 'No clipped peaks found') : null, +f.clicks > 0 ? (r.clicks ? `took out ${r.clicks} clicks` : 'no clicks found') : null, +f.even > 0 ? (r.spread_before_db != null ? `the voice evened out: its loud and quiet stretches ${r.spread_before_db} dB apart before, ${r.spread_after_db} dB now` : 'too little speech to even out') : null].filter(Boolean).join('; '));
     return r;
   }
   const clipItems = (T, c) => [{ label: on(c) ? 'Repair sound (on)' : 'Repair sound', sub: [
     { label: 'Fill in clipped peaks', check: !!c.fix?.clip, act: () => set(c, { clip: !c.fix?.clip }).catch(e => UI.alert('Repair sound', e.message)) }, '-',
-    ...[[40, 'Take out clicks: a little'], [70, 'Take out clicks: some'], [100, 'Take out clicks: a lot'], [0, 'Leave the clicks']].map(([v, l]) => ({ label: l, check: (+c.fix?.clicks || 0) === v, act: () => set(c, { clicks: v }).catch(e => UI.alert('Repair sound', e.message)) }))] }];
+    ...[[40, 'Take out clicks: a little'], [70, 'Take out clicks: some'], [100, 'Take out clicks: a lot'], [0, 'Leave the clicks']].map(([v, l]) => ({ label: l, check: (+c.fix?.clicks || 0) === v, act: () => set(c, { clicks: v }).catch(e => UI.alert('Repair sound', e.message)) })), '-',
+    ...[[1, 'Even out a voice: gently'], [2, 'Even out a voice: evenly'], [3, 'Even out a voice: tightly'], [0, 'Leave its level as it is']].map(([v, l]) => ({ label: l, check: (+c.fix?.even || 0) === v, act: () => set(c, { even: v }).catch(e => UI.alert('Repair sound', e.message)) }))] }];
 
   if (typeof LIVE !== 'undefined') Object.assign(LIVE.ops, {
     repair_sound: async a => {
@@ -108,10 +152,12 @@ const Repair = (() => {
       if (!c) throw new Error(`No sound clip ${JSON.stringify(a.clip ?? a.track)}`);
       const ch = {}; if (a.clipped != null) ch.clip = !!a.clipped;
       if (a.clicks != null) { const v = +a.clicks; if (!(v >= 0 && v <= 100)) throw new Error('clicks is 0 (leave them) to 100'); ch.clicks = Math.round(v); }
-      if (!Object.keys(ch).length) throw new Error('say clipped (true or false) and/or clicks (0 to 100)');
+      if (a.even != null) { const v = { off: 0, none: 0, gently: 1, gentle: 1, evenly: 2, even: 2, tightly: 3, tight: 3 }[String(a.even).toLowerCase()] ?? (a.even === false ? 0 : a.even === true ? 2 : +a.even);
+        if (![0, 1, 2, 3].includes(v)) throw new Error('even is off, gently, evenly or tightly'); ch.even = v; }
+      if (!Object.keys(ch).length) throw new Error('say clipped (true or false), clicks (0 to 100) and/or even (off, gently, evenly, tightly)');
       const r = await set(c, ch);
-      return { ok: true, clip: c.id, filled_clipped_peaks: r.clipped, made_quieter_db: r.lowered_db, clicks_taken_out: r.clicks };
+      return { ok: true, clip: c.id, filled_clipped_peaks: r.clipped, made_quieter_db: r.lowered_db, clicks_taken_out: r.clicks, ...(r.spread_before_db != null ? { voice_spread_before_db: r.spread_before_db, voice_spread_after_db: r.spread_after_db } : {}) };
     },
   });
-  return { bufferFor, urlFor, on, set, report, clipItems, declip, declick, fill, arOf };
+  return { bufferFor, urlFor, on, set, report, clipItems, declip, declick, fill, arOf, even };
 })();

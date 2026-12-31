@@ -209,15 +209,29 @@ const SceneEd = (() => {
     draw(w, h, pr, restage, moving);
   }
   const loop_ = true;
+  // ----- a game controller, in the ghost and walk views: the left stick moves (pushed gently, slowly), the right one
+  // looks, a trigger or the left stick pushed in runs, A jumps, X is the E key (a rule's press), the shoulders go down
+  // and up in the ghost view -----
+  const pad = { x: false };
+  const padNow = () => { for (const g of navigator.getGamepads?.() || []) if (g && g.connected && g.axes.length >= 4) return g; return null; };
+  const dz = v => Math.abs(v) < .15 ? 0 : (v - Math.sign(v) * .15) / .85;
+  const padRun = G => !!G && ((G.buttons[6]?.value || 0) > .4 || (G.buttons[7]?.value || 0) > .4 || !!G.buttons[10]?.pressed);
+  function padLook(G, dt) {
+    const rx = dz(G.axes[2] || 0), ry = dz(G.axes[3] || 0); if (!rx && !ry) return;
+    const eu = new T.Euler().setFromQuaternion(cam.quaternion, 'YXZ'); eu.y -= rx * 2.6 * dt; eu.x = Math.max(-1.55, Math.min(1.55, eu.x - ry * 1.8 * dt)); eu.z = 0; cam.quaternion.setFromEuler(eu); movingView();
+  }
+  function padPress(G) { const x = !!G?.buttons[2]?.pressed; if (x && !pad.x) { dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyE', key: 'e' })); dispatchEvent(new KeyboardEvent('keyup', { code: 'KeyE', key: 'e' })); } pad.x = x; }
   // ----- the ghost view: a viewing aid only; it moves the viewport's own camera, never the film camera -----
   let flyT = 0;
   function fly() {
     const now = performance.now(), dt = Math.min(.1, (now - (flyT || now)) / 1000); flyT = now;
-    const K = ghost.keys, v = new T.Vector3((K.has('KeyD') ? 1 : 0) - (K.has('KeyA') ? 1 : 0), (K.has('KeyE') ? 1 : 0) - (K.has('KeyQ') ? 1 : 0),
+    const K = ghost.keys, G = padNow(), v = new T.Vector3((K.has('KeyD') ? 1 : 0) - (K.has('KeyA') ? 1 : 0), (K.has('KeyE') ? 1 : 0) - (K.has('KeyQ') ? 1 : 0),
       (K.has('KeyS') ? 1 : 0) - (K.has('KeyW') ? 1 : 0));
+    let gentle = 1;
+    if (G) { padLook(G, dt); if (!v.lengthSq()) { v.set(dz(G.axes[0]), (G.buttons[5]?.pressed ? 1 : 0) - (G.buttons[4]?.pressed ? 1 : 0), dz(G.axes[1])); gentle = Math.min(1, v.length()); } }
     if (!v.lengthSq()) return;
-    const fast = K.has('ShiftLeft') || K.has('ShiftRight') ? 4 : 1;
-    v.normalize().multiplyScalar(4 * M * ghost.speed * fast * dt);
+    const fast = K.has('ShiftLeft') || K.has('ShiftRight') || padRun(G) ? 4 : 1;
+    v.normalize().multiplyScalar(4 * M * ghost.speed * fast * gentle * dt);
     const up = v.y; v.y = 0; v.applyQuaternion(cam.quaternion); v.y += up;   // forward follows the look, Q/E go straight down/up
     cam.position.add(v); movingView();
   }
@@ -241,12 +255,14 @@ const SceneEd = (() => {
     requestDraw();
   }
   function walkStep(dt) {
-    const K = ghost.keys, eye = 1.7 * M, feet = cam.position.clone(); feet.y -= eye;
+    const K = ghost.keys, G = padNow(), eye = 1.7 * M, feet = cam.position.clone(); feet.y -= eye;
+    if (G) { padLook(G, dt); padPress(G); }
     const fw = new T.Vector3(0, 0, -1).applyQuaternion(cam.quaternion); fw.y = 0; fw.normalize();
     const side = new T.Vector3(-fw.z, 0, fw.x), mv = new T.Vector3();
     mv.addScaledVector(fw, (K.has('KeyW') ? 1 : 0) - (K.has('KeyS') ? 1 : 0)).addScaledVector(side, (K.has('KeyD') ? 1 : 0) - (K.has('KeyA') ? 1 : 0));
+    let gentle = 1; if (G && !mv.lengthSq()) { mv.addScaledVector(fw, -dz(G.axes[1])).addScaledVector(side, dz(G.axes[0])); gentle = Math.min(1, mv.length() / .8); }
     if (mv.lengthSq()) {
-      mv.normalize().multiplyScalar((K.has('ShiftLeft') || K.has('ShiftRight') ? 4.5 : 1.6) * M * dt);
+      mv.normalize().multiplyScalar((K.has('ShiftLeft') || K.has('ShiftRight') || padRun(G) ? 4.5 : 1.6 * gentle) * M * dt);
       // walls and props at the knees and the chest: slide along what is in the way
       for (let tries = 0; tries < 2 && mv.lengthSq(); tries++) {
         let hit = null;
@@ -258,7 +274,7 @@ const SceneEd = (() => {
       }
       feet.add(mv);
     }
-    if (K.has('Space') && walker.onGround) { walker.vy = 4.2 * M; walker.onGround = false; }
+    if ((K.has('Space') || G?.buttons[0]?.pressed) && walker.onGround) { walker.vy = 4.2 * M; walker.onGround = false; }
     walker.vy -= 9.81 * M * dt; feet.y += walker.vy * dt;
     const floor = floorAt(feet, walker.vy > 0 ? .1 * M : .45 * M);
     if (feet.y <= floor) { feet.y = floor; walker.vy = 0; walker.onGround = true; } else walker.onGround = feet.y - floor < .02 * M;

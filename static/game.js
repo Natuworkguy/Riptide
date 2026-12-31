@@ -51,7 +51,7 @@ canvas{display:block}
 #hint{position:fixed;left:50%;bottom:110px;transform:translateX(-50%);display:none;gap:8px;align-items:center;padding:8px 12px;border-radius:8px;background:rgba(0,0,0,.6);z-index:3;cursor:pointer}#hint b{display:inline-grid;place-items:center;width:22px;height:22px;border-radius:5px;background:#fff;color:#111;font-size:13px}
 </style></head><body>
 <div id="loading">Loading…</div>
-<div id="start"><div class="card"><h1>${esc(title)}</h1><p>Look round with the mouse, walk with W A S D or the arrows, run with Shift, jump with Space. On a phone, drag on the left to walk and on the right to look.</p><button id="go">Play</button></div></div>
+<div id="start"><div class="card"><h1>${esc(title)}</h1><p>Look round with the mouse, walk with W A S D or the arrows, run with Shift, jump with Space. On a phone, drag on the left to walk and on the right to look. With a game controller, the sticks walk and look, A jumps and starts, X does what E does.</p><button id="go">Play</button></div></div>
 <div id="hud"></div><div id="say"></div><div id="hint"><b>E</b><span></span></div><div id="done"><div class="card"><b></b><span></span></div></div><div id="dot"></div>
 <!-- ${await notice()} -->
 <script>${(await three()).replace(/<\/script/gi, '<\\/script')}</script>
@@ -152,21 +152,30 @@ canvas{display:block}
     hud.innerHTML = parts.join(''); say.style.display = said && !finished ? 'block' : 'none'; if (said) say.textContent = said;
     const hn = document.getElementById('hint'); hn.style.display = near && !finished ? 'flex' : 'none'; if (near) hn.querySelector('span').textContent = near;
   }
+  // a game controller: the left stick walks, the right one looks, a trigger or the left stick pushed in runs, A jumps,
+  // X is the E key, and A or Start begins and plays again
+  const padNow = () => { for (const g of navigator.getGamepads?.() || []) if (g && g.connected && g.axes.length >= 4) return g; return null; };
+  const dz = v => Math.abs(v) < .15 ? 0 : (v - Math.sign(v) * .15) / .85, padWas = { a: false, x: false, start: false };
+  function padButtons() { const G = padNow(); if (!G) return null; const a = !!G.buttons[0]?.pressed, x = !!G.buttons[2]?.pressed, st = !!G.buttons[9]?.pressed;
+    if ((a && !padWas.a) || (st && !padWas.start)) { if (!playing && document.getElementById('go')) document.getElementById('go').click(); else if (finished) location.reload(); }
+    if (x && !padWas.x) pressE = true; padWas.a = a; padWas.x = x; padWas.start = st; return G; }
   function walk(dt) {
-    const run = keys.has('ShiftLeft') || keys.has('ShiftRight'), sp = (run ? 6 : 3) * dt;
+    const G = padNow(), run = keys.has('ShiftLeft') || keys.has('ShiftRight') || (!!G && ((G.buttons[6]?.value || 0) > .4 || (G.buttons[7]?.value || 0) > .4 || !!G.buttons[10]?.pressed)), sp = (run ? 6 : 3) * dt;
     let f = (keys.has('KeyW') || keys.has('ArrowUp') ? 1 : 0) - (keys.has('KeyS') || keys.has('ArrowDown') ? 1 : 0), s = (keys.has('KeyD') || keys.has('ArrowRight') ? 1 : 0) - (keys.has('KeyA') || keys.has('ArrowLeft') ? 1 : 0);
     if (touch.walk) { f = Math.max(-1, Math.min(1, -touch.walk.dy / 60)); s = Math.max(-1, Math.min(1, touch.walk.dx / 60)); }
+    if (G && !f && !s) { f = -dz(G.axes[1]); s = dz(G.axes[0]); }
+    if (G) { me.yaw -= dz(G.axes[2] || 0) * 2.6 * dt; me.pitch = Math.max(-1.45, Math.min(1.45, me.pitch - dz(G.axes[3] || 0) * 1.8 * dt)); }
     const fw = new T.Vector3(-Math.sin(me.yaw), 0, -Math.cos(me.yaw)), rt = new T.Vector3(-fw.z, 0, fw.x), mv = fw.multiplyScalar(f).add(rt.multiplyScalar(s));
     if (mv.lengthSq() > 1) mv.normalize(); mv.multiplyScalar(sp);
     for (const ax of ['x', 'z']) { const d = new T.Vector3(ax === 'x' ? mv.x : 0, 0, ax === 'z' ? mv.z : 0); if (d.lengthSq() < 1e-10) continue; if (!blocked(me.p, d, d.length())) me.p.add(d); }
-    if ((keys.has('Space')) && me.ground) { me.vy = 4.2; me.ground = false; }
+    if ((keys.has('Space') || G?.buttons[0]?.pressed) && me.ground) { me.vy = 4.2; me.ground = false; }
     const fl = floorAt(me.p); me.vy -= D.gravity * dt; me.p.y += me.vy * dt;
     if (me.p.y - eye <= fl) { me.p.y = fl + eye; me.vy = 0; me.ground = true; } else me.ground = me.p.y - eye - fl < .02;
     if (me.p.y < -80) { me.p.copy(start0); me.vy = 0; }
   }
   let last = performance.now();
   function frame(now) {
-    const dt = Math.min(.05, (now - last) / 1000); last = now;
+    const dt = Math.min(.05, (now - last) / 1000); last = now; padButtons();
     if (playing && !finished) { walk(dt); behave(dt); }
     cam.position.copy(me.p); cam.rotation.set(me.pitch, me.yaw, 0, 'YXZ');
     sun.position.copy(me.p).addScaledVector(sunDir, 200); sun.target.position.copy(me.p); sun.target.updateMatrixWorld();

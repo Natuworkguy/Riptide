@@ -1,0 +1,223 @@
+// Writing notes, as a music program's piano roll: Write notes… (the palette) opens a grid with the keyboard down the
+// side and time across. Click to put a note in, drag along to make it longer, drag a note to move it, drag its right
+// end to change its length, Alt-click (or right-click) to take it out; click a key on the left to hear it. Pick a
+// key and scale and the notes outside it are shaded, and Keep to the key puts every new note on the nearest one in
+// it; Chords puts in the chord of the scale on the note you click. Play loops it at the project's tempo. It plays on
+// Riptide's own instruments, made as it plays (electric piano, bass, lead, pad, plucked string, bell), or on the
+// real recorded instruments of the Riptide server (piano, strings, cellos, harp, horn, trumpet, glockenspiel), which
+// are heard once the notes are on the timeline. Put it on the timeline makes it a sound clip; right-click the clip,
+// Edit the notes…, to change it again. Agents use write_notes.
+const Melody = (() => {
+  const NAMES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'], BLACK = new Set([1, 3, 6, 8, 10]);
+  const SCALES = { major: [0, 2, 4, 5, 7, 9, 11], minor: [0, 2, 3, 5, 7, 8, 10], pentatonic: [0, 2, 4, 7, 9], 'minor pentatonic': [0, 3, 5, 7, 10], blues: [0, 3, 5, 6, 7, 10], dorian: [0, 2, 3, 5, 7, 9, 10], chromatic: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11] };
+  const OWN = [['keys', 'Electric piano'], ['bass', 'Bass'], ['lead', 'Lead'], ['pad', 'Pad'], ['pluck', 'Plucked string'], ['bell', 'Bell']];
+  const REAL = [['piano', 'Piano'], ['violins', 'Strings'], ['cellos', 'Cellos'], ['harp', 'Harp'], ['horn', 'Horn'], ['trumpet', 'Trumpet'], ['glockenspiel', 'Glockenspiel']];
+  const STANDIN = { piano: 'keys', violins: 'pad', cellos: 'pad', harp: 'pluck', horn: 'lead', trumpet: 'lead', glockenspiel: 'bell' };
+  const LO = 36, HI = 96;          // C2 to C7
+  const nameOf = m => NAMES[((m % 12) + 12) % 12] + (Math.floor(m / 12) - 1);
+  function midiOf(x) {
+    if (typeof x === 'number') return Math.round(x);
+    const m = String(x).trim().match(/^([A-Ga-g])([#b]?)(-?\d)$/); if (!m) throw new Error(`"${x}" is not a note: write it as C4, F#3 or Bb2, or a number (60 is middle C)`);
+    const pc = { c: 0, d: 2, e: 4, f: 5, g: 7, a: 9, b: 11 }[m[1].toLowerCase()] + (m[2] === '#' ? 1 : m[2] === 'b' ? -1 : 0);
+    return (+m[3] + 1) * 12 + pc;
+  }
+  const hz = m => 440 * 2 ** ((m - 69) / 12), spb = () => 60 / (S.bpm > 0 ? S.bpm : 120), step = () => spb() / 4;
+  const inKey = (m, M) => SCALES[M.scale].includes(((m - NAMES.indexOf(M.key)) % 12 + 12) % 12);
+  function snap(m, M) { if (inKey(m, M)) return m; for (let d = 1; d < 7; d++) { if (inKey(m - d, M)) return m - d; if (inKey(m + d, M)) return m + d; } return m; }
+  function chordOn(m, M) { const sc = SCALES[M.scale]; if (sc.length < 5) return [m, m + 7]; const out = [m]; let x = m;
+    for (let k = 0; k < 2; k++) { let n = 0; do { x++; } while (!inKey(x, M) || ++n < 2); out.push(x); } return out; }   // every other note of the scale: a triad
+  function norm(M) {
+    const bars = [1, 2, 4, 8, 16].includes(+M?.bars) ? +M.bars : 2, inst = [...OWN, ...REAL].some(([k]) => k === M?.inst) ? M.inst : 'keys';
+    const key = NAMES.includes(M?.key) ? M.key : 'C', scale = SCALES[M?.scale] ? M.scale : 'major';
+    const notes = (M?.notes || []).map(n => ({ n: Math.max(LO, Math.min(HI, midiOf(n.n))), t: Math.max(0, Math.round(+n.t || 0)), d: Math.max(1, Math.round(+n.d || 1)), v: Math.max(.05, Math.min(1, +n.v || .8)) }))
+      .filter(n => n.t < bars * 16).map(n => ({ ...n, d: Math.min(n.d, bars * 16 - n.t) }));
+    return { bars, inst, key, scale, notes, repeat: Math.max(bars, Math.min(256, Math.round(+M?.repeat || bars * 2))), vol: Math.max(0, Math.min(1, M?.vol ?? .8)) };
+  }
+  const real = M => REAL.some(([k]) => k === M.inst);
+
+  // ----- Riptide's own instruments -----
+  function adsr(g, t, a, d, s, r, peak, len) { g.gain.setValueAtTime(0.0001, t); g.gain.linearRampToValueAtTime(peak, t + a); g.gain.setTargetAtTime(peak * s, t + a, d / 3);
+    const off = t + Math.max(len, a); g.gain.cancelScheduledValues(off); g.gain.setTargetAtTime(0.0001, off, r / 4); }
+  const plucks = new Map();
+  function pluckBuf(c, f, dur) { const key = `${c.sampleRate}:${Math.round(f * 10)}:${Math.round(dur * 10)}`; if (plucks.has(key)) return plucks.get(key);
+    const n = Math.ceil(c.sampleRate * (dur + .8)), b = new AudioBuffer({ length: n, numberOfChannels: 1, sampleRate: c.sampleRate }), d = b.getChannelData(0), P = Math.max(2, Math.round(c.sampleRate / f)), ring = new Float32Array(P);
+    let x = 99991; for (let i = 0; i < P; i++) { x = (Math.imul(x, 1103515245) + 12345) & 0x7fffffff; ring[i] = x / 0x3fffffff - 1; }
+    const damp = .996; for (let i = 0, j = 0; i < n; i++, j = (j + 1) % P) { const nx = (j + 1) % P; const v = ring[j]; d[i] = v * .5; ring[j] = damp * .5 * (v + ring[nx]); }
+    if (plucks.size > 300) plucks.clear(); plucks.set(key, b); return b; }
+  const SYN = {
+    keys: (c, o, t, m, len, v) => { const f = hz(m), car = c.createOscillator(), mod = c.createOscillator(), mg = c.createGain(), g = c.createGain();
+      car.frequency.value = f; mod.frequency.value = f; mg.gain.setValueAtTime(f * 2.2, t); mg.gain.setTargetAtTime(f * .25, t, .25);
+      mod.connect(mg).connect(car.frequency); adsr(g, t, .005, 1.6, .25, .35, .42 * v, len); car.connect(g).connect(o);
+      for (const x of [car, mod]) { x.start(t); x.stop(t + len + 1.2); } },
+    bass: (c, o, t, m, len, v) => { const f = hz(m), a = c.createOscillator(), b = c.createOscillator(), lp = c.createBiquadFilter(), g = c.createGain();
+      a.type = 'sawtooth'; a.frequency.value = f; b.type = 'square'; b.frequency.value = f / 2; lp.type = 'lowpass'; lp.Q.value = 4;
+      lp.frequency.setValueAtTime(2200, t); lp.frequency.setTargetAtTime(320, t, .09); adsr(g, t, .004, .25, .7, .08, .5 * v, len);
+      a.connect(lp); b.connect(lp); lp.connect(g).connect(o); for (const x of [a, b]) { x.start(t); x.stop(t + len + .5); } },
+    lead: (c, o, t, m, len, v) => { const f = hz(m), lp = c.createBiquadFilter(), g = c.createGain(), vib = c.createOscillator(), vg = c.createGain(); lp.type = 'lowpass'; lp.frequency.value = 3200;
+      vib.frequency.value = 5.2; vg.gain.setValueAtTime(0, t); vg.gain.linearRampToValueAtTime(f * .006, t + .35); vib.connect(vg);
+      const os = [-7, 7].map(ct => { const x = c.createOscillator(); x.type = 'sawtooth'; x.frequency.value = f; x.detune.value = ct; vg.connect(x.frequency); x.connect(lp); return x; });
+      adsr(g, t, .01, .3, .8, .12, .22 * v, len); lp.connect(g).connect(o); for (const x of [...os, vib]) { x.start(t); x.stop(t + len + .6); } },
+    pad: (c, o, t, m, len, v) => { const f = hz(m), lp = c.createBiquadFilter(), g = c.createGain(); lp.type = 'lowpass'; lp.frequency.value = 1300;
+      const os = [-11, 0, 11].map(ct => { const x = c.createOscillator(); x.type = 'sawtooth'; x.frequency.value = f; x.detune.value = ct; x.connect(lp); return x; });
+      adsr(g, t, .35, 1, .85, 1.1, .14 * v, len); lp.connect(g).connect(o); for (const x of os) { x.start(t); x.stop(t + len + 2); } },
+    pluck: (c, o, t, m, len, v) => { const s = c.createBufferSource(), g = c.createGain(), lp = c.createBiquadFilter(); s.buffer = pluckBuf(c, hz(m), Math.min(4, len + .6)); lp.type = 'lowpass'; lp.frequency.value = 5000;
+      g.gain.setValueAtTime(.9 * v, t); g.gain.setTargetAtTime(0.0001, t + len, .08); s.connect(lp).connect(g).connect(o); s.start(t); s.stop(t + len + .5); },
+    bell: (c, o, t, m, len, v) => { const f = hz(m), car = c.createOscillator(), mod = c.createOscillator(), mg = c.createGain(), g = c.createGain();
+      car.frequency.value = f; mod.frequency.value = f * 3.5; mg.gain.setValueAtTime(f * 3, t); mg.gain.setTargetAtTime(f * .2, t, .6);
+      mod.connect(mg).connect(car.frequency); g.gain.setValueAtTime(.0001, t); g.gain.linearRampToValueAtTime(.3 * v, t + .003); g.gain.setTargetAtTime(.0001, t + .003, .7);
+      car.connect(g).connect(o); for (const x of [car, mod]) { x.start(t); x.stop(t + Math.max(len, 2.5) + .3); } },
+  };
+  const synthOf = M => SYN[real(M) ? STANDIN[M.inst] : M.inst];
+  function room(c, out, mix) { const n = Math.round(c.sampleRate * 1.4), b = new AudioBuffer({ length: n, numberOfChannels: 2, sampleRate: c.sampleRate });
+    for (let ch = 0; ch < 2; ch++) { const d = b.getChannelData(ch); let x = 7 + ch; for (let i = 0; i < n; i++) { x = (Math.imul(x, 1103515245) + 12345) & 0x7fffffff; d[i] = (x / 0x3fffffff - 1) * Math.exp(-i / n * 6) * .5; } }
+    const dry = c.createGain(), wet = c.createGain(), cv = c.createConvolver(); cv.buffer = b; dry.gain.value = 1; wet.gain.value = mix; dry.connect(out); dry.connect(cv).connect(wet).connect(out); return dry; }
+  const WET = { keys: .16, pad: .25, pluck: .18, bell: .22, lead: .12, bass: 0 };
+  function playNotes(c, out, M, t0, bars) { const syn = synthOf(M), n = M.bars * 16;
+    for (let r = 0; r * n < bars * 16; r++) for (const x of M.notes) { const at = r * n + x.t; if (at >= bars * 16) continue; syn(c, out, t0 + at * step(), x.n, Math.min(x.d, bars * 16 - at) * step(), x.v * M.vol); } }
+  async function renderOwn(M) {
+    const SR = 44100, len = M.repeat * 4 * spb(), off = new OfflineAudioContext(2, Math.ceil((len + 2.5) * SR), SR), bus = off.createGain(); bus.gain.value = .9; bus.connect(off.destination);
+    playNotes(off, room(off, bus, WET[M.inst] ?? .15), M, 0, M.repeat);
+    const buf = await off.startRendering(); let pk = 0; for (let ch = 0; ch < 2; ch++) for (const v of buf.getChannelData(ch)) pk = Math.max(pk, Math.abs(v));
+    if (pk > .95) for (let ch = 0; ch < 2; ch++) { const d = buf.getChannelData(ch); for (let i = 0; i < d.length; i++) d[i] *= .95 / pk; }
+    // the last notes ring on past the bar line, as an instrument's would, until they die away
+    let last = 0; for (let ch = 0; ch < 2; ch++) { const d = buf.getChannelData(ch); for (let i = d.length - 1; i > last; i--) if (Math.abs(d[i]) > .001) { last = i; break; } }
+    const n = Math.min(buf.length, Math.max(Math.ceil(len * SR), last + Math.round(.05 * SR))), out = new AudioBuffer({ length: n, numberOfChannels: 2, sampleRate: SR });
+    for (let ch = 0; ch < 2; ch++) { const d = buf.getChannelData(ch).slice(0, n), f = Math.min(n, Math.round(.01 * SR)); for (let i = 0; i < f; i++) d[n - 1 - i] *= i / f; out.copyToChannel(d, ch); }
+    return { url: await readURL(wavBlob(out)), dur: n / SR };
+  }
+  // the notes as a score for the server's real instruments: beats, note numbers, how hard
+  function score(M) { const n = M.bars * 16, notes = [];
+    for (let r = 0; r * n < M.repeat * 16; r++) for (const x of M.notes) { const at = r * n + x.t; if (at < M.repeat * 16) notes.push({ i: M.inst, t: at / 4, n: x.n, d: Math.min(x.d, M.repeat * 16 - at) / 4, v: x.v * M.vol }); }
+    return { bpm: S.bpm > 0 ? S.bpm : 120, room: .45, notes }; }
+
+  async function put(M, clipId = null, at = time) {
+    M = norm(M); if (!M.notes.length) throw new Error('There are no notes yet');
+    const label = [...OWN, ...REAL].find(([k]) => k === M.inst)[1], name = `${label} notes.wav`;
+    let sid, dur;
+    if (real(M)) { if (typeof Scores === 'undefined') throw new Error('Real instruments need the Riptide server');
+      const st = await Scores.ready(true); if (!st?.ready) throw new Error(`Real instruments need the Riptide server's sampler${st?.error ? `: ${st.error}` : ''}`);
+      ({ sid, dur } = await Scores.play(score(M), name)); }
+    else { const r = await renderOwn(M); sid = newId('s'); dur = r.dur; (S.sounds ||= {})[sid] = { name, dur }; SND[sid] = r.url; }
+    if (clipId) { const [, c] = findClip(clipId); if (!c) throw new Error('That clip is gone');
+      c.sound = sid; c.in = 0; c.len = Math.max(1 / FPS, Math.min(dur, S.dur - c.start)); c.melody = M; commit(); syncAudio(true); refresh(true); return c; }
+    let T = tracks().find(x => x.name === label && !x.clips.some(k => k.start < at + dur && k.start + k.len > at));
+    if (!T) { const names = new Set(tracks().map(x => x.name)); let nm = label; for (let k = 2; names.has(nm); k++) nm = `${label} ${k}`; T = { id: newId('t'), name: nm, muted: false, volume: 1, clips: [] }; (S.audioTracks ||= []).push(T); }
+    const start = frame(at < S.dur - .25 ? Math.max(0, at) : 0), c = { id: newId('c'), sound: sid, start, in: 0, len: Math.max(1 / FPS, Math.min(dur, S.dur - start)), fadeIn: 0, fadeOut: 0, melody: M };
+    T.clips.push(c); selClip = c.id; commit(); syncAudio(true); refresh(true); return c;
+  }
+
+  // ----- the piano roll -----
+  let live = null;
+  function stopLive() { if (!live) return; clearInterval(live.timer); live.ac.close(); live = null; }
+  // one sound card context for hearing single notes, kept, as a browser allows only a few at once
+  let pac = null; const preview = () => { pac ||= new (window.AudioContext || window.webkitAudioContext)(); if (pac.state === 'suspended') pac.resume(); return pac; };
+  function hear(M, m, len = .5) { const ac = preview(); synthOf(M)(ac, ac.destination, ac.currentTime + .02, m, len, .8); }
+  const CW = 18, RH = 13, KW = 46;
+  function open(clipId = null) {
+    const [, c0] = clipId ? findClip(clipId) : [null, null];
+    let M = norm(c0?.melody || { bars: 2, inst: 'keys', key: 'C', scale: 'major', repeat: 4 }), dlen = 2, keep = true, chords = false, playAt = -1;
+    const w = document.createElement('div'); w.className = 'modal-wrap';
+    const opt = (list, cur) => list.map(([k, v]) => `<option value="${k}"${k === cur ? ' selected' : ''}>${v}</option>`).join('');
+    w.innerHTML = `<div class="modal melody"><h3>${c0 ? 'Edit the notes' : 'Write notes'}</h3>
+      <div class="mm-top"><button class="btn" data-a="play">Play</button>
+        <select class="mfield" data-k="inst"><optgroup label="Riptide's own">${opt(OWN, M.inst)}</optgroup><optgroup label="Real instruments (the server)">${opt(REAL, M.inst)}</optgroup></select>
+        <label class="mm-f"><input class="mfield" type="number" min="40" max="300" value="${Math.round(S.bpm > 0 ? S.bpm : 120)}" data-k="bpm"> a minute</label>
+        <select class="mfield" data-k="key">${NAMES.map(k => `<option${k === M.key ? ' selected' : ''}>${k}</option>`).join('')}</select>
+        <select class="mfield" data-k="scale">${Object.keys(SCALES).map(k => `<option${k === M.scale ? ' selected' : ''}>${k}</option>`).join('')}</select>
+        <i class="findbreak"></i>
+        <label class="mm-f">New notes <select class="mfield" data-k="len">${[[1, 'a sixteenth'], [2, 'an eighth'], [4, 'a beat'], [8, 'two beats'], [16, 'a bar']].map(([k, v]) => `<option value="${k}"${k === dlen ? ' selected' : ''}>${v}</option>`).join('')}</select></label>
+        <label class="mm-f"><input type="checkbox" data-k="keep" checked> Keep to the key</label><label class="mm-f"><input type="checkbox" data-k="chords"> Chords</label>
+        <select class="mfield" data-k="bars">${[1, 2, 4, 8, 16].map(n => `<option value="${n}"${n === M.bars ? ' selected' : ''}>${n} bar${n > 1 ? 's' : ''}</option>`).join('')}</select>
+        <label class="mm-f">For <input class="mfield" type="number" min="1" max="256" value="${M.repeat}" data-k="repeat"> bars</label><button class="btn" data-a="clear">Clear</button></div>
+      <div class="mm-wrap"><canvas class="mm-keys"></canvas><div class="mm-h"><canvas class="mm-roll"></canvas></div></div>
+      <p class="mm-note"></p>
+      <div class="mbtns"><button class="btn primary" data-a="ok">${c0 ? 'Update the clip' : 'Put it on the timeline'}</button><button class="btn" data-a="x">Cancel</button></div></div>`;
+    document.body.appendChild(w);
+    const keys = w.querySelector('.mm-keys'), roll = w.querySelector('.mm-roll'), wrap = w.querySelector('.mm-wrap'), note = w.querySelector('.mm-note'), dpr = devicePixelRatio || 1, rows = HI - LO + 1, bpm0 = S.bpm;
+    const rowY = m => (HI - m) * RH, mAt = y => HI - Math.floor(y / RH);
+    function size() { const W = M.bars * 16 * CW, H = rows * RH; for (const [cv2, w2] of [[keys, KW], [roll, W]]) { cv2.width = w2 * dpr; cv2.height = H * dpr; cv2.style.width = w2 + 'px'; cv2.style.height = H + 'px'; } }
+    function draw() {
+      const W = M.bars * 16 * CW, k = keys.getContext('2d'), r = roll.getContext('2d'); k.setTransform(dpr, 0, 0, dpr, 0, 0); r.setTransform(dpr, 0, 0, dpr, 0, 0);
+      for (let m = LO; m <= HI; m++) { const y = rowY(m), blk = BLACK.has(m % 12), ok = inKey(m, M);
+        // white keys all the way across, black ones shorter over them, as on a keyboard
+        k.fillStyle = '#e9e9ec'; k.fillRect(0, y, KW, RH); if (!BLACK.has((m + 1) % 12) || m % 12 === 4 || m % 12 === 11) { k.fillStyle = '#0004'; k.fillRect(0, y, KW, 1); }
+        if (blk) { k.fillStyle = '#1b1b1e'; k.beginPath(); k.roundRect(0, y + 1, KW * .62, RH - 2, [0, 3, 3, 0]); k.fill(); }
+        if (m % 12 === 0) { k.fillStyle = '#333'; k.font = '9px Inter, sans-serif'; k.textBaseline = 'middle'; k.fillText(nameOf(m), 4, y + RH / 2 + .5); }
+        if (ok && M.scale !== 'chromatic') { k.fillStyle = 'rgba(124,77,255,.55)'; k.fillRect(KW - 4, y + 2, 3, RH - 4); }
+        r.fillStyle = !ok ? 'rgba(0,0,0,.28)' : blk ? 'rgba(255,255,255,.035)' : 'rgba(255,255,255,.07)'; r.clearRect(0, y, W, RH); r.fillRect(0, y, W, RH);
+        if (m % 12 === 0) { r.fillStyle = 'rgba(255,255,255,.12)'; r.fillRect(0, y + RH - 1, W, 1); } }
+      for (let s = 0; s <= M.bars * 16; s++) { r.fillStyle = s % 16 === 0 ? 'rgba(255,255,255,.35)' : s % 4 === 0 ? 'rgba(255,255,255,.16)' : 'rgba(255,255,255,.06)'; r.fillRect(s * CW, 0, 1, rows * RH); }
+      for (const x of M.notes) { const y = rowY(x.n); r.globalAlpha = .55 + .45 * x.v; r.fillStyle = '#7c4dff'; r.beginPath(); r.roundRect(x.t * CW + 1, y + 1, x.d * CW - 2, RH - 2, 3); r.fill();
+        r.globalAlpha = 1; r.fillStyle = 'rgba(255,255,255,.55)'; r.fillRect((x.t + x.d) * CW - 4, y + 3, 2, RH - 6); }
+      if (playAt >= 0) { r.fillStyle = '#fff'; r.fillRect(playAt * CW, 0, 2, rows * RH); }
+      note.textContent = `${M.notes.length} note${M.notes.length === 1 ? '' : 's'}, ${(M.repeat * 4 * spb()).toFixed(1)} seconds in all.${real(M) ? ' Play uses a stand-in sound; the real instrument is heard once the notes are on the timeline.' : ''} Alt-click a note to take it out.`;
+    }
+    size(); draw(); wrap.scrollTop = rowY(76);
+    // ----- putting notes in, moving them, lengthening them -----
+    let drag = null;
+    const at = e => { const b = roll.getBoundingClientRect(); return [(e.clientX - b.left), (e.clientY - b.top)]; };
+    const hit = (x, y) => { const m = mAt(y), s = x / CW; return M.notes.find(n => n.n === m && s >= n.t && s < n.t + n.d); };
+    roll.addEventListener('contextmenu', e => e.preventDefault());
+    roll.addEventListener('pointerdown', e => {
+      const [x, y] = at(e), n = hit(x, y); roll.setPointerCapture(e.pointerId);
+      if (n && (e.altKey || e.button === 2)) { M.notes = M.notes.filter(q => q !== n); draw(); return; }
+      if (e.button !== 0) return;
+      if (n) { const edge = x > (n.t + n.d) * CW - 6; drag = { kind: edge ? 'len' : 'move', ns: [n], dx: Math.floor(x / CW) - n.t, n0: n.n }; return; }
+      let m = mAt(y), t = Math.floor(x / CW); if (keep) m = snap(m, M); const pitches = chords ? chordOn(m, M) : [m];
+      const made = pitches.filter(p => p >= LO && p <= HI).map(p => ({ n: p, t, d: Math.min(dlen, M.bars * 16 - t), v: .8 }));
+      M.notes = M.notes.filter(q => !made.some(p => p.n === q.n && q.t < p.t + p.d && p.t < q.t + q.d)).concat(made);
+      drag = { kind: 'len', ns: made, start: t, fresh: true }; for (const p of made) hear(M, p.n, .4); draw();
+    });
+    roll.addEventListener('pointermove', e => { if (!drag) return; const [x, y] = at(e), s = Math.floor(x / CW);
+      if (drag.kind === 'len') { for (const n of drag.ns) n.d = Math.max(1, Math.min(M.bars * 16 - n.t, s - n.t + 1)); }
+      else { const n = drag.ns[0], t = Math.max(0, Math.min(M.bars * 16 - n.d, s - drag.dx)); let m = Math.max(LO, Math.min(HI, mAt(y))); if (keep) m = snap(m, M);
+        if (m !== n.n) hear(M, m, .25); n.t = t; n.n = m; }
+      draw(); });
+    roll.addEventListener('pointerup', () => { drag = null; });
+    keys.addEventListener('pointerdown', e => { const b = keys.getBoundingClientRect(); hear(M, mAt(e.clientY - b.top), .6); });
+    const close = keepTempo => { stopLive(); if (!keepTempo && S.bpm !== bpm0) { if (bpm0 > 0) S.bpm = bpm0; else delete S.bpm; } w.remove(); };
+    w.addEventListener('keydown', e => { e.stopPropagation(); if (e.key === 'Escape') close(false); });
+    w.addEventListener('change', e => { const k = e.target.dataset.k; if (!k) return; const v = e.target.value;
+      if (k === 'inst') M.inst = v; else if (k === 'key') M.key = v; else if (k === 'scale') M.scale = v; else if (k === 'len') dlen = +v;
+      else if (k === 'keep') keep = e.target.checked; else if (k === 'chords') chords = e.target.checked;
+      else if (k === 'bpm') { if (+v >= 40 && +v <= 300) S.bpm = +v; }
+      else if (k === 'repeat') M.repeat = Math.max(M.bars, Math.min(256, Math.round(+v || M.bars)));
+      else if (k === 'bars') { const b = +v; if (b > M.bars) { const add = []; for (let r = 1; r < b / M.bars; r++) for (const n of M.notes) add.push({ ...n, t: n.t + r * M.bars * 16 }); M.notes.push(...add); }
+        M = norm({ ...M, bars: b, repeat: Math.max(M.repeat, b) }); w.querySelector('[data-k=repeat]').value = M.repeat; size(); }
+      draw(); });
+    w.addEventListener('click', e => { const a = e.target.closest('button')?.dataset.a; if (!a && e.target === w) return close(false); if (!a) return;
+      if (a === 'x') return close(false);
+      if (a === 'clear') { M.notes = []; draw(); return; }
+      if (a === 'play') { if (live) { stopLive(); playAt = -1; e.target.textContent = 'Play'; draw(); return; }
+        const ac = new AudioContext(), out = room(ac, ac.destination, WET[real(M) ? STANDIN[M.inst] : M.inst] ?? .15); live = { ac, t0: ac.currentTime + .08, next: 0 };
+        live.timer = setInterval(() => { const L = live; if (!L) return; const n = M.bars * 16, horizon = L.ac.currentTime + .15, syn = synthOf(M);
+          for (; ; L.next++) { const s = L.next % n, t = L.t0 + L.next * step(); if (t > horizon) break;
+            for (const x of M.notes) if (x.t === s) syn(L.ac, out, t, x.n, x.d * step(), x.v * M.vol);
+            setTimeout(() => { if (live === L) { playAt = s; draw(); } }, Math.max(0, (t - L.ac.currentTime) * 1000)); } }, 25);
+        e.target.textContent = 'Stop'; return; }
+      if (a === 'ok') { stopLive(); e.target.disabled = true; note.textContent = real(M) ? 'Playing the notes on real instruments (the first time fetches the recordings)…' : 'Making the sound…';
+        put(M, clipId).then(c => { close(true); status(`${S.sounds[c.sound].name}: ${c.melody.notes.length} notes, ${c.melody.repeat} bars at ${Math.round(S.bpm || 120)} a minute`); })
+          .catch(err => { e.target.disabled = false; note.textContent = err.message; }); }
+    });
+  }
+  document.head.append(Object.assign(document.createElement('style'), { textContent:
+    `.melody{width:min(1040px,calc(100vw - 40px))}.mm-top{display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin:14px 0}.mm-top .mfield{margin:0;height:28px;width:auto}.mm-top input.mfield{width:64px}
+     .mm-f{display:flex;align-items:center;gap:6px;color:var(--dim);font-size:12px}.mm-f input[type=checkbox]{accent-color:var(--accent)}
+     .mm-wrap{display:flex;align-items:flex-start;height:min(380px,48vh);overflow-y:auto;overflow-x:hidden;border:1px solid var(--line-2);border-radius:8px;background:#16161a}
+     .mm-keys{flex:none;cursor:pointer}.mm-h{flex:1;min-width:0;overflow-x:auto;overflow-y:hidden}.mm-roll{display:block;cursor:crosshair;touch-action:none}
+     .mm-note{margin:12px 0 14px;color:var(--dim);font-size:12px}.melody .mbtns{justify-content:flex-start;gap:8px}` }));
+  COMMANDS.push({ group: 'Sound', label: 'Write notes…', keys: [], run: () => open() });
+  (window.CLIP_MENU ||= []).push((T, c) => c.melody ? [{ label: 'Edit the notes…', act: () => open(c.id) }] : []);
+  LIVE.ops.write_notes = async a => {
+    a ||= {}; if (a.bpm != null) { const v = +a.bpm; if (!(v >= 40 && v <= 300)) throw new Error('bpm is 40 to 300'); S.bpm = v; }
+    if (a.instrument && ![...OWN, ...REAL].some(([k]) => k === a.instrument)) throw new Error(`instrument is one of ${[...OWN, ...REAL].map(([k]) => k).join(', ')}`);
+    if (a.key && !NAMES.includes(a.key)) throw new Error(`key is one of ${NAMES.join(' ')}`); if (a.scale && !SCALES[a.scale]) throw new Error(`scale is one of ${Object.keys(SCALES).join(', ')}`);
+    const notes = (a.notes || []).flatMap(n => (Array.isArray(n.note) ? n.note : [n.note]).map(p => ({ n: midiOf(p), t: Math.round((+n.at || 0) * 4), d: Math.max(1, Math.round((+n.length || 1) * 4)), v: n.velocity ?? .8 })));
+    if (!notes.length) throw new Error('notes is a list of {note: "C4" (or a list for a chord), at: beat, length: beats, velocity: 0 to 1}');
+    const last = Math.max(...notes.map(n => n.t + n.d)), bars = a.bars || [1, 2, 4, 8, 16].find(b => b * 16 >= last) || 16;
+    const M = { bars, inst: a.instrument || 'keys', key: a.key || 'C', scale: a.scale || 'major', notes, repeat: a.repeat_bars || bars, vol: a.volume };
+    const c = await put(M, a.clip || null, a.at ?? time);
+    return { ok: true, clip: c.id, track: tracks().find(T => T.clips.includes(c))?.name, start: c.start, seconds: +c.len.toFixed(3), notes: c.melody.notes.length, bars: c.melody.repeat, bpm: S.bpm || 120 };
+  };
+  return { open, put, norm, score, midiOf, nameOf, snap, chordOn };
+})();

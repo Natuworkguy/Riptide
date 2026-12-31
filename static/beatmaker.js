@@ -89,6 +89,8 @@ const Beat = (() => {
         setTimeout(() => mark(i), Math.max(0, (at - L.ac.currentTime) * 1000)); } }, 25);
   }
   const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  // one sound card context for hearing single hits, kept, as a browser allows only a few at once
+  let pac = null; const preview = () => { pac ||= new (window.AudioContext || window.webkitAudioContext)(); if (pac.state === 'suspended') pac.resume(); return pac; };
   function open(clipId = null) {
     const [, c0] = clipId ? findClip(clipId) : [null, null];
     let b = norm(c0?.beat || { bars: 1, rows: READY['Four on the floor'], repeat: 8 });
@@ -120,8 +122,8 @@ const Beat = (() => {
     w.addEventListener('click', e => {
       const cell = e.target.closest('.bm-cell'); if (cell) { const id = cell.dataset.r, i = +cell.dataset.i, r = [...b.rows[id]]; r[i] = String((+r[i] + 1) % 3); b.rows[id] = r.join('');
         cell.classList.toggle('on', r[i] !== '0'); cell.classList.toggle('acc', r[i] === '2');
-        if (r[i] !== '0' && !live) { const ac = new AudioContext(); DRUM[id](ac, ac.destination, ac.currentTime + .02, r[i] === '2' ? 1 : .72); setTimeout(() => ac.close(), 800); } return; }
-      const hear = e.target.closest('[data-hear]')?.dataset.hear; if (hear) { const ac = new AudioContext(); DRUM[hear](ac, ac.destination, ac.currentTime + .02, 1); setTimeout(() => ac.close(), 800); return; }
+        if (r[i] !== '0' && !live) { const ac = preview(); DRUM[id](ac, ac.destination, ac.currentTime + .02, r[i] === '2' ? 1 : .72); } return; }
+      const hear = e.target.closest('[data-hear]')?.dataset.hear; if (hear) { const ac = preview(); DRUM[hear](ac, ac.destination, ac.currentTime + .02, 1); return; }
       const a = e.target.closest('button')?.dataset.a; if (!a && e.target === w) return close(); if (!a) return;
       if (a === 'x') { if (S.bpm !== bpm0) { if (bpm0 > 0) S.bpm = bpm0; else delete S.bpm; } return close(); }
       if (a === 'play') { if (live) { stopLive(); e.target.textContent = 'Play'; } else { startLive(() => b, mark); e.target.textContent = 'Stop'; } return; }

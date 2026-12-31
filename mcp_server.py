@@ -4545,6 +4545,27 @@ async def recolour(layers: list[str] | None = None, hue: float | None = None, sa
 
 
 @mcp.tool()
+async def write_notes(notes: list[dict] | None = None, instrument: str = "keys", bpm: float | None = None,
+                      key: str | None = None, scale: str | None = None, bars: Literal[1, 2, 4, 8, 16] | None = None,
+                      repeat_bars: int | None = None, volume: float | None = None, at: float | None = None,
+                      clip: str | None = None) -> dict:
+    """Notes played as a sound clip, as written in a piano roll. NOTES is a list of {"note": "C4" (or a MIDI number,
+    or a list of them for a chord), "at": the beat it starts on (0 is the first, quarters of a beat allowed),
+    "length": beats, "velocity": 0 to 1}. INSTRUMENT is one of Riptide's own, made as it plays (keys, bass, lead,
+    pad, pluck, bell), or the server's real recorded ones (piano, violins, cellos, harp, horn, trumpet,
+    glockenspiel). BPM sets the project's tempo; KEY (C, C#, ... B) and SCALE (major, minor, pentatonic, minor
+    pentatonic, blues, dorian, chromatic) are kept for editing by hand; BARS is the written length (from the notes
+    when not given); REPEAT_BARS how long the clip plays in all. AT is where it starts, in seconds (the playhead
+    unless given); CLIP is a notes clip's id to change instead of adding one. One step to undo."""
+    a: dict = {"instrument": instrument}
+    for k, v in {"notes": notes, "bpm": bpm, "key": key, "scale": scale, "bars": bars, "repeat_bars": repeat_bars,
+                 "volume": volume, "at": at, "clip": clip}.items():
+        if v is not None:
+            a[k] = v
+    return await acall("write_notes", a)
+
+
+@mcp.tool()
 async def make_beat(pattern: dict[str, str] | None = None, preset: str | None = None, bpm: float | None = None,
                     bars: Literal[1, 2, 4] | None = None, repeat_bars: int | None = None, swing: float | None = None,
                     volume: float | None = None, at: float | None = None, clip: str | None = None) -> dict:

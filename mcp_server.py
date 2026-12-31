@@ -3427,13 +3427,15 @@ async def media_bins(action: str = "list", name: str | None = None, bin: str | N
 
 
 @mcp.tool()
-async def replace_sky(layer: str | int, sky: str = "blue", lighting: float = 50, feather: float = 1) -> dict:
+async def replace_sky(layer: str | int, sky: str = "blue", lighting: float = 50, feather: float = 1, follow_camera: bool = True) -> dict:
     """Give a photo (a picture layer) a new sky. The sky is found from the top of the picture (it needs open sky along
     its top edge), its border worked out pixel by pixel so branches and leaves keep their shape. sky is blue, golden,
     dusk, overcast or night (made here), or the name of a picture layer to use as the sky. It comes in as layers over
     the photo: Sky edge colours, New sky (move or scale it to frame the sky) and Sky mask. lighting (0 to 100) gives
-    the photo some of the new sky's light (warmth, tint, exposure); feather softens the border in pixels."""
-    return await acall("replace_sky", {"layer": layer, "sky": sky, "lighting": lighting, "feather": feather}, timeout=300)
+    the photo some of the new sky's light (warmth, tint, exposure); feather softens the border in pixels.
+    A video clip works too: its sky is found on every frame, the new sky goes over the clip and a silent copy showing
+    only the ground over that; follow_camera moves the new sky as the camera pans and tilts."""
+    return await acall("replace_sky", {"layer": layer, "sky": sky, "lighting": lighting, "feather": feather, "follow_camera": follow_camera}, timeout=300)
 
 
 @mcp.tool()

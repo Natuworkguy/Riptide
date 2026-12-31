@@ -1731,9 +1731,10 @@ function finishLayer(c, L, t, i, depth = 0) {
   // in a few colours, the shades made of dots (dither.js), the dots fixed to the layer's own box
   if (typeof Dither !== 'undefined' && Dither.on(o)) { const cb = canvasBox(L, t), x0 = M.a * (cb.x - cb.ex) + M.e, y0 = M.d * (cb.y - cb.ey) + M.f;
     Dither.apply(A, rg, o, { x: x0, y: y0, w: 2 * cb.ex * M.a, h: 2 * cb.ey * M.d }, k); }
-  // a module's own look over the layer, fixed to its box on this sheet (window.BOX_FIXES: {on(o), apply(A, rg, o, box, k, L, t)})
+  // a module's own look over the layer, fixed to its box on this sheet (window.BOX_FIXES: {on(o), apply(A, rg, o, box, k, L, t, c)},
+  // c the canvas the layer goes onto, holding what is under it)
   const boxFx = (window.BOX_FIXES || []).filter(f => f.on(o));
-  if (boxFx.length) { const cb = canvasBox(L, t), box = { x: M.a * (cb.x - cb.ex) + M.e, y: M.d * (cb.y - cb.ey) + M.f, w: 2 * cb.ex * M.a, h: 2 * cb.ey * M.d }; for (const f of boxFx) f.apply(A, rg, o, box, k, L, t); }
+  if (boxFx.length) { const cb = canvasBox(L, t), box = { x: M.a * (cb.x - cb.ex) + M.e, y: M.d * (cb.y - cb.ey) + M.f, w: 2 * cb.ex * M.a, h: 2 * cb.ey * M.d }; for (const f of boxFx) f.apply(A, rg, o, box, k, L, t, c); }
   // pushed about by another layer (displace.js)
   if (typeof Displace !== 'undefined' && Displace.on(L, o)) Displace.apply(A, L, o, t, M, W, H);
   if (o.mosaic >= 1) mosaic(A, rg, o.mosaic * k, M);

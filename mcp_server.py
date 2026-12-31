@@ -4830,6 +4830,25 @@ async def long_shadow(layer: str, kind: Literal["long", "radial", "none"] | None
 
 
 @mcp.tool()
+async def spotlight(kind: Literal["spot", "lens", "none"] | None = None, layer: str | None = None, x: float | None = None,
+                    y: float | None = None, w: float | None = None, h: float | None = None,
+                    shape: Literal["round", "box"] | None = None, dark: float | None = None, soft: float | None = None,
+                    zoom: float | None = None, rim: float | None = None, rim_color: str | None = None,
+                    look_x: float | None = None, look_y: float | None = None, name: str | None = None) -> dict:
+    """Show where to look: kind spot darkens everything round a box (X, Y its middle, W, H its size, in canvas px) by
+    DARK percent (65) with a SOFT px edge (40); kind lens is a magnifier showing what is under it ZOOM percent larger
+    (200), or a place LOOK_X and LOOK_Y px away, with a RIM px border (4) of RIM_COLOR (#ffffff). SHAPE round or box.
+    With no LAYER a new adjustment layer is made (a third of the frame, in the middle, unless X, Y, W, H are given);
+    LAYER changes an existing one. Key the layer's x, y, w, h with update_layer to follow something."""
+    a: dict = {}
+    for k, v in (("kind", kind), ("layer", layer), ("x", x), ("y", y), ("w", w), ("h", h), ("shape", shape), ("dark", dark),
+                 ("soft", soft), ("zoom", zoom), ("rim", rim), ("rim_color", rim_color), ("look_x", look_x), ("look_y", look_y), ("name", name)):
+        if v is not None:
+            a[k] = v
+    return await acall("spotlight", a)
+
+
+@mcp.tool()
 async def caustics(layer: str, amount: float | None = None, size: float | None = None, speed: float | None = None,
                    color: str | None = None, variation: int | None = None) -> dict:
     """Water's dancing net of light on a layer (LAYER by id or name; a picture, clip, text, shape, or an adjustment

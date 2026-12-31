@@ -2561,7 +2561,7 @@ function bigKey(x) {
 }
 function snapshot(P = S) {
   const put = [];
-  for (const bag of [P.assets, P.sounds, P.fonts]) if (bag && typeof bag === 'object') for (const v of Object.values(bag)) {
+  for (const bag of [P.assets, P.sounds, P.fonts, P.stills]) if (bag && typeof bag === 'object') for (const v of Object.values(bag)) {
     if (!v || typeof v !== 'object') continue;
     for (const k of ['src', 'data', 'url', 'rawSrc']) { const x = v[k]; if (typeof x !== 'string' || x.length < 8192) continue;
       const key = bigKey(x); BIG.set(key, x); put.push([v, k, x]); v[k] = BIGMARK + key; }
@@ -2571,7 +2571,7 @@ function snapshot(P = S) {
 // a step back as a project, with its files' data in place again
 function fromSnapshot(str) {
   const P = JSON.parse(str);
-  for (const bag of [P.assets, P.sounds, P.fonts]) if (bag && typeof bag === 'object') for (const v of Object.values(bag)) {
+  for (const bag of [P.assets, P.sounds, P.fonts, P.stills]) if (bag && typeof bag === 'object') for (const v of Object.values(bag)) {
     if (!v || typeof v !== 'object') continue;
     for (const k of ['src', 'data', 'url', 'rawSrc']) if (typeof v[k] === 'string' && v[k][0] === BIGMARK) v[k] = BIG.get(v[k].slice(1)) ?? '';
   }

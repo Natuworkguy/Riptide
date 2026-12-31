@@ -3660,7 +3660,7 @@ async def halftone(layer: str | int, screen: str | None = None, cell: float | No
 
 
 @mcp.tool()
-async def keyframe_helpers(do: Literal["easy_ease", "ease_in", "ease_out", "reverse", "smooth", "wiggle", "even_speed", "sequence"],
+async def keyframe_helpers(do: Literal["easy_ease", "ease_in", "ease_out", "reverse", "smooth", "wiggle", "even_speed", "bake", "sequence"],
                layer: str | int | None = None, property: str | list[str] | None = None, from_: float | None = None,
                to: float | None = None, tolerance: float | None = None, per_second: float | None = None,
                amount: float | None = None, seed: int | None = None, layers: list[str | int] | None = None,
@@ -3673,7 +3673,9 @@ async def keyframe_helpers(do: Literal["easy_ease", "ease_in", "ease_out", "reve
     opacity...) from FROM_ to TO, PER_SECOND keys a second, up to AMOUNT either way, the same for the same SEED.
     even_speed: the position keys between the first and last spread out in time so the layer moves at one speed.
     sequence: LAYERS one after another in that order, each starting as the one before ends, OVERLAP seconds sooner
-    (CROSSFADE true fades each in over it). Each is one step of undo."""
+    (CROSSFADE true fades each in over it). bake: LAYER's music links and formulas made into the keyframes they give,
+    thinned to the few that keep within a 250th of how far each moves, and the links and formulas taken off. Each is
+    one step of undo."""
     a = {"do": do, "layer": layer, "property": property, "from": from_, "to": to, "tolerance": tolerance, "per_second": per_second,
          "amount": amount, "seed": seed, "layers": layers, "overlap": overlap, "crossfade": crossfade}
     return await acall("keyframe_helpers", {k: v for k, v in a.items() if v is not None})

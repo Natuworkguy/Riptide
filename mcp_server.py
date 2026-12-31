@@ -4504,6 +4504,27 @@ async def connect(from_layer: str, to_layer: str, route: Literal["straight", "el
 
 
 @mcp.tool()
+async def check_contrast(layers: list[str] | None = None, level: Literal["AA", "AAA"] = "AA", fix: bool = False) -> dict:
+    """How readable text is: each text layer in LAYERS (ids or names; every text layer on the page when not given),
+    measured against what is really behind it, with its contrast as the web's accessibility rules count it (AA: 4.5
+    to 1 for body text, 3 to 1 for text of 24 px, or 18.66 px and bold; AAA: 7 and 4.5), whether it passes, and the
+    nearest colour of the same hue that would. FIX gives every failing line that colour, in one step to undo (text
+    too see-through, or over something too busy, gets none)."""
+    a: dict = {"level": level, "fix": fix}
+    if layers is not None:
+        a["layers"] = layers
+    return await acall("check_contrast", a)
+
+
+@mcp.tool()
+async def colour_blind_view(see_as: Literal["none", "protan", "deutan", "tritan", "achroma"] = "none") -> dict:
+    """Show the editor's canvas as people with colour blindness see it: protan (red-blind), deutan (green-blind),
+    tritan (blue-blind) or achroma (no colour); none goes back to normal. Only the screen changes, never an export;
+    take a snapshot to look."""
+    return await acall("colour_blind_view", {"as": see_as})
+
+
+@mcp.tool()
 async def recolour(layers: list[str] | None = None, hue: float | None = None, saturation: float | None = None,
                    lightness: float | None = None, reduce_to: int | None = None, shuffle: int | None = None,
                    greys: bool = False, flip: bool = False, use_project_colours: bool = False,

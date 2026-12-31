@@ -962,6 +962,17 @@ async def export_document(path: str, at_time: float | str | None = None) -> dict
 
 
 @mcp.tool()
+async def notes_from_audio(clip: str, instrument: str | None = None) -> dict:
+    """Turn a sound clip of one voice or instrument playing a tune (CLIP by id) into notes: a piano roll clip on a new
+    track under it, each held pitch a note on the song's sixteenths at its tempo, in the key worked out from them.
+    INSTRUMENT is one write_notes takes (keys if not given). Returns the notes found, the key and the new clips."""
+    a: dict = {"clip": clip}
+    if instrument is not None:
+        a["instrument"] = instrument
+    return await acall("notes_from_audio", a)
+
+
+@mcp.tool()
 async def world_weather(world: str | int | None = None, snowfall: float | None = None, flake_size: float | None = None,
                         northern_lights: float | None = None, lights_hue: float | None = None, rain: float | None = None,
                         wet: float | None = None, wind: float | None = None) -> dict:

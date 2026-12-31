@@ -3211,6 +3211,10 @@ async def paint_pixels(layer: str, steps: list[dict]) -> dict:
         "xy" | "radial", "at": [x, y] the middle, "n": sides for radial} paints its mirror copies too; "tip": "round" |
         "pencil" | "chalk" (both over a paper grain) | "spray" (a mist of dots) | "marker" (a 45 degree chisel));
       {"do": "erase", "points", "size", "hardness", "opacity"};
+      {"do": "bgerase", "points", "size", "hardness", "tolerance" (0-100), "sample": "once" (the colour under the
+        first point) | "move" (whatever is under the brush's middle as it goes), "join": "joined" (only where it
+        touches the middle) | "any"}: a background eraser, taking only that colour, part-background pixels kept
+        with the background's colour taken out of them;
       {"do": "liquify", "mode": "push" (along the points) | "pucker" | "bloat" | "twirl", "points", "size", "strength":
         1-100} (the pixels under the brush moved as on wet paint; repeat a point to keep pulling there);
       {"do": "clone", "points", "from": [dx, dy], "size", "hardness", "opacity"} (copies the pixels from [dx, dy] away

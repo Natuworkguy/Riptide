@@ -15,7 +15,7 @@ const Pixels = (() => {
     ['clone', 'Clone', 'S'], ['heal', 'Heal', 'J'], ['redeye', 'Red eye', 'J'], ['tone', 'Light and dark', 'O'], ['focus', 'Soften, sharpen and smudge', 'R'], ['mixer', 'Mixer brush', 'B twice']];
   // brushes that work on what is already there: copy from another spot, mend it to match, lighten or darken, soften or sharpen
   const RETOUCH = new Set(['clone', 'heal', 'tone', 'focus', 'mixer']), STROKING = new Set(['brush', 'erase', 'liquify', ...RETOUCH]);
-  const TONE = [['dodge', 'Lighten'], ['burn', 'Darken'], ['saturate', 'More colour'], ['desaturate', 'Less colour'], ['colour', 'Paint colour']], FOCUS = [['blur', 'Soften'], ['sharpen', 'Sharpen'], ['smudge', 'Smudge']];
+  const TONE = [['dodge', 'Lighten'], ['burn', 'Darken'], ['saturate', 'More colour'], ['desaturate', 'Less colour'], ['colour', 'Paint colour'], ['original', 'Back to the original']], FOCUS = [['blur', 'Soften'], ['sharpen', 'Sharpen'], ['smudge', 'Smudge']];
   const LIQ = [['push', 'Push'], ['pucker', 'Pucker'], ['bloat', 'Bloat'], ['twirl', 'Twirl']];
   const GRAD = [['linear', 'Straight'], ['radial', 'Round']];
   // Mirror: brush and eraser strokes copied across the picture's middle as they are painted (left and right, top and
@@ -402,6 +402,7 @@ const Pixels = (() => {
   // Clone, Heal, Light and dark, Soften and sharpen: what the stroke does, worked out in the box round it and laid on
   // through the stroke itself. Clone copies from FROM away (the source minus where it lands); Heal copies the same and
   // then takes on the colour and light of what is round the stroke, so a spot or a crease goes and the skin stays.
+  let BASE_NOW = null;   // the unpainted picture under the steps being replayed, for the history brush
   const hexRGB = h => { const m = /^#?([0-9a-f]{6}|[0-9a-f]{3})\b/i.exec(String(h)); if (!m) return [255, 0, 0]; let x = m[1]; if (x.length === 3) x = [...x].map(ch => ch + ch).join(''); return [0, 2, 4].map(i => parseInt(x.slice(i, i + 2), 16)); };
   function retouch(c, op, sel, w, h) {
     const P = op.points || []; if (!P.length) return;
@@ -425,6 +426,9 @@ const Pixels = (() => {
         for (let i = 0; i < e.length; i += 4) for (let q = 0; q < 3; q++) e[i + q] = e[i + q] + d[i + q] - sd[i + q];
         g.putImageData(img, bx, by);
       }
+    } else if (op.do === 'tone' && op.mode === 'original') {
+      // the history brush: the picture as it was before any painting, painted back where the stroke goes
+      g.globalAlpha = k; g.drawImage(BASE_NOW && (BASE_NOW.naturalWidth || BASE_NOW.width) ? BASE_NOW : c.canvas, 0, 0, w, h); g.globalAlpha = 1;
     } else if (op.do === 'tone' && (op.mode === 'saturate' || op.mode === 'desaturate' || op.mode === 'colour')) {
       // the sponge: colour pushed away from grey or toward it, the light kept; or a new colour painted in at the same
       // lightness, so the shading and texture under it stay (a colour replacement brush)
@@ -613,7 +617,7 @@ const Pixels = (() => {
     const sig = sigOf(a.paint), have = IMG[id];
     if (have && have._sig === sig && have._base === base) return have;
     const [w, h] = sizeOf(base), cv = canvasOf(w, h), c = cv.getContext('2d', { willReadFrequently: true }); c.drawImage(base, 0, 0);
-    let sel = null; WAIT = false; SLOTS_NOW = slotsFor(id, true); try { for (const op of a.paint) sel = apply(c, op, sel, w, h); } finally { SLOTS_NOW = null; }
+    let sel = null; WAIT = false; SLOTS_NOW = slotsFor(id, true); BASE_NOW = base; try { for (const op of a.paint) sel = apply(c, op, sel, w, h); } finally { SLOTS_NOW = null; BASE_NOW = null; }
     // a filled hole still loading: drawn again once it is in
     Object.assign(cv, { complete: true, naturalWidth: w, naturalHeight: h, _sig: WAIT ? 'wait:' + sig : sig, _base: base });
     IMG[id] = cv; SEL.set(id, sel); return cv;
@@ -634,7 +638,7 @@ const Pixels = (() => {
   function add(L, op) {
     const id = paintable(L), A = S.assets[id]; A.paint.push(fixOp(withBand(op))); SIG.delete(A.paint);
     const im = IMG[id];
-    if (im?._sig && ready(im._base)) { const [w, h] = sizeOf(im); SLOTS_NOW = slotsFor(id); try { SEL.set(id, apply(im.getContext('2d', { willReadFrequently: true }), op, SEL.get(id) || null, w, h)); } finally { SLOTS_NOW = null; } im._sig = sigOf(A.paint); }
+    if (im?._sig && ready(im._base)) { const [w, h] = sizeOf(im); SLOTS_NOW = slotsFor(id); BASE_NOW = im._base; try { SEL.set(id, apply(im.getContext('2d', { willReadFrequently: true }), op, SEL.get(id) || null, w, h)); } finally { SLOTS_NOW = null; BASE_NOW = null; } im._sig = sigOf(A.paint); }
     return A;
   }
   // ===== painted masks =====
@@ -1216,7 +1220,7 @@ const Pixels = (() => {
     if (M0) M0.alpha = null;
     const [w, h] = sizeOf(pic), c = pic.getContext('2d', { willReadFrequently: true });
     c.globalCompositeOperation = 'copy'; c.drawImage(d.before, 0, 0); c.globalCompositeOperation = 'source-over';
-    apply(c, strokeOp(d, false), SEL.get(d.id) || null, w, h); render();
+    BASE_NOW = d.mask ? null : plainImage(S.assets?.[d.id]?.base || d.id); try { apply(c, strokeOp(d, false), SEL.get(d.id) || null, w, h); } finally { BASE_NOW = null; } render();
   }
   cv.addEventListener('pointermove', e => {
     if (!tool) return; const L = layerOf(); if (!L) return; e.stopImmediatePropagation();

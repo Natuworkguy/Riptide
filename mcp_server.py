@@ -3217,7 +3217,8 @@ async def paint_pixels(layer: str, steps: list[dict]) -> dict:
         onto the stroke); {"do": "heal", same as clone} (copies, then takes on the light and colour round the stroke, to
         take out a spot, a crease or a mark); {"do": "tone", "mode": "dodge" (lighten) | "burn" (darken) | "saturate"
         (more colour) | "desaturate" (less colour) | "colour" (paints "color" in at the same lightness, the shading
-        kept), "points", "size", "strength", "color" (for colour)}; {"do": "mixer", "points", "size", "color", "wet": 0-100 (how much of the paint already there the brush picks up), "load": 0-100 (how much paint it holds, so how far it goes)} paints mixing with what is there, as a loaded brush through wet paint (dry and full paints solid, no load only smears); {"do": "focus", "mode": "blur" | "sharpen" | "smudge"
+        kept) | "original" (paints back the picture as it was before any painting), "points", "size", "strength",
+        "color" (for colour)}; {"do": "mixer", "points", "size", "color", "wet": 0-100 (how much of the paint already there the brush picks up), "load": 0-100 (how much paint it holds, so how far it goes)} paints mixing with what is there, as a loaded brush through wet paint (dry and full paints solid, no load only smears); {"do": "focus", "mode": "blur" | "sharpen" | "smudge"
         (drags the colour where the stroke starts along it, as a finger through wet paint; strength: how far it
         carries), "points", "size", "strength"};
       {"do": "bucket", "at": [x, y], "color", "tolerance": 0-100, "all": false (true: every pixel of that colour)};

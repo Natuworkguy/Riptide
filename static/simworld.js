@@ -49,6 +49,28 @@ const SimWorld = (() => {
     if (!BASIC.includes(t)) return null;
     return moves(P) ? 'driven' : 'fixed';
   }
+  // a prop's size in metres (its size times its scale), and as a magnet: a disc for a cylinder, a block otherwise
+  const sizeOf = P => { const s = (P.size || [1, 1, 1]).map(v => Math.abs(+v || 1)), k = scale3(World.keyed(P, 'scale', 0, P.scale ?? 1)); return [s[0] * k[0], s[1] * k[1], s[2] * k[2]]; };
+  const magnetShape = P => { const [w, h, d] = sizeOf(P); return P.type === 'cylinder' ? { kind: 'disc', d: w, t: h } : { kind: 'block', w, d, t: h }; };
+  const halfOf = P => sizeOf(P).map(v => v / 2);
+  // what pulls on magnet P at time T from the world's other magnets and steel, as it stands (newtons), with the range
+  // the grades' spread of strength allows
+  function pullOn(P, t, list) {
+    if (typeof Magnets === 'undefined' || !P?.magnet) return null;
+    const place = Q => { const pose = propPose(Q, t), shape = magnetShape(Q), J = Magnets.brOf(Q.magnet); return { faces: Magnets.placeFaces(Magnets.faces(shape, 3), pose.x, pose.q), x: pose.x, J, shape, grade: Q.magnet }; };
+    const me = place(P), r = Magnets.GRADES[P.magnet] || Magnets.GRADES.N42;
+    let F = [0, 0, 0], lo = 0, hi = 0; const from = [];
+    for (const Q of list) { if (Q === P || Q.hidden) continue;
+      if (Q.magnet) { const o = place(Q), f = Magnets.pair(o, me).F, m = D.len(f), r2 = Magnets.GRADES[Q.magnet] || Magnets.GRADES.N42; F = D.add(F, f);
+        lo += m * r[0] * r2[0] / (me.J * o.J); hi += m * r[1] * r2[1] / (me.J * o.J); from.push([Q.name || Q.type, m]); }
+      if (Q.steel) { const pose = propPose(Q, t), half = halfOf(Q), d = D.qrot(D.qconj(pose.q), D.sub(me.x, pose.x)); let best = null;
+        for (let k = 0; k < 3; k++) { const out = Math.abs(d[k]) - half[k]; if (!best || out > best.out) best = { k, out, s: Math.sign(d[k]) || 1 }; }
+        if (best.out > 10 * Math.max(me.shape.t, me.shape.w || me.shape.d) || [0, 1, 2].some(k => k !== best.k && Math.abs(d[k]) > half[k])) continue;
+        const nl = [0, 0, 0]; nl[best.k] = best.s; const n = D.qrot(pose.q, nl), pt = D.add(pose.x, D.qrot(pose.q, D.mul(nl, half[best.k])));
+        const f = Magnets.steel(me, pt, n).F, m = D.len(f); F = D.add(F, f); lo += m * (r[0] / me.J) ** 2; hi += m * (r[1] / me.J) ** 2; from.push([Q.name || Q.type, m]); }
+    }
+    return { F, N: D.len(F), lo, hi, from };
+  }
   const simulates = o => (Array.isArray(o?.objects) ? o.objects : []).some(P => { const r = roleOf(P); return r === 'falls' || r === 'breaks' || OWN.includes(r); });
 
   // ----- a prop's solid shape, as the solver's shapes, in its own frame (metres) -----
@@ -113,7 +135,7 @@ const SimWorld = (() => {
     else for (const c of meshClouds(P, m, how === 'parts')) push(hull(c));
     return out;
   }
-  const densityOf = P => +P.density > 0 ? +P.density : D.DENSITY[P.finish] || (BASIC.includes(P.type || 'group') ? 800 : 600);
+  const densityOf = P => +P.density > 0 ? +P.density : P.magnet ? ({ Ferrite: 4900, 'Samarium cobalt': 8400 }[P.magnet] || 7500) : P.steel ? 7850 : D.DENSITY[P.finish] || (BASIC.includes(P.type || 'group') ? 800 : 600);
   const feelOf = P => { const f = FEEL[P.finish] || [.5, .2]; return { friction: num(P.friction, f[0] * 100) / 100, bounce: clamp(num(P.bounce, f[1] * 100), 0, 100) / 100 }; };
   // a prop's key: its id, or where it stands in the world's list
   let listNow = null;
@@ -217,6 +239,15 @@ const SimWorld = (() => {
       sim.arms.set(kid(R), arm); for (const b of Object.values(arm.bodies)) if (!b.fixed) sim.track.push(b);
     }
     for (const J of list) if (J.type === 'joint') addJoint(sim, J, names);
+    // magnets and steel: a prop's Magnet (its grade) makes it a magnet magnetized along its own up; Magnetic steel makes it
+    // something magnets pull on
+    if (typeof Magnets !== 'undefined' && list.some(P => P.magnet || P.steel)) {
+      Magnets.attach(W, D); sim.magnets = new Map();
+      for (const P of list) { if (!P.magnet && !P.steel) continue;
+        const b = sim.bodies.get(kid(P))?.b || null, pose = propPose(P, 0), at = b ? [0, 0, 0] : pose.x, q = b ? [0, 0, 0, 1] : pose.q;
+        if (P.magnet) sim.magnets.set(kid(P), W.addMagnet({ body: b, shape: magnetShape(P), grade: P.magnet, p: at, q, user: kid(P) }));
+        if (P.steel) W.addSteel({ body: b, half: halfOf(P), p: at, q, user: kid(P) }); }
+    }
     sim.track = [...new Set(sim.track)];
     sim.index = new Map(sim.track.map((b, i) => [b, i]));
     keep(sim);
@@ -494,7 +525,7 @@ const SimWorld = (() => {
   const PHYS = [['', 'As it is'], ['falls', 'Falls and tumbles'], ['breaks', 'Breaks into pieces'], ['driven', 'Moves as keyed, and pushes'], ['fixed', 'Stays put, things land on it'], ['none', 'Takes no part']];
   const props = () => SceneEd.layer?.p?.objects;
   SceneEd.extras.push({
-    rerender: (P, k) => ['phys', 'kind', 'hang', 'motor', 'limit', 'shape', 'fabric', 'clothPattern'].includes(k) && (OWN.includes(P.type) || 'phys' === k || k === 'shape'),
+    rerender: (P, k) => (['phys', 'kind', 'hang', 'motor', 'limit', 'shape', 'fabric', 'clothPattern'].includes(k) && (OWN.includes(P.type) || 'phys' === k || k === 'shape')) || k === 'magnet' || k === 'steel',
     click(b) {
       if (b.dataset.clothPreset == null) return false; const P = SceneEd.selected, spec = FABRICS[P?.fabric]; if (P?.type !== 'cloth' || !spec) return false;
       for (const k of ['weight', 'stiff', 'stretch', 'thickness', 'friction', 'airDrag', 'damping']) P[k] = spec[k];
@@ -543,9 +574,24 @@ const SimWorld = (() => {
           ${numIn('physAt', num(P.physAt, 0), .1, 'Falls at s')}${vecIn('vel', P.vel || [0, 0, 0], .1, 'Starts moving m/s')}${vecIn('spinVel', P.spinVel || [0, 0, 0], 10, 'Starts spinning °/s')}` : ''}
         ${role === 'breaks' ? `<label class="f"><span>Breaks at s</span><input type="text" inputmode="decimal" data-k="breakAt" value="${esc(P.breakAt ?? '')}" placeholder="when hit"></label>${numIn('breakPieces', num(P.breakPieces, 12), 1, 'Pieces')}${numIn('breakForce', num(P.breakForce, 1.5), .5, 'Burst m/s')}${numIn('breakHit', num(P.breakHit, 3), .5, 'Hit to break m/s')}` : ''}
         ${role && role !== 'none' && !BASIC.includes(t) ? `<label class="f wide"><span>Shape</span>${opt('shape', P.shape || 'auto', [['auto', 'Its mesh'], ['parts', 'Each part of its mesh'], ['box', 'A box round it'], ['sphere', 'A ball']])}</label>` : ''}
+        <label class="f wide"><span>Magnet</span>${opt('magnet', P.magnet || '', [['', 'Not a magnet'], ...Object.keys(typeof Magnets !== 'undefined' ? Magnets.GRADES : {}).map(g => [g, g])])}</label>
+        <label class="f wide"><span>Magnetic steel</span>${opt('steel', P.steel ? 'on' : '', [['', 'No'], ['on', 'Yes, magnets pull on it']])}</label>
+        ${P.magnet ? (() => { const r = pullOn(P, SceneEd.time ?? 0, props() || []); if (!r) return ''; const f = v => v < .1 ? v.toFixed(3) : v < 10 ? v.toFixed(2) : v.toFixed(1);
+          return `<p class="note">Magnetized along its own up. ${r.from.length ? `Pull on it now: ${f(r.N)} N, ${f(r.lo)} to ${f(r.hi)} N for the grades' spread. Thin, rough or painted steel pulls less.` : 'Nothing magnetic near it yet.'}</p>`; })() : ''}
         <p class="note">${role === 'breaks' ? 'It stands as it is, then breaks into pieces that fly apart and fall: at the time given, or, with Breaks at empty, when something moving at least as fast as Hit to break reaches it.' : role === 'falls' ? 'It falls from where it is, lands, tumbles and stacks. Leave Mass empty to weigh it by its finish.' : !phys && BASIC.includes(t) ? 'Once something in the world falls, this stays put for it to land on, or pushes it if it moves.' : 'Set it to fall to drop it, or to stay put for things to land on.'}</p>`;
     },
   });
+  // agents: a prop that is a magnet, or steel magnets pull on; and the pull on a magnet now
+  LIVE.ops.set_magnet = a => {
+    if (!SceneEd.layer) throw new Error('Open a 3D world first (its layer, then the 3D view)');
+    const find = (xs, q) => { for (const P of xs || []) { if (P.id === q || P.name === q) return P; const c = find(P.children, q); if (c) return c; } return null; };
+    const P = find(props(), a?.prop); if (!P) throw new Error(`No prop ${JSON.stringify(a?.prop)} in this world`);
+    if (a.grade !== undefined) { if (a.grade && !Magnets.GRADES[a.grade]) throw new Error(`grade: one of ${Object.keys(Magnets.GRADES).join(', ')}, or null`); if (a.grade) P.magnet = a.grade; else delete P.magnet; }
+    if (a.steel !== undefined) { if (a.steel) P.steel = 'on'; else delete P.steel; }
+    SceneEd.record();
+    const r = pullOn(P, SceneEd.time ?? 0, props());
+    return { ok: true, prop: P.id, name: P.name || P.type, magnet: P.magnet || null, steel: !!P.steel, pull: r ? { newtons: +r.N.toFixed(4), low: +r.lo.toFixed(4), high: +r.hi.toFixed(4), from: r.from.map(([n, f]) => ({ from: n, newtons: +f.toFixed(4) })) } : null };
+  };
   // agents: a prop that breaks
   LIVE.ops.break_prop = a => {
     const L = S.layers.find(l => l.type === 'world' && (a?.layer == null || String(l.id) === String(a.layer) || l.name === a.layer)); if (!L) throw new Error('There is no 3D world');

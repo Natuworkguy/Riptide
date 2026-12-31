@@ -4564,6 +4564,24 @@ async def replace_media(with_: str, layer: str | int | None = None, media: str |
 
 
 @mcp.tool()
+async def add_leader(parts: list[Literal["bars", "slate", "countdown"]] | None = None, at: float | None = None,
+                     title: str | None = None, version: str | None = None, client: str | None = None,
+                     bars_seconds: float | None = None, slate_seconds: float | None = None) -> dict:
+    """Put the head of a programme on the timeline, in this order: colour bars (75%, with the strip for setting
+    black) over a 1 kHz tone at -20 dBFS, BARS_SECONDS long (10 if left out), a slate with the TITLE, VERSION,
+    CLIENT, date, length, picture and sound, SLATE_SECONDS long (5), and a counting leader from 8 down with a
+    sweeping hand, the 2 for one frame with its beep (the 2-pop), then black for two seconds. PARTS picks which
+    (all three if left out). AT is where they go (the start if left out); everything after moves later to make
+    room. Says where the programme now starts. One step to undo."""
+    a: dict = {}
+    for k, v in (("parts", parts), ("at", at), ("title", title), ("version", version), ("client", client),
+                 ("bars_seconds", bars_seconds), ("slate_seconds", slate_seconds)):
+        if v is not None:
+            a[k] = v
+    return await acall("add_leader", a)
+
+
+@mcp.tool()
 async def add_decal(mark: Literal["picture", "words", "stain", "cracks", "arrow", "stripes"] | None = None,
                     picture: str | None = None, text: str | None = None, color: str | None = None,
                     at: list[float] | None = None, facing: Literal["down", "floor", "forward", "wall", "back", "left", "right"] | None = None,

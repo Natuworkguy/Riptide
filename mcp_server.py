@@ -4576,6 +4576,23 @@ async def make_seamless(layer: str | None = None, overlap: float = 0.15, even_li
 
 
 @mcp.tool()
+async def pump_to_beat(track: str, from_track: str | None = None, depth: float | None = None, release: float | None = None,
+                       off: bool = False) -> dict:
+    """Make a sound track (by name or id) dip on every kick of another track and swell back before the next, as a
+    sidechain does in dance music. FROM_TRACK is the track whose kicks drive it (muted or not). DEPTH in % (60 unless
+    given) is how far it dips, RELEASE in seconds (0.25 unless given) how long it takes to come back. OFF stops it.
+    Says how many kicks were found and how far apart they are."""
+    a: dict = {"track": track, "off": off}
+    if from_track is not None:
+        a["from"] = from_track
+    if depth is not None:
+        a["depth"] = depth
+    if release is not None:
+        a["release"] = release
+    return await acall("pump_to_beat", a)
+
+
+@mcp.tool()
 async def spin_blur(layer: str | None = None, spin: float | None = None, middle_x: float | None = None,
                     middle_y: float | None = None, reach: float | None = None) -> dict:
     """Smear a layer round a middle, as a turning wheel or fan blurs: SPIN in degrees (-360 to 360; 0 turns it off),

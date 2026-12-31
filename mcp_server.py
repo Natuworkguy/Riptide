@@ -4678,6 +4678,23 @@ async def remove_background(layer: str | None = None, backdrop: str = "none", sh
 
 
 @mcp.tool()
+async def camera_shake(layer: str | None = None, kind: str | None = None, amount: float | None = None,
+                       turn: float | None = None, speed: float | None = None, variation: int | None = None,
+                       hide_edges: bool | None = None) -> dict:
+    """Shake a layer as a hand-held camera would, or (no LAYER) add an adjustment layer that shakes the whole frame
+    under it. KIND: hand, walk, car, quake, hit (a jolt at the layer's start that dies away) or none to stop it.
+    AMOUNT is how far it moves in pixels on a 1080 tall frame (14 unless given), TURN the tilt in degrees, SPEED a
+    percentage, VARIATION another shake of the same kind. HIDE_EDGES (on unless false) zooms the frame in just
+    enough that no edge shows. LAYER by id or name."""
+    a: dict = {}
+    for k, v in (("layer", layer), ("kind", kind), ("amount", amount), ("turn", turn), ("speed", speed),
+                 ("variation", variation), ("hide_edges", hide_edges)):
+        if v is not None:
+            a[k] = v
+    return await acall("camera_shake", a)
+
+
+@mcp.tool()
 async def punch_and_tail(clip: str, attack: float | None = None, sustain: float | None = None) -> dict:
     """Shape each hit of a sound clip (CLIP by id), as a transient shaper does: ATTACK -100 to 100 makes the start of
     every hit softer or harder (a snare that cracks), SUSTAIN -100 to 100 what rings on after it shorter or longer

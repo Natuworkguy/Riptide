@@ -4576,6 +4576,26 @@ async def make_seamless(layer: str | None = None, overlap: float = 0.15, even_li
 
 
 @mcp.tool()
+async def on_surface(layer: str | None = None, bend: float | None = None, light: float | None = None,
+                     fold_size: float | None = None) -> dict:
+    """Lay a logo, print or words on what is under it (a photo of cloth, paper, a wall, a clip or a render), as a
+    mockup does: BEND (px, -60 to 60, 10 unless given) is how far it follows the surface's folds, LIGHT (0 to 150 %,
+    90 unless given) how much of the surface's shadows, highlights and weave it takes, FOLD_SIZE (px, 120 unless
+    given) the biggest fold it follows. 0 for both BEND and LIGHT lays it flat again. LAYER by id or name, the selected
+    one unless given."""
+    a: dict = {}
+    if layer is not None:
+        a["layer"] = layer
+    if bend is not None:
+        a["bend"] = bend
+    if light is not None:
+        a["light"] = light
+    if fold_size is not None:
+        a["fold_size"] = fold_size
+    return await acall("on_surface", a)
+
+
+@mcp.tool()
 async def behind_subject(layer: str, photo: str | None = None, box: list[float] | None = None) -> dict:
     """Put words (or any layer) behind the subject of the photo under them, the magazine-cover look: the subject is
     cut out by itself and laid over LAYER as a picture layer that follows the photo, so the words run behind the

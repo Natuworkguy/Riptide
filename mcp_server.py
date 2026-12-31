@@ -4678,6 +4678,20 @@ async def remove_background(layer: str | None = None, backdrop: str = "none", sh
 
 
 @mcp.tool()
+async def punch_and_tail(clip: str, attack: float | None = None, sustain: float | None = None) -> dict:
+    """Shape each hit of a sound clip (CLIP by id), as a transient shaper does: ATTACK -100 to 100 makes the start of
+    every hit softer or harder (a snare that cracks), SUSTAIN -100 to 100 what rings on after it shorter or longer
+    (a room's ring cut short, a kick's boom held). 0 and 0 takes it off. Room for harder hits is made by bringing the
+    clip down at most 6 dB, then any hit still past full scale is held under it alone; both are in the answer."""
+    a: dict = {"clip": clip}
+    if attack is not None:
+        a["attack"] = attack
+    if sustain is not None:
+        a["sustain"] = sustain
+    return await acall("punch_and_tail", a)
+
+
+@mcp.tool()
 async def vocoder(clip: str, kind: str = "robot", note: str | None = None, chord: str | None = None,
                   mix: float = 1.0, consonants: float = 0.6) -> dict:
     """Sing a sound clip of speech or singing (CLIP by id) through an instrument, the robot voice of electronic

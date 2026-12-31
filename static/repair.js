@@ -146,6 +146,26 @@ const Repair = (() => {
     return runs.length;
   }
 
+  // ----- punch and tail (a transient shaper): each hit's start made harder or softer, and what rings on after it
+  // longer or shorter, by how fast a quick and a slow follower of the level part; ATTACK and SUSTAIN are -100 to 100 -----
+  function shape(chs, sr, attack, sustain) {
+    const n = chs[0].length, lev = new Float64Array(n); for (const x of chs) for (let i = 0; i < n; i++) lev[i] = Math.max(lev[i], Math.abs(x[i]));
+    const co = ms => Math.exp(-1 / (ms / 1000 * sr)), follow = (up, down) => { const a = co(up), b = co(down), e = new Float64Array(n); let v = 0; for (let i = 0; i < n; i++) { const x = lev[i]; v = x > v ? a * v + (1 - a) * x : b * v + (1 - b) * x; e[i] = v; } return e; };
+    const fa = follow(.3, 40), sa = follow(20, 40), fs = follow(.3, 25), ss = follow(.3, 250), ka = attack / 100 * .7, ks = sustain / 100 * 1.2, floor = 1e-4, g = new Float64Array(n), sm = co(1);
+    // at most 12 dB up or 24 down, eased over a millisecond so no click comes of it
+    let v = 1; for (let i = 0; i < n; i++) { const ra = (fa[i] + floor) / (sa[i] + floor), rs = (ss[i] + floor) / (fs[i] + floor), t = Math.max(.063, Math.min(4, ra ** ka * rs ** ks)); v = sm * v + (1 - sm) * t; g[i] = v; }
+    let p0 = 0; for (const x of chs) for (let i = 0; i < n; i++) { x[i] *= g[i]; p0 = Math.max(p0, Math.abs(x[i])); }
+    // room made for the harder hits by bringing the whole clip down, up to 6 dB; past that, a hit louder than full
+    // scale is held under it there alone (a limiter looking 1.5 ms ahead, letting go over 40 ms)
+    const kg = Math.max(.5, Math.min(1, .98 / (p0 || 1))); if (kg < 1) for (const x of chs) for (let i = 0; i < n; i++) x[i] *= kg;
+    const need = new Float64Array(n).fill(1); for (const x of chs) for (let i = 0; i < n; i++) { const m = Math.abs(x[i]); if (m > .98) need[i] = Math.min(need[i], .98 / m); }
+    const ahead = Math.max(1, Math.round(.0015 * sr)), rel = co(40), lim = new Float64Array(n); let held = 1, cut = 0;
+    const q = []; for (let i = n - 1; i >= 0; i--) { while (q.length && need[q[q.length - 1]] >= need[i]) q.pop(); q.push(i); while (q[0] > i + ahead) q.shift(); lim[i] = need[q[0]]; }
+    for (let i = 0; i < n; i++) { held = lim[i] < held ? lim[i] : rel * held + (1 - rel) * Math.min(1, lim[i]); if (held < 1) { cut = Math.max(cut, -20 * Math.log10(held)); for (const x of chs) x[i] *= held; } }
+    let pk = 0; for (const x of chs) for (let i = 0; i < n; i++) pk = Math.max(pk, Math.abs(x[i])); if (pk > .995) for (const x of chs) for (let i = 0; i < n; i++) x[i] *= .995 / pk;
+    return { lowered_db: +(20 * Math.log10(kg)).toFixed(1), limited_db: -(+cut.toFixed(1)) };
+  }
+
   // ----- the clip's sound repaired, worked out once -----
   const sigOf = c => c.sound + '|' + JSON.stringify(c.fix || null);
   const DONE = new Map(), URLS = new Map(), INFO = new Map();
@@ -154,8 +174,9 @@ const Repair = (() => {
     if (!DONE.has(k)) { DONE.set(k, (async () => {
       const f = c.fix || {}, chs = []; for (let i = 0; i < raw.numberOfChannels; i++) chs.push(Float64Array.from(raw.getChannelData(i)));
       const dc = f.clip ? declip(chs) : { runs: 0, gain: 1 }, ck = +f.clicks > 0 ? declick(chs, raw.sampleRate, +f.clicks) : 0, pp = +f.pops > 0 ? depop(chs, raw.sampleRate, +f.pops) : 0, ev = +f.even > 0 ? even(chs, raw.sampleRate, +f.even) : null;
+      const sh = +f.attack || +f.sustain ? shape(chs, raw.sampleRate, +f.attack || 0, +f.sustain || 0) : null;
       const out = new AudioBuffer({ length: raw.length, numberOfChannels: raw.numberOfChannels, sampleRate: raw.sampleRate });
-      chs.forEach((x, i) => out.copyToChannel(Float32Array.from(x), i)); INFO.set(k, { clipped: dc.runs, lowered_db: +(20 * Math.log10(dc.gain)).toFixed(1), clicks: ck, pops: pp, ...(ev ? { spread_before_db: ev.before, spread_after_db: ev.after } : {}) }); return out; })());
+      chs.forEach((x, i) => out.copyToChannel(Float32Array.from(x), i)); INFO.set(k, { clipped: dc.runs, lowered_db: +(20 * Math.log10(dc.gain)).toFixed(1), clicks: ck, pops: pp, ...(ev ? { spread_before_db: ev.before, spread_after_db: ev.after } : {}), ...(sh ? { shaped_lowered_db: sh.lowered_db, shaped_limited_db: sh.limited_db } : {}) }); return out; })());
       if (DONE.size > 8) DONE.delete(DONE.keys().next().value); }
     return DONE.get(k);
   }
@@ -165,11 +186,11 @@ const Repair = (() => {
     (async () => { const raw = await decodeSound(c.sound), b = await bufferFor(c, raw); URLS.set(k, URL.createObjectURL(wavBlob(b))); syncAudio(true); })().catch(() => URLS.delete(k));
     return null;
   }
-  const on = c => !!(c?.fix && (c.fix.clip || +c.fix.clicks > 0 || +c.fix.pops > 0 || +c.fix.even > 0));
+  const on = c => !!(c?.fix && (c.fix.clip || +c.fix.clicks > 0 || +c.fix.pops > 0 || +c.fix.even > 0 || +c.fix.attack || +c.fix.sustain));
   // what was found, once worked out
   async function report(c) { if (!on(c)) return { clipped: 0, lowered_db: 0, clicks: 0 }; await bufferFor(c, await decodeSound(c.sound)); return INFO.get(sigOf(c)); }
   async function set(c, change) {
-    const f = { ...(c.fix || {}), ...change }; if (!f.clip) delete f.clip; if (!(+f.clicks > 0)) delete f.clicks; if (!(+f.pops > 0)) delete f.pops; if (!(+f.even > 0)) delete f.even;
+    const f = { ...(c.fix || {}), ...change }; if (!f.clip) delete f.clip; if (!(+f.clicks > 0)) delete f.clicks; if (!(+f.pops > 0)) delete f.pops; if (!(+f.even > 0)) delete f.even; if (!+f.attack) delete f.attack; if (!+f.sustain) delete f.sustain;
     if (Object.keys(f).length) c.fix = f; else delete c.fix;
     commit(); syncAudio(true); refresh();
     if (!on(c)) { status('Sound left as it was recorded'); return { clipped: 0, lowered_db: 0, clicks: 0 }; }
@@ -183,7 +204,21 @@ const Repair = (() => {
     ...[[40, 'Take out mic pops: a little'], [70, 'Take out mic pops: some'], [100, 'Take out mic pops: a lot'], [0, 'Leave the mic pops']].map(([v, l]) => ({ label: l, check: (+c.fix?.pops || 0) === v, act: () => set(c, { pops: v }).catch(e => UI.alert('Repair sound', e.message)) })), '-',
     ...[[1, 'Even out a voice: gently'], [2, 'Even out a voice: evenly'], [3, 'Even out a voice: tightly'], [0, 'Leave its level as it is']].map(([v, l]) => ({ label: l, check: (+c.fix?.even || 0) === v, act: () => set(c, { even: v }).catch(e => UI.alert('Repair sound', e.message)) }))] }];
 
+  // Punch and tail: one window with the two amounts
+  async function openShape(c) {
+    const v = await UI.prompt('Punch and tail: how much harder or softer each hit starts, and how much longer or shorter it rings on, each -100 to 100 (0 0 leaves it)', `${+c.fix?.attack || 0} ${+c.fix?.sustain || 0}`, 'Use it'); if (v == null) return;
+    const [a, s2] = String(v).split(/[^0-9.-]+/).filter(Boolean).map(Number); if (![a, s2].every(x => Number.isFinite(x) && x >= -100 && x <= 100)) return status('Give two numbers from -100 to 100, like 50 -30');
+    await set(c, { attack: Math.round(a), sustain: Math.round(s2) }); status(a || s2 ? `Hits ${a > 0 ? 'punchier' : a < 0 ? 'softer' : 'as they were'} at the start, ${s2 > 0 ? 'ringing on longer' : s2 < 0 ? 'cut shorter' : 'tails as they were'}` : 'Hits left as they were');
+  }
+  (window.CLIP_MENU ||= []).push((T, c) => [{ label: (+c.fix?.attack || +c.fix?.sustain) ? 'Punch and tail (on)…' : 'Punch and tail…', act: () => openShape(c).catch(e => UI.alert('Punch and tail', e.message)) }]);
+
   if (typeof LIVE !== 'undefined') Object.assign(LIVE.ops, {
+    punch_and_tail: async a => {
+      const [, c] = findClip(a?.clip); if (!c) throw new Error(`No sound clip ${JSON.stringify(a?.clip)}`);
+      const ch = {}; for (const k of ['attack', 'sustain']) if (a[k] != null) { const v = +a[k]; if (!(v >= -100 && v <= 100)) throw new Error(`${k} is -100 to 100`); ch[k] = Math.round(v); }
+      if (!Object.keys(ch).length) throw new Error('say attack and/or sustain, each -100 (softer, shorter) to 100 (punchier, longer)');
+      const r = await set(c, ch); return { ok: true, clip: c.id, attack: +c.fix?.attack || 0, sustain: +c.fix?.sustain || 0, made_quieter_db: r?.shaped_lowered_db || 0, peaks_held_db: r?.shaped_limited_db || 0 };
+    },
     repair_sound: async a => {
       let c = null;
       if (a.clip) c = findClip(a.clip)[1];
@@ -199,5 +234,5 @@ const Repair = (() => {
       return { ok: true, clip: c.id, filled_clipped_peaks: r.clipped, made_quieter_db: r.lowered_db, clicks_taken_out: r.clicks, mic_pops_taken_out: r.pops || 0, ...(r.spread_before_db != null ? { voice_spread_before_db: r.spread_before_db, voice_spread_after_db: r.spread_after_db } : {}) };
     },
   });
-  return { bufferFor, urlFor, on, set, report, clipItems, declip, declick, fill, arOf, even, depop, lowpass };
+  return { bufferFor, urlFor, on, set, report, clipItems, declip, declick, fill, arOf, even, depop, lowpass, shape };
 })();

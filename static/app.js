@@ -1073,6 +1073,7 @@ function drawContent(c, L, o, t) {
   // a layer type a module draws itself (window.DRAW_TYPES, keyed by the type)
   if (window.DRAW_TYPES?.[L.type]) return window.DRAW_TYPES[L.type](c, L, o, t - lin(L));
   c.fillStyle = o.fill; c.strokeStyle = o.stroke; c.lineWidth = o.strokeWidth; c.lineJoin = 'round'; c.lineCap = 'round';
+  if (o.cap) c.lineCap = o.cap; // an arc drawn as a pie (a leader's hand) has square ends
   // a line in two colours (strokegrad.js): across or out from the middle of the layer's box (drawn lines set their own)
   if (typeof StrokeGrad !== 'undefined' && StrokeGrad.on(o) && L.type !== 'path' && !StrokeGrad.along(L, o)) { const b = L.type === 'text' ? bounds(L, t) : { w: Math.abs(o.w), h: Math.abs(o.h) }; c.strokeStyle = StrokeGrad.style(c, o, b.w, b.h); }
   if (+o.frost > 0 && (L.type === 'rect' || L.type === 'ellipse' || L.type === 'blob')) return glassPane(c, L, o);

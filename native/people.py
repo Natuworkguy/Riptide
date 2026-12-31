@@ -108,8 +108,10 @@ def strands(world, sent, root):
         d.points.foreach_set("position", P.ravel())
         u = np.tile(np.linspace(0, 1, seg, dtype=np.float32), n)
         fine = h["name"] == "HairStrands"
-        wide = float(h["wide"]) * (1 if fine else 1.9 if h["name"] == "Lashes" else 1.1)
-        taper = np.minimum(1, .35 + u / .12) * (1 - .8 * np.clip((u - .55) / .45, 0, 1) ** 1.5)
+        wide = float(h["wide"]) * (1 if fine else 1.35 if h["name"] == "Lashes" else 1.1)
+        # (each leaves the skin fine and is its full width within a centimetre)
+        long = np.repeat(np.linalg.norm(np.diff(P.reshape(n, seg, 3), axis=1), axis=2).sum(1), seg)
+        taper = np.minimum(1, .35 + u * long / 1.1) * (1 - .8 * np.clip((u - .55) / .45, 0, 1) ** 1.5)
         d.points.foreach_set("radius", (wide * taper).astype(np.float32))
         tip = np.clip((u - .4) / .6, 0, 1)[:, None] * .8
         col = np.repeat(K[:, :3], seg, 0) * (1 - tip) + np.repeat(K[:, 3:], seg, 0) * tip
@@ -163,14 +165,15 @@ def skin(world, mat, b, info, tiles):
     k = world.nodes_of(mat)
     dark = min(1.0, float(info.get("melanin") or 0) / 2)
     b.subsurface_method = "RANDOM_WALK_SKIN"
-    b.inputs["Subsurface Weight"].default_value = 1
-    b.inputs["Subsurface Radius"].default_value = (1.0, .37, .19)
-    b.inputs["Subsurface Scale"].default_value = .0026 * (1 - .4 * dark)
+    # (some of what comes back never went in far: that part keeps the freckles, vessels and pores sharp)
+    b.inputs["Subsurface Weight"].default_value = .72
+    b.inputs["Subsurface Radius"].default_value = (1.0, .35, .17)
+    b.inputs["Subsurface Scale"].default_value = .0021 * (1 - .4 * dark)
     b.inputs["Subsurface IOR"].default_value = 1.4
     b.inputs["Subsurface Anisotropy"].default_value = .7
-    b.inputs["IOR"].default_value = 1.42
-    b.inputs["Coat Weight"].default_value = .22 + .2 * float(info.get("oil") or 0)
-    b.inputs["Coat Roughness"].default_value = .30
+    b.inputs["IOR"].default_value = 1.4
+    b.inputs["Coat Weight"].default_value = .07 + .20 * float(info.get("oil") or 0)
+    b.inputs["Coat Roughness"].default_value = .36
     b.inputs["Coat IOR"].default_value = 1.45
     at = k.n("ShaderNodeAttribute", attribute_name="_REST").outputs["Vector"]
     if info.get("scalp") is not None:
@@ -183,11 +186,16 @@ def skin(world, mat, b, info, tiles):
         was = c.links[0].from_socket if c.links else tuple(c.default_value)
         k.l(k.mix(spotted, was, (*[max(.004, float(v)) for v in info["scalp"]], 1)), c)
     pores = .5 + .5 * float(info.get("pores") or 0)
-    last = None
+    # its own creases and pores, drawn for it, come first; the finest grain of all skin lies over them
+    last = b.inputs["Normal"].links[0].from_node if b.inputs["Normal"].links else None
+    drawn = last is not None
     if tiles.get("skin"):
         h = box_tile(k, image(world, "skin", tiles["skin"]), at, 5.5)
-        last = k.n("ShaderNodeBump", inputs={"Strength": 1.0, "Distance": .00030 * pores})
-        k.l(h, last.inputs["Height"])
+        relief = k.n("ShaderNodeBump", inputs={"Strength": 1.0, "Distance": (.00016 if drawn else .00030) * pores})
+        k.l(h, relief.inputs["Height"])
+        if last:
+            k.l(last.outputs[0], relief.inputs["Normal"])
+        last = relief
     fine = k.n("ShaderNodeTexVoronoi", feature="SMOOTH_F1", inputs={"Scale": 16.0, "Smoothness": .35, "Randomness": 1.0})
     k.l(at, fine.inputs["Vector"])
     dots = k.n("ShaderNodeBump", inputs={"Strength": .55, "Distance": .00011 * pores})
@@ -195,6 +203,11 @@ def skin(world, mat, b, info, tiles):
     if last:
         k.l(last.outputs[0], dots.inputs["Normal"])
     k.l(dots.outputs[0], b.inputs["Normal"])
+    # the oil lies in patches, thinner between the pores
+    patch = k.n("ShaderNodeTexNoise", inputs={"Scale": 1.9, "Detail": 5.0, "Roughness": .7})
+    k.l(at, patch.inputs["Vector"])
+    wet = k.math("MULTIPLY", k.math("ADD", .35, k.ramp(patch.outputs["Fac"], .3, .7)), b.inputs["Coat Weight"].default_value)
+    k.l(wet, b.inputs["Coat Weight"])
 
 
 def one_skin(world):
@@ -231,7 +244,7 @@ THREAD = {"wool": .0012, "chunky": .0016, "leather": .00035, "nylon": .0001, "si
 
 
 # how deep each cloth creases of itself (m), and how closely (a crease each so many of a centimetre)
-RUMPLE = {"woven": (.0020, .13), "suiting": (.0011, .07), "denim": (.0016, .12), "nylon": (.0010, .15), "leather": (.0014, .16),
+RUMPLE = {"woven": (.0020, .13), "suiting": (.0011, .07), "denim": (.0016, .12), "nylon": (.0011, 0), "leather": (.0014, .16),
           "knit": (.0010, .09), "fleece": (.0012, .08), "wool": (.0008, .06), "chunky": (.0006, .05), "silk": (.0016, .11),
           "stretch": (.0004, .1), "canvas": (.0008, .1)}
 
@@ -239,6 +252,18 @@ RUMPLE = {"woven": (.0020, .13), "suiting": (.0011, .07), "denim": (.0016, .12),
 def rumple(k, b, at, deep, close):
     """The small creases worn cloth has all over, finer than the folds it hangs in: ridges where two ways of bending meet."""
     was = b.inputs["Normal"].links[0].from_socket if b.inputs["Normal"].links else None
+    if not close:
+        # thin cloth stitched over filling: soft gathers that run up and down from the seams, never a crease
+        run = k.n("ShaderNodeVectorMath", operation="MULTIPLY", inputs={1: (1, .3, 1)})
+        k.l(at, run.inputs[0])
+        n = k.n("ShaderNodeTexNoise", inputs={"Scale": .62, "Detail": 2.0, "Roughness": .45, "Distortion": .6})
+        k.l(run.outputs[0], n.inputs["Vector"])
+        bump = k.n("ShaderNodeBump", inputs={"Strength": .8, "Distance": deep * 2.2})
+        k.l(n.outputs["Fac"], bump.inputs["Height"])
+        if was:
+            k.l(was, bump.inputs["Normal"])
+        k.l(bump.outputs[0], b.inputs["Normal"])
+        return
     bend = k.n("ShaderNodeTexNoise", inputs={"Scale": close * .8, "Detail": 1.0})
     k.l(at, bend.inputs["Vector"])
     moved = k.n("ShaderNodeVectorMath", operation="MULTIPLY_ADD", inputs={1: (9, 9, 9)})
@@ -248,7 +273,7 @@ def rumple(k, b, at, deep, close):
     k.l(moved.outputs[0], n.inputs["Vector"])
     # a ridge is where the noise crosses its middle: a line, not a lump
     away = k.math("ABSOLUTE", k.math("SUBTRACT", n.outputs["Fac"], .5))
-    ridge = k.math("SUBTRACT", 1.0, k.math("POWER", k.math("MULTIPLY", away, 5.0, clamp=True), .6))
+    ridge = k.math("SUBTRACT", 1.0, k.math("POWER", k.math("MULTIPLY", away, 4.0, clamp=True), .85))
     bump = k.n("ShaderNodeBump", inputs={"Strength": .75, "Distance": deep})
     k.l(ridge, bump.inputs["Height"])
     if was:

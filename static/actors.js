@@ -560,9 +560,11 @@ material.sheenRoughness = mix( .75, .35, hairAmt );`)
     const bone = n => g.getObjectByName('mixamorig' + n), seed = (+o.phase || 0) * 7.3;
     const set = (n, q) => { const b = bone(n); if (b) b.quaternion.copy(q); };
     // standing: the weight on one leg, then after a while the other: the hips over it, the other knee eased
-    const w = clamp(Math.sin(t * .23 + seed) * 1.6, -1, 1), breathe = Math.sin(t * 1.55 + seed);
-    const idle = { feet: { L: { z: .03, y: L.ankleY, pitch: 0, toe: 0, x: .02 }, R: { z: -.02, y: L.ankleY, pitch: 0, toe: 0, x: -.02 } },
-      bob: -.012 - Math.abs(w) * .008 + breathe * .002, shift: w * .03, turn: w * 2.5 + wander(t, seed) * 1.5, drop: -w * 3.5, lean: .5,
+    // (a made person stands as people do: further over the one leg, the other foot out and ahead, shoulders tipped back
+    // against the hips, no two arms the same)
+    const made = g.userData.human ? 1 : 0, own = made ? Math.sin(((+g.userData.human.W?.seed || 0) + 1) * 12.9898) : 0, w = clamp(Math.sin(t * .23 + seed + own * 2.4) * (made ? 3 : 1.6), -1, 1), free = s => made * clamp(-w * s, 0, 1), breathe = Math.sin(t * 1.55 + seed);
+    const idle = { feet: { L: { z: .03 + free(1) * .055, y: L.ankleY, pitch: 0, toe: 0, x: .02 + free(1) * .035 }, R: { z: -.02 + free(-1) * .075, y: L.ankleY, pitch: 0, toe: 0, x: -.02 - free(-1) * .035 } },
+      bob: -.012 - Math.abs(w) * .008 + breathe * .002, shift: w * (.03 + made * .012), turn: w * (2.5 + made * 2.5) + wander(t, seed) * 1.5, drop: -w * (3.5 + made * 1.8), lean: .5,
       arms: 0, elbow: 10, swing: 0, run: 0, bank: 0, breathe, idle: w, still: 1 };
     let st;
     if (move === 'idle' && !o.gp) st = idle;
@@ -623,37 +625,37 @@ material.sheenRoughness = mix( .75, .35, hairAmt );`)
       set(n + 'Leg', q4(knee, 0, 0));
       // the foot: level with the ground (or as pitched), whatever the leg above it did
       const above = -fwd + knee;
-      set(n + 'Foot', q4(-pitch - above, 0, -out * .6));
+      set(n + 'Foot', q4(-pitch - above, side * (7 + 11 * free(side)) * made * (st.still || 0), -out * .6));
       set(n + 'ToeBase', q4(-toes, 0, 0));
     }
     // the spine turns back against the hips, so the shoulders swing the other way; the chest breathes
-    const twist = -st.turn * 1.9, br = st.breathe || 0, still = st.still || 0, rn = st.run || 0;
-    set('Spine', q4(st.lean * .5, twist * .3, -st.drop * .5));
-    set('Spine1', q4(st.lean * .3 - br * .6, twist * .35, -st.drop * .3));
-    set('Spine2', q4(st.lean * .2 - br * .8, twist * .35, -st.drop * .2));
+    const twist = -st.turn * 1.9, br = st.breathe || 0, still = st.still || 0, rn = st.run || 0, tip = made * still * .45;
+    set('Spine', q4(st.lean * .5, twist * .3, -st.drop * (.5 + tip * .3)));
+    set('Spine1', q4(st.lean * .3 - br * .6, twist * .35, -st.drop * (.3 + tip * .4)));
+    set('Spine2', q4(st.lean * .2 - br * .8, twist * .35, -st.drop * (.2 + tip * .3)));
     // the head level and looking ahead, whatever the body under it does; a little wander when still; turned to
     // look where the directions say
     const lk = o.look || [0, 0], look = wander(t * 1.4, seed + 3) * 9 * still + clamp(+lk[0] || 0, -75, 75), nod = wander(t * 1.1, seed + 9) * 3 * still;
     const up = clamp(+lk[1] || 0, -35, 35), under = st.turn + twist;
-    set('Neck', q4(-st.lean * .6 + br * .4 - up * .4, (-under + look) * .45, st.drop * .25));
-    set('Head', q4(-st.lean * .4 + nod + br * .5 - up * .6, (-under + look) * .55, st.drop * .25));
+    set('Neck', q4(-st.lean * .6 + br * .4 - up * .4, (-under + look) * .45, st.drop * (.25 * (1 - made) + tip * .5) + own * 1.2 * still * made));
+    set('Head', q4(-st.lean * .4 + nod + br * .5 - up * .6, (-under + look) * .55, st.drop * (.25 * (1 - made) + tip * .4) + own * 2.2 * still * made));
     // the eyes lead a turn of the head
     const eye = clamp((+lk[0] || 0) * .25, -14, 14), eyeUp = clamp(up * .2, -8, 8);
     if (eye || eyeUp) for (const n of ['LeftEye', 'RightEye']) { const b = bone(n); if (b) b.quaternion.copy(q4(-eyeUp, eye, 0, 'YXZ')); }
     // the arms: hanging a little forward and out, swinging against the legs, the elbows easing as they come forward
     for (const [s, n, side] of [['L', 'Left', 1], ['R', 'Right', -1]]) {
       const sw = st.swing * side * -1;                    // the left arm comes forward as the right leg does
-      const fwd = st.arms * sw + mix(2, 6, rn) + wander(t * .8, seed + side) * 1.5 * still;
+      const fwd = st.arms * sw + mix(2, 6, rn) + wander(t * .8, seed + side) * 1.5 * still + made * still * (side * own * 5 - free(side) * 2);
       const outA = 7 + 6 * rn + (st.idle ? Math.max(0, st.idle * side) * 1.5 : 0) + Math.abs(sw) * mix(1, 3, rn);
       set(n + 'Shoulder', q4(-sw * mix(2.5, 4, rn), 0, side * (br * .8)));
       set(n + 'Arm', q4(-fwd, side * -6, side * (outA - c.armRest)));
-      const elbow = st.elbow + Math.max(0, fwd) * mix(.4, .35, rn) + (4 + br) * still;
+      const elbow = st.elbow + Math.max(0, fwd) * mix(.4, .35, rn) + (4 + br) * still + made * still * (4 + 5 * side * own + 5 * free(side));
       set(n + 'ForeArm', q4(0, side * -elbow * .1, 0).multiply(q4(-(elbow - c.elbowRest), 0, 0)));
       // the hand turned in a little, the wrist easing with the swing
-      set(n + 'Hand', q4(-4 - sw * mix(6, 4, rn), side * -10, side * 4));
+      set(n + 'Hand', q4(-4 - sw * mix(6, 4, rn) + made * still * own * side * 5, side * (-10 - made * still * (6 + 5 * own * side)), side * 4));
       // fingers half curled and spread a touch, the little finger most; the thumb across a little
       FINGERS.forEach((f, i) => {
-        const curl = mix(16, 38, rn) + i * 5;
+        const curl = mix(16, 38, rn) + i * 5 + made * still * (4 + 6 * own * side + 3 * Math.sin(i * 2.1 + own * 9));
         set(`${n}Hand${f}1`, q4(0, 0, -side * curl * .7).multiply(q4((i - 1.5) * 3, 0, 0)));
         set(`${n}Hand${f}2`, q4(0, 0, -side * curl));
         set(`${n}Hand${f}3`, q4(0, 0, -side * curl * .7));

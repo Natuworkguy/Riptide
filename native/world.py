@@ -850,7 +850,7 @@ class World:
             return
         if o.get("backdrop") and kind in ("studio", "space"):
             # a seamless backdrop goes on all round, out of the picture: its colour comes back as a soft fill
-            bg = k.n("ShaderNodeBackground", inputs={"Color": srgb(o["backdrop"]), "Strength": .5})
+            bg = k.n("ShaderNodeBackground", inputs={"Color": srgb(o["backdrop"]), "Strength": .68})
             k.l(bg.outputs[0], out.inputs["Surface"])
             return
         if kind == "studio":
@@ -1091,7 +1091,7 @@ class World:
             lap("grass")
         self.import_props(job.get("glb"), job.get("props") or {}, job)
         from . import people
-        people.lamps(self, job.get("lights"), 2 ** 1.3)
+        people.lamps(self, job.get("lights"), 2 ** 1.75)
         lap("props")
         exr = Path(out_png).with_suffix(".exr")
         sc.render.image_settings.media_type = "MULTI_LAYER_IMAGE"

@@ -13,6 +13,8 @@ const Captions = (() => {
       stroke: '', line: 0, tcase: 'none', size: .048, shadow: 22, tin: 'fade', tinDur: .12, toutDur: .1 },
     subtitle: { label: 'Subtitles: a line or two at a time, plain white with a soft shadow, low in the frame', words: 10, font: 'Inter', weight: 600, fill: '#ffffff',
       stroke: '', line: 0, tcase: 'none', size: .04, shadow: 18, tin: 'fade', tinDur: .05, toutDur: .05, place: 'bottom' },
+    karaoke: { label: 'Karaoke: a line at a time, each word lighting up as it is said or sung', words: 8, font: 'Inter', weight: 800, fill: '#ffffff',
+      stroke: '#000000', line: .06, tcase: 'none', size: .052, shadow: 0, tin: 'fade', tinDur: .12, toutDur: .1, hl: 'wipe' },
   };
   const STYLE_LIST = Object.entries(STYLES).map(([k, s]) => [k, s.label]);
   const ACCENT = '#ffd23f', RATE = 2.8;
@@ -81,6 +83,8 @@ const Captions = (() => {
   }
   // timed words from what was asked for
   function timedWords(a) {
+    // words already timed (lyrics read from a file): as they come
+    if (Array.isArray(a.timed)) return a.timed.filter(w => w && String(w.w || '').trim() && Number.isFinite(+w.t)).map(w => ({ w: String(w.w).trim(), t: +w.t, end: Number.isFinite(+w.end) && +w.end > +w.t ? +w.end : +w.t + .4, who: '', stop: !!w.stop })).sort((x, y) => x.t - y.t);
     // what is said in the clips on the timeline, from their transcripts (agentedit.js), each word as it is heard
     if (a.from === 'speech') return typeof AgentEdit === 'undefined' ? [] : AgentEdit.spokenWords(a).map(w => ({ w: w.w, t: w.t, end: w.end, who: '' }));
     if (a.from === 'world' || a.from === 'characters') {
@@ -158,9 +162,11 @@ const Captions = (() => {
       const out = exact ? Math.min(S.dur, endT) : next && next[0].t - endT < .6 ? next[0].t : Math.min(S.dur, endT + .35);
       if (out - startT < 1 / 60 || startT >= S.dur) return;
       const raw = c.map(w => w.w).join(' '), hot = !exact && /\*[^*]+\*/.test(raw), text = exact ? raw : raw.replace(/\*/g, '');
-      const p = { ...base, text: exact ? text.split('\n').map(l => wrap(l.trim(), base, S.w * .86)).join('\n') : wrap(text, base, S.w * .86), fill: hot ? accent : fill };
+      const p = { ...base, text: exact ? text.split('\n').map(l => wrap(l.trim(), base, S.w * .86)).join('\n') : wrap(text, base, S.w * .86), fill: hot && !st.hl ? accent : fill };
       const L = makeLayer('text', p, 'Caption: ' + text.replace(/\s+/g, ' ').slice(0, 28));
       L.in = Math.max(0, Math.round(startT * 1000) / 1000); L.out = Math.round(Math.min(S.dur, out) * 1000) / 1000;
+      // karaoke: each word lit at its own time, from the caption's start
+      if (st.hl && !exact) Object.assign(L.p, { hlMode: st.hl, hlFill: a.accent || ACCENT, hlTimes: c.map(w => Math.max(0, Math.round((w.t - L.in) * 100) / 100)).join(' ') });
       const len = L.out - L.in;
       L.tin = { kind: st.tin, dur: Math.round(Math.min(st.tinDur, len * .5) * 1000) / 1000, dir: 'left' };
       if (st.toutDur && (exact || !(next && next[0].t - endT < .6))) L.tout = { kind: 'fade', dur: Math.min(st.toutDur, len * .3), dir: 'left' };
@@ -274,6 +280,16 @@ const Captions = (() => {
   addCmd('Text', 'Captions from what the characters say', '', () => run({ from: 'world', style: lastStyle() }));
   for (const [k, s] of Object.entries(STYLES)) addCmd('Text', `Captions style: ${s.label.split(':')[0]}`, '', () => restyle(k));
   addCmd('Text', 'Import subtitles (.srt, .vtt)…', '', () => pickSubs());
+  // lyrics with their times (.lrc): karaoke captions, each word lit as it is sung
+  function importLyrics(text, name = 'lyrics.lrc', a = {}) {
+    if (typeof Karaoke === 'undefined') throw new Error('Karaoke words are not loaded');
+    const timed = Karaoke.readLrc(text); if (!timed.length) throw new Error(`${name} has no timed lines ([mm:ss.xx] before each)`);
+    const off = +a.offset || 0, r = make({ timed: timed.map(w => ({ ...w, t: w.t + off, end: w.end + off })), style: a.style && STYLES[a.style] ? a.style : 'karaoke', ...(a.place != null ? { place: a.place } : {}), ...(a.size ? { size: a.size } : {}), ...(a.font ? { font: a.font } : {}), ...(a.color ? { color: a.color } : {}), ...(a.accent ? { accent: a.accent } : {}) });
+    if (!r.n) throw new Error(r.why); return { ...r, words: timed.length, name };
+  }
+  addCmd('Text', 'Import lyrics (.lrc) as karaoke captions…', '', () => { const inp = Object.assign(document.createElement('input'), { type: 'file', accept: '.lrc,.txt' });
+    inp.onchange = async () => { const f = inp.files[0]; if (!f) return; try { commit(); const r = importLyrics(await f.text(), f.name); setSelection([r.G.id]); refresh(); status(`${r.n} lines of ${f.name}, each word lit as it is sung`); } catch (e) { UI.alert('Could not bring in ' + f.name, e.message); } };
+    inp.click(); });
   addCmd('Text', 'Export subtitles (.srt)', '', () => exportSubs('srt'));
   addCmd('Text', 'Export subtitles (.vtt)', '', () => exportSubs('vtt'));
   addCmd('Text', 'Remove captions', '', () => { const n = clear(); refresh(); status(n ? `Removed ${n} caption${n > 1 ? 's' : ''}` : 'No captions to remove'); });
@@ -285,6 +301,7 @@ const Captions = (() => {
       return { ok: true, message: `${r.n} captions from ${r.words} words`, group: r.G.id,
         captions: groupKids(r.G).map(L => ({ id: L.id, text: L.p.text, in: L.in, out: L.out })) };
     },
+    import_lyrics: a => { commit(); const r = importLyrics(a?.text, a?.name || 'lyrics.lrc', a || {}); refresh(); return { ok: true, message: `${r.n} karaoke captions from ${r.words} words`, group: r.G.id, captions: groupKids(r.G).map(L => ({ id: L.id, text: L.p.text, in: L.in, out: L.out, times: L.p.hlTimes })) }; },
     remove_captions: () => { const n = clear(); refresh(); return { ok: true, message: `Removed ${n} caption(s)` }; },
     import_subtitles: a => {
       commit(); const r = importSubs(a?.text, a?.name || 'subtitles', a || {}); refresh();

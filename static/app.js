@@ -1130,8 +1130,8 @@ function drawContent(c, L, o, t) {
       c.fillText(ln, x, yy);
     });
     if (LI) Lists.drawMarks(c, o, LI, xs, y0, lh, shown, Y.ys);
-    // a module's own drawing over the lines (window.TEXT_DRAWN: each is told the text's state and line places)
-    for (const f of window.TEXT_DRAWN || []) f(c, L, o, Y);
+    // a module's own drawing over the lines (window.TEXT_DRAWN: each is told the text's state, line places and the time)
+    for (const f of window.TEXT_DRAWN || []) f(c, L, o, Y, t);
   } else {
     c.fillStyle = fillOf(c, o, Math.abs(o.w), Math.abs(o.h));
     shapePath(c, L, o);

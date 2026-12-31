@@ -4487,6 +4487,26 @@ async def export_pdf(path: str, scale: float = 2, frames: list[str] | None = Non
 
 
 @mcp.tool()
+async def split_screen(layers: list[str] | None = None,
+                       layout: Literal["auto", "side", "stack", "three", "threeDown", "bigTwo", "grid4", "grid6", "grid9", "pip"] = "auto",
+                       gap: float = 16, corners: float = 0, border: str | None = None, size: float = 30,
+                       corner: Literal["bottom right", "bottom left", "top right", "top left"] = "bottom right", animate: bool = False) -> dict:
+    """Arrange two to nine pictures or clips (LAYERS, ids or names; the selected ones if not given) on the canvas in one
+    layout: side (by side), stack (one over the other), three (across), threeDown, bigTwo (one big and two small),
+    grid4, grid6, grid9, pip (picture in picture: the second in a CORNER of the first, SIZE % of the canvas wide in its
+    own shape), or auto for the one that suits how many there are. Each goes into a frame that crops it, filled and
+    never stretched, GAP px apart (also round the edge), with CORNERS px rounding and a BORDER colour if given; ANIMATE
+    has them come in one after another. Their own moves are taken off. One step of undo. Returns the frames and their
+    cells [x, y, w, h]."""
+    a: dict = {"layout": layout, "gap": gap, "corners": corners, "size": size, "corner": corner, "animate": animate}
+    if layers:
+        a["layers"] = layers
+    if border:
+        a["border"] = border
+    return await acall("split_screen", a)
+
+
+@mcp.tool()
 async def exposure_check(at_time: float | None = None, show: Literal["zebras", "false_colour", "focus_peaking", "off"] | None = None,
                          level: float | None = None, sensitivity: float | None = None) -> dict:
     """Read the frame at AT_TIME (the playhead unless given) for exposure: how much of it is clipped (97% and up) and

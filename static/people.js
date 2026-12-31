@@ -44,7 +44,7 @@ const People = (() => {
   const MOODS = {
     neutral: { label: 'Neutral', c: {} },
     smile: { label: 'Smile', c: { smile: .55, squint: .15 } },
-    grin: { label: 'Big smile', c: { smile: 1, squint: .08, jaw: 3, browUp: .2 } },
+    grin: { label: 'Big smile', c: { smile: 1, squint: .12, jaw: 3, browUp: .06 } },
     laugh: { label: 'Laughing', c: { smile: 1, squint: .65, jaw: 12, browUp: .25, pitch: -6, laugh: 1 } },
     confident: { label: 'Confident', c: { smile: .3, squint: .15, pitch: -4 } },
     interested: { label: 'Interested', c: { browUp: .4, wide: .3, smile: .2, roll: 5 } },
@@ -164,7 +164,7 @@ const People = (() => {
 
   // the same channels as movements of a made person's face (human.js), which has the 52 usual ones
   const MADE = {
-    smile: { mouthSmile: .80, cheekSquint: .42, cheekRaiser: .20, mouthDimple: .16, eyeSquint: .05 }, frown: { mouthFrown: .85, mouthShrugLower: .4 }, browUp: { browInnerUp: .75, browOuterUp: .7 }, browIn: { browDown: 1, noseSneer: .12, eyeSquint: .1 },
+    smile: { mouthSmile: .80, cheekSquint: .42, cheekRaiser: .20, mouthDimple: .16, eyeSquint: .16 }, frown: { mouthFrown: .85, mouthShrugLower: .4 }, browUp: { browInnerUp: .75, browOuterUp: .7 }, browIn: { browDown: 1, noseSneer: .12, eyeSquint: .1 },
     browSad: { browInnerUp: 1, browDown: .25, mouthFrown: .1 }, wide: { eyeWide: 1 }, squint: { eyeSquint: .8, cheekRaiser: .35 }, heavy: { eyeBlink: .42 }, sneer: { noseSneer: 1, mouthUpperUp: .55 }, press: { mouthPress: .7, mouthRollUpper: .2, mouthRollLower: .25 },
     round: { mouthPucker: .45, mouthFunnel: .5 }, smirkL: { mouthSmile_L: .9, cheekSquint_L: .5, mouthDimple_L: .35 }, smirkR: { mouthSmile_R: .9, cheekSquint_R: .5, mouthDimple_R: .35 },
   };
@@ -173,7 +173,7 @@ const People = (() => {
     const w = {}, put = (n, v) => { if (!v) return; if (SIDED.has(n) || /_[LR]$/.test(n)) w[n] = (w[n] || 0) + v; else { w[n + '_L'] = (w[n + '_L'] || 0) + v; w[n + '_R'] = (w[n + '_R'] || 0) + v; } };
     for (const [ch, list] of Object.entries(MADE)) { const v = clamp(c[ch] || 0, -.2, 1.25); if (Math.abs(v) > .002) for (const [n, k] of Object.entries(list)) put(n, v * k); }
     // a wide smile parts the lips over the upper teeth and gathers the eyes; no two sides of a face smile quite alike
-    const wide = clamp(((c.smile || 0) - .5) / .45, 0, 1); if (wide > 0) { put('mouthUpperUp', .27 * wide); put('mouthLowerDown', .22 * wide); put('jawOpen', .035 * wide); put('mouthStretch', .10 * wide); put('cheekSquint', .05 * wide); }
+    const wide = clamp(((c.smile || 0) - .5) / .45, 0, 1); if (wide > 0) { put('mouthUpperUp', .27 * wide); put('mouthLowerDown', .22 * wide); put('jawOpen', .035 * wide); put('mouthStretch', .10 * wide); put('cheekSquint', .08 * wide); put('cheekRaiser', .16 * wide); put('eyeSquint', .34 * wide); put('eyeBlink', .05 * wide); put('browDown', .10 * wide); }
     const side = Math.sin((+kit.W.seed || 0) * 2.3 + 1) * .09 * clamp(c.smile || 0, 0, 1); for (const n of ['mouthSmile', 'mouthDimple', 'mouthUpperUp']) { w[n + '_L'] = (w[n + '_L'] || 0) * (1 + side); w[n + '_R'] = (w[n + '_R'] || 0) * (1 - side); }
     const talk = m?.talking || (m?.open || 0) > .01, jaw = (c.jaw || 0) / 24 * (m?.talking ? .5 : 1); put('jawOpen', jaw);
     if (talk) { const o = m.open; put('jawOpen', .46 * o); put('mouthLowerDown', .30 * o + .1 * m.wide); put('mouthUpperUp', .16 * o + .08 * m.wide); put('mouthStretch', .22 * m.wide); put('mouthSmile', .14 * m.wide); put('mouthFunnel', .5 * m.round); put('mouthPucker', .55 * m.round); put('mouthRollLower', .75 * (m.tuck || 0) + .3 * (m.press || 0)); put('mouthUpperUp', .25 * (m.tuck || 0)); put('mouthPress', .55 * (m.press || 0)); put('mouthRollUpper', .3 * (m.press || 0)); }

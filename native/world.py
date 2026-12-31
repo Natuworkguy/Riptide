@@ -54,9 +54,9 @@ def srgb(hex_or_rgb):
 class Nodes:
     """Builds a node tree tersely: n('ShaderNodeMath', operation='MULTIPLY', inputs={...}) and l(a, b)."""
 
-    def __init__(self, tree):
+    def __init__(self, tree, keep=False):
         self.t = tree
-        for x in list(tree.nodes):
+        for x in [] if keep else list(tree.nodes):
             tree.nodes.remove(x)
 
     def n(self, kind, inputs=None, **props):
@@ -839,13 +839,18 @@ class World:
         el, az = max(-10.0, min(90.0, float(o.get("sunEl") or 0))), float(o.get("sunAz") or 0)
         kind = o.get("sky") or "day"
         power = float(o.get("sunPower") if o.get("sunPower") is not None else 100) / 100
-        if not self.changed("sky", [el, az, kind, power, o.get("dust"), o.get("clouds")]):
+        if not self.changed("sky", [el, az, kind, power, o.get("dust"), o.get("clouds"), o.get("backdrop")]):
             return
         k = Nodes(self.world.node_tree)
         out = k.n("ShaderNodeOutputWorld")
         if kind == "city":
             # a city's night sky: no sun or stars, low cloud glowing dull orange-brown from the streets
             bg = k.n("ShaderNodeBackground", inputs={"Color": srgb("#2c221d"), "Strength": 0.12})
+            k.l(bg.outputs[0], out.inputs["Surface"])
+            return
+        if o.get("backdrop") and kind in ("studio", "space"):
+            # a seamless backdrop goes on all round, out of the picture: its colour comes back as a soft fill
+            bg = k.n("ShaderNodeBackground", inputs={"Color": srgb(o["backdrop"]), "Strength": .5})
             k.l(bg.outputs[0], out.inputs["Surface"])
             return
         if kind == "studio":
@@ -939,12 +944,15 @@ class World:
         return pos, fwd
 
     # ----- props and 3D layers, as the editor built them -----
-    def import_props(self, glb_path, place):
+    def import_props(self, glb_path, place, job=None):
         bpy = self.bpy
+        from . import people
+        job = job or {}
+        self.tiles = job.get("tiles") or {}
         # the same props as last frame stay as they are (most shots: a car that moves with the camera, or none),
         # so the renderer keeps what it built of them
         same = hashlib.sha1(Path(glb_path).read_bytes()).hexdigest() if glb_path else ""
-        same = json.dumps([same, place], sort_keys=True, default=str)
+        same = json.dumps([same, place, job.get("hair"), sorted(job.get("tiles") or {})], sort_keys=True, default=str)
         if same == getattr(self, "props_key", None):
             return
         self.props_key = same
@@ -954,6 +962,7 @@ class World:
             except ReferenceError:
                 pass
         self.props = []
+        people.strands(self, None, None)
         if not glb_path:
             self.rebuild_natively()
             return
@@ -971,6 +980,9 @@ class World:
             if ob.parent is None:
                 ob.parent = root
         self.props.append(root)
+        people.strands(self, job.get("hair"), root)
+        bpy.context.view_layer.update()
+        people.one_skin(self)
         for ob in self.props:
             for slot in getattr(ob, "material_slots", []):
                 if slot.material and slot.material.node_tree:
@@ -1033,10 +1045,17 @@ class World:
         b = next((n for n in mat.node_tree.nodes if n.type == "BSDF_PRINCIPLED"), None)
         if not b:
             return
+        from . import people
+        if people.dress(self, mat, b, self.tiles):
+            return
         name = mat.name.lower()
         if "paint" in name or b.inputs["Coat Weight"].default_value > .5:
             b.inputs["Coat Weight"].default_value = 1
             b.inputs["Coat Roughness"].default_value = .03
+
+    @staticmethod
+    def nodes_of(mat):
+        return Nodes(mat.node_tree, keep=True)
 
     # ----- one frame -----
     def frame(self, job, out_png):
@@ -1070,7 +1089,9 @@ class World:
             lap("land")
             self.grass(o, rp, (fwd[0], fwd[2], -fwd[1]))
             lap("grass")
-        self.import_props(job.get("glb"), job.get("props") or {})
+        self.import_props(job.get("glb"), job.get("props") or {}, job)
+        from . import people
+        people.lamps(self, job.get("lights"), 2 ** 1.3)
         lap("props")
         exr = Path(out_png).with_suffix(".exr")
         sc.render.image_settings.media_type = "MULTI_LAYER_IMAGE"

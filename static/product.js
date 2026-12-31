@@ -68,7 +68,9 @@ const Product = (() => {
     // the light itself, from just in front of the panel, metered at what it aims at (scene units are centimetres)
     const spread = clamp(num(P.spread, 50), 10, 85), c = lin(P.color || '#ffffff');
     const l = new T.SpotLight(c, power / 100 * 1.8 * (dist * M) ** 2, 0, deg(spread), 1, 2);
-    l.position.z = .01; l.target.position.set(0, 0, dist); face.add(l); face.add(l.target);
+    l.userData.panel = { size: [w, h], shape };
+    // (a spot light starts a metre up: put it at the panel)
+    l.position.set(0, 0, .01); l.target.position.set(0, 0, dist); face.add(l); face.add(l.target);
     // its shadows are drawn for the area round what it aims at (about a third of its distance either way), sharp
     // enough for a small product, and blurred as wide as the panel is big
     l.castShadow = P.shadows !== false && P.shadows !== 'false'; l.shadow.mapSize.set(1024, 1024); l.shadow.bias = -.0004; l.shadow.normalBias = .4;

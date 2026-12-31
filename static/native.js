@@ -34,30 +34,54 @@ const Native = (() => {
     const dir = new T.Vector3(0, 0, -1).applyQuaternion(cam.quaternion), up = new T.Vector3(0, 1, 0).applyQuaternion(cam.quaternion);
     const world = {};
     for (const k of World.FIELDS) if (k !== 'objects' && k !== 'shots') world[k] = o[k];
+    // (a backdrop all round gives its own colour back to what stands in it)
+    const cyc = (Array.isArray(o.objects) ? o.objects : []).find(P => P?.type === 'cyc' && !P.hidden); if (cyc) world.backdrop = typeof cyc.color === 'string' ? cyc.color : '#efede8';
     const job = { world, width: W, height: H, quality, t,
       camera: { pos: pos.toArray(), dir: dir.toArray(), up: up.toArray(), fov: cam.fov, aspect: W / H,
         focus: (cam.userData.focus || cam.userData.d || 1000) / M, dof: +(cam.userData.dof ?? o.dof) || 0 },
       props: { scale: 1 / M, lift: eye } };
     if (quality === 'final' && +o.samples > 0) job.samples = +o.samples;
-    job.glb = await propsGlb(B);
+    Object.assign(job, await propsGlb(B, eye));
+    // a person the lens is focused on is sharp at the eyes, as a photographer would have it
+    if (job.eyes?.length && job.camera.dof) { let best = .45; const f = job.camera.focus, p = new T.Vector3(); for (const e of job.eyes) { const d = p.fromArray(e).sub(pos).dot(dir) - .01; if (Math.abs(d - f) < best) { best = Math.abs(d - f); job.camera.focus = d; } } }
     return job;
   }
   // the props and 3D layers as a glTF: what is only for the editor (camera guides, light beams drawn as cones,
   // dust drawn as points) is left out, as the renderer makes its own light and air
-  async function propsGlb(B) {
+  async function propsGlb(B, eye) {
     const roots = [B.props, ...(B.members || [])].filter(Boolean);
-    if (!roots.length || !T.GLTFExporter) return null;
-    const hidden = [];
+    if (!roots.length || !T.GLTFExporter) return {};
+    const hidden = [], more = { hair: [], tiles: {}, eyes: [] };
     // made people go as plain meshes, posed as they stand (humansolid.js)
-    const back = roots.map(r => typeof Human !== 'undefined' && Human?.solid ? Human.solid(r, null, 24000) : null);
+    const back = roots.map(r => typeof Human !== 'undefined' && Human?.solid ? Human.solid(r, null, 90000, more) : null);
+    const lights = lightsOf(roots, eye), out = { lights, eyes: more.eyes.map(e => [e.x / M, e.y / M + eye, e.z / M]), tiles: more.tiles, hair: more.hair.map(h => packed(h)) };
     for (const r of roots) r.traverse(n => {
-      if (n.visible && (n.userData.guide || n.userData.bulb || n.isPoints || n.material?.isShaderMaterial)) { n.visible = false; hidden.push(n); } });
+      if (n.visible && (n.userData.guide || n.userData.bulb || n.isLight || n.isPoints || n.material?.isShaderMaterial)) { n.visible = false; hidden.push(n); } });
     let count = 0; for (const r of roots) r.traverse(n => { if (n.isMesh && n.visible) count++; });
     try {
-      if (!count) return null;
+      if (!count) return out;
       const bin = await new T.GLTFExporter().parseAsync(roots, { binary: true, onlyVisible: true });
-      return b64(new Uint8Array(bin));
+      return { ...out, glb: b64(new Uint8Array(bin)) };
     } finally { for (const n of hidden) n.visible = true; for (const f of back) f?.(); }
+  }
+  // the lamps among them, in metres, watts for a lamp shining every way alike (4 pi times what it sends one way):
+  // a softbox is as big as its panel, so its light and its highlights are soft
+  function lightsOf(roots, eye) {
+    const list = [], p = new T.Vector3(), q = new T.Vector3(), up = new T.Vector3();
+    for (const r of roots) { r.updateMatrixWorld(true); r.traverseVisible(l => {
+      if (!l.isLight || !(l.intensity > 0) || !(l.isSpotLight || l.isPointLight || l.isDirectionalLight)) return;
+      l.getWorldPosition(p); const box = l.userData.panel, one = { at: [p.x / M, p.y / M + eye, p.z / M], colour: l.color.toArray(), kind: l.isSpotLight ? 'spot' : l.isPointLight ? 'point' : 'sun' };
+      if (l.target) { l.target.updateWorldMatrix(true, false); l.target.getWorldPosition(q); one.dir = q.sub(p).normalize().toArray(); }
+      const power = l.isDirectionalLight ? l.intensity : l.intensity * (l.decay === 0 ? 1 : 1 / M / M);
+      if (box) { up.set(0, 1, 0).transformDirection(l.matrixWorld); Object.assign(one, { kind: 'panel', size: box.size, shape: box.shape, up: up.toArray() }); }
+      list.push({ ...one, power, angle: l.angle, soft: l.penumbra, flat: l.decay === 0, reach: l.distance / M || 0 }); }); }
+    return list;
+  }
+  // strands of hair, small enough to send: each place as a share of the box they are all in
+  function packed(h) {
+    const P = h.points, lo = [1e9, 1e9, 1e9], hi = [-1e9, -1e9, -1e9]; for (let i = 0; i < P.length; i++) { const a = i % 3; if (P[i] < lo[a]) lo[a] = P[i]; if (P[i] > hi[a]) hi[a] = P[i]; }
+    const Q = new Uint16Array(P.length); for (let i = 0; i < P.length; i++) { const a = i % 3; Q[i] = Math.round((P[i] - lo[a]) / (hi[a] - lo[a] || 1) * 65535); }
+    return { name: h.name, n: h.n, seg: h.seg, wide: h.wide, matrix: h.matrix, lo, hi, points: b64(new Uint8Array(Q.buffer)), colours: b64(new Uint8Array(h.colours.buffer)) };
   }
   function b64(bytes) { let s = ''; for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000)); return btoa(s); }
 
@@ -124,6 +148,8 @@ const Native = (() => {
       }
       if (!server?.available) throw new Error(`Photoreal cannot render here: ${server?.why || 'the native renderer is not ready'}`);
       const W = Math.max(16, Math.min(8192, Math.round(S.w * k))), H = Math.max(16, Math.min(8192, Math.round(S.h * k)));
+      // what the frame needs loaded (a person's body, a model) is asked for by building it once, and waited for
+      await World.loaded?.(t);
       const out = await ask(await describe(L, o, t, W, H, 'final'));
       finals.set(L.id, { key: keyOf(L, o, t), img: out.img });
     }

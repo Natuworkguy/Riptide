@@ -4654,6 +4654,22 @@ async def on_surface(layer: str | None = None, bend: float | None = None, light:
 
 
 @mcp.tool()
+async def remove_background(layer: str | None = None, backdrop: str = "none", shadow: bool = True,
+                            box: list[float] | None = None, restore: bool = False) -> dict:
+    """Make everything round a picture's subject (a product, a person, a pet) see-through, as a new picture in its
+    place; a selection made on it first is used instead of finding the subject. BACKDROP: none, white, gradient (a soft
+    studio sweep) or a colour like "#f4efe6", put under it across the canvas, with SHADOW a soft shadow where it
+    stands. BOX [left, top, right, bottom] in the picture's own pixels says where to look. RESTORE brings the
+    background back. LAYER by id or name, the selected one unless given."""
+    a: dict = {"backdrop": backdrop, "shadow": shadow, "restore": restore}
+    if layer is not None:
+        a["layer"] = layer
+    if box is not None:
+        a["box"] = box
+    return await acall("remove_background", a)
+
+
+@mcp.tool()
 async def behind_subject(layer: str, photo: str | None = None, box: list[float] | None = None, at: float | None = None) -> dict:
     """Put words (or any layer) behind the subject of the photo under them, the magazine-cover look: the subject is
     cut out by itself and laid over LAYER as a picture layer that follows the photo, so the words run behind the

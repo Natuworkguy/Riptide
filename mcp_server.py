@@ -4554,7 +4554,10 @@ async def set_behaviour(part: str, kind: str, text: str | None = None, angle: fl
     kind "door" (swings open ANGLE degrees, 90 if left out, on its "left" or "right" HINGE edge as you come NEAR, and
     shuts after you), "pickup" (collected when reached; the count shows), "message" (TEXT shows while you are near),
     "goal" (reaching it ends the run with the time and what was collected; TEXT is what it says), "jump" (a pad that
-    throws you HEIGHT metres up), or "none". NEAR is in metres. Nothing changes the props themselves."""
+    throws you HEIGHT metres up), "drive" (a car or anything else you get into with E within NEAR metres, 3.5 if left
+    out, and drive: W and S speed up, brake and reverse, A and D steer, Space is the handbrake, the camera follows
+    behind, E gets out; it stops against walls and keeps to the ground, also in exported games), or "none". NEAR is in
+    metres. Nothing changes the props themselves."""
     a: dict = {"part": part, "kind": kind}
     for k, v in (("text", text), ("angle", angle), ("hinge", hinge), ("near", near), ("height", height)):
         if v is not None:

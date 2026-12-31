@@ -7,8 +7,8 @@
 // Agents use set_behaviour.
 const Play = (() => {
   const T = window.RiptideThree, M = World.M;
-  const KINDS = [['', 'Nothing'], ['door', 'Door'], ['pickup', 'Pickup'], ['message', 'Message'], ['goal', 'Goal'], ['jump', 'Jump pad']];
-  const NEAR = { door: 2.5, pickup: 1, message: 3, goal: 1.5, jump: .8 };
+  const KINDS = [['', 'Nothing'], ['door', 'Door'], ['pickup', 'Pickup'], ['message', 'Message'], ['goal', 'Goal'], ['jump', 'Jump pad'], ['drive', 'You can drive it']];
+  const NEAR = { door: 2.5, pickup: 1, message: 3, goal: 1.5, jump: .8, drive: 3.5 };
   const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
   // the run: doors' openness, what is collected, the clock, what the screen says
   let run = null, lastB = null;
@@ -38,7 +38,7 @@ const Play = (() => {
       const n = nodeOf(B, P); if (!n) continue; const base = baseOf(n);
       n.position.copy(base.p); n.quaternion.copy(base.q); n.visible = base.v;
       // a pickup, a message, a goal: you walk through them
-      if (P.act.kind !== 'door' && P.act.kind !== 'jump') n.traverse(m => { if (m.isMesh && m.raycast !== noRay) { m.userData.ray0 = m.raycast; m.raycast = noRay; } });
+      if (P.act.kind !== 'door' && P.act.kind !== 'jump' && P.act.kind !== 'drive') n.traverse(m => { if (m.isMesh && m.raycast !== noRay) { m.userData.ray0 = m.raycast; m.raycast = noRay; } });
       if (P.act.kind === 'pickup' && run.got.has(P.id)) n.visible = false;
       if (P.act.kind === 'door') {
         const f = run.open.get(P.id) || 0; if (f <= 0) continue;
@@ -107,7 +107,7 @@ const Play = (() => {
     if (k === 'message' || k === 'goal') h += `<label class="f wide"><span>${k === 'goal' ? 'Says' : 'Text'}</span><textarea data-play="text" rows="2" placeholder="${k === 'goal' ? 'You made it' : 'What it says while you are near'}">${esc(a.text || '')}</textarea></label>`;
     if (k === 'jump') h += num('height', a.height ?? 3, .5, 'Height m');
     if (k) h += num('near', a.near ?? NEAR[k], .5, 'Near m');
-    if (k) h += `<p class="note">${{ door: 'It swings open on its edge as you come near, away from you, and shuts after you.', pickup: 'Collected when you reach it; the count shows in a corner.', message: 'Its words show while you are near.', goal: 'Reaching it ends the run, with the time and what you collected.', jump: 'Stepping on it throws you up this high.' }[k]} Walk (Shift V) to try it.</p>`;
+    if (k) h += `<p class="note">${{ door: 'It swings open on its edge as you come near, away from you, and shuts after you.', pickup: 'Collected when you reach it; the count shows in a corner.', message: 'Its words show while you are near.', goal: 'Reaching it ends the run, with the time and what you collected.', jump: 'Stepping on it throws you up this high.', drive: 'Press E by it to get in: W and S drive, A and D steer, Space brakes, E gets out.' }[k]} Walk (Shift V) to try it.</p>`;
     return h;
   }
   function input(i, P) {

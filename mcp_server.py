@@ -4672,6 +4672,23 @@ async def remove_background(layer: str | None = None, backdrop: str = "none", sh
 
 
 @mcp.tool()
+async def highlight_reel(layer: str | None = None, length: float = 30, piece: float = 3, song: str | None = None,
+                         new_page: bool = True, find_only: bool = False) -> dict:
+    """Make a highlight reel from a long clip (a game, a match, a talk, a trip): the moments where the sound jumps
+    (cheers, shouts, hits, laughs) and the picture is busiest are found, and the best of them are laid one after
+    another, in the order they happened, LENGTH seconds in all and each about PIECE seconds long, as ordinary trimmed
+    clips on a new page (NEW_PAGE false keeps them on this one). SONG, a sound in Media by id or name, plays under
+    them and the pieces change on its beats. FIND_ONLY just lists the moments it would use. LAYER by id or name, the
+    selected clip unless given."""
+    a: dict = {"length": length, "piece": piece, "new_page": new_page, "find_only": find_only}
+    if layer is not None:
+        a["layer"] = layer
+    if song is not None:
+        a["song"] = song
+    return await acall("highlight_reel", a)
+
+
+@mcp.tool()
 async def behind_subject(layer: str, photo: str | None = None, box: list[float] | None = None, at: float | None = None) -> dict:
     """Put words (or any layer) behind the subject of the photo under them, the magazine-cover look: the subject is
     cut out by itself and laid over LAYER as a picture layer that follows the photo, so the words run behind the

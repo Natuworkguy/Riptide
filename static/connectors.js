@@ -4,7 +4,8 @@
 // edge of the other with an arrow at its end. Move, key or animate either layer and the line follows every frame. It
 // is a drawn line like any other: its colour, width, dashes and ends (an arrow at both ends, a circle, none) are in
 // its panel, and Route and Gap in its Connector section change how it runs and how far it keeps from the boxes. If
-// either layer is deleted the line goes quiet. Agents use connect.
+// either layer is deleted the line goes quiet. Tidy the diagram (right-click any joined layer) lays the whole of it
+// out in rows or columns with the lines crossing as little as they can. Agents use connect and tidy_diagram.
 const Connectors = (() => {
   const ROUTES = [['straight', 'Straight'], ['elbow', 'Elbow'], ['curve', 'Curved']];
   Object.assign(DEFAULTS, { cRoute: 'straight', cGap: 8 });
@@ -23,11 +24,11 @@ const Connectors = (() => {
     return [b.x + dx * s + dx / l * gap, b.y + dy * s + dy / l * gap];
   }
   // the line's path in canvas pixels for two boxes ({x, y, ex, ey}: middle and half sizes)
-  function route(A, B, how, gap) {
+  function route(A, B, how, gap, axis = 'auto') {
     const sep = (a, b, ax) => Math.abs(a[ax] - b[ax]) - (ax === 'x' ? a.ex + b.ex : a.ey + b.ey);
     if (how === 'elbow' || how === 'curve') {
       // across if they are further apart across than down, else down
-      const across = sep(A, B, 'x') >= sep(A, B, 'y'), sx = Math.sign(B.x - A.x) || 1, sy = Math.sign(B.y - A.y) || 1;
+      const across = axis === 'across' ? true : axis === 'down' ? false : sep(A, B, 'x') >= sep(A, B, 'y'), sx = Math.sign(B.x - A.x) || 1, sy = Math.sign(B.y - A.y) || 1;
       const p0 = across ? [A.x + sx * (A.ex + gap), A.y] : [A.x, A.y + sy * (A.ey + gap)], p3 = across ? [B.x - sx * (B.ex + gap), B.y] : [B.x, B.y - sy * (B.ey + gap)];
       if (how === 'curve') { const k = across ? Math.abs(p3[0] - p0[0]) / 2 : Math.abs(p3[1] - p0[1]) / 2, c1 = across ? [p0[0] + sx * k, p0[1]] : [p0[0], p0[1] + sy * k], c2 = across ? [p3[0] - sx * k, p3[1]] : [p3[0], p3[1] - sy * k];
         return { d: `M${r3(p0[0])} ${r3(p0[1])} C${r3(c1[0])} ${r3(c1[1])} ${r3(c2[0])} ${r3(c2[1])} ${r3(p3[0])} ${r3(p3[1])}`, pts: [p0, c1, c2, p3] }; }
@@ -46,7 +47,7 @@ const Connectors = (() => {
   // what a connector draws at T: its path and box from where its two layers are then
   function shape(L, o, t) {
     const A = byId(L.conn.from), B = byId(L.conn.to); if (!A || !B) return { opacity: 0 };
-    const r = route(canvasBox(A, t), canvasBox(B, t), o.cRoute || 'straight', Math.max(0, +(o.cGap ?? 8)));
+    const r = route(canvasBox(A, t), canvasBox(B, t), o.cRoute || 'straight', Math.max(0, +(o.cGap ?? 8)), L.conn.axis || 'auto');
     const xs = r.pts.map(p => p[0]), ys = r.pts.map(p => p[1]), pad = 2, x0 = Math.min(...xs) - pad, y0 = Math.min(...ys) - pad, w = Math.max(...xs) - x0 + pad, h = Math.max(...ys) - y0 + pad;
     return { x: x0 + w / 2, y: y0 + h / 2, w, h, vb: `${r3(x0)} ${r3(y0)} ${r3(w)} ${r3(h)}`, pathd: r.d, rotation: 0, scale: 1, sx: 1, sy: 1, pfill: false };
   }
@@ -78,5 +79,84 @@ const Connectors = (() => {
     const L = connect(A, B, { route: a.route, colour: a.colour, width: a.width, gap: a.gap, end: a.end === 'none' ? '' : a.end, start: a.start === 'none' ? '' : a.start });
     const o = state(L, time); return { ok: true, layer: L.id, message: `${L.name}: a ${a.route || 'straight'} line that follows both`, path: o.pathd };
   };
-  return { ROUTES, route, connect, shape };
+  // ----- tidying a diagram -----
+  // Tidy the diagram lays out the layers joined by connectors in rows (top to bottom) or columns (left to right): each
+  // in the row after the furthest of those leading to it, each row ordered so lines cross as little as they can, each
+  // under the middle of those leading to it where there is room, and the whole kept where it was. Lines that turned
+  // back (a loop) still join, though their row is the one their other links put them in.
+  function graphOf(L) {
+    const edges = S.layers.filter(C => C.conn && byId(C.conn.from) && byId(C.conn.to) && C.conn.from !== C.conn.to).map(C => [C.conn.from, C.conn.to, C]);
+    const seen = new Set([L.conn ? L.conn.from : L.id]), q = [...seen];
+    while (q.length) { const v = q.shift(); for (const [a, b] of edges) { if (a === v && !seen.has(b)) { seen.add(b); q.push(b); } if (b === v && !seen.has(a)) { seen.add(a); q.push(a); } } }
+    return { nodes: [...seen].map(byId).filter(Boolean), edges: edges.filter(([a, b]) => seen.has(a) && seen.has(b)) };
+  }
+  function tidy(L, o = {}) {
+    const { nodes, edges } = graphOf(L); if (nodes.length < 2 || !edges.length) throw new Error('Nothing joined to it: connect layers with lines first');
+    if (nodes.some(N => N.parent != null)) throw new Error('A layer in the diagram is inside a group or frame: take it out first');
+    const down = o.direction !== 'right', gap = Math.max(10, +(o.gap ?? 70)), side = Math.max(6, +(o.spacing ?? 40)), t = time;
+    // rows: a walk that never follows a line back into a layer it is still inside (so loops can't go round forever)
+    const out = new Map(nodes.map(N => [N.id, []])), inn = new Map(nodes.map(N => [N.id, []]));
+    const state2 = new Map(), keep = [];
+    const order0 = [...nodes].sort((a, b) => (down ? canvasBox(a, t).y - canvasBox(b, t).y : canvasBox(a, t).x - canvasBox(b, t).x) || S.layers.indexOf(a) - S.layers.indexOf(b));
+    const visit = v => { state2.set(v, 1); for (const [a, b] of edges) if (a === v) { if (state2.get(b) === 1) continue; keep.push([a, b]); if (!state2.has(b)) visit(b); } state2.set(v, 2); };
+    const roots = order0.filter(N => !edges.some(([, b]) => b === N.id)); for (const r of (roots.length ? roots : [order0[0]])) if (!state2.has(r.id)) visit(r.id);
+    for (const N of order0) if (!state2.has(N.id)) visit(N.id);
+    for (const [a, b] of keep) { out.get(a).push(b); inn.get(b).push(a); }
+    const rank = new Map(); const rk = v => { if (rank.has(v)) return rank.get(v); rank.set(v, 0); const r = inn.get(v).length ? Math.max(...inn.get(v).map(u => rk(u) + 1)) : 0; rank.set(v, r); return r; };
+    nodes.forEach(N => rk(N.id));
+    const rows = []; for (const N of order0) (rows[rank.get(N.id)] ||= []).push(N.id);
+    // fewer crossings: each row ordered by the middle of its neighbours in the row before, then after, a few times
+    const pos = () => { const m = new Map(); rows.forEach(r => r.forEach((v, i) => m.set(v, i))); return m; };
+    for (let it = 0; it < 6; it++) {
+      const P = pos(), fwd = it % 2 === 0;
+      for (let k = fwd ? 1 : rows.length - 2; fwd ? k < rows.length : k >= 0; k += fwd ? 1 : -1) {
+        const nb = v => (fwd ? inn.get(v) : out.get(v)).filter(u => P.has(u)), bc = v => { const n = nb(v); return n.length ? n.reduce((s, u) => s + P.get(u), 0) / n.length : P.get(v); };
+        rows[k].sort((a, b) => bc(a) - bc(b)); rows[k].forEach((v, i) => P.set(v, i)); }
+    }
+    // sizes: across the row and along the way the diagram runs
+    const size = new Map(nodes.map(N => { const b = canvasBox(N, t); return [N.id, down ? [b.ex * 2, b.ey * 2] : [b.ey * 2, b.ex * 2]]; }));
+    const before = nodes.map(N => canvasBox(N, t)), cx0 = before.reduce((s, b) => s + b.x, 0) / nodes.length, cy0 = before.reduce((s, b) => s + b.y, 0) / nodes.length;
+    // along: each row after the deepest of the one before, GAP apart
+    const along = []; let at = 0; rows.forEach((r, k) => { const depth = Math.max(...r.map(v => size.get(v)[1])); along[k] = at + depth / 2; at += depth + gap; });
+    // across: each row as near as it can be to where its layers want to be (under the middle of what leads to them,
+    // or over the middle of what they lead to) without touching, in its order: the least squared move that keeps them
+    // apart, found by pooling neighbours that would overlap (as isotonic regression does)
+    const across = new Map();
+    function place(r, want) {
+      const c = [0]; for (let i = 1; i < r.length; i++) c[i] = c[i - 1] + (size.get(r[i - 1])[0] + size.get(r[i])[0]) / 2 + side;
+      const blocks = []; r.forEach((v, i) => { blocks.push({ sum: want[i] - c[i], n: 1, from: i }); while (blocks.length > 1 && blocks.at(-2).sum / blocks.at(-2).n > blocks.at(-1).sum / blocks.at(-1).n) { const b = blocks.pop(); blocks.at(-1).sum += b.sum; blocks.at(-1).n += b.n; } });
+      for (const b of blocks) for (let i = b.from; i < b.from + b.n; i++) across.set(r[i], b.sum / b.n + c[i]);
+    }
+    // the first row side by side round 0, then down the rows to what leads to each, then up them so each sits over the
+    // middle of what it leads to
+    { const r = rows[0]; let x = 0; place(r, r.map(v => { const w = size.get(v)[0], at = x + w / 2; x += w + side; return at; }).map((v, i, a) => v - (a.at(-1) + size.get(r.at(-1))[0] / 2) / 2)); }
+    const mean = (vs, f) => { const u = vs.filter(x => across.has(x)); return u.length ? u.reduce((s, x) => s + across.get(x), 0) / u.length : f; };
+    const sweep = (k, from) => { const r = rows[k]; place(r, r.map((v, i) => mean(from(v), across.has(v) ? across.get(v) : (i ? across.get(r[i - 1]) ?? 0 : 0)))); };
+    for (let k = 1; k < rows.length; k++) sweep(k, v => inn.get(v));
+    for (let k = rows.length - 2; k >= 0; k--) sweep(k, v => out.get(v).length ? out.get(v) : [v]);
+    // the whole kept where it was
+    const ax = nodes.map(N => across.get(N.id)), al = nodes.map(N => along[rank.get(N.id)]);
+    const mx = ax.reduce((s, v) => s + v, 0) / nodes.length, ml = al.reduce((s, v) => s + v, 0) / nodes.length;
+    nodes.forEach((N, i) => { const b = before[i], nx = (down ? ax[i] - mx : al[i] - ml) + cx0, ny = (down ? al[i] - ml : ax[i] - mx) + cy0;
+      const dx = nx - b.x, dy = ny - b.y;
+      if (o.animate) { const t0 = time; for (const [k, d] of [['x', dx], ['y', dy]]) { const v0 = state(N, t0)[k]; setKey(N, k, t0, v0); setKey(N, k, t0 + .6, v0 + d); N.keys[k].forEach(q => { if (Math.abs(q.t - t0 - .6) < 1e-6) q.ease = 'easeOut'; }); } }
+      else { for (const k of ['x', 'y']) delete N.keys[k]; N.p.x += dx; N.p.y += dy; } });
+    // the bends follow the way the diagram runs: out of the bottom and into the top, or out of the side and into the side
+    for (const [, , C] of edges) { if (o.route) C.p.cRoute = o.route; C.conn.axis = down ? 'down' : 'across'; }
+    commit(); refresh();
+    return { layers: nodes.length, rows: rows.length, lines: edges.length, direction: down ? 'down' : 'right' };
+  }
+  (window.LAYER_MENU ||= []).push(L => {
+    if (!L || !(L.conn || S.layers.some(C => C.conn && (C.conn.from === L.id || C.conn.to === L.id)))) return [];
+    return [{ label: 'Tidy the diagram', sub: [['down', 'Top to bottom'], ['right', 'Left to right']].map(([d, l]) => ({ label: l, act: () => {
+      try { const r = tidy(L, { direction: d, route: 'elbow' }); status(`Tidied ${r.layers} layers into ${r.rows} ${d === 'down' ? 'rows' : 'columns'}`); } catch (e) { status(e.message); } } })) }];
+  });
+  LIVE.ops.tidy_diagram = async a => {
+    const L = S.layers.find(l => String(l.id) === String(a?.layer) || l.name === a?.layer); if (!L) throw new Error(`No layer ${JSON.stringify(a?.layer)}`);
+    if (a.direction != null && !['down', 'right'].includes(a.direction)) throw new Error('direction is down or right');
+    if (a.route != null && !ROUTES.some(r => r[0] === a.route)) throw new Error(`route is ${ROUTES.map(r => r[0]).join(', ')}`);
+    const r = tidy(L, { direction: a.direction, gap: a.gap, spacing: a.spacing, route: a.route, animate: !!a.animate });
+    return { ok: true, ...r, message: `tidied ${r.layers} layers into ${r.rows} ${r.direction === 'down' ? 'rows' : 'columns'}` };
+  };
+  return { ROUTES, route, connect, shape, tidy };
 })();

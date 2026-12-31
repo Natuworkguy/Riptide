@@ -4576,6 +4576,23 @@ async def make_seamless(layer: str | None = None, overlap: float = 0.15, even_li
 
 
 @mcp.tool()
+async def change_tempo(clip: str, to_bpm: float | None = None, from_bpm: float | None = None, speed: float | None = None,
+                       find_only: bool = False) -> dict:
+    """Play a sound clip (by id, see get_timeline) at another tempo with its pitch kept: TO_BPM (the project's tempo
+    unless given), FROM_BPM its own tempo (found from its beat unless given), or SPEED as a plain factor (0.25 to 4)
+    instead of tempos. It becomes a new sound in Media that the clip plays from the same start. FIND_ONLY says the
+    tempo found and changes nothing."""
+    a: dict = {"clip": clip, "find_only": find_only}
+    if to_bpm is not None:
+        a["to_bpm"] = to_bpm
+    if from_bpm is not None:
+        a["from_bpm"] = from_bpm
+    if speed is not None:
+        a["speed"] = speed
+    return await acall("change_tempo", a)
+
+
+@mcp.tool()
 async def pump_to_beat(track: str, from_track: str | None = None, depth: float | None = None, release: float | None = None,
                        off: bool = False) -> dict:
     """Make a sound track (by name or id) dip on every kick of another track and swell back before the next, as a

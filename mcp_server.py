@@ -4504,6 +4504,26 @@ async def connect(from_layer: str, to_layer: str, route: Literal["straight", "el
 
 
 @mcp.tool()
+async def recolour(layers: list[str] | None = None, hue: float | None = None, saturation: float | None = None,
+                   lightness: float | None = None, reduce_to: int | None = None, shuffle: int | None = None,
+                   greys: bool = False, flip: bool = False, use_project_colours: bool = False,
+                   map: dict[str, str] | None = None) -> dict:
+    """Recolour artwork: the colours LAYERS show (ids or names; the whole page and its background when not given),
+    in fills, strokes, gradients, text and keyframes. Called with nothing else, lists them, most used first. HUE
+    turns every hue by degrees; SATURATION and LIGHTNESS go -100 to 100. One of: REDUCE_TO brings them down to that
+    many (each group of near colours takes the one used most); SHUFFLE (a number, the shuffle's seed) swaps them
+    among themselves; GREYS; FLIP light and dark keeping hues; USE_PROJECT_COLOURS snaps each to the nearest colour
+    constant and links it. MAP sets single colours, {"#e63946": "#00aa00"} (or "var(--name)"). See-through is kept;
+    colours already linked to a constant are left alone. One step to undo."""
+    a: dict = {"greys": greys, "flip": flip, "use_project_colours": use_project_colours}
+    for k, v in {"layers": layers, "hue": hue, "saturation": saturation, "lightness": lightness, "reduce_to": reduce_to,
+                 "shuffle": shuffle, "map": map}.items():
+        if v is not None:
+            a[k] = v
+    return await acall("recolour", a)
+
+
+@mcp.tool()
 async def metronome(on: bool | None = None, bpm: float | None = None, beats_per_bar: int | None = None,
                     subdivision: Literal[1, 2, 3, 4] | None = None, count_in: bool | None = None, volume: float | None = None,
                     add_click_track: bool = False, from_time: float | None = None, to_time: float | None = None) -> dict:

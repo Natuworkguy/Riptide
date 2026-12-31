@@ -606,7 +606,7 @@ const SceneEd = (() => {
       <label class="f"><span>Ink</span><input data-k="color" type="color" value="${P.color || '#f2f2f2'}"></label><label class="f"><span>Back</span><input data-k="background" type="color" value="${P.background || '#050505'}"></label>`;
     if (t === 'light') h += `<label class="f"><span>Kind</span><select data-k="light"><option value="point"${P.light !== 'spot' ? ' selected' : ''}>Point</option><option value="spot"${P.light === 'spot' ? ' selected' : ''}>Spot</option></select></label>
       <label class="f"><span>Colour</span><input data-k="color" type="color" value="${P.color || '#ffffff'}"></label>${num('power', P.power ?? 100, 5, 'Power')}${P.light === 'spot' ? num('angle', P.angle ?? 35, 1, 'Cone °') + num('soft', P.soft ?? 40, 5, 'Soft %') : ''}`;
-    if (!['group', 'light', 'label', 'model', 'camera', 'person', 'fx', 'liquid', 'softbox'].includes(t)) {
+    if (!['group', 'light', 'label', 'model', 'camera', 'person', 'fx', 'liquid', 'softbox', 'flock'].includes(t)) {
       const fins = [...World.FINISHES, ...(World.extraFinishes?.() || [])];
       h += (t === 'cloth' && P.fabric ? '' : `<label class="f wide"><span>Finish</span><select data-k="finish">${fins.map(f => `<option value="${esc(f)}"${(P.finish || dflt.finish || 'plastic') === f ? ' selected' : ''}>${esc(World.finishName?.(f) || f)}</option>`).join('')}</select></label>`) + `<label class="f"><span>Colour</span><input data-k="color" type="color" value="${P.color || dflt.color || '#' + World.lin(World.FINISH_LOOKS[P.finish || 'plastic']?.color || '#cccccc').getHexString(T.SRGBColorSpace)}"></label>${World.materialProps(P) || (t === 'cloth' && P.fabric) ? '' : num('glow', P.glow || 0, .1, 'Glow')}`;
     }

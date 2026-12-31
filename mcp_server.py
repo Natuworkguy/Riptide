@@ -4504,6 +4504,17 @@ async def connect(from_layer: str, to_layer: str, route: Literal["straight", "el
 
 
 @mcp.tool()
+async def grow_diagram(layer: str, beside: bool = False, text: str | None = None) -> dict:
+    """Grow a mind map or chart from LAYER (an id or name): a copy of its look joined to it by a line, after it (or,
+    BESIDE true, after the one that leads to it, so beside it), with TEXT in it if it is a text layer, and the chart
+    tidied round it. Starting from a layer joined to nothing makes it the root. Returns the new layer."""
+    a: dict = {"layer": layer, "beside": beside}
+    if text is not None:
+        a["text"] = text
+    return await acall("grow_diagram", a)
+
+
+@mcp.tool()
 async def tidy_diagram(layer: str, direction: Literal["down", "right"] = "down", gap: float = 70, spacing: float = 40,
                        route: Literal["straight", "elbow", "curve"] | None = "elbow", animate: bool = False) -> dict:
     """Lay out the diagram LAYER belongs to (every layer joined to it by connectors, see connect) as a tidy chart:

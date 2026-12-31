@@ -5393,6 +5393,22 @@ async def export_midi(path: str, clip: str | None = None) -> dict:
 
 
 @mcp.tool()
+async def set_time_of_day(hour: float | None = None, latitude: float | None = None, month: int | None = None,
+                          north: float | None = None, to_hour: float | None = None, on: bool = True,
+                          layer: str | None = None) -> dict:
+    """Set a 3D world's sun by the time of day (LAYER, the first world if left out): HOUR 0 to 24 (local solar time),
+    LATITUDE -89 to 89 and MONTH 1 to 12 place it, NORTH turns which way north lies (0 is the world's far side). Night
+    falls as the sun goes down: the sky passes from twilight to night between 6 and 12 degrees below the horizon, the
+    stars come out and a full moon lights the world. TO_HOUR keys the hour from HOUR to it over the world's length, a
+    day passing. ON false gives the sun back to its own settings. Says where the sun is."""
+    a: dict = {"on": on}
+    for k, v in (("hour", hour), ("latitude", latitude), ("month", month), ("north", north), ("to_hour", to_hour), ("layer", layer)):
+        if v is not None:
+            a[k] = v
+    return await acall("set_time_of_day", a)
+
+
+@mcp.tool()
 async def make_synth(name: str | None = None, preset: str | None = None, synth: str | None = None,
                      o1: dict | None = None, o2: dict | None = None, filter: dict | None = None, fenv: dict | None = None,
                      amp: dict | None = None, lfo: dict | None = None, sub: float | None = None, noise: float | None = None,

@@ -405,6 +405,8 @@ function state0(L, t) { const t0 = t; t = kidT(L, t); let o = keyState(L, t); if
   if (o.fit) fitAround(L, t, o);
   if (L.p.link) linkTo(L, t0, o);
   if (L.type === 'camera' && o.follow) followLayer(L, t, o);
+  // a world's time of day sets its sun and sky (world3d.js)
+  if (L.type === 'world' && typeof World !== 'undefined' && World.dayNight) o = World.dayNight(o);
   return o; }
 // ---------- following another layer (parenting) ----------
 // A layer can follow another one in the same group: it moves, turns and grows with it, while its own position,
@@ -2851,7 +2853,7 @@ function renderProps() {
         else if (k === 'lumaKey') field = `<button class="selectbtn" data-menu="lumaKey"><span>${(LUMA_KINDS.find(x => x[0] === (v || 'none')) || LUMA_KINDS[0])[1]}</span>${ICON.chev}</button>`;
         else if (k === 'mask' || k === 'matte' || k === 'lut') field = `<button class="selectbtn" data-menu="${k}"><span>${esc(k === 'lut' ? v || 'None' : ((k === 'mask' ? MASK_KINDS : TRACK_MATTES).find(x => x[0] === (v || 'none')) || ['', 'None'])[1])}</span>${ICON.chev}</button>`;
         else if (k === 'minv' || k === 'chroma' || k === 'cutout' || k === 'fillBehind' || k === 'alongTurn' || k === 'mblur' || k === 'cpin' || k === 'qual' || k === 'qInvert' || k === 'qShow' || k === 'bendSmooth') field = `<button class="switch ${v ? 'on' : ''}" data-cmd="${k}"><span>${v ? 'On' : 'Off'}</span><i></i></button>`;
-        else if (k === 'reverse' || k === 'mute' || k === 'keepPitch' || k === 'lensFill' || k === 'swayLoop' || k === 'rainPools') field = `<button class="switch ${v ? 'on' : ''}" data-cmd="${k}"${k === 'keepPitch' ? ' title="Faster or slower without the voice going higher or lower"' : ''}${k === 'swayLoop' ? ' title="Fit the sway to the video, so its last frame meets its first"' : k === 'rainPools' ? ' title="The rain gathers in the low places into puddles that grow while it rains"' : ''}><span>${v ? 'On' : 'Off'}</span><i></i></button>`;
+        else if (k === 'reverse' || k === 'mute' || k === 'keepPitch' || k === 'lensFill' || k === 'swayLoop' || k === 'rainPools' || k === 'todOn') field = `<button class="switch ${v === true || v === 'true' ? 'on' : ''}" data-cmd="${k}"${k === 'todOn' ? ' title="Set the sun by the hour, and let night fall with the stars coming out"' : ''}${k === 'keepPitch' ? ' title="Faster or slower without the voice going higher or lower"' : ''}${k === 'swayLoop' ? ' title="Fit the sway to the video, so its last frame meets its first"' : k === 'rainPools' ? ' title="The rain gathers in the low places into puddles that grow while it rains"' : ''}><span>${v ? 'On' : 'Off'}</span><i></i></button>`;
         else if (k === 'italic') field = `<button class="switch ${v ? 'on' : ''}" data-cmd="italic"><span>${v ? 'On' : 'Off'}</span><i></i></button>`;
         else if (k === 'combine') field = `<button class="selectbtn" data-menu="combine"><span>${(COMBINES.find(a => a[0] === (v || 'none')) || COMBINES[0])[1]}</span>${ICON.chev}</button>`;
         else if (k === 'pinX' || k === 'pinY') field = `<button class="selectbtn" data-menu="${k}"><span>${((k === 'pinX' ? PIN_X : PIN_Y).find(a => a[0] === (v || '')) || ['', '?'])[1]}</span>${ICON.chev}</button>`;
@@ -3232,6 +3234,7 @@ Pn.addEventListener('click', e => {
       L.p.lut = v; refresh(); });
   else if (t.dataset.cmd === 'reverse' || t.dataset.cmd === 'mute' || t.dataset.cmd === 'keepPitch' || t.dataset.cmd === 'lensFill') { L.p[t.dataset.cmd] = !L.p[t.dataset.cmd]; DUCKENV.clear(); refresh(); }
   else if (t.dataset.cmd === 'swayLoop') { L.p.swayLoop = !L.p.swayLoop; refresh(); }
+  else if (t.dataset.cmd === 'todOn') { L.p.todOn = !(L.p.todOn === true || L.p.todOn === 'true'); if (L.p.todOn && L.p.tod == null) L.p.tod = 15; refresh(); status(L.p.todOn ? 'The sun now follows the hour: key Hour for a day passing' : 'The sun is set by hand again'); }
   else if (t.dataset.cmd === 'rainPools') { L.p.rainPools = !L.p.rainPools; refresh(); status(L.p.rainPools ? 'The rain now gathers into puddles in the low places, growing while it rains' : 'The rain no longer gathers'); }
   else if (t.dataset.cmd === 'three') { L.p.three = !L.p.three; refresh(); status(L.p.three ? `${L.name} is 3D: turn it with Rotate X and Y, push it back with Depth` : `${L.name} is flat again`); }
   else if (t.dataset.menu === 'shape')

@@ -1003,10 +1003,13 @@ function drawLayer(c, L, t) {
     if (!World.draw(c, L, o, t)) { c.fillStyle = '#20232b'; c.fillRect(0, 0, S.w, S.h); } }
   else if (deep) R3D.draw(c, L, o, t, drawContent); else if (o.vapor > 0.05) drawVapor(c, L, o, t);
   else if (L.type === 'text' && o.along && typeof Along !== 'undefined' && Along.text(c, L, o, t)) { /* words on a line */ }
-  else if (typeof Puppet !== 'undefined' && (L.pins?.length && Puppet.moved(L, t) || typeof CornerPin !== 'undefined' && CornerPin.on(L, o) || typeof Warp !== 'undefined' && Warp.on(L, o))) {
-    // the warp grid first, then the corner pin
-    const wm = typeof Warp !== 'undefined' ? Warp.map(L, o, t) : null, cm = typeof CornerPin !== 'undefined' ? CornerPin.map(L, o, t) : null;
-    Puppet.draw(c, L, o, t, drawContent, wm && cm ? (x, y) => cm(...wm(x, y)) : wm || cm);
+  else if (typeof Puppet !== 'undefined' && (L.pins?.length && Puppet.moved(L, t) || typeof CornerPin !== 'undefined' && CornerPin.on(L, o) || typeof Warp !== 'undefined' && Warp.on(L, o)
+    || window.BENDS?.some(B => B.on(L, o)))) {
+    // the warp grid first, then a module's own bends (window.BENDS: each { on(L, o), map(L, o, t) } giving a map of
+    // the layer's own points, or nothing), then the corner pin
+    const maps = [typeof Warp !== 'undefined' ? Warp.map(L, o, t) : null, ...(window.BENDS || []).map(B => B.on(L, o) ? B.map(L, o, t) : null),
+      typeof CornerPin !== 'undefined' ? CornerPin.map(L, o, t) : null].filter(Boolean);
+    Puppet.draw(c, L, o, t, drawContent, maps.length ? (x, y) => maps.reduce((q, m) => m(q[0], q[1]), [x, y]) : null);
   }
   else drawContent(c, L, o, t);
   // a dip covers the layer with black or white, all of it at the dip's middle

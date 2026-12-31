@@ -3660,6 +3660,19 @@ async def halftone(layer: str | int, screen: str | None = None, cell: float | No
 
 
 @mcp.tool()
+async def jelly(layer: str | int | None = None, amount: float | None = None, settle: float | None = None,
+                hold: Literal["bottom", "middle", "top", "left", "right"] | None = None) -> dict:
+    """Make a layer soft (LAYER, an id or name, or the selected ones): it squashes when it lands, stretches as it
+    leaps, leans back when pushed and wobbles before it settles, all from its own moves (keyframes, physics, a formula
+    or music), with nothing to key. AMOUNT 0 to 100 is how soft (0 makes it stiff again; 50 if not given), SETTLE 0
+    to 100 how quickly the wobble dies away, HOLD the side that moves with the layer while the rest lags: bottom for
+    something on the ground, top for something hanging, middle for something floating. Squashed one way it bulges the
+    other. One step of undo."""
+    args: dict = {k: v for k, v in {"layer": layer, "amount": amount, "settle": settle, "hold": hold}.items() if v is not None}
+    return await acall("jelly", args)
+
+
+@mcp.tool()
 async def keyframe_helpers(do: Literal["easy_ease", "ease_in", "ease_out", "reverse", "smooth", "wiggle", "even_speed", "bake", "sequence"],
                layer: str | int | None = None, property: str | list[str] | None = None, from_: float | None = None,
                to: float | None = None, tolerance: float | None = None, per_second: float | None = None,

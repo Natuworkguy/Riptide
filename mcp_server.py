@@ -4487,6 +4487,29 @@ async def export_pdf(path: str, scale: float = 2, frames: list[str] | None = Non
 
 
 @mcp.tool()
+async def smart_bin(action: Literal["list", "add", "edit", "show"] = "list", name: str | None = None, bin: str | None = None,
+                    stars: int | None = None, label: Literal["red", "yellow", "green", "blue", "purple"] | None = None,
+                    kind: Literal["video", "picture", "sound", "model"] | None = None, tags: list[str] | None = None,
+                    name_has: str | None = None, camera: str | None = None, used: Literal["used", "unused"] | None = None,
+                    longer: float | None = None, shorter: float | None = None) -> dict:
+    """Smart bins in the Media panel: bins that show whatever media matches their rules, now and as media is added,
+    rated or used. add makes one called NAME with the rules given (at least STARS, a colour LABEL, a KIND, every one
+    of TAGS, NAME_HAS in its name, CAMERA in a photo's details, USED in the timeline or not, LONGER or SHORTER than so
+    many seconds); edit replaces BIN's rules; show opens BIN and lists what it holds; list gives every smart bin with
+    its rules and how many match. Nothing is moved: one item can be in several smart bins."""
+    rules = {k: v for k, v in {"stars": stars, "label": label, "kind": kind, "tags": tags, "name": name_has, "camera": camera, "used": used,
+                               "longer": longer, "shorter": shorter}.items() if v is not None}
+    a: dict = {"action": action}
+    if name is not None:
+        a["name"] = name
+    if bin is not None:
+        a["bin"] = bin
+    if rules:
+        a["rules"] = rules
+    return await acall("smart_bin", a)
+
+
+@mcp.tool()
 async def blob_brush(points: list[list[float]], size: float = 24, colour: str = "#141413", erase: bool = False,
                      steady: float = 0) -> dict:
     """Paint one stroke of the blob brush along POINTS ([[x, y], ...] in canvas pixels): it leaves a filled shape SIZE

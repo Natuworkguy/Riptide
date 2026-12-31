@@ -4576,6 +4576,20 @@ async def make_seamless(layer: str | None = None, overlap: float = 0.15, even_li
 
 
 @mcp.tool()
+async def spin_blur(layer: str | None = None, spin: float | None = None, middle_x: float | None = None,
+                    middle_y: float | None = None, reach: float | None = None) -> dict:
+    """Smear a layer round a middle, as a turning wheel or fan blurs: SPIN in degrees (-360 to 360; 0 turns it off),
+    MIDDLE_X and MIDDLE_Y in % of the layer's box (50 is its middle), REACH in % of half the box's shorter side (how far
+    out the blur goes, fading just past it; 0 for the whole layer). Key spinAmt, spinX, spinY or spinR with
+    update_layer to change them over time. LAYER by id or name, the selected one unless given."""
+    a: dict = {}
+    for k, v in (("layer", layer), ("spin", spin), ("middle_x", middle_x), ("middle_y", middle_y), ("reach", reach)):
+        if v is not None:
+            a[k] = v
+    return await acall("spin_blur", a)
+
+
+@mcp.tool()
 async def on_surface(layer: str | None = None, bend: float | None = None, light: float | None = None,
                      fold_size: float | None = None) -> dict:
     """Lay a logo, print or words on what is under it (a photo of cloth, paper, a wall, a clip or a render), as a

@@ -15,14 +15,62 @@ def top(name,kind,nk,hem,sleeve,torso,slv,thick,gap=.28,off=.6,size=.95,extra=No
     sl_,_c=limb(X,A);cuff_=(np.abs(X[:,0])>38)&(sl_>sl_.max()-2.6) if sleeve is not None and sleeve>45 else np.zeros(len(X),bool);X=posed.settle(X,TT,lay,over(gap),hold=hold|cuff_,bend=bend);X=hems(X,TT);X=armsdown(lambda:crisp(smooth(X,TT,1+iron,.25+.05*iron),TT,CR*(iron==0)))
     if sleek and sleeve is not None: # stiff cloth: a sleeve keeps the shape it was cut to, with only its small folds
         Y=brought(C0,TT)
-        a0=22 if sleek<50 else 7 if sleek==60 else -10;m=np.clip((np.abs(C0[:,0])-a0)/8,0,1)*(np.clip((C0[:,1]-93)/4,0,1) if long else 1)*(np.clip((24-sl_)/12,0,1) if sleek==60 else 1);d=X-Y;low=smooth(d,TT,90,.5);X=X+(Y+low+.45*(d-smooth(d,TT,9,.5))-X)*m[:,None]
-    if sleeve is not None and sleeve>45: # a cuff is a plain band round the wrist, as it was cut
-        m=np.clip((sl_-(sl_.max()-6))/4,0,1)*(np.abs(C0[:,0])>38);X=X+(brought(lay,TT)-X)*(m*m*(3-2*m))[:,None]
-    for _ in range(4 if sleek or sleeve is not None and sleeve>45 else 0): # and it lies on the shoulders and hands, not in them
-        k=posed.tree1.query(X)[1];h=((X-posed.P1[k])*posed.N1[k]).sum(1);p=np.where(h>-3,np.clip(gap+.1-h,0,1.2),0)*(1 if sleek else np.abs(C0[:,0])>38);p=np.maximum(p,smooth(p[:,None],TT,4,.5)[:,0]);X=X+posed.N1[k]*p[:,None]
+        a0=22 if sleek<50 else 7 if sleek==60 else -10;m=np.clip((np.abs(C0[:,0])-a0)/8,0,1)*(np.clip((C0[:,1]-93)/4,0,1) if long else 1)*np.where(onarm(C0),np.clip((24-sl_)/12,0,1) if sleek==60 else 1.,1.);d=X-Y;low=smooth(d,TT,200 if sleek==60 else 90,.5);X=X+(Y+low+(.08 if sleek==60 else .45)*(d-smooth(d,TT,9,.5))-X)*m[:,None]
+    for _ in range(4 if sleek else 0): # and it lies on the shoulders, not in them
+        k=posed.tree1.query(X)[1];h=((X-posed.P1[k])*posed.N1[k]).sum(1);p=np.where(h>-3,np.clip(gap+(.5 if sleek==60 else .1)-h,0,1.2),0)*(np.abs(C0[:,0])<38);p=np.maximum(p,smooth(p[:,None],TT,4,.5)[:,0]);X=X+posed.N1[k]*p[:,None]
     X=hems(X,TT,6)
-    if shape: X,C0=shape(X,TT,C0),shape(C0,TT,C0)
+    if long: ms=np.clip((99-C0[:,1])/8,0,1)*~onarm(C0);X=X+(brought(C0,TT)-X)*ms[:,None] # the skirt of a coat hangs clear of the hands
+    X=unfold(X,TT,42 if kind in('chunky','wool') else 52)
+    if sleeve is not None and sleeve>45: X=cuffs(X,TT,C0,1. if cuff is None else cuff);X=unfold(X,TT,42 if kind in('chunky','wool') else 52,300,np.clip((sl_-(sl_.max()-4.5))/2.5,0,1)*(np.abs(C0[:,0])>38))
+    if sleek==60: X=lieflat(X,TT,C0,gap+1.1);X=unfold(X,TT,42)
+    if shape: X,C0=unfold(shape(X,TT,C0),TT,68),unfold(shape(C0,TT,C0),TT,68)
     pack(name,X,TT,kind,thick,extra(X,TT) if extra else (),layer=layer,cut=C0);return X,TT
+def unfold(X,TT,most,k=140,hold=None):
+    """Cloth folded over on itself so sharply that it would break up is eased open, there and only there, until no crease is sharper than MOST degrees."""
+    X=X.copy();n=len(X);e=np.sort(np.concatenate([TT[:,[0,1]],TT[:,[1,2]],TT[:,[2,0]]]),1);t=np.tile(np.arange(len(TT)),3);o=np.lexsort((e[:,1],e[:,0]));e,t=e[o],t[o];s=(e[1:]==e[:-1]).all(1);a,b,ed=t[:-1][s],t[1:][s],e[:-1][s]
+    opp=TT[a].sum(1)-ed.sum(1);opq=TT[b].sum(1)-ed.sum(1);E=np.concatenate([TT[:,[0,1]],TT[:,[1,2]],TT[:,[2,0]]]);M=sp.coo_matrix((np.ones(len(E)*2),(np.r_[E[:,0],E[:,1]],np.r_[E[:,1],E[:,0]])),(n,n)).tocsr();M.data[:]=1;g=np.asarray(M.sum(1)).ravel();fix=np.zeros(n,bool)
+    for l in loops(TT): fix[np.array(l)]=True
+    for i in range(k):
+        f=np.cross(X[TT[:,1]]-X[TT[:,0]],X[TT[:,2]]-X[TT[:,0]]);f/=np.linalg.norm(f,axis=1,keepdims=True)+1e-12;d=(f[a]*f[b]).sum(1)<np.cos(np.radians(most))
+        if not d.any(): break
+        w=np.zeros(n)
+        for q in(ed[:,0],ed[:,1],opp,opq): w[q[d]]=1
+        w=np.minimum(1,w+.6*(M@w>0));w[fix]*=.3;w=w if hold is None else w*(1-hold);X=X+.55*w[:,None]*((M@X)/g[:,None]-X)
+    return X
+def lieflat(X,TT,C0,gap,times=140):
+    """Where a full sleeve is sewn in, a thick knit has no small gathers: it lies over the shoulder in one round piece."""
+    E=np.concatenate([TT[:,[0,1]],TT[:,[1,2]],TT[:,[2,0]]]);M=sp.coo_matrix((np.ones(len(E)*2),(np.r_[E[:,0],E[:,1]],np.r_[E[:,1],E[:,0]])),(len(X),)*2).tocsr();M.data[:]=1;g=np.asarray(M.sum(1)).ravel()
+    a=.7643*(np.abs(C0[:,0])-17.6)-.6428*(C0[:,1]-141.9)-.0523*(C0[:,2]+3.2);w=np.clip((np.abs(C0[:,0])-13)/5,0,1)*np.clip((22-a)/9,0,1)*np.clip((C0[:,1]-104)/8,0,1)
+    for l in loops(TT): w*=np.clip((cKDTree(X[np.array(l)]).query(X)[0]-1)/4,0,1)
+    for i in range(times):
+        X=X+.6*w[:,None]*((M@X)/g[:,None]-X)
+        if i%10==9: k=posed.tree1.query(X)[1];h=((X-posed.P1[k])*posed.N1[k]).sum(1);q=np.where(h>-4,np.clip(gap-h,0,2),0)*(w>0);q=np.maximum(q,smooth(q[:,None],TT,3,.5)[:,0]);X=X+posed.N1[k]*q[:,None]
+    return X
+def onarm(C): return (np.abs(C[:,0])>27)|((np.abs(C[:,0])>20)&(C[:,1]>119))
+def cuffs(X,TT,C0,loose,deep=7.):
+    """The end of each sleeve set as a round band about the wrist: straight at its edge, and running into the sleeve above it."""
+    X=X.copy()
+    for g in(1,-1):
+        e1,w1=A[g][1],A[g][2];L1=np.linalg.norm(w1-e1);u1=(w1-e1)/L1;arm=(x*g>0)&(wa>.5);near=lambda p,r_:arm&(np.linalg.norm(P-p,axis=1)<r_)
+        b=np.bincount(posed.JSi[posed.skinA][near((e1+w1)/2,6)][:,0]).argmax();M=posed.M1[b];go=lambda p:p@M[:3,:3].T+M[:3,3];e0,w0=go(e1),go(w1);u=M[:3,:3]@u1
+        v1=np.cross(u1,[0,0,1.]);v1/=np.linalg.norm(v1);k1=np.cross(u1,v1);v,k=M[:3,:3]@v1,M[:3,:3]@k1
+        l=max([l for l in loops(TT) if (C0[l,0]*g).mean()>38],key=len);l=np.array(l);c1=C0[l].mean(0);side=C0[:,0]*g>30
+        t1=(C0-e1)@u1;end1=np.median(t1[l]);end=min(end1,L1+.6);back=end1-t1  # how far back from the edge
+        pa=posed.P1[arm];ta=(pa-e0)@u;ra=pa-e0-ta[:,None]*u;grid_=np.arange(end-deep-2,end+3,.5);C_=[];R_=[]
+        for q in grid_: n_=np.argsort(np.abs(ta-q))[:14];n_=np.union1d(n_,np.where(np.abs(ta-q)<.7)[0]);c=np.array([.5*(np.ptp(ra[n_]@d_)+2*(ra[n_]@d_).min()) for d_ in(v,k)]);C_.append(c);R_.append(np.hypot(ra[n_]@v-c[0],ra[n_]@k-c[1]).max())
+        C_=np.array(C_);R_=np.array(R_);R_=np.maximum.accumulate(R_[::-1])[::-1]*0+np.convolve(np.pad(R_,3,'edge'),np.ones(7)/7,'valid')
+        d1=C0-c1;th=np.arctan2(d1@k1,d1@v1);tl=np.unwrap(th[l]);s_=np.sign(tl[-1]-tl[0]);ideal=np.arange(len(l))*s_*2*np.pi/len(l);ideal+=np.mean(tl-ideal)
+        off=np.zeros(len(X));has=np.zeros(len(X));off[l]=.9*(ideal-tl);has[l]=1;f=off.copy()
+        for _ in range(8): f=np.where(has>0,off,smooth(f[:,None],TT,1,.9)[:,0])
+        th=th+f;t=end-back*np.clip(end/end1,0,1.2);t[l]=end
+        # near the edge the points stand in even rows, whatever the drape made of them
+        Eg=np.concatenate([TT[:,[0,1]],TT[:,[1,2]],TT[:,[2,0]]]);Mg=sp.coo_matrix((np.ones(len(Eg)*2),(np.r_[Eg[:,0],Eg[:,1]],np.r_[Eg[:,1],Eg[:,0]])),(len(X),)*2).tocsr();Mg.data[:]=1;dg=np.asarray(Mg.sum(1)).ravel();free=side&(back<5.2);free[l]=False;cs=np.stack([np.cos(th),np.sin(th),t],1)
+        for _ in range(60): cs[free]=((Mg@cs)/dg[:,None])[free]
+        th=np.arctan2(cs[:,1],cs[:,0]);t=cs[:,2];back=np.where(free|(has>0),np.minimum(back,1e9)*0+np.maximum(0,(end-t)/np.clip(end/end1,.2,1.2)),back)
+        cx=np.stack([np.interp(t,grid_,C_[:,i]) for i in(0,1)],1);rad=np.minimum(np.interp(t,grid_,R_),np.interp(L1-1.5,grid_,R_)+.25)+loose+.14*np.clip(back,0,deep)
+        W=e0+t[:,None]*u+(cx[:,0]+rad*np.cos(th))[:,None]*v+(cx[:,1]+rad*np.sin(th))[:,None]*k
+        m=np.clip((deep-back)/(deep-2.2),0,1)*side;m=m*m*(3-2*m);X=X+(W-X)*m[:,None];Z=smooth(X,TT,3,.5);X=X+(Z-X)*((m>0)&(m<.98))[:,None]
+    return X
 def brought(X,TT):
     # the cloth as it was laid on the scans' stance, carried down with the arms, its weights evened so it bends in one curve
     k=tree.query(X)[1];n=len(X);W=np.zeros((n,len(posed.M1)));np.add.at(W,(np.arange(n)[:,None],posed.JSi[posed.skinA][k]),posed.JSw[posed.skinA][k]);W=smooth(W,TT,24,.5);W/=W.sum(1,keepdims=True)
@@ -44,7 +92,7 @@ def armsdown(f):
 def tee(): top('tee','knit',neck(7.6,.6),91,19,lambda Y:I(Y,[90,100,112,125,138,146],[1.18,1.24,1.24,1.14,1.05,1.0]),lambda s:I(s,[-5,3,20],[1.06,1.30,1.46]),.16,length=1.04)
 def fitted(): top('fitted','knit',neck(8.2,2.6),93,14,lambda Y:I(Y,[90,100,112,125,138,146],[1.0,1.04,1.06,1.01,1.0,1.0]),lambda s:I(s,[-5,3,20],[1.0,1.03,1.05]),.14,gap=.2,off=.3)
 def tank(): top('tank','knit',neck(9.4,5.5,back=2.2),92,None,lambda Y:I(Y,[90,100,112,125,138,146],[1.03,1.08,1.10,1.03,1.0,1.0]),1,.14,gap=.2,off=.35)
-def longsleeve(): top('longsleeve','knit',neck(7.6,.6),91,52,lambda Y:I(Y,[90,100,112,125,138,146],[1.14,1.20,1.21,1.13,1.04,1.0]),lambda s:I(s,[-5,3,25,45,53],[1.05,1.22,1.32,1.36,1.12]),.16,length=1.03)
+def longsleeve(): top('longsleeve','knit',neck(7.6,.6),91,52,lambda Y:I(Y,[90,100,112,125,138,146],[1.14,1.20,1.21,1.13,1.04,1.0]),lambda s:I(s,[-5,3,25,45,53],[1.05,1.22,1.32,1.36,1.12]),.16,cuff=0.45,length=1.03)
 def collar(X,TT,h=2.9,fall=4.4,point=3.0):
     # a shirt collar: a stand rising from the neckline and a leaf turned down over it, its points spread at the front
     l=ringloop(X,TT,np.array([0,144,0]));q=even(X[l],180)
@@ -82,20 +130,20 @@ def buttons(X,ys,xo=.0,r=.55,zmin=0):
         ring=lambda q,h:p+(np.cos(a)[:,None]*s+np.sin(a)[:,None]*t)*q+n*h
         A,B=grid([ring(r,-.1),ring(r,.05),ring(r*.86,.10),ring(r*.6,.05),ring(.01,.05)]);out.append((A,outward(A,B,p-n),2))
     return out
-def shirt(): top('shirt','woven',neck(7.5,.3),88.5,52.5,lambda Y:I(Y,[88,100,112,125,138,146],[1.14,1.22,1.23,1.15,1.05,1.0]),lambda s:I(s,[-5,3,25,44,50,53],[1.05,1.21,1.27,1.26,1.16,1.12]),.14,length=1.0,bend=.2,extra=lambda X,TT:[(*collar(X,TT),0),(*band(X,TT),0)]+buttons(X,[137,128.5,120,111.5,103,94.5]))
-def sweater(): top('sweater','wool',neck(8.3,.5),90,53.5,lambda Y:I(Y,[89,94,97,112,125,138,146],[1.03,1.05,1.24,1.24,1.15,1.05,1.0]),lambda s:I(s,[-5,3,25,46,49,54],[1.03,1.12,1.28,1.44,1.12,1.06]),.34,gap=.5,off=.9,size=1.08,length=1.05,bend=.4,layer=2)
+def shirt(): top('shirt','woven',neck(7.5,.3),88.5,52.5,lambda Y:I(Y,[88,100,112,125,138,146],[1.14,1.22,1.23,1.15,1.05,1.0]),lambda s:I(s,[-5,3,25,44,50,53],[1.05,1.21,1.27,1.26,1.16,1.12]),.14,cuff=0.8,length=1.0,bend=.2,extra=lambda X,TT:[(*collar(X,TT),0),(*band(X,TT),0)]+buttons(X,[137,128.5,120,111.5,103,94.5]))
+def sweater(): top('sweater','wool',neck(8.3,.5),90,53.5,lambda Y:I(Y,[89,94,97,112,125,138,146],[1.03,1.05,1.24,1.24,1.15,1.05,1.0]),lambda s:I(s,[-5,3,25,46,49,54],[1.03,1.12,1.28,1.44,1.12,1.06]),.34,cuff=0.8,gap=.5,off=.9,size=1.08,length=1.05,bend=.4,layer=2)
 def hood(X,TT,b0=None):
     l=ringloop(X,TT,np.array([0,144,0]));q=even(X[l],96);c=q.mean(0);a=np.arctan2(q[:,0],q[:,2])%(2*np.pi);o=np.argsort(a);q=q[o];a=a[o];u=np.minimum(a,2*np.pi-a)/np.pi;d=(q-c)*[1,0,1];d/=np.linalg.norm(d,axis=1,keepdims=True);b=sm_(u,.12,.95) if b0 is None else np.full(len(u),b0);rows=[]
     for k in range(17):
         t=k/16*np.pi*1.62-.25;R=1.05+2.0*b;hx=(1-np.cos(t))*R*(.8+1.35*b)-.35;hy=np.sin(t)*(1.4+1.5*b)-(np.clip(t-1.6,0,9)**1.35)*(.55+3.3*b);w=1+.10*np.sin(a*9+k*.4)*b;rows.append(q+d*((hx-(1.0 if b0 else 0))*w)[:,None]+np.array([0,1.,0])*(hy+(1.5*np.clip(t+.45,0,1) if b0 else 0)+.35*np.sin(a*5+1.3)*b)[:,None])
     A,B=grid(rows);return A,outward(A,B,c+np.array([0,1.,0]))
 def sm_(v,a,b): t=np.clip((v-a)/(b-a),0,1);return t*t*(3-2*t)
-def hoodie(): top('hoodie','fleece',neck(8.5,.5,back=.6),89,54,lambda Y:I(Y,[88,93,96,112,125,138,146],[1.05,1.07,1.30,1.32,1.20,1.07,1.02]),lambda s:I(s,[-5,3,25,46,50,55],[1.05,1.20,1.38,1.54,1.14,1.08]),.4,gap=.55,off=1.0,size=1.08,length=1.06,bend=.35,layer=2,extra=lambda X,TT:[(*hood(X,TT),0)])
-def chunky(): top('chunky','chunky',neck(11.2,1.2,back=1.0),97,53.5,lambda Y:I(Y,[95,101,104,112,125,138,146],[1.04,1.06,1.30,1.33,1.24,1.10,1.03]),lambda s:I(s,[-5,3,25,45,49,54],[1.05,1.18,1.42,1.78,1.12,1.06]),.55,gap=.6,off=1.1,size=1.08,length=1.05,bend=.45,layer=2,neckr=13.4,extra=lambda X,TT:[(*hood(X,TT,.40),5)])
+def hoodie(): top('hoodie','fleece',neck(8.5,.5,back=.6),89,54,lambda Y:I(Y,[88,93,96,112,125,138,146],[1.05,1.07,1.30,1.32,1.20,1.07,1.02]),lambda s:I(s,[-5,3,25,46,50,55],[1.05,1.20,1.38,1.54,1.14,1.08]),.4,cuff=0.8,gap=.55,off=1.0,size=1.08,length=1.06,bend=.35,layer=2,extra=lambda X,TT:[(*hood(X,TT),0)])
+def chunky(): top('chunky','chunky',neck(11.2,1.2,back=1.0),97,53.5,lambda Y:I(Y,[95,101,104,112,125,138,146],[1.04,1.06,1.30,1.33,1.24,1.10,1.03]),lambda s:I(s,[-5,3,25,45,49,54],[1.05,1.18,1.42,1.78,1.12,1.06]),.55,cuff=0.9,gap=.6,off=1.1,size=1.08,length=1.05,bend=.45,layer=2,neckr=13.4,extra=lambda X,TT:[(*hood(X,TT,.40),5)])
 def jacket():
     def ex(X,TT):
         return [(*standup(X,TT),0)]
-    top('jacket','leather',neck(8.8,1.2),92,54,lambda Y:I(Y,[88,93,96,112,125,138,146],[1.10,1.13,1.24,1.25,1.18,1.08,1.03]),lambda s:I(s,[-5,3,25,46,50,55],[1.08,1.24,1.36,1.44,1.16,1.12]),.4,gap=.85,off=1.2,size=1.08,length=1.05,bend=.5,sleek=30,layer=3,extra=ex,front=np.where((z>0)&(y>85),ax-(2.6+.02*(y-92)),99))
+    top('jacket','leather',neck(8.8,1.2),92,54,lambda Y:I(Y,[88,93,96,112,125,138,146],[1.10,1.13,1.24,1.25,1.18,1.08,1.03]),lambda s:I(s,[-5,3,25,46,50,55],[1.08,1.24,1.36,1.44,1.16,1.12]),.4,cuff=1.2,gap=.85,off=1.2,size=1.08,length=1.05,bend=.5,sleek=30,layer=3,extra=ex,front=np.where((z>0)&(y>85),ax-(2.6+.02*(y-92)),99))
 def roll(X,TT,h=6.2,fold=4.6):
     # a neck that rises and is turned down over itself
     l=ringloop(X,TT,np.array([0,144,0]));q=even(X[l],110)
@@ -105,44 +153,46 @@ def roll(X,TT,h=6.2,fold=4.6):
     rows=[q+d*.45-up*.9]+[body(q+up*H*t-d*(1.6*min(1,t*1.4)),.35)+d*.25 for t in (.15,.4,.7,.95)];topr=rows[-1]
     rows+=[topr+up*.45+d*.25,topr+up*.4+d*(.62+wob)]+[topr+d*(.75+.35*t+wob*(1+t))-up*fold*t for t in (.2,.45,.7,.9,1.)]+[topr+d*.75-up*fold*.97]
     A,B=grid(rows);return A,outward(A,B,c+np.array([0,2,0]))
-def turtleneck(): top('turtleneck','knit',neck(7.2,.2),92,53,lambda Y:I(Y,[90,100,112,125,138,146],[1.02,1.05,1.07,1.03,1.0,1.0]),lambda s:I(s,[-5,3,25,45,53],[1.0,1.06,1.10,1.12,1.05]),.16,gap=.22,off=.35,extra=lambda X,TT:[(*roll(X,TT),5)])
+def turtleneck(): top('turtleneck','knit',neck(7.2,.2),92,53,lambda Y:I(Y,[90,100,112,125,138,146],[1.02,1.05,1.07,1.03,1.0,1.0]),lambda s:I(s,[-5,3,25,45,53],[1.0,1.06,1.10,1.12,1.05]),.16,cuff=0.45,gap=.22,off=.35,extra=lambda X,TT:[(*roll(X,TT),5)])
 def polo(): top('polo','knit',neck(7.6,.5),91,20,lambda Y:I(Y,[90,100,112,125,138,146],[1.10,1.15,1.16,1.09,1.03,1.0]),lambda s:I(s,[-5,3,20],[1.04,1.18,1.20]),.16,length=1.03,extra=lambda X,TT:[(*collar(X,TT,h=2.4,fall=4.0,point=2.2),0),(*band(X,TT,1.2),0)]+buttons(X,[137.2,131.5,125.8]))
-def offshoulder(): top('offshoulder','chunky',neck(12.0,2.6,back=1.6),101,53.5,lambda Y:I(Y,[95,101,104,112,125,138,146],[1.02,1.04,1.22,1.26,1.18,1.08,1.03]),lambda s:I(s,[-5,3,25,45,49,54],[1.02,1.12,1.42,1.78,1.12,1.06]),.55,gap=.6,off=1.1,size=1.08,length=1.05,bend=.55,sleek=60,layer=2,neckr=1.,edge=3.4,iron=5,extra=lambda X,TT:[(*fallen(X,TT),5)])
+def offshoulder(): top('offshoulder','chunky',neck(12.0,2.6,back=1.6),101,53.5,lambda Y:I(Y,[95,101,104,112,125,138,146],[1.02,1.04,1.22,1.26,1.18,1.08,1.03]),lambda s:I(s,[-5,3,25,45,49,54],[1.02,1.12,1.42,1.78,1.12,1.06]),.55,cuff=1.5,gap=.6,off=1.1,size=1.08,length=1.05,bend=.55,sleek=60,layer=2,neckr=1.,edge=3.4,iron=5,extra=lambda X,TT:[(*fallen(X,TT),5)])
 def fallen(X,TT,W=8.5):
     # a deep knitted band turned down round the shoulders
     l=min(loops(TT),key=lambda l:-X[l,1].mean());q=even(X[l],170)
     for _ in range(10): q=.5*q+.25*(np.roll(q,1,0)+np.roll(q,-1,0))
     return leaf(X,TT,q,np.full(len(q),W),lift=.75,closed=True)
-def leaf(X,TT,q,W,lift=.45,stand=None,closed=False):
+def leaf(X,TT,q,W,lift=.45,stand=None,closed=False,side=None):
     # cloth turned back from an edge, lying on the garment it belongs to
     NN=normals(X,TT);tr=cKDTree(X);n=len(q);t=np.roll(q,-1,0)-np.roll(q,1,0)
     if not closed: t[0]=q[1]-q[0];t[-1]=q[-1]-q[-2]
     t/=np.linalg.norm(t,axis=1,keepdims=True)+1e-9;k=tr.query(q,k=6)[1];nn=NN[k].mean(1);d=np.cross(nn,t);ins=X[tr.query(q,k=30)[1]].mean(1)-q;d*=np.sign((d*ins).sum(1))[:,None];d/=np.linalg.norm(d,axis=1,keepdims=True)+1e-9
+    if side is not None: d=np.where(side[:,None]!=0,np.c_[side,np.zeros(n),np.zeros(n)],d)
     for _ in range(6):
         e=.5*d+.25*(np.roll(d,1,0)+np.roll(d,-1,0))
         if not closed: e[0]=d[0];e[-1]=d[-1]
         d=e/np.linalg.norm(e,axis=1,keepdims=True)
-    S=np.zeros(n) if stand is None else stand;rows=[q-nn*.15+d*.5];p=q.copy();m=11
+    S=np.zeros(n) if stand is None else stand;kw=np.clip(np.asarray(W)/1.6,0,1)*np.ones(n);kw=(kw*kw*(3-2*kw))[:,None];rows=[q-nn*(.15+.12*(1-kw))+d*.5*kw];p=q.copy();m=11
     for i in range(m+1):
         u=i/m
         if i: p=p+d*(W/m)[:,None]
-        kk=tr.query(p,k=4)[1];nk=NN[kk].mean(1);nk/=np.linalg.norm(nk,axis=1,keepdims=True)+1e-9;h=((p-X[kk].mean(1))*nk).sum(1);g=lift*(.35+.65*np.sin(min(1,u/.25)*np.pi/2)) ;p=p+nk*(g-h)[:,None];rows.append(p+np.array([0,1.,0])*(S*np.cos(u*np.pi/2)**.8)[:,None]);
-    rows.append(p-nk*lift*.55);rows.append(p-nk*lift*.55-d*.8);A,B=grid(rows,closed);return A,outward(A,B,np.array([0,118.,-1.]))
+        kk=tr.query(p,k=4)[1];nk=NN[kk].mean(1);nk/=np.linalg.norm(nk,axis=1,keepdims=True)+1e-9;h=((p-X[kk].mean(1))*nk).sum(1);g=lift*(.35+.65*np.sin(min(1,u/.25)*np.pi/2)) ;p=p+nk*(g*kw[:,0]-.12*(1-kw[:,0])-h)[:,None];rows.append(p+np.array([0,1.,0])*(S*np.cos(u*np.pi/2)**.8)[:,None]);
+    rows.append(p-nk*lift*.55*kw);rows.append(p-nk*lift*.55*kw-d*.8*kw);A,B=grid(rows,closed);return A,outward(A,B,np.array([0,118.,-1.]))
 def lapels(X,TT,low=0):
     l=ringloop(X,TT,np.array([0,132,3]));q=even(X[l],260);k=int(np.argmin(q[:,1]));q=np.roll(q,-k,0);
     for _ in range(14): q[2:-2]=.5*q[2:-2]+.25*(q[1:-3]+q[3:-1])
-    q=q[1:-1];s=np.r_[0,np.cumsum(np.linalg.norm(np.diff(q,axis=0),axis=1))];s=np.minimum(s,s[-1]-s);n1=np.interp(133.5,q[:len(q)//2,1],s[:len(q)//2]) if q[len(q)//4,1]>110 else 28
+    q=q[1:-1];side=None
+    s=np.r_[0,np.cumsum(np.linalg.norm(np.diff(q,axis=0),axis=1))];s=np.minimum(s,s[-1]-s);n1=np.interp(133.5,q[:len(q)//2,1],s[:len(q)//2]) if q[len(q)//4,1]>110 else 28
     w=np.where(s<n1,8.4*np.clip(s/n1,0,1)**.62,np.where(s<n1+1.3,2.6,5.4-1.0*np.clip((s-n1-1.3)/16,0,1)));st=2.4*np.clip((s-n1-1)/6,0,1)
-    if low: w=w*np.clip((s-low)/3.5,0,1)
+    if low: u=np.clip(s/low,0,1);w=w*u*u*(3-2*u) # rolled out from nothing at the top button
     return leaf(X,TT,q,w,lift=.55,stand=st)
-def blazer(): top('blazer','suiting',neck(8.4,.4,vee=27),86.5,53,lambda Y:I(Y,[86,92,103,112,125,138,146],[1.13,1.12,1.10,1.13,1.13,1.08,1.03]),lambda s:I(s,[-5,3,25,46,53],[1.08,1.20,1.26,1.28,1.24]),.3,gap=.75,off=1.1,size=1.05,length=1.0,bend=.55,sleek=30,layer=3,edge=3.2,iron=5,front=np.where((y<101)&(z>0),ax-6.2*np.clip((101-y)/14.5,0,1)**1.5+.0,99),extra=lambda X,TT:[(*lapels(X,TT),0)]+buttons(X,[110,102.5],r=.85))
-def coat(): top('coat','suiting',neck(8.6,.4,vee=20),92,52,lambda Y:I(Y,[90,92,103,112,125,138,146],[1.16,1.16,1.15,1.17,1.16,1.10,1.04]),lambda s:I(s,[-5,3,25,46,53],[1.10,1.24,1.30,1.32,1.30]),.36,gap=.95,off=1.3,size=1.2,length=1.0,bend=.6,sleek=30,layer=3,edge=3.2,iron=5,long=(92,58,.13,lambda X:np.abs(X[:,0])-4.5*np.clip((96-X[:,1])/38,0,1)**1.3),extra=lambda X,TT:[(*lapels(X,TT,1.6),0)]+buttons(X,[115,105.5,96],r=1.0))
+def blazer(): top('blazer','suiting',neck(8.4,.4,vee=27),86.5,53,lambda Y:I(Y,[86,92,103,112,125,138,146],[1.13,1.12,1.10,1.13,1.13,1.08,1.03]),lambda s:I(s,[-5,3,25,46,53],[1.08,1.20,1.26,1.28,1.24]),.3,cuff=1.6,gap=.75,off=1.1,size=1.05,length=1.0,bend=.55,sleek=30,layer=3,edge=3.2,iron=5,front=np.where((y<101)&(z>0),ax-6.2*np.clip((101-y)/14.5,0,1)**1.5+.0,99),extra=lambda X,TT:[(*lapels(X,TT,5.),0)]+buttons(X,[110,102.5],r=.85))
+def coat(): top('coat','suiting',neck(8.6,.4,vee=20),92,52,lambda Y:I(Y,[90,92,103,112,125,138,146],[1.16,1.16,1.15,1.17,1.16,1.10,1.04]),lambda s:I(s,[-5,3,25,46,53],[1.10,1.24,1.30,1.32,1.30]),.36,cuff=2.0,gap=.95,off=1.3,size=1.2,length=1.0,bend=.6,sleek=30,layer=3,edge=3.2,iron=5,long=(92,58,.13,lambda X:np.abs(X[:,0])-4.5*np.clip((96-X[:,1])/38,0,1)**1.3),extra=lambda X,TT:[(*lapels(X,TT,7.),0)]+buttons(X,[115,105.5,96],r=1.0))
 def puffer():
     # quilted: filled bands round the body and down the sleeves, stitched flat between
     def fill(X,TT,C):
         s,_=limb(C,A);arm=np.clip((np.abs(C[:,0])-20)/6,0,1);u=np.where(np.abs(C[:,0])>24,s/6.2,(C[:,1]-94)/6.8);b=np.abs(np.sin(np.pi*u))**.62;e=np.clip(edge_distance(C,TT)/3.0,0,1);return X+normals(X,TT)*(1.7*b*e)[:,None]
-    top('puffer','nylon',neck(9.0,1.0),93,53,lambda Y:I(Y,[88,93,96,112,125,138,146],[1.10,1.12,1.18,1.20,1.17,1.09,1.03]),lambda s:I(s,[-5,3,25,46,50,55],[1.08,1.24,1.32,1.34,1.20,1.14]),.5,gap=.9,off=1.3,size=.95,length=1.0,bend=.6,sleek=70,iron=5,layer=3,shape=fill,extra=lambda X,TT:[(*standup(X,TT),0)],front=np.where((z>0)&(y>85),ax-(1.6+.02*(y-92)),99))
-def cardigan(): top('cardigan','wool',neck(8.6,.8,vee=16),87,51,lambda Y:I(Y,[86,90,94,112,125,138,146],[1.05,1.08,1.22,1.22,1.15,1.06,1.02]),lambda s:I(s,[-5,3,25,46,54],[1.06,1.16,1.22,1.24,1.20]),.4,gap=.7,off=1.05,size=1.08,length=1.0,bend=.55,sleek=70,layer=3,iron=5,front=np.where((z>0)&(y>85),ax-(2.2+.02*(y-87)),99))
+    top('puffer','nylon',neck(9.0,1.0),93,53,lambda Y:I(Y,[88,93,96,112,125,138,146],[1.10,1.12,1.18,1.20,1.17,1.09,1.03]),lambda s:I(s,[-5,3,25,46,50,55],[1.08,1.24,1.32,1.34,1.20,1.14]),.5,cuff=1.1,gap=.9,off=1.3,size=.95,length=1.0,bend=.6,sleek=70,iron=5,layer=3,shape=fill,extra=lambda X,TT:[(*standup(X,TT),0)],front=np.where((z>0)&(y>85),ax-(1.6+.02*(y-92)),99))
+def cardigan(): top('cardigan','wool',neck(8.6,.8,vee=16),87,51,lambda Y:I(Y,[86,90,94,112,125,138,146],[1.05,1.08,1.22,1.22,1.15,1.06,1.02]),lambda s:I(s,[-5,3,25,46,54],[1.06,1.16,1.22,1.24,1.20]),.4,cuff=1.3,gap=.7,off=1.05,size=1.08,length=1.0,bend=.55,sleek=70,layer=3,iron=5,front=np.where((z>0)&(y>85),ax-(2.2+.02*(y-87)),99))
 def pants(name,kind,ease,hem,waist=101,length=1.035,thick=.2,gap=.3,size=1.0,bend=.35,hips=1.03,off=.5,layer=1):
     f=np.minimum.reduce([waist-y,y-hem,np.where(wa>.5,-1,99)]);X,TT=body_region(f,off,size);R0=eased(lambda Y:I(Y,[80,90,98,102],[hips,hips,1.0,1.0]),1,lambda s:I(s,[-10,0,15,42,60,85],ease))
     R=lambda X:(lambda Q:np.c_[Q[:,0],np.where(Q[:,1]<78,78-(78-Q[:,1])*length,Q[:,1]),Q[:,2]])(R0(X));X=drape(X,TT,R,gap,hold=X[:,1]>waist-3,bend=bend,friction=.7);X=crisp(smooth(X,TT,1,.25),TT,CR);pack(name,X,TT,kind,thick,layer=layer)
@@ -157,7 +207,7 @@ def denimjacket():
     ed=lambda yy:1.5+.012*(yy-92)
     def ex(X,TT):
         q,t=openneck(X,TT,ed);u=np.abs(t*2-1);W=5.6+1.5*u**3;return [(*leaf(X,TT,q,W,lift=.5,stand=2.0*(1-u**4)),0)]+buttons(X,[133,125,117,109,101],xo=3.0,r=.62)
-    top('denimjacket','denim',neck(8.0,.6),95,50.5,lambda Y:I(Y,[95,98,112,125,138,146],[1.15,1.18,1.21,1.18,1.08,1.03]),lambda s:I(s,[-5,3,25,46,53],[1.08,1.19,1.25,1.26,1.24]),.3,gap=.75,off=1.1,size=1.05,length=1.0,bend=.55,sleek=70,layer=3,iron=5,extra=ex,front=np.where((z>0)&(y>85),ax-ed(y),99))
+    top('denimjacket','denim',neck(8.0,.6),95,50.5,lambda Y:I(Y,[95,98,112,125,138,146],[1.15,1.18,1.21,1.18,1.08,1.03]),lambda s:I(s,[-5,3,25,46,53],[1.08,1.19,1.25,1.26,1.24]),.3,cuff=1.3,gap=.75,off=1.1,size=1.05,length=1.0,bend=.55,sleek=70,layer=3,iron=5,extra=ex,front=np.where((z>0)&(y>85),ax-ed(y),99))
 def vest(): top('vest','wool',neck(8.0,.6,vee=13),90,None,lambda Y:I(Y,[89,94,97,112,125,138,146],[1.06,1.08,1.13,1.16,1.15,1.08,1.03]),1,.34,gap=.62,off=1.0,size=1.05,length=1.0,bend=.55,layer=3,iron=4)
 def longskirt(): skirtlike('longskirt','woven',np.minimum.reduce([103-y,y-92,np.where(wa>.5,-1,99)]),92,20,.30,1.0,1,None,.15,hold_=lambda X:X[:,1]>100,size=1.25)
 def slim(): pants('slim','denim',[1.0,1.01,1.03,1.07,1.09,1.32],9.5,length=1.03)

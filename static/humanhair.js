@@ -46,7 +46,7 @@ if (typeof Human !== 'undefined' && Human) (() => {
     let l = LINE[0][1]; for (let i = 1; i < LINE.length; i++) if (z <= LINE[i][0]) { const a = LINE[i - 1], b = LINE[i]; l = mix(a[1], b[1], sm(0, 1, (z - a[0]) / (b[0] - a[0]))); break; } else l = LINE[i][1];
     const f = clamp(num(W.fem, 0), -1, 1), hl = num(W.hair?.line, 0) * .012; if (z > 4) l += hl * 3 - .75 + (f < 0 ? -f * .55 * Human.clamp(1 - Math.abs(Math.abs(x) - 4.8) / 2.6, 0, 1) : 0);
     l += .28 * Math.sin(x * 2.7 + z * 1.9) + .16 * Math.sin(x * 6.1 - z * 4.3);
-    return sm(-.75, .95, y - l);
+    return sm(-.3, 1.05, y - l);
   }
   // how far a point is from the head, neck and shoulders, and which way is out: kept in a coarse box round them
   function bodyField(P, N) {
@@ -246,6 +246,10 @@ void RE_Direct_Hair(const in IncidentLight light,const in vec3 pos,const in vec3
       .replace('#include <project_vertex>', `vec4 mvPosition=modelViewMatrix*vec4(transformed,1.);vHairT=normalize((modelViewMatrix*vec4(hT,0.)).xyz);
  { vec3 eye=isOrthographic?vec3(0.,0.,1.):normalize(-mvPosition.xyz);vec3 ac=normalize(cross(vHairT,eye)+1e-6);float sc=length(modelViewMatrix[0].xyz);
  float w=hairWide*sc*mix(1.,mix(1.,.12,smoothstep(1.-hairSet.z,1.,hU)),step(.001,hairSet.z))*(.75+.5*hairW.z);
+ #ifndef HAIR_OWN
+ // each hair comes out of the skin fine and gathers its width, so a hairline fades in rather than starting with blunt ends
+ w*=mix(.16,1.,smoothstep(0.,min(1.9,.45*hA/max(hU,.02)),hA));
+ #endif
  float px=isOrthographic?1./(projectionMatrix[1][1]*hairPx.y):-mvPosition.z/(projectionMatrix[1][1]*hairPx.y);float mn=px*mix(.5,.38,hairMs);vHairC=vec2(1.,position.x);
  // too fine for the picture: fewer strands, each as fine as can be drawn, so hair stays lines and never turns to grain
  if(w<mn)w=fract(hairW.z*7.31+hairW.w*3.17)<w/mn?mn:0.;

@@ -19,10 +19,12 @@ for n in ORDER:
     wt=1/(dd+.35)**2*np.where(good,1,1e-4);o=np.argsort(-wt,1)[:,:5];idx=np.take_along_axis(ii,o,1);wt=np.take_along_axis(wt,o,1);wt/=wt.sum(1,keepdims=True)
     if n=='pleats': idx=idx[w['own']];wt=wt[w['own']]
     # openness: rays among the cloth itself and the body
-    m=trimesh.Trimesh(np.vstack([X,PB-NB*.05]),np.vstack([F,T+len(X)]),process=False);R=RayMeshIntersector(m);ao=np.zeros(len(X));K=48;rng=np.random.default_rng(1)
+    m=trimesh.Trimesh(np.vstack([X,PB-NB*.05]),np.vstack([F,T+len(X)]),process=False);R=RayMeshIntersector(m);ao=np.zeros(len(X));K=48
+    # an arm moves away from the side it hangs by, so it hardly darkens it, and a hand not at all
+    onb=wa>.5;farb=.7643*(np.abs(P[:,0])-17.6)-.6428*(P[:,1]-141.9)-.0523*(P[:,2]+3.2);onc=(CU[:,1]>84)&((np.abs(CU[:,0])>25.5)|((CU[:,1]>113)&(np.abs(CU[:,0])>21)));armv=np.concatenate([onc,onb]);TF=m.faces;handf=np.r_[np.zeros(len(F),bool),(onb&(farb>44))[T].any(1)];armf=armv[TF].all(1);body_=~onc
     a0=np.where(np.abs(NN[:,:1])<.8,[[1.,0,0]],[[0,1.,0]]);t_=np.cross(a0,NN);t_/=np.linalg.norm(t_,axis=1,keepdims=True)+1e-9;b_=np.cross(NN,t_)
     for k in range(K):
-        r=np.sqrt((k+.5)/K);a=k*2.399963;q=t_*(r*np.cos(a))+b_*(r*np.sin(a))+NN*np.sqrt(1-r*r);o_=X+NN*.12;loc,ri,_=R.intersects_location(o_,q,multiple_hits=False);h=np.full(len(X),1e9);h[ri]=np.linalg.norm(loc-o_[ri],axis=1);ao+=np.where(h>14,1,(np.maximum(h,0)/14)**.5)
+        r=np.sqrt((k+.5)/K);a=k*2.399963;q=t_*(r*np.cos(a))+b_*(r*np.sin(a))+NN*np.sqrt(1-r*r);o_=X+NN*.12;loc,ri,_=R.intersects_location(o_,q,multiple_hits=False);h=np.full(len(X),1e9);tr_=_;h[ri]=np.linalg.norm(loc-o_[ri],axis=1);bk=np.zeros(len(X),int);bk[ri]=np.where(handf[tr_],2,np.where(armf[tr_],1,0));h=np.where(body_&(bk==2),1e9,np.where(body_&(bk==1),np.maximum(h,8),h));ao+=np.where(h>14,1,(np.maximum(h,0)/14)**.5)
     ao/=K
     # a posed piece keeps the thickness of its edges but not the strip behind them, which can come through the cloth
     if po and 'own' in w and n!='pleats':
@@ -49,8 +51,9 @@ for n in ORDER:
             for _ in range(8): c=c|(c[nb].mean(1)>.62)
             c&=~((y>134)&(np.hypot(x,z+.6)<(17 if n=='offshoulder' else 12.4)))
         if po and np.abs(CU[:,0]).max()>50: # and never past where a cuff ends, as it hangs
+            c|=(wa>.5)&(np.abs(x)>25) # a long sleeve goes all round the arm, whatever a wide one hangs clear of
             for g in(1,-1):
-                me=(x*g>0)&(wa>.5);at=lambda p:PB[me&(np.linalg.norm(P-p,axis=1)<5.5)].mean(0);e0,w0=at(A[g][1]),at(A[g][2]);u=(w0-e0)/np.linalg.norm(w0-e0);cf=(CU[:,0]*g>38)&(d<.25);end=np.percentile((X[cf]-e0)@u,8);c&=~(me&(np.abs(x)>38)&((PB-e0)@u>end-1.0))
+                me=(x*g>0)&(wa>.5);at=lambda p:PB[me&(np.linalg.norm(P-p,axis=1)<5.5)].mean(0);e0,w0=at(A[g][1]),at(A[g][2]);u=(w0-e0)/np.linalg.norm(w0-e0);cf=(CU[:,0]*g>38)&(d<.25);end=np.percentile((X[cf]-e0)@u,8);c&=~(me&(np.abs(x)>38)&((PB-e0)@u>end-.15))
         cov=skinA[np.where(c)[0]]
     lo_,hi_=X.min(0),X.max(0);q=np.round((X-lo_)/(hi_-lo_)*65535).astype('<u2');assert len(X)<65536
     H['wears'][n]={'n':len(X),'t':len(F),'lo':lo_.round(4).tolist(),'hi':hi_.round(4).tolist(),'kind':str(w['kind']),'layer':int(w['layer']),'lift':float(w['lift']) if 'lift' in w else 0,

@@ -4610,17 +4610,21 @@ async def on_surface(layer: str | None = None, bend: float | None = None, light:
 
 
 @mcp.tool()
-async def behind_subject(layer: str, photo: str | None = None, box: list[float] | None = None) -> dict:
+async def behind_subject(layer: str, photo: str | None = None, box: list[float] | None = None, at: float | None = None) -> dict:
     """Put words (or any layer) behind the subject of the photo under them, the magazine-cover look: the subject is
     cut out by itself and laid over LAYER as a picture layer that follows the photo, so the words run behind the
     person or building while the background stays behind the words. LAYER and PHOTO by id or name; PHOTO is the top
-    picture under LAYER unless given. BOX [left, top, right, bottom] in the photo's pixels narrows where the subject
-    is looked for. A selection made on the photo first is used as the subject."""
+    picture or clip under LAYER unless given. BOX [left, top, right, bottom] in the photo's or clip's own pixels is
+    where the subject is looked for; over a clip give it round the subject on the frame at AT (timeline seconds, the
+    playhead unless given), and the subject is followed through every frame by a silent copy of the clip. A selection
+    made on a photo first is used as the subject."""
     a: dict = {"layer": layer}
     if photo is not None:
         a["photo"] = photo
     if box is not None:
         a["box"] = box
+    if at is not None:
+        a["at"] = at
     return await acall("behind_subject", a)
 
 

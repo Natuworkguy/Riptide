@@ -4,12 +4,16 @@
 // first one's words on into the second; Stop flowing on brings them back. The last box shows a red mark while words
 // are still left over. Agents use text_flow.
 const Flow = (() => {
-  Object.assign(DEFAULTS, { flowH: 0, flowTo: null, flowFrom: null });
-  Object.assign(LABEL, { flowH: 'Box height' });
-  if (PROPS.text && !PROPS.text.includes('flowH')) PROPS.text.splice(PROPS.text.indexOf('wrapW') + 1, 0, 'flowH');
-  for (const g of GROUPS) if (g[0] === 'Text' && !g[1].includes('flowH')) g[1].splice(g[1].indexOf('wrapW') + 1, 0, 'flowH');
+  Object.assign(DEFAULTS, { flowH: 0, flowTo: null, flowFrom: null, flowKeep: false });
+  Object.assign(LABEL, { flowH: 'Box height', flowKeep: 'Keep lines together' });
+  if (PROPS.text && !PROPS.text.includes('flowH')) PROPS.text.splice(PROPS.text.indexOf('wrapW') + 1, 0, 'flowH', 'flowKeep');
+  for (const g of GROUPS) if (g[0] === 'Text' && !g[1].includes('flowH')) g[1].splice(g[1].indexOf('wrapW') + 1, 0, 'flowH', 'flowKeep');
+  (window.FLAGS || (window.FLAGS = new Set())).add('flowKeep');
   window.PROP_SHOW = window.PROP_SHOW || {};
   PROP_SHOW.flowH = (L, o) => +o.wrapW > 0 && !o.words;
+  // keep lines together: no paragraph's first line left alone at a box's foot, none's last line alone at the next
+  // box's top, and a short one-line paragraph (a heading) never ending a box while more follows
+  PROP_SHOW.flowKeep = (L, o) => +o.wrapW > 0 && +o.flowH > 0 && !o.words;
   // a box that only takes words from another shows no Text of its own to edit
   const prevText = PROP_SHOW.text; PROP_SHOW.text = (L, o) => !from(L) && (!prevText || prevText(L, o));
 
@@ -25,14 +29,28 @@ const Flow = (() => {
   const CUTS = new Map();
   function cut(o) {
     const H = +o.flowH; if (!(H > 0) || !(+o.wrapW > 0) || o.words || typeof o.text !== 'string') return null;
-    const key = JSON.stringify([o.text, o.marks, o.font, o.size, o.weight, o.fstretch, o.italic, o.tcase, o.lineh, o.paraGap, o.wrapW, o.spacing, o.tabs, o.tabW, o.list, o.listIndent, H]);
+    const key = JSON.stringify([o.text, o.marks, o.font, o.size, o.weight, o.fstretch, o.italic, o.tcase, o.lineh, o.paraGap, o.wrapW, o.spacing, o.tabs, o.tabW, o.list, o.listIndent, H, !!o.flowKeep]);
     if (CUTS.has(key)) return CUTS.get(key);
     const plain = { ...o, flowH: 0, _flow: null }, ls = caseText(plain).split('\n'), Y = lineYs(plain, ls), lh = lineH(plain);
     const top = -Y.h / 2; let k = 0;
     for (let i = 0; i < ls.length; i++) { const h = lh * (Y.sc ? Y.sc[i] : 1); if (Y.ys[i] + h / 2 - top <= H + .5) k = i + 1; else break; }
+    if (o.flowKeep && k > 0 && k < ls.length) k = keep(plain, ls, k);
     let at = 0; for (let i = 0; i < k; i++) at += ls[i].length + 1;
     const r = k >= ls.length ? null : { keep: Math.max(0, at - 1), rest: at };
     CUTS.set(key, r); if (CUTS.size > 300) CUTS.delete(CUTS.keys().next().value); return r;
+  }
+  // the cut moved up so lines stay together; never so far that the box is left empty
+  function keep(o, ls, k0) {
+    const soft = softEnds(o), starts = i => i === 0 || !soft[i - 1], ends = i => i === ls.length - 1 || !soft[i];
+    let k = k0;
+    for (let round = 0; round < 6 && k > 0 && k < ls.length; round++) {
+      const before = k;
+      if (starts(k - 1) && !ends(k - 1)) k--;                                       // a first line alone at the foot
+      else if (ends(k) && !starts(k)) k--;                                          // a last line alone at the next top
+      else if (starts(k - 1) && ends(k - 1) && ls[k - 1].trim().length <= 60 && k > 1) k--;   // a heading ending the box
+      if (k === before) break;
+    }
+    return k > 0 ? k : k0;
   }
   const slice = (marks, a, b) => Array.isArray(marks) ? marks.map(m => ({ ...m, a: Math.max(m.a, a) - a, b: Math.min(m.b, b) - a })).filter(m => m.b > m.a) : marks;
   // a box's words and its own cut: the words it was sent (or its own), the lines that fit, what goes on
@@ -122,6 +140,7 @@ const Flow = (() => {
     if (a.stop) { for (const L of Ls) { unlink(L); if (from(L)) unlink(from(L)); } commit(); refresh(); return { ok: true, message: `stopped the flow on ${Ls.map(l => l.name).join(', ')}` }; }
     if (Ls.length < 2 && a.height == null) throw new Error('Give two or more boxes to flow through, or a height for one');
     if (a.height != null) for (const L of Ls) L.p.flowH = +a.height;
+    if (a.keep != null) for (const L of Ls) L.p.flowKeep = !!a.keep;
     for (let i = 0; i + 1 < Ls.length; i++) link(Ls[i], Ls[i + 1]);
     commit(); refresh();
     const left = overflow(Ls[0]), C = chain(Ls[0]);

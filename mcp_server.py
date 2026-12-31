@@ -887,15 +887,17 @@ async def layer_comps(action: str = "list", name: str | list[str] | None = None,
 
 
 @mcp.tool()
-async def text_flow(layers: list[str], height: float | None = None, stop: bool = False) -> dict:
+async def text_flow(layers: list[str], height: float | None = None, stop: bool = False, keep: bool | None = None) -> dict:
     """Let a text's words flow on from box to box, as a magazine carries an article across columns and pages.
     `layers` are text layers in order (names or ids): the first holds the words; what does not fit its box (its wrap
     width "wrapW" and box height "flowH") goes on into the next, in that box's own font, size and width, and so on.
     `height` sets every listed box's height in px. A box without a width or height gets its present size. stop: true
     takes the listed boxes out of their run (each then shows its own words). Returns what each box shows and how many
-    letters still do not fit after the last."""
+    letters still do not fit after the last. keep: true keeps lines together (no paragraph's first line alone at a
+    box's foot, no last line alone at the next box's top, no heading ending a box); false turns that off."""
     a = {"layers": layers, "stop": stop}
     if height is not None: a["height"] = height
+    if keep is not None: a["keep"] = keep
     return await acall("text_flow", a)
 
 

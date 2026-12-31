@@ -4607,6 +4607,36 @@ async def add_leader(parts: list[Literal["bars", "slate", "countdown"]] | None =
 
 
 @mcp.tool()
+async def open_model(path: str, into: Literal["model", "world", "layer"] = "model") -> dict:
+    """Bring in a 3D model FILE from this computer (its full path; .glb, .gltf, .obj or .fbx inside the home folder) and
+    keep it linked: when the file is saved again it is read again in place. INTO "model" puts it on Model mode's grid at
+    its true size, "world" into the 3D scene (a new one if there is none), "layer" as a 3D layer. For a scan, returns
+    how its size is known, how far off it may be, and its measures (metres)."""
+    return await acall("open_model", {"path": path, "as": into})
+
+
+@mcp.tool()
+async def make_band(scan: str | None = None, girth: float | None = None,
+                    watch: Literal["s49", "s46", "s45", "s44", "s42", "s41", "s40", "r20", "r22"] | None = None,
+                    kind: Literal["pin", "loop", "cuff"] | None = None, ends: Literal["lug", "pin", "bar"] | None = None,
+                    sizes: dict | None = None, color: str | None = None, lay: Literal["worn", "flat"] | None = None,
+                    id: str | None = None) -> dict:
+    """Make a watch band on Model mode's grid, round a SCAN of an arm that is there (its name or id; the first arm scan
+    if left out) or round a wrist GIRTH in mm. WATCH: s49 to s40 are slide-in watches by case size, r20 and r22 round
+    ones with that spring bar. KIND: pin (two straps, pegs and holes), loop (one stretchy piece), cuff (open). ENDS: lug
+    (printed slide-in end), pin (a tunnel for an adapter's pin), bar (for a spring bar). SIZES in mm: width, tail (width
+    under the wrist), thick, gap (room round the wrist), edge, soft, place (along the arm from the narrowest place),
+    drop (degrees), open, pitch, holes, pin, slide, bar. LAY: worn, or flat as it is printed. With ID, changes that band.
+    Returns its sizes, how it fits (girth under it, least and most room, wrists its holes fit) and whether it has any
+    crease or sudden bend."""
+    a: dict = {}
+    for k, v in (("scan", scan), ("girth", girth), ("watch", watch), ("kind", kind), ("ends", ends), ("sizes", sizes), ("color", color), ("lay", lay), ("id", id)):
+        if v is not None:
+            a[k] = v
+    return await acall("make_band", a)
+
+
+@mcp.tool()
 async def add_decal(mark: Literal["picture", "words", "stain", "cracks", "arrow", "stripes"] | None = None,
                     picture: str | None = None, text: str | None = None, color: str | None = None,
                     at: list[float] | None = None, facing: Literal["down", "floor", "forward", "wall", "back", "left", "right"] | None = None,

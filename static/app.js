@@ -5913,7 +5913,7 @@ async function addAssets(files) {
 // a 3D model: the file, kept in the project like an image, read by the 3D view when a layer needs it
 async function addModelAsset(f) {
   const format = R3D.modelFormat(f.name);
-  if (f.size > 50e6) { status(`${f.name} is over 50 MB`); return null; }
+  if (f.size > 150e6) { status(`${f.name} is over 150 MB`); return null; }
   if (format === 'gltf') {
     const text = await f.text();
     if (/"uri"\s*:\s*"(?!data:)/.test(text)) { status(`${f.name} keeps its data in other files: export it as one .glb and import that`); return null; }

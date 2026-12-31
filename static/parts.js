@@ -59,9 +59,9 @@ const Parts = (() => {
     Modeler.stage(); for (let i = 0; i < 100 && World.pending > 0; i++) await new Promise(r => setTimeout(r, 100));
     const { B, ground: g } = World.stage(L, state(L, time), time), v = new T.Vector3(), out = [];
     B.props.updateWorldMatrix(true, true);
-    const guide = n => { for (let x = n; x && x !== B.props; x = x.parent) if (x.userData?.guide || x.userData?.bulb) return true; return false; };
+    const guide = n => { for (let x = n; x && x !== B.props; x = x.parent) if (x.userData?.guide || x.userData?.bulb || x.userData?.notPart) return true; return false; };
     for (const P of list()) {
-      if (P.hidden || P.type === 'light' || P.type === 'camera' || (only && !only.includes(P))) continue;
+      if (P.hidden || P.type === 'light' || P.type === 'camera' || (only && !only.includes(P)) || (P.type === 'model' && World.modelInfo?.(P.asset)?.scan)) continue;   // a scan is what a part is made to fit, not a part
       const node = ed()?.findNode(P.id); if (!node) continue;
       const tris = [];
       node.traverseVisible(n => {
@@ -189,7 +189,8 @@ const Parts = (() => {
   });
   // the bar's Make a part button
   function menu(anchor) {
-    UI.menu(anchor, [{ value: 'box', label: 'Sliding box', hint: 'box and lid, to print' }], null, v => { if (v === 'box') slidingBox(); });
+    const more = (window.PART_KINDS || []);   // other files' parts: { value, label, hint, make() }
+    UI.menu(anchor, [{ value: 'box', label: 'Sliding box', hint: 'box and lid, to print' }, ...more.map(({ value, label, hint }) => ({ value, label, hint }))], null, v => { if (v === 'box') slidingBox(); else more.find(x => x.value === v)?.make(); });
   }
   return { menu, slidingBox, check, save, triangles, get last() { return last; }, get on() { return true; } };
 })();

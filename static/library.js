@@ -35,7 +35,6 @@ const Library = (() => {
   }
   async function importModel(file) {
     const format = R3D.modelFormat(file.name); if (!format) throw new Error(`${file.name} is not a .glb, .gltf, .fbx or .obj model`);
-    if (file.size > MOST) throw new Error(`${file.name} is too big`);
     const ids = await addAssets([file]); if (!ids.length) throw new Error(`could not read ${file.name}`);
     return ids[0];
   }
@@ -158,13 +157,15 @@ const Library = (() => {
           g = new T.FBXLoader().parse(buf, ''); c.clips = g.animations || [];
           const tall = new T.Box3().setFromObject(g).getSize(new T.Vector3()).y; if (tall > 20) g.scale.setScalar(.01);
         }
-        else { const gl = await new T.GLTFLoader().parseAsync(buf, ''); g = gl.scene; c.clips = gl.animations || []; }
+        else { const gl = await new T.GLTFLoader().parseAsync(buf, ''); g = gl.scene; c.clips = gl.animations || []; c.scan = gl.asset?.extras?.scan || null; }
         // a model with no skeleton, given one to be posed (static/autorig.js), if asked
         let bones = false; g.traverse(n => { if (n.isBone) bones = true; });
         if (!bones && a.rig === 'auto' && World.autoRig) { try { c.autoRigged = World.autoRig(g, { mirror: !!a.rigMirror }); } catch (e) { console.warn('Could not rig the model', e); } }
         g.traverse(n => { if (n.isBone) c.bones = true; });
         const b = new T.Box3().setFromObject(g), ctr = b.getCenter(new T.Vector3());
-        g.position.set(-ctr.x, -b.min.y, -ctr.z); const holder = new T.Group(); holder.add(g); c.group = holder; end();
+        // a scan says where its own middle and floor are, and keeps them when it is scanned again (static/links.js)
+        if (!c.scan) g.position.set(-ctr.x, -b.min.y, -ctr.z);
+        const holder = new T.Group(); holder.add(g); c.group = holder; end();
       })().catch(() => { c.failed = true; end(false); status(`Could not read the model ${a.name}`); });
     }
     if (!c.group) return null;
@@ -179,9 +180,12 @@ const Library = (() => {
     World.poseHook?.(g, P, t);
     return g;
   };
+  // read a model again from its asset, for one whose file changed; and what a loaded one is made of
+  World.forgetModel = id => { modelCache.delete(id); World.version++; };
+  World.modelGroup = id => modelCache.get(id)?.group || null;
   World.clipsOf = id => modelCache.get(id)?.clips?.map(x => x.name) || [];
   // whether a model has loaded, and has a skeleton of its own or one given it
-  World.modelInfo = id => { const c = modelCache.get(id); return c ? { loaded: !!c.group, bones: !!c.bones, autoRigged: !!c.autoRigged } : null; };
+  World.modelInfo = id => { const c = modelCache.get(id); return c ? { loaded: !!c.group, bones: !!c.bones, autoRigged: !!c.autoRigged, scan: c.scan || null, failed: !!c.failed } : null; };
   // give a model a skeleton (or take it away, or turn it round): it is loaded again with it
   function rigModel(id, how) {
     const a = S.assets?.[id]; if (!a) return;

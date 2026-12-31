@@ -331,7 +331,7 @@ const Modeler = (() => {
       <div class="mgrp"><em>Shape it</em><div class="mrow">${b('edit', 'Points and faces', 'Pick faces or points and pull them  Tab')}${b('sculpt', 'Sculpt', 'Push and pull it like clay with a brush')}</div></div>
       <div class="mgrp"><em>Combine</em><div class="mrow">${b('join', 'Join', 'Make two shapes one: pick one, Join, click the other  J')}${b('cut', 'Cut', 'Cut one shape out of another: pick the one to keep, Cut, click the one to cut away  K')}${b('overlap', 'Overlap', 'Keep only where two shapes overlap  O')}</div></div>
       <div class="mgrp"><em>Copy</em><div class="mrow">${b('mirror', 'Mirror', 'A mirrored copy on the other side of the middle line  M')}${b('dup', 'Duplicate', 'A copy beside it  ⌘D, or ⇧D for a copy you move by typing')}${b('del', 'Delete', 'Delete  X')}</div></div>
-      <div class="mgrp"><em>Make a part</em><div class="mrow">${b('part', 'Precise parts', 'Parts made to the millimetre, ready to drop test and print: a sliding box')}</div></div>
+      <div class="mgrp"><em>Make a part</em><div class="mrow">${b('part', 'Precise parts', 'Parts made to the millimetre, ready to drop test and print: a sliding box, a watch band made to a wrist')}</div></div>
       <div class="mgrp mex"><em>Sketch and pull</em><div class="mrow msketch"></div></div>
       <div class="mgrp mex"><em>Import and look</em><div class="mrow mextras"></div></div>
       <span class="msp"></span>
@@ -718,7 +718,7 @@ const Modeler = (() => {
     },
   });
   // the guides' own words for what they watch
-  const api = { enter, leave, relink, exportMenu, add, dims, place, mirror, combine, look, save, toVideo, toImage, snapTo, edit, sculpt, box, stage,
+  const api = { enter, leave, relink, hideWelcome, exportMenu, add, dims, place, mirror, combine, look, save, toVideo, toImage, snapTo, edit, sculpt, box, stage,
     ghosts, keySheet, repeat, orbit, show: m => `${fmt(m)} ${UNITS[unit][1]}`, get typing() { return typing ? { op: typing.op, axis: typing.axis, num: typing.num } : null; }, get sheet() { return !!sheet; }, get last() { return last; },
     parts, get on() { return on; }, get unit() { return unit; }, setUnit(u) { if (UNITS[u]) { unit = u; keep('unit', u); const s = strip?.querySelector('[data-mo="unit"]'); if (s) s.value = u; SceneEd.refreshUI(); } },
     get snap() { return step; }, get view() { return view; }, get selected() { return sel(); }, get unitM() { return UNITS[unit][0]; }, get unitName() { return UNITS[unit][1]; },

@@ -5450,8 +5450,8 @@ async def set_transition(layer: str, kind: str = "fade", side: Literal["in", "ou
     """A transition on a clip: side "next" goes from this clip into the one that starts where it ends (they are
     made to overlap by the duration, the clip on top playing through it); "in" or "out" on the clip alone (a fade
     from or to the background). kind: fade (crossfade), dipblack, dipwhite, wipe, slide, push, zoom, blur, glitch, spin, pop,
-    iris, clock, barn (split doors), diamond, blinds, blocks, flip, whip, crosszoom, pixelate, stretch, shatter, cards (card wipe), pageturn (list_capabilities
-    transitions), or none to take one off. direction is for wipe, slide, push, barn, blinds, whip, cards and pageturn.
+    iris, clock, barn (split doors), diamond, blinds, blocks, flip, whip, crosszoom, pixelate, stretch, shatter, cards (card wipe), pageturn, ink, burn, roughwipe (list_capabilities
+    transitions), or none to take one off. direction is for wipe, slide, push, barn, blinds, whip, cards, pageturn and roughwipe.
     kind smooth (video only) hides a jump cut inside one shot, such as those remove_pauses leaves: the picture flows
     from one side's frame to the other's; with side "next" the clips stay back to back, nothing overlaps."""
     return await acall("set_transition", {"id": layer, "kind": kind, "side": side, "duration": duration, "direction": direction})

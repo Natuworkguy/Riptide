@@ -4830,6 +4830,24 @@ async def long_shadow(layer: str, kind: Literal["long", "radial", "none"] | None
 
 
 @mcp.tool()
+async def old_film(layer: str, look: Literal["silent", "home", "sepia", "none"] | None = None, dust: float | None = None,
+                   scratches: float | None = None, hairs: float | None = None, flicker: float | None = None,
+                   burnt_edges: float | None = None, tone: Literal["none", "bw", "sepia"] | None = None,
+                   variation: int | None = None) -> dict:
+    """Make a layer (LAYER by id or name; a picture, clip, text, shape or adjustment layer, which covers everything
+    under it) look like an old print: LOOK silent (black and white, heavy damage), home (a home movie in its own
+    colours) or sepia, or none to take it all off; then DUST, SCRATCHES, HAIRS, FLICKER and BURNT_EDGES 0 to 100 and
+    TONE (none, bw, sepia) change one part. With nothing given it starts from silent. The damage changes at 24 frames a
+    second."""
+    a: dict = {"layer": layer}
+    for k, v in (("look", look), ("dust", dust), ("scratches", scratches), ("hairs", hairs), ("flicker", flicker),
+                 ("burnt_edges", burnt_edges), ("tone", tone), ("variation", variation)):
+        if v is not None:
+            a[k] = v
+    return await acall("old_film", a)
+
+
+@mcp.tool()
 async def texture(layer: str, kind: Literal["canvas", "burlap", "paper", "brick", "sand", "picture", "none"] | None = None,
                   picture: str | None = None, relief: float | None = None, scale: float | None = None,
                   angle: float | None = None, variation: int | None = None) -> dict:

@@ -113,17 +113,19 @@ const Docx = (() => {
       return FW[k] || null; };
     const lookOf = r => { const rs = att(kid(kid(r, 'rPr'), 'rStyle'), 'val'); return { ...base, ...(rs ? C.chain(rs).r : {}), ...rLook(kid(r, 'rPr'), C.T) }; };
     // a field may run on over paragraphs (Word's index does): it goes on from the paragraph before
-    let fc = C.fc || null, tcCur = null;
+    // a table's formula field (=SUM(ABOVE)) is kept with what it last showed, for a table layer (calc.js)
+    let fc = C.fc || null, tcCur = null; const forms = [];
     const walk = el => { for (const c of el.children) {
       // Word's tracked changes (trackchanges.js): what was added and taken out, with who and when
       if (['ins', 'del', 'moveFrom', 'moveTo'].includes(c.localName) && typeof Changes !== 'undefined') { const was = tcCur;
         tcCur = { k: c.localName === 'ins' || c.localName === 'moveTo' ? 'ins' : 'del', who: att(c, 'author') || 'Someone', when: Date.parse(att(c, 'date') || '') || Date.now() }; walk(c); tcCur = was; continue; }
       if (c.localName === 'r') { const ch = kid(c, 'fldChar'), it = kid(c, 'instrText');
         if (ch) { const ty = att(ch, 'fldCharType'); if (ty === 'begin') fc = { instr: '', token: null, on: false };
-          else if (ty === 'separate' && fc) { fc.token = fieldOf(fc.instr); fc.on = true; if (fc.token) runs.push({ t: fc.token, R: lookOf(c) }); }
-          else if (ty === 'end') { if (fc && !fc.on && fieldOf(fc.instr)) runs.push({ t: fieldOf(fc.instr), R: lookOf(c) }); fc = null; } continue; }
+          else if (ty === 'separate' && fc) { fc.token = fieldOf(fc.instr); fc.on = true; if (fc.token) runs.push({ t: fc.token, R: lookOf(c) }); else if (/^\s*=/.test(fc.instr)) fc.form = runs.length; }
+          else if (ty === 'end') { if (fc && !fc.on && fieldOf(fc.instr)) runs.push({ t: fieldOf(fc.instr), R: lookOf(c) }); if (fc?.form != null) forms.push({ f: fc.instr, shows: runs.slice(fc.form).map(r => r.t).join('') }); fc = null; } continue; }
         if (it && fc && !fc.on) { fc.instr += it.textContent; continue; }
         if (fc?.on && fc.token) continue; }
+      if (c.localName === 'fldSimple' && /^\s*=/.test(att(c, 'instr') || '')) { const at0 = runs.length; walk(c); forms.push({ f: att(c, 'instr'), shows: runs.slice(at0).map(r => r.t).join('') }); continue; }
       if (c.localName === 'fldSimple' && fieldOf(att(c, 'instr'))) { const r = [...c.children].find(x => x.localName === 'r'); runs.push({ t: fieldOf(att(c, 'instr')), R: r ? lookOf(r) : base }); continue; }
       // a comment's mark: the comment goes with this paragraph
       if (c.localName === 'r' && kid(c, 'commentReference')) { cmIds.push(att(kid(c, 'commentReference'), 'id')); continue; }
@@ -170,7 +172,8 @@ const Docx = (() => {
     // words in sizes of their own are kept as styled words, so a paragraph that mixes sizes is one layer as it is
     const mixed = false;
     const bms = [...p.getElementsByTagNameNS('*', 'bookmarkStart')].map(b => att(b, 'name')).filter(Boolean);
-    return { text, marks, mark: prefix.trim(), R: main, P: LP, style: own.style || C.normal, styleName: sty.name || '', pics, inl, brk, mixed, empty: !runs.length, cmIds, bms, tc: tcs.length ? Changes.fromWord(tcs) : null };
+    const formula = forms.length === 1 && typeof Calc !== 'undefined' && text.trim() === forms[0].shows.trim() ? Calc.fromWord(forms[0].f) : null;
+    return { text, marks, mark: prefix.trim(), R: main, P: LP, style: own.style || C.normal, styleName: sty.name || '', pics, inl, brk, mixed, empty: !runs.length, cmIds, bms, tc: tcs.length ? Changes.fromWord(tcs) : null, formula };
   }
   async function picture(dr, C, cache) {
     const blip = dr.getElementsByTagNameNS('*', 'blip')[0], rid = blip?.getAttribute('r:embed'), ext = dr.getElementsByTagNameNS('*', 'extent')[0];
@@ -264,7 +267,7 @@ const Docx = (() => {
             const t = paras.length ? await text({ ...paras[0], text: paras.map(q => q.text).join('\n'), marks: cm }, x + pad, w - pad - padR, (paras[0].text || 'Cell').slice(0, 40)) : null;
             const tb = kid(tcPr, 'tcBorders'), own = tb ? ['top', 'left', 'bottom', 'right'].map(n => line(kid(tb, n) || kid(tb, n === 'left' ? 'start' : n === 'right' ? 'end' : n))).find(Boolean) : null;
             const after = paras.length ? paras[paras.length - 1].P.after ?? 0 : 0;
-            cells.push({ x, w, t, after, c0, span, vm, text: paras.map(q => q.text).join('\n'), edge: own || tEdge, shd: shd && shd !== 'auto' ? '#' + shd.toLowerCase() : null }); }
+            cells.push({ x, w, t, after, c0, span, vm, text: paras.map(q => q.text).join('\n'), formula: paras.length === 1 ? paras[0].formula : null, edge: own || tEdge, shd: shd && shd !== 'auto' ? '#' + shd.toLowerCase() : null }); }
           const rh = Math.max(12, ...cells.map(c => c.t ? padT + c.t.h + c.after + padB + 1 : 0));
           rowsIn.push({ cells, rh, head: !!kid(kid(tr, 'trPr'), 'tblHeader') });
         }
@@ -316,7 +319,7 @@ const Docx = (() => {
     const R = rowsIn.map(() => Array(n).fill('')), all = [];
     for (let r = 0; r < rowsIn.length; r++) for (const c of rowsIn[r].cells) {
       if (c.vm === 'continue') { if (c.span > 1) return null; R[r][c.c0] = '^'; continue; }
-      R[r][c.c0] = String(c.text).replace(/^[<^]$/, m => m + ' '); for (let k = 1; k < c.span; k++) R[r][c.c0 + k] = '<'; all.push({ ...c, r });
+      R[r][c.c0] = c.formula && Calc.known(c.formula) ? c.formula : String(c.text).replace(/^[<^]$/, m => m + ' ').replace(/^(\s*)([='])/, "$1'$2"); for (let k = 1; k < c.span; k++) R[r][c.c0 + k] = '<'; all.push({ ...c, r });
     }
     const fillOf = c => (c.shd || '#ffffff').toLowerCase(), first = new Set(all.filter(c => c.r === 0).map(fillOf)), rest = new Set(all.filter(c => c.r > 0).map(fillOf));
     let head = 0; while (head < rowsIn.length - 1 && rowsIn[head].head) head++;
@@ -388,7 +391,10 @@ const Docx = (() => {
         const under = grid === 'header' && r + q.rs === Y.head && lw > 0 ? `<w:tcBorders>${bd('bottom', true)}</w:tcBorders>` : '';
         const num = o.tnum !== false && !hd && Table.NUM.test(String(q.text).trim()), jc = num ? 'right' : o.talign === 'center' ? 'center' : o.talign === 'right' ? 'right' : 'left';
         const rPr = `<w:rPr><w:rFonts w:ascii="${font}" w:hAnsi="${font}"/>${hd ? '<w:b/>' : ''}<w:color w:val="${col(hd ? o.theadText : o.ttext)}"/><w:sz w:val="${sz}"/></w:rPr>`;
-        const paras = String(q.text).split('\n').map(l => `<w:p><w:pPr><w:jc w:val="${jc}"/><w:spacing w:before="0" w:after="0"/></w:pPr>${l ? `<w:r>${rPr}<w:t xml:space="preserve">${X(l)}</w:t></w:r>` : ''}</w:p>`).join('');
+        // a formula as Word's own table formula, showing its result, where Word can work it out (else its result)
+        const raw = Y.R[q.r]?.[q.c] ?? '', sh = Table.sheetOf?.(Y.R), wf = sh && typeof Calc !== 'undefined' && Calc.isFormula(raw) ? Calc.forWord(raw, sh.lookFor(q.r, q.c)) : null;
+        const paras = wf ? `<w:p><w:pPr><w:jc w:val="${jc}"/><w:spacing w:before="0" w:after="0"/></w:pPr><w:fldSimple w:instr="${X(wf)}"><w:r>${rPr}<w:t xml:space="preserve">${X(q.text)}</w:t></w:r></w:fldSimple></w:p>`
+          : String(q.text).split('\n').map(l => `<w:p><w:pPr><w:jc w:val="${jc}"/><w:spacing w:before="0" w:after="0"/></w:pPr>${l ? `<w:r>${rPr}<w:t xml:space="preserve">${X(l)}</w:t></w:r>` : ''}</w:p>`).join('');
         cells += `<w:tc><w:tcPr><w:tcW w:w="${w}" w:type="dxa"/>${span}${vm}${under}<w:shd w:val="clear" w:color="auto" w:fill="${col(fill)}"/><w:vAlign w:val="center"/></w:tcPr>${paras}</w:tc>`; }
       return `<w:tr><w:trPr>${r < Y.head ? '<w:tblHeader/>' : ''}<w:trHeight w:val="${tw(Y.ys[r + 1] - Y.ys[r])}"/></w:trPr>${cells}</w:tr>`; }).join('');
     return `<w:tbl><w:tblPr><w:tblW w:w="${tw(Y.W)}" w:type="dxa"/>${borders}<w:tblLayout w:type="fixed"/><w:tblCellMar><w:top w:w="${pad}" w:type="dxa"/><w:left w:w="${pad}" w:type="dxa"/><w:bottom w:w="${pad}" w:type="dxa"/><w:right w:w="${pad}" w:type="dxa"/></w:tblCellMar><w:tblLook w:val="04A0" w:firstRow="${Y.head ? 1 : 0}" w:lastRow="0" w:firstColumn="0" w:lastColumn="0" w:noHBand="${band ? 0 : 1}" w:noVBand="1"/></w:tblPr><w:tblGrid>${Y.xs.slice(1).map((x, i) => `<w:gridCol w:w="${tw(x - Y.xs[i])}"/>`).join('')}</w:tblGrid>${rows}</w:tbl>`;

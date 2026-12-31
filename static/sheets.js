@@ -4,6 +4,7 @@
 // of a formula; and true or false. Fill from a spreadsheet takes a .xlsx as it takes a CSV (the first sheet with a
 // table in it, or the sheet named), and Chart from a spreadsheet… makes a chart of its first column of labels and
 // first column of numbers. Agents send a workbook to data_merge or chart_from_sheet, or read one with read_sheet.
+// Each sheet also keeps the formulas Riptide can work out (calc.js), for a table made from it.
 const Sheets = (() => {
   const kids = (el, n) => el ? [...el.children].filter(c => c.localName === n) : [];
   const kid = (el, n) => el ? [...el.children].find(c => c.localName === n) || null : null;
@@ -42,18 +43,26 @@ const Sheets = (() => {
     for (const s of kids(kid(wb, 'sheets'), 'sheet')) {
       const t = target.get(s.getAttributeNS(R_NS, 'id')); if (!t) continue;
       const path = t.startsWith('/') ? t.slice(1) : 'xl/' + t.replace(/^\.\//, ''), ws = await zip.xml(path); if (!ws) continue;
-      const rows = [];
+      const rows = [], fs = [], sharedF = new Map();
       for (const r of kids(kid(ws, 'sheetData'), 'row')) {
         const ri = (+r.getAttribute('r') || rows.length + 1) - 1, row = rows[ri] = rows[ri] || [];
         kids(r, 'c').forEach((c, k) => { const ref = c.getAttribute('r'), ci = ref ? colOf(ref) : k, type = c.getAttribute('t') || 'n', v = kid(c, 'v')?.textContent ?? '';
+          // its formula, as the sheet has it (one shared down a column is the first cell's, moved), for tables (calc.js)
+          const fe = kid(c, 'f'); if (fe && typeof Calc !== 'undefined') { const ft = fe.getAttribute('t') || 'normal', si = fe.getAttribute('si'), text = fe.textContent.trim(); let f = null;
+            if (ft === 'normal' && text) f = '=' + text;
+            else if (ft === 'shared') { if (text) { sharedF.set(si, { f: '=' + text, r: ri, c: ci }); f = '=' + text; } else if (sharedF.has(si)) { const m = sharedF.get(si); try { f = Calc.copied(m.f, ri - m.r, ci - m.c); } catch (_) { f = null; } } }
+            if (f) (fs[ri] ||= [])[ci] = f; }
           const f = fmts[+c.getAttribute('s') || 0] || {};
           row[ci] = type === 's' ? shared[+v] ?? '' : type === 'inlineStr' ? textOf(kid(c, 'is')) : type === 'b' ? (v === '1' ? 'TRUE' : 'FALSE') : type === 'str' || type === 'e' ? v : v === '' ? '' : shown(v, f, from1904); });
       }
       const filled = Array.from(rows, r => Array.from(r || [], x => x ?? '')), width = Math.max(0, ...filled.map(r => { let n = r.length; while (n && !String(r[n - 1]).trim()) n--; return n; }));
-      let used = filled.map(r => Array.from({ length: width }, (_, i) => String(r[i] ?? '')));
+      let used = filled.map(r => Array.from({ length: width }, (_, i) => String(r[i] ?? ''))), top = 0;
       while (used.length && !used[used.length - 1].some(x => x.trim())) used.pop();
-      while (used.length && !used[0].some(x => x.trim())) used.shift();
-      sheets.push({ name: s.getAttribute('name') || `Sheet ${sheets.length + 1}`, rows: used });
+      while (used.length && !used[0].some(x => x.trim())) { used.shift(); top++; }
+      // the formulas Riptide can work out, their cells moved up with the rows; the rest keep their last result
+      let formulas = null; if (fs.length && typeof Calc !== 'undefined') { formulas = used.map((r, i) => r.map((_, j) => { const f = fs[i + top]?.[j]; if (!f) return '';
+        try { const g = top ? Calc.moved(f, -top, 0) : f; return !/#REF!/.test(g) && Calc.known(g) ? g : ''; } catch (_) { return ''; } })); if (!formulas.some(r => r.some(Boolean))) formulas = null; }
+      sheets.push({ name: s.getAttribute('name') || `Sheet ${sheets.length + 1}`, rows: used, ...(formulas ? { formulas } : {}) });
     }
     if (!sheets.length) throw new Error('The spreadsheet has no sheets in it');
     return sheets;
@@ -94,7 +103,7 @@ const Sheets = (() => {
       const f = a?.xlsx || a?.url ? new File([await bytesOf(a)], a?.name || 'sheet.xlsx') : new File([String(a?.csv || '')], a?.name || 'sheet.csv');
       return { ok: true, ...(await chartFrom(f, a?.sheet)) };
     },
-    read_sheet: async a => { const sheets = await read(await bytesOf(a)); return { ok: true, sheets: sheets.map(s => ({ name: s.name, rows: s.rows.slice(0, +a?.max_rows || 200), total_rows: s.rows.length })) }; },
+    read_sheet: async a => { const sheets = await read(await bytesOf(a)); return { ok: true, sheets: sheets.map(s => ({ name: s.name, rows: s.rows.slice(0, +a?.max_rows || 200), total_rows: s.rows.length, ...(s.formulas ? { formulas: s.formulas.slice(0, +a?.max_rows || 200) } : {}) })) }; },
   });
   return { read, csv, pick, isSheet, textOfFile, chartData, chartFrom };
 })();

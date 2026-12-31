@@ -5025,7 +5025,10 @@ async def table(layer: str | int | None = None, name: str | None = None, rows: l
     HEADER_ROWS are bold on HEADER_FILL; BANDS colours every other row ('' for none); LINES draws all cell lines, the
     rows only, the line under the header, the outside or none; COLUMNS gives their widths as shares ([2, 1, 1]), or each
     fits its words; NUMBERS_RIGHT puts numbers at the right of their cells. Words wrap and rows grow to fit them; the
-    table is at least HEIGHT tall. GROW is seconds to show the rows one after another. Returns the cells as they are."""
+    table is at least HEIGHT tall. GROW is seconds to show the rows one after another. A cell that starts with = is a
+    formula worked out as a spreadsheet would (=SUM(B2:B4), =B2*C2, =AVERAGE(ABOVE), =IF(D5>100,"yes","no"); A1 is
+    the top left cell, header rows count) and shows its result in the look of the numbers it uses; a cell typed '=5
+    shows =5 as words. Returns the cells as they are, and what each shows (SHOWS) when any cell works itself out."""
     a = {"layer": layer, "name": name, "rows": rows, "csv": csv, "header_rows": header_rows, "lines": lines, "columns": columns, "fill": fill,
          "header_fill": header_fill, "bands": bands, "text_colour": text_colour, "header_text": header_text, "line_colour": line_colour,
          "line_width": line_width, "padding": padding, "text_size": text_size, "font": font, "align": align, "numbers_right": numbers_right,
@@ -5038,10 +5041,30 @@ async def table_cell(layer: str | int, row: int | None = None, column: int | Non
                      add_row: int | None = None, add_column: int | None = None, delete_row: int | None = None,
                      delete_column: int | None = None) -> dict:
     """Read or set one cell of the table LAYER (ROW and COLUMN count from 0; give TEXT to set it), or put an empty row
-    or column in at ADD_ROW or ADD_COLUMN, or take out DELETE_ROW or DELETE_COLUMN. One step of undo."""
+    or column in at ADD_ROW or ADD_COLUMN, or take out DELETE_ROW or DELETE_COLUMN. One step of undo. For a formula,
+    SHOWS is its result (and WHY says what is wrong with one that can't be read)."""
     a = {"layer": layer, "row": row, "column": column, "text": text, "add_row": add_row, "add_column": add_column,
          "delete_row": delete_row, "delete_column": delete_column}
     return await acall("table_cell", {k: v for k, v in a.items() if v is not None})
+
+
+@mcp.tool()
+async def table_sheet(path: str, layer: str | int | None = None) -> dict:
+    """Save the table LAYER (the first table if left out) as a spreadsheet (.xlsx) at PATH (a file, or a folder to
+    write it into): numbers as numbers in the look they were typed in, formulas as formulas with their last result,
+    words as words, header rows bold and frozen, joined cells joined. To bring a spreadsheet in as a table with its
+    formulas, use table with the rows of read_sheet, or Table from a spreadsheet in the editor."""
+    out = await acall("table_sheet", {"layer": layer} if layer is not None else {}, timeout=60)
+    target = os.path.expanduser(path)
+    if os.path.isdir(target) or not target.lower().endswith(".xlsx"):
+        os.makedirs(target, exist_ok=True)
+        target = os.path.join(target, f"{re.sub(r'[^A-Za-z0-9 _-]+', ' ', out.get('name') or 'Table').strip() or 'Table'}.xlsx")
+    else:
+        os.makedirs(os.path.dirname(os.path.abspath(target)), exist_ok=True)
+    with open(target, "wb") as f:
+        f.write(base64.b64decode(out.pop("xlsx")))
+    out["file"] = os.path.abspath(target)
+    return out
 
 
 @mcp.tool()

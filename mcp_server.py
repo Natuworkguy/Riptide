@@ -2103,12 +2103,14 @@ async def corner_pin(layer: str, corners: list[list[float]] | None = None, at_ti
 
 @mcp.tool()
 async def track_corners(layer: str, video: str | None = None, start: float | None = None, end: float | None = None,
-                        fps: float = 24) -> dict:
+                        fps: float = 24, surface: bool = False) -> dict:
     """Screen replacement: a corner pinned layer whose four corners sit on four corners in a video clip under it
     (a phone's screen, a sign, a window) is keyed every frame so its corners follow them through the clip, from
     start (the playhead if left out) to end (the clip's end). Pin the corners first with corner_pin on the frame to
-    start from. The corners must have texture round them; a corner that is lost ends the keys there."""
-    a: dict = {"layer": layer, "fps": fps}
+    start from. The corners must have texture round them; a corner that is lost ends the keys there. SURFACE true
+    follows the flat thing inside the corners as a whole instead, from all the texture inside it, so the corners need
+    none of their own and may be covered or leave the frame; best for screens, signs, pages and walls."""
+    a: dict = {"layer": layer, "fps": fps, "surface": surface}
     for k, v in (("video", video), ("from", start), ("to", end)):
         if v is not None:
             a[k] = v

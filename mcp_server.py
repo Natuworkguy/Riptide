@@ -4707,6 +4707,23 @@ async def remove_background(layer: str | None = None, backdrop: str = "none", sh
 
 
 @mcp.tool()
+async def glow(layer: str | None = None, amount: float | None = None, threshold: float | None = None,
+               size: float | None = None, tint: str | None = None, tint_amount: float | None = None,
+               dirt: float | None = None, variation: int | None = None) -> dict:
+    """Glow (bloom): the bright parts of a layer (LAYER by id or name; none adds an adjustment layer that glows
+    everything under it) spread soft light round them. AMOUNT 0 to 400 % (0 takes it off; 60 unless given),
+    THRESHOLD 0 to 99 % how bright a part has to be to glow (70), SIZE how far the light reaches in pixels on a
+    1080 tall frame (40), TINT a colour such as #ffd08a with TINT_AMOUNT 0 to 100 %, DIRT 0 to 100 % lens dirt that
+    lights up where the glow falls, VARIATION other dirt."""
+    a: dict = {}
+    for k, v in (("layer", layer), ("amount", amount), ("threshold", threshold), ("size", size), ("tint", tint),
+                 ("tint_amount", tint_amount), ("dirt", dirt), ("variation", variation)):
+        if v is not None:
+            a[k] = v
+    return await acall("glow", a)
+
+
+@mcp.tool()
 async def shatter(layer: str, kind: str | None = None, at: float | None = None, pieces: int | None = None,
                   force: float | None = None, gravity: float | None = None, spin: float | None = None,
                   depth: float | None = None, impact: list[float] | None = None, fade_after: float | None = None,

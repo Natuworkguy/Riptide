@@ -18,7 +18,10 @@ const Bins = (() => {
   function shows(it, sound) {
     if (view === 'none' && it.bin && find(it.bin)) return false;
     if (view.startsWith('kind:') && kindOf(it, sound) !== view.slice(5)) return false;
-    if (view !== 'all' && view !== 'none' && !view.startsWith('kind:') && it.bin !== view) return false;
+    // a smart bin (smartbins.js) shows what its rules match; any other bin what was put in it
+    const vb = view !== 'all' && view !== 'none' && !view.startsWith('kind:') ? find(view) : null;
+    if (vb?.rule && window.SMART_MATCH) { if (!window.SMART_MATCH(vb.rule, it, sound)) return false; }
+    else if (view !== 'all' && view !== 'none' && !view.startsWith('kind:') && it.bin !== view) return false;
     // other filters a module adds (window.MEDIA_FILTERS: each says whether an item shows), and the search over its
     // name and its tags
     if ((window.MEDIA_FILTERS || []).some(f => !f(it, sound))) return false;
@@ -47,10 +50,10 @@ const Bins = (() => {
   search.addEventListener('input', () => { query = search.value; paint(); });
   search.addEventListener('keydown', e => { e.stopPropagation(); if (e.key === 'Escape') { search.value = ''; query = ''; paint(); search.blur(); } });
   btn.addEventListener('click', e => {
-    e.stopPropagation(); const count = id => items().filter(([, it]) => it.bin === id).length, b = find(view);
+    e.stopPropagation(); const count = id => { const x = find(id); return items().filter(([, it, snd]) => x?.rule && window.SMART_MATCH ? window.SMART_MATCH(x.rule, it, snd) : it.bin === id).length; }, b = find(view);
     UI.menu(btn, [
       { value: 'all', label: 'All media', group: 'Show', hint: String(items().length) },
-      ...list().map(x => ({ value: x.id, label: x.name, group: 'Bins', hint: String(count(x.id)) })),
+      ...list().map(x => ({ value: x.id, label: x.name, group: x.rule ? 'Smart bins' : 'Bins', hint: String(count(x.id)) })),
       ...(list().length ? [{ value: 'none', label: 'Not in a bin', group: 'Bins', hint: String(items().filter(([, it]) => !it.bin || !find(it.bin)).length) }] : []),
       ...KINDS.map(([v, l]) => ({ value: v, label: l, group: 'Kinds' })),
       ...(window.BIN_MENU_ITEMS || []).flatMap(f => f() || []),
@@ -69,10 +72,11 @@ const Bins = (() => {
   });
 
   // ----- changes (each one step of undo) -----
-  function add(name) {
+  // EXTRA: more of the bin's own (a smart bin's rule), kept in the same step of undo
+  function add(name, extra = null) {
     name = String(name || '').trim(); if (!nameOk(name)) throw new Error('A bin name is 1 to 40 characters');
     if (list().some(b => b.name.toLowerCase() === name.toLowerCase())) throw new Error(`There is already a bin called ${name}`);
-    const b = { id: newId(), name }; list().push(b); refresh(); return b;
+    const b = { id: newId(), name, ...(extra || {}) }; list().push(b); refresh(); return b;
   }
   function rename(q, to) {
     const b = find(q); if (!b) throw new Error(`No bin ${JSON.stringify(q)}`); to = String(to || '').trim(); if (!nameOk(to)) throw new Error('A bin name is 1 to 40 characters');
@@ -93,7 +97,7 @@ const Bins = (() => {
   function menuFor(key) {
     const it = itemOf(key); if (!it) return [];
     return [{ label: 'Move to bin', icon: ICON.folder || ICON.layers || '', sub: [
-      ...list().filter(b => b.id !== it.bin).map(b => ({ label: b.name, act: () => { move([key], b.id); status(`${it.name} is in ${b.name}`); } })),
+      ...list().filter(b => b.id !== it.bin && !b.rule).map(b => ({ label: b.name, act: () => { move([key], b.id); status(`${it.name} is in ${b.name}`); } })),
       ...(it.bin && find(it.bin) ? [{ label: 'Out of its bin', act: () => { move([key], null); status(`${it.name} is in no bin`); } }] : []),
       { label: 'New bin…', act: async () => { const n = await UI.prompt('New bin', '', 'Make'); if (!n) return; try { const b = add(n); move([key], b.id); status(`${it.name} is in ${b.name}`); } catch (e) { status(e.message); } } },
     ] }];
@@ -116,5 +120,5 @@ const Bins = (() => {
     },
   });
   paint();
-  return { add, rename, remove, move, menuFor, info, paint, items, itemOf, show: v => { view = v; paint(); }, search: q => { query = q; search.value = q; paint(); } };
+  return { add, rename, remove, move, menuFor, info, paint, items, itemOf, show: v => { view = v; paint(); }, search: q => { query = q; search.value = q; paint(); }, get view() { return view; } };
 })();

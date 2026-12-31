@@ -1401,5 +1401,5 @@ const Pixels = (() => {
 
   // steps of paint already drawn on a painted picture (by a brush somewhere else, such as on a model in 3D), kept
   function keepOps(id, ops) { const A = S.assets[id]; if (!A?.paint) return; A.paint.push(...ops.map(fixOp)); SIG.delete(A.paint); const im = IMG[id]; if (im) im._sig = sigOf(A.paint); }
-  return { enter, enterMask, end, rasterize, toLayer, apply, maskAlpha, fillAround, keep: keepOps, get tool() { return tool ? { id: tool.id, mode: tool.mode, target: tool.target } : null } };
+  return { enter, enterMask, end, rasterize, toLayer, apply, maskAlpha, fillAround, keep: keepOps, selectionOf: L => selection(L, false), get tool() { return tool ? { id: tool.id, mode: tool.mode, target: tool.target } : null } };
 })();

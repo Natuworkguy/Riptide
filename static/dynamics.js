@@ -38,9 +38,14 @@ const Dynamics = (() => {
   const qaxis = (axis, a) => { const s = Math.sin(a / 2), n = norm(axis); return [n[0] * s, n[1] * s, n[2] * s, Math.cos(a / 2)]; };
   // a turn of x, y, z degrees in the order a world's props are turned (Y, then X, then Z)
   const qeuler = (x, y, z) => { const r = Math.PI / 180; return qmul(qmul(qaxis([0, 1, 0], y * r), qaxis([1, 0, 0], x * r)), qaxis([0, 0, 1], z * r)); };
-  // turn Q on by the small turn PHI (an axis scaled by its angle)
-  const qspin = (q, phi, s = 1) => qnorm([q[0] + .5 * s * (phi[0] * q[3] + phi[1] * q[2] - phi[2] * q[1]), q[1] + .5 * s * (phi[1] * q[3] + phi[2] * q[0] - phi[0] * q[2]),
-    q[2] + .5 * s * (phi[2] * q[3] + phi[0] * q[1] - phi[1] * q[0]), q[3] - .5 * s * (phi[0] * q[0] + phi[1] * q[1] + phi[2] * q[2])]);
+  // turn Q on by the turn PHI (an axis scaled by its angle), exactly: a first-order step loses a little of every turn,
+  // and over thousands of small steps a spinning thing would slow down by itself
+  const qexp = (phi, s = 1) => { const a = Math.hypot(phi[0], phi[1], phi[2]) * Math.abs(s); if (a < 1e-12) return [0, 0, 0, 1];
+    const k = Math.sin(a / 2) / a * s; return [phi[0] * k, phi[1] * k, phi[2] * k, Math.cos(a / 2)]; };
+  const qspin = (q, phi, s = 1) => qnorm(qmul(qexp(phi, s), q));
+  // the turning speed that took PQ to Q in time H, exactly (the inverse of qspin)
+  const qrate = (q, pq, h) => { let d = qmul(q, qconj(pq)); if (d[3] < 0) d = d.map(v => -v); const sn = Math.hypot(d[0], d[1], d[2]); if (sn < 1e-15) return [0, 0, 0];
+    const a = 2 * Math.atan2(sn, d[3]); return [d[0] / sn * a / h, d[1] / sn * a / h, d[2] / sn * a / h]; };
   // the turn from a frame's three axes (the columns of a rotation)
   function qfromAxes(ax, ay, az) {
     const m00 = ax[0], m11 = ay[1], m22 = az[2], tr = m00 + m11 + m22;
@@ -396,8 +401,8 @@ const Dynamics = (() => {
   function world(opt = {}) {
     const W = {
       dt: opt.dt || 1 / 60, substeps: opt.substeps || 16, jointPasses: opt.jointPasses || 3, gravity: opt.gravity || [0, -9.81, 0], ground: opt.ground === undefined ? 0 : opt.ground,
-      water: opt.water ?? null, wind: opt.wind || [0, 0, 0], gust: opt.gust ?? .35, unstick: opt.unstick ?? 1,
-      bodies: [], joints: [], cloths: [], keep: [], time: 0, frame: 0, contacts: [],
+      water: opt.water ?? null, wind: opt.wind || [0, 0, 0], gust: opt.gust ?? .35, unstick: opt.unstick ?? 1, contactPasses: opt.contactPasses || 2, soften: opt.soften ?? 1e-4,
+      bodies: [], joints: [], cloths: [], keep: [], time: 0, frame: 0, contacts: [], forces: [], want: [],
     };
     // A body: SHAPES in its own frame ({kind: 'sphere', r} | {kind: 'capsule', r, h} | {kind: 'poly', poly, r}, each
     // with p and q, where it sits), placed at X turned by Q. Fixed bodies never move; a keyed one moves where its
@@ -436,6 +441,9 @@ const Dynamics = (() => {
     W.pose = b => ({ x: add(b.x, qrot(b.q, b.toLocal.p)), q: qnorm(qmul(b.q, b.toLocal.q)) });
     const fromProp = (b, P) => { const q = qnorm(qmul(P.q, qconj(b.toLocal.q))); return { x: sub(P.x, qrot(q, b.toLocal.p)), q }; };
     W.fromProp = fromProp;
+    // push body B for time H by force F (newtons, through its middle) and turning T (newton metres)
+    W.push = (b, F, T, h) => { if (!live(b) && !(b && b.invM > 0 && !b.fixed && !(b.keyed && !b.letGo))) return; b.asleep = false;
+      b.v = addS(b.v, F, h * b.invM); b.kickDv = (b.kickDv || 0) + len(F) * h * b.invM; if (T) b.w = add(b.w, iI(b, mul(T, h))); };
     // a joint: between bodies A and B (B null: the world), at ANCHOR in the world as they are now, along AXIS (a
     // hinge's turning axis, a slider's way), with limits (MIN, MAX: radians for a hinge, metres for a slider) and a
     // motor: TARGET (an angle or a place to hold, or a function of time) with STIFFNESS (0 to 1), or SPEED.
@@ -479,7 +487,9 @@ const Dynamics = (() => {
 
     // ----- one frame: found contacts, then the small steps -----
     W.step = () => {
-      const T0 = W.time, dt = W.dt, h = dt / W.substeps;
+      // more steps when something asks for them this frame (magnets closing fast: their pull changes quickly with the gap)
+      const ns = Math.min(W.maxSubsteps || 1024, Math.max(W.substeps, ...W.want.map(f => f() || 0))); W.substepsNow = ns;
+      const T0 = W.time, dt = W.dt, h = dt / ns;
       // keyed bodies: where they are at the start of the frame and where they will be at its end
       for (const b of W.bodies) if (b.keyed && T0 < b.free) { b.k0 = fromProp(b, b.keyed(T0)); b.k1 = fromProp(b, b.keyed(T0 + dt)); }
       // a keyed body let go: off with the speed it had
@@ -494,11 +504,13 @@ const Dynamics = (() => {
         return { b, i, lo, hi, g }; }).filter(Boolean);
       const order = boxes.slice().sort((a, b) => a.lo[0] - b.lo[0] || a.i - b.i);
       const contacts = [];
-      const add2 = (A, B, ca, cb, list, margin) => {
+      const add2 = (A, B, ca, cb, list, margin, sa, sb) => {
         for (const c of list) {
           const ra = qrot(qconj(A.q), sub(c.pa, A.x)), rb = B ? qrot(qconj(B.q), sub(c.pb, B.x)) : c.pb;
           contacts.push({ a: A, b: B, n: c.n, ra, rb, mu: B ? Math.sqrt(ca.friction * (cb?.friction ?? .5)) : ca.friction * .5 + .5 * (W.groundFriction ?? .6),
-            e: Math.max(ca.bounce, cb ? cb.bounce : W.groundBounce ?? .3), lambda: 0, sep0: c.sep, margin });
+            e: Math.max(ca.bounce, cb ? cb.bounce : W.groundBounce ?? .3), lambda: 0, sep0: c.sep, margin,
+            // a ball touches where its surface faces the other thing, wherever it has rolled to since the frame began
+            roundA: sa?.kind === 'sphere' ? { p: sa.shape.p, r: sa.r } : null, roundB: sb?.kind === 'sphere' ? { p: sb.shape.p, r: sb.r } : null });
         }
       };
       for (let i = 0; i < order.length; i++) {
@@ -517,10 +529,10 @@ const Dynamics = (() => {
           const [X, Y, xi, yi] = ma ? [A, B, P.i, Q.i] : [B, A, Q.i, P.i];
           for (const sa of placedAll[xi]) for (const sb of placedAll[yi]) {
             if (sa.lo[0] > sb.hi[0] + margin || sb.lo[0] > sa.hi[0] + margin || sa.lo[1] > sb.hi[1] + margin || sb.lo[1] > sa.hi[1] + margin || sa.lo[2] > sb.hi[2] + margin || sb.lo[2] > sa.hi[2] + margin) continue;
-            add2(X, Y, X, Y, collide(sa, sb, margin), margin);
+            add2(X, Y, X, Y, collide(sa, sb, margin), margin, sa, sb);
           }
         }
-        if (W.ground != null && ma && P.lo[1] < W.ground + P.g) for (const s of placedAll[P.i]) add2(A, null, A, null, ground(s, W.ground, P.g), P.g);
+        if (W.ground != null && ma && P.lo[1] < W.ground + P.g) for (const s of placedAll[P.i]) add2(A, null, A, null, ground(s, W.ground, P.g), P.g, s, null);
       }
       // a sleeping body woken by an awake one touching it, or by a joint
       for (const c of contacts) if (c.b && (c.a.asleep !== c.b.asleep)) { const awake = c.a.asleep ? c.b : c.a;
@@ -528,14 +540,36 @@ const Dynamics = (() => {
       // and a joint to something awake, or a keyed body that moves, wakes it too
       for (const j of W.joints) if (!j.off && j.a && j.b && j.a.asleep !== j.b.asleep) for (const b of [j.a, j.b]) { b.asleep = false; b.still = 0; }
       W.contacts = contacts;
-      for (let s = 0; s < W.substeps; s++) { W.since = (s + 1) * h; sub1(h, T0 + (s + 1) * h, (s + 1) / W.substeps, moving); }
+      // the contacts between the same two things are put right together
+      const gm = new Map(); for (const c of contacts) { const k = c.a.n + ':' + (c.b ? c.b.n : '-'); let gr = gm.get(k); if (!gr) gm.set(k, gr = []); gr.push(c); }
+      W.groups = [...gm.values()];
+      for (let s = 0; s < ns; s++) { W.since = (s + 1) * h; sub1(h, T0 + (s + 1) * h, (s + 1) / ns, moving); }
       W.time = T0 + dt; W.frame++;
+      for (const j of W.joints) { const n = Math.max(1, j.sub || 0); j.force = mul(j.accF || [0, 0, 0], 1 / n); j.torque = (j.accT || 0) / n; j.accF = [0, 0, 0]; j.accT = 0; j.sub = 0; }
       sleep(moving);
       for (const k of W.keep) k.after?.();
     };
     // one small step: move everything on, put right what is wrong, then read the speeds back
     function sub1(h, t, f, moving) {
       const g = W.gravity;
+      // springs soft enough for the step pull as forces, on the speeds (symplectic Euler): a spring put right as a soft
+      // joint loses a little of its swing every step, a quarter of it in ten swings; as a force it keeps it. A stiff
+      // spring (one that would swing more than a twentieth of a turn in a step) stays a soft joint, which never blows up.
+      for (const j of W.joints) { j.asForce = false;
+        if (j.off || j.kind !== 'spring') continue;
+        const A = j.a, B = j.b, pa = worldPt(A, j.ra), pb = worldPt(B, j.rb), d = sub(pb, pa), l = len(d); if (l < 1e-9) continue;
+        const n = mul(d, 1 / l), ra = A ? sub(pa, A.x) : [0, 0, 0], rb = B ? sub(pb, B.x) : [0, 0, 0], w = give(A, ra, n) + give(B, rb, n), k = Math.max(+j.k || 1, 1e-6);
+        if (Math.sqrt(k * w) * h > .3) continue;
+        j.asForce = true;
+        let F = k * (l - j.length);
+        if (j.damping) { const va = A ? add(A.v, cross(A.w, ra)) : [0, 0, 0], vb = B ? add(B.v, cross(B.w, rb)) : [0, 0, 0]; F += j.damping * dot(sub(vb, va), n) / Math.max(w, 1e-9) * .1; }
+        const J = mul(n, F * h);
+        if (live(A)) { A.v = addS(A.v, J, A.invM); A.w = add(A.w, iI(A, cross(ra, J))); }
+        if (live(B)) { B.v = addS(B.v, J, -B.invM); B.w = sub(B.w, iI(B, cross(rb, J))); }
+        j.accF = add(j.accF || [0, 0, 0], mul(n, F)); if (!j.sub) j.sub = 0; j.sub++;
+      }
+      // other forces (magnets): each a function of the step that pushes on the speeds with W.push
+      if (W.forces.length) { for (const b of W.bodies) b.kickDv = 0; for (const fn of W.forces) fn(h, t); }
       for (const b of W.bodies) {
         b.px = b.x; b.pq = b.q;
         if (b.keyed && b.k0 && !b.letGo) { b.x = add(b.k0.x, mul(sub(b.k1.x, b.k0.x), f)); b.q = slerp(b.k0.q, b.k1.q, f); continue; }
@@ -552,22 +586,25 @@ const Dynamics = (() => {
       for (const c of W.cloths) clothMove(c, h, t);
       // joints twice: a light body held far from its middle turns on the first pass and is pulled home on the second
       for (let it = 0; it < W.jointPasses; it++) for (const j of W.joints) joint(j, h, t, it);
-      for (const c of W.contacts) touch(c, h);
+      // contacts, a pair of things at a time, the pairs the other way round every other step, so the order they are put
+      // right in leaves no lean
+      W.flip = !W.flip; const gs = W.flip ? W.groups : W.groups.slice().reverse();
+      for (let pass = 0; pass < W.contactPasses; pass++) for (const G of gs) touchGroup(G, h, pass);
       for (const c of W.cloths) {
         for (let pass = 0; pass < c.passes; pass++) clothLinks(c, h);
         if (c.selfCollision) clothSelfTouch(c);
         clothTouch(c, h);
       }
       for (const b of W.bodies) {
-        if (b.keyed && b.k0 && !b.letGo) { b.v = mul(sub(b.x, b.px), 1 / h); const dq = qmul(b.q, qconj(b.pq)); b.w = mul([dq[0], dq[1], dq[2]], (dq[3] < 0 ? -2 : 2) / h); continue; }
+        if (b.keyed && b.k0 && !b.letGo) { b.v = mul(sub(b.x, b.px), 1 / h); b.w = qrate(b.q, b.pq, h); continue; }
         if (!moving(b) || b.asleep) continue;
         b.pv = b.v; b.pw = b.w;
         b.v = mul(sub(b.x, b.px), 1 / h);
-        const dq = qmul(b.q, qconj(b.pq)); b.w = mul([dq[0], dq[1], dq[2]], (dq[3] < 0 ? -2 : 2) / h);
+        b.w = qrate(b.q, b.pq, h);
         // air: a little drag
         b.v = mul(b.v, Math.max(0, 1 - b.linDamp * h)); b.w = mul(b.w, Math.max(0, 1 - b.angDamp * h));
       }
-      for (const c of W.contacts) touchSpeed(c, h);
+      for (const G of gs) touchSpeedGroup(G, h);
       for (const j of W.joints) jointSpeed(j, h);
       for (const c of W.cloths) clothSpeed(c, h);
     }
@@ -599,26 +636,143 @@ const Dynamics = (() => {
       const p = mul(n, th / (wa + wb + a));
       if (live(A)) A.q = qspin(A.q, iI(A, p)); if (live(B)) B.q = qspin(B.q, iI(B, p), -1);
     }
+    // the same along one way, with the push kept over a step's passes, so a soft joint (a spring, a motor) is as soft as
+    // it says however many passes it gets (XPBD): without it, three passes make a spring three times as stiff
+    const lam = (j, key, it) => { j.lam ||= {}; if (!it || j.lam[key] == null) j.lam[key] = 0; return j.lam[key]; };
+    function twistAxis(A, B, n, err, h, comp, j, key, it) {
+      const wa = live(A) ? dot(n, iI(A, n)) : 0, wb = live(B) ? dot(n, iI(B, n)) : 0, a = comp / (h * h); if (wa + wb + a < 1e-12) return 0;
+      const l0 = lam(j, key, it), dl = (err - a * l0) / (wa + wb + a); j.lam[key] = l0 + dl;
+      const p = mul(n, dl); if (live(A)) A.q = qspin(A.q, iI(A, p)); if (live(B)) B.q = qspin(B.q, iI(B, p), -1); return dl;
+    }
+    function pullAxis(A, B, ra, rb, n, err, h, comp, j, key, it) {
+      const w = give(A, ra, n) + give(B, rb, n), a = comp / (h * h); if (w + a < 1e-12) return 0;
+      const l0 = lam(j, key, it), dl = (err - a * l0) / (w + a); j.lam[key] = l0 + dl; shove(A, B, ra, rb, mul(n, dl)); return dl;
+    }
+    // a point of A held to a point of B in all three ways at once: the push is found from how the two give in every
+    // direction together (a 3 x 3 solve), not one direction after another. One direction at a time, a light body held
+    // far from its middle turns about itself instead of swinging, and a pendulum on a small weight runs slow.
+    // RA and RB are the arms as they were at the start of the step: putting the point back along the directions it was
+    // held in then (as SHAKE does), not the ones it has drifted to, keeps a swing's energy; the other way a pendulum
+    // loses a tenth of its swing in a few seconds, a little more every step gravity pulls it off its circle.
+    function pull3(A, B, ra, rb, d, h, comp = 0) {
+      if (len(d) < 1e-14) return [0, 0, 0];
+      const K = [[0, 0, 0], [0, 0, 0], [0, 0, 0]], a = comp / (h * h);
+      for (let k = 0; k < 3; k++) { const e = [0, 0, 0]; e[k] = 1; let col = mul(e, a);
+        if (live(A)) col = add(add(col, mul(e, A.invM)), mul(cross(ra, iI(A, cross(ra, e))), -1));
+        if (live(B)) col = add(add(col, mul(e, B.invM)), mul(cross(rb, iI(B, cross(rb, e))), -1));
+        for (let i = 0; i < 3; i++) K[i][k] = col[i]; }
+      const [[a0, a1, a2], [b0, b1, b2], [c0, c1, c2]] = K, det = a0 * (b1 * c2 - b2 * c1) - a1 * (b0 * c2 - b2 * c0) + a2 * (b0 * c1 - b1 * c0);
+      if (Math.abs(det) < 1e-24) return [0, 0, 0];
+      const inv = [[b1 * c2 - b2 * c1, a2 * c1 - a1 * c2, a1 * b2 - a2 * b1], [b2 * c0 - b0 * c2, a0 * c2 - a2 * c0, a2 * b0 - a0 * b2], [b0 * c1 - b1 * c0, a1 * c0 - a0 * c1, a0 * b1 - a1 * b0]];
+      const p = [0, 1, 2].map(i => (inv[i][0] * d[0] + inv[i][1] * d[1] + inv[i][2] * d[2]) / det);
+      shove(A, B, ra, rb, p); return p;
+    }
     const worldPt = (b, r) => b ? add(b.x, qrot(b.q, r)) : r;
     const worldPtPrev = (b, r) => b ? add(b.px, qrot(b.pq, r)) : r;
     // ----- a contact, kept apart, with friction that holds until it slips -----
-    function touch(c, h) {
+    function touch(c, h, pass = 0) {
       // things that started the frame well inside each other (placed so) come apart gently, UNSTICK m/s, not thrown apart in one step
+      if (!pass) { c.on = false; c.lambda = 0; }
       const A = c.a, B = c.b, pa = worldPt(A, c.ra), pb = worldPt(B, c.rb), d = dot(sub(pb, pa), c.n) - (-(c.sep0 || 0) > .02 ? Math.max(0, -c.sep0 - W.unstick * (W.since || 0)) : 0);
-      c.on = false; if (d <= 0) return;
+      if (d <= 0) return;
       const ra = sub(pa, A.x), rb = B ? sub(pb, B.x) : [0, 0, 0];
       const w = give(A, ra, c.n) + give(B, rb, c.n); if (w < 1e-12) return;
-      const dl = d / w; shove(A, B, ra, rb, mul(c.n, dl)); c.lambda = dl; c.on = true;
+      const dl = d / w; shove(A, B, ra, rb, mul(c.n, dl)); c.lambda += dl; c.on = true;
       // static friction: the touching points do not slide past each other while it holds
       const pa2 = worldPt(A, c.ra), pb2 = worldPt(B, c.rb);
       const dp = sub(sub(pa2, worldPtPrev(A, c.ra)), sub(pb2, worldPtPrev(B, c.rb))), dt = addS(dp, c.n, -dot(dp, c.n)), l = len(dt);
       if (l < 1e-12) return;
       const tn = mul(dt, -1 / l), wt = give(A, ra, tn) + give(B, rb, tn); if (wt < 1e-12) return;
       const lt = l / wt;
-      if (lt < c.mu * 1.15 * dl) shove(A, B, ra, rb, mul(tn, lt));
+      if (lt < c.mu * 1.15 * c.lambda) shove(A, B, ra, rb, mul(tn, lt));
     }
-    // sliding friction and bounce, on the speeds
-    function touchSpeed(c, h) {
+    // the round ones' touching point, moved to where the ball's surface faces the other thing now
+    function replace(c) {
+      if (c.roundA) { const pa = sub(worldPt(c.a, c.roundA.p), mul(c.n, c.roundA.r)); c.ra = qrot(qconj(c.a.q), sub(pa, c.a.x)); }
+      if (c.roundB && c.b) { const pb = add(worldPt(c.b, c.roundB.p), mul(c.n, c.roundB.r)); c.rb = qrot(qconj(c.b.q), sub(pb, c.b.x)); }
+    }
+    const unstickOf = c => -(c.sep0 || 0) > .02 ? Math.max(0, -c.sep0 - W.unstick * (W.since || 0)) : 0;
+    // how far each of a pair's touching points moves along its normal for a push at each of them: K[i][j]
+    function kmat(A, B, L) {
+      const ua = L.map(e => live(A) ? cross(e.ra, e.n) : null), ub = L.map(e => live(B) ? cross(e.rb, e.n) : null);
+      const ia = ua.map(u => u && iI(A, u)), ib = ub.map(u => u && iI(B, u)), im = (live(A) ? A.invM : 0) + (live(B) ? B.invM : 0);
+      return L.map((e, i) => L.map((f, j) => im * dot(e.n, f.n) + (ua[i] ? dot(ua[i], ia[j]) : 0) + (ub[i] ? dot(ub[i], ib[j]) : 0)));
+    }
+    // K x = r by elimination; a little added down the middle, so four corners of a face (one more than a flat face
+    // needs) share the push evenly instead of failing
+    function solveK(K, r) {
+      const m = r.length, M2 = K.map((row, i) => row.slice()), x = r.slice(), big = Math.max(...K.map((row, i) => Math.abs(row[i])), 1e-30);
+      for (let i = 0; i < m; i++) M2[i][i] += big * W.soften;
+      for (let c = 0; c < m; c++) {
+        let p = c; for (let i = c + 1; i < m; i++) if (Math.abs(M2[i][c]) > Math.abs(M2[p][c])) p = i;
+        if (p !== c) { [M2[p], M2[c]] = [M2[c], M2[p]]; [x[p], x[c]] = [x[c], x[p]]; }
+        const d = M2[c][c]; if (Math.abs(d) < 1e-30) return null;
+        for (let i = c + 1; i < m; i++) { const f = M2[i][c] / d; if (!f) continue; for (let k = c; k < m; k++) M2[i][k] -= f * M2[c][k]; x[i] -= f * x[c]; }
+      }
+      for (let i = m - 1; i >= 0; i--) { let s2 = x[i]; for (let k = i + 1; k < m; k++) s2 -= M2[i][k] * x[k]; x[i] = s2 / M2[i][i]; }
+      return x;
+    }
+    // a pair's touching points kept apart all at once: the pushes that leave every one of them just touching, found
+    // together, so a box on a floor is lifted straight and none of its corners is put right at the others' expense
+    // (one corner at a time tips it a little every step, and a tall stack walks and falls)
+    function touchGroup(G, h, pass) {
+      if (G.length === 1 || G.length > 8) { for (const c of G) { replace(c); touch(c, h, pass); } return; }
+      const A = G[0].a, B = G[0].b;
+      if (!pass) for (const c of G) { c.on = false; c.lambda = 0; }
+      let act = [];
+      for (const c of G) { replace(c); const pa = worldPt(A, c.ra), pb = worldPt(B, c.rb), d = dot(sub(pb, pa), c.n) - unstickOf(c);
+        if (d > 0) act.push({ c, n: c.n, d, ra: sub(pa, A.x), rb: B ? sub(pb, B.x) : [0, 0, 0] }); }
+      let lam = null;
+      for (let round = 0; round < 4 && act.length; round++) {
+        lam = solveK(kmat(A, B, act), act.map(e => e.d)); if (!lam) { act = []; break; }
+        // a push can only push: a point it would have to pull is let go, and the rest found again
+        if (lam.every(l => l >= 0)) break;
+        act = act.filter((e, i) => lam[i] > 0); lam = null;
+      }
+      if (!lam || !act.length) return;
+      act.forEach((e, i) => { shove(A, B, e.ra, e.rb, mul(e.n, lam[i])); e.c.lambda += lam[i]; e.c.on = true; });
+      // static friction, a point at a time, the other way round every other step, out of what the whole pair can hold:
+      // the first point to hold stops the slide for all of them, so it may use the others' share of the grip
+      // static friction for the pair as a whole: the sideways pushes that stop every touching point sliding, found
+      // together; if what they add up to is within the grip (static friction times the pair's push), they hold, and
+      // otherwise the pair slides and sliding friction takes over. Point by point, a box held at one corner tips
+      // instead, and a box on a slope steeper than its friction allows would stay put.
+      if (!pass) G.held = 0;
+      const L = [];
+      for (const e of act) { const c = e.c, pa2 = worldPt(A, c.ra), pb2 = worldPt(B, c.rb), ra = sub(pa2, A.x), rb = B ? sub(pb2, B.x) : [0, 0, 0];
+        const dp = sub(sub(pa2, worldPtPrev(A, c.ra)), sub(pb2, worldPtPrev(B, c.rb)));
+        const t1 = norm(cross(c.n, Math.abs(c.n[0]) < .9 ? [1, 0, 0] : [0, 1, 0])), t2 = cross(c.n, t1);
+        L.push({ n: t1, ra, rb, r: -dot(dp, t1) }, { n: t2, ra, rb, r: -dot(dp, t2) }); }
+      if (!L.some(e => Math.abs(e.r) > 1e-14)) return;
+      const x = solveK(kmat(A, B, L), L.map(e => e.r)); if (!x) return;
+      let need = 0; for (let i = 0; i < x.length; i += 2) need += Math.hypot(x[i], x[i + 1]);
+      const grip = G[0].mu * 1.15 * G.reduce((t, c) => t + (c.on ? c.lambda : 0), 0) - G.held;
+      if (need <= grip) { L.forEach((e, i) => shove(A, B, e.ra, e.rb, mul(e.n, x[i]))); G.held += need; }
+    }
+    // static friction: the touching points do not slide past each other while it holds
+    function stick(c, budget) {
+      const A = c.a, B = c.b, pa2 = worldPt(A, c.ra), pb2 = worldPt(B, c.rb), ra = sub(pa2, A.x), rb = B ? sub(pb2, B.x) : [0, 0, 0];
+      const dp = sub(sub(pa2, worldPtPrev(A, c.ra)), sub(pb2, worldPtPrev(B, c.rb))), dt = addS(dp, c.n, -dot(dp, c.n)), l = len(dt);
+      if (l < 1e-12) return;
+      const tn = mul(dt, -1 / l), wt = give(A, ra, tn) + give(B, rb, tn); if (wt < 1e-12) return;
+      const lt = l / wt;
+      if (lt < budget.left) { shove(A, B, ra, rb, mul(tn, lt)); budget.left -= lt; }
+    }
+    function touchSpeedGroup(G, h) {
+      if (G.length === 1 || G.length > 8) { for (const c of G) touchSpeed(c, h); return; }
+      const on = G.filter(c => c.on); if (!on.length) return;
+      for (const c of on) touchSpeed(c, h, true);
+      // the bounce, for the pair's points together
+      const A = G[0].a, B = G[0].b, vel = (b, r, v, w) => b ? add(v || b.v, cross(w || b.w, r)) : [0, 0, 0];
+      const L = on.map(c => { const ra = qrot(A.q, c.ra), rb = B ? qrot(B.q, c.rb) : [0, 0, 0], vn = dot(sub(vel(A, ra), vel(B, rb)), c.n);
+        const v0 = sub(live(A) ? vel(A, ra, A.pv, A.pw) : vel(A, ra), live(B) ? vel(B, rb, B.pv, B.pw) : vel(B, rb)), vn0 = dot(v0, c.n);
+        const e = Math.abs(vn0) < Math.max(2 * Math.sqrt(2 * len(W.gravity) * h), 3 * ((A.kickDv || 0) + (B?.kickDv || 0))) ? 0 : c.e; return { c, n: c.n, ra, rb, want: Math.max(-e * vn0, 0) - vn }; });
+      const x = solveK(kmat(A, B, L), L.map(e => e.want)); if (!x) return;
+      L.forEach((e, i) => { const P = x[i]; if (live(A)) { A.v = addS(A.v, e.n, P * A.invM); A.w = add(A.w, iI(A, cross(e.ra, mul(e.n, P)))); }
+        if (live(B)) { B.v = addS(B.v, e.n, -P * B.invM); B.w = sub(B.w, iI(B, cross(e.rb, mul(e.n, P)))); } });
+    }
+    // sliding friction and bounce, on the speeds (ONLYSLIDE: the bounce is done for the whole pair)
+    function touchSpeed(c, h, onlySlide = false) {
       if (!c.on) return;
       const A = c.a, B = c.b, ra = qrot(A.q, c.ra), rb = B ? qrot(B.q, c.rb) : [0, 0, 0];
       const vel = (b, r, v, w) => b ? add(v || b.v, cross(w || b.w, r)) : [0, 0, 0];
@@ -630,19 +784,22 @@ const Dynamics = (() => {
       let v = sub(vel(A, ra, A.v, A.w), vel(B, rb, B && B.v, B && B.w)), vn = dot(v, c.n);
       const vt = addS(v, c.n, -vn), lt = len(vt);
       if (lt > 1e-9) { const tn = mul(vt, -1 / lt), wt = give(A, ra, tn) + give(B, rb, tn); if (wt > 1e-12) kick(tn, Math.min(c.mu * c.lambda / h, lt / wt)); }
+      if (onlySlide) return;
       // bounce: back off at the speed it came in, times its bounce (none for a slow touch, so things come to rest)
       v = sub(vel(A, ra, A.v, A.w), vel(B, rb, B && B.v, B && B.w)); vn = dot(v, c.n);
       const v0 = sub(live(A) ? vel(A, ra, A.pv, A.pw) : vel(A, ra), live(B) ? vel(B, rb, B.pv, B.pw) : vel(B, rb)), vn0 = dot(v0, c.n);
-      const e = Math.abs(vn0) < 2 * Math.sqrt(2 * len(W.gravity) * h) ? 0 : c.e, want = Math.max(-e * vn0, 0);
+      const e = Math.abs(vn0) < Math.max(2 * Math.sqrt(2 * len(W.gravity) * h), 3 * ((A.kickDv || 0) + (B?.kickDv || 0))) ? 0 : c.e, want = Math.max(-e * vn0, 0);
       // and no faster: pushing a thing out of what it sank into must not throw it off (it would pop and hop)
       if (Math.abs(vn - want) > 1e-9) { const wn = give(A, ra, c.n) + give(B, rb, c.n); if (wn > 1e-12) kick(c.n, (want - vn) / wn); }
     }
     // ----- joints -----
     const tgt = (v, t) => typeof v === 'function' ? v(t) : v;
     function joint(j, h, t, it = 0) {
-      if (j.off) return;
+      if (j.off || j.asForce) return;
+      if (!it) { j.sub ??= 0; j.sub++; }
       const A = j.a, B = j.b, qa = A ? qmul(A.q, j.fa) : j.fa, qb = B ? qmul(B.q, j.fb) : j.fb;
       const ax = qrot(qa, [1, 0, 0]), bx = qrot(qb, [1, 0, 0]);
+      let turnPush = 0;
       if (j.kind === 'hinge') {
         twist(A, B, cross(ax, bx), h);
         // the angle round the axis, from B's reference to A's
@@ -652,35 +809,39 @@ const Dynamics = (() => {
         if (j.raw == null) j.turn = raw; else j.turn += angDiff(raw, j.raw);
         j.raw = raw; const ang = j.turn; j.angle = ang;
         const T = tgt(j.target, t);
-        if (j.speed != null && T == null) { if (!it) { j.goal = (j.goal ?? ang) + j.speed * h; j.goal = clampAng(j.goal, j.min, j.max); } twist(A, B, mul(axis, j.goal - ang), h, (1 - j.stiffness) * 1e-3 + 1e-7); }
-        else if (T != null) twist(A, B, mul(axis, clampAng(T, j.min, j.max) - ang), h, (1 - clamp(j.stiffness, 0, 1)) ** 2 * .05 + 1e-8);
-        if (j.min != null && ang < j.min) twist(A, B, mul(axis, j.min - ang), h);
-        if (j.max != null && ang > j.max) twist(A, B, mul(axis, j.max - ang), h);
+        if (j.speed != null && T == null) { if (!it) { j.goal = (j.goal ?? ang) + j.speed * h; j.goal = clampAng(j.goal, j.min, j.max); } turnPush += twistAxis(A, B, axis, j.goal - ang, h, (1 - j.stiffness) * 1e-3 + 1e-7, j, 'm', it); }
+        else if (T != null) turnPush += twistAxis(A, B, axis, clampAng(T, j.min, j.max) - ang, h, (1 - clamp(j.stiffness, 0, 1)) ** 2 * .05 + 1e-8, j, 'm', it);
+        if (j.min != null && ang < j.min) turnPush += twistAxis(A, B, axis, j.min - ang, h, 0, j, 'lo', it);
+        if (j.max != null && ang > j.max) turnPush += twistAxis(A, B, axis, j.max - ang, h, 0, j, 'hi', it);
       } else if (j.kind === 'fixed' || j.kind === 'slider') {
         const dq = qmul(qb, qconj(qa)), s = dq[3] < 0 ? -2 : 2; twist(A, B, mul([dq[0], dq[1], dq[2]], s), h);
       }
       const pa = worldPt(A, j.ra), pb = worldPt(B, j.rb), ra = A ? sub(pa, A.x) : [0, 0, 0], rb = B ? sub(pb, B.x) : [0, 0, 0];
-      const d = sub(pb, pa);
+      const d = sub(pb, pa), raP = A ? qrot(A.pq || A.q, j.ra) : [0, 0, 0], rbP = B ? qrot(B.pq || B.q, j.rb) : [0, 0, 0];
+      let push = [0, 0, 0];
       if (j.kind === 'slider') {
         const a2 = qrot(A ? qmul(A.q, j.fa) : j.fa, [1, 0, 0]), s = dot(d, a2); j.angle = -s;
-        let corr = addS(d, a2, -s);
-        const at = -s, T = tgt(j.target, t);
-        pull(A, B, ra, rb, corr, h);
-        const pa3 = worldPt(A, j.ra), pb3 = worldPt(B, j.rb), s3 = -dot(sub(pb3, pa3), a2);
-        if (T != null) pull(A, B, sub(pa3, A ? A.x : [0, 0, 0]), B ? sub(pb3, B.x) : [0, 0, 0], mul(a2, clamp(T, j.min ?? -Infinity, j.max ?? Infinity) - s3), h, (1 - clamp(j.stiffness, 0, 1)) ** 2 * .05 + 1e-8);
-        else if (j.speed != null) { if (!it) j.goal = clamp((j.goal ?? s3) + j.speed * h, j.min ?? -Infinity, j.max ?? Infinity); pull(A, B, sub(pa3, A ? A.x : [0, 0, 0]), B ? sub(pb3, B.x) : [0, 0, 0], mul(a2, j.goal - s3), h, 1e-6); }
-        const pa4 = worldPt(A, j.ra), pb4 = worldPt(B, j.rb), s4 = -dot(sub(pb4, pa4), a2);
-        if (j.min != null && s4 < j.min) pull(A, B, sub(pa4, A ? A.x : [0, 0, 0]), B ? sub(pb4, B.x) : [0, 0, 0], mul(a2, j.min - s4), h);
-        if (j.max != null && s4 > j.max) pull(A, B, sub(pa4, A ? A.x : [0, 0, 0]), B ? sub(pb4, B.x) : [0, 0, 0], mul(a2, j.max - s4), h);
-        void at;
-      } else if (j.kind === 'spring') {
-        const l = len(d); if (l > 1e-9) pull(A, B, ra, rb, mul(d, (l - j.length) / l), h, 1 / Math.max(+j.k || 1, 1e-6));
-      } else if (j.kind === 'rope') {
-        const l = len(d); if (l > j.length) pull(A, B, ra, rb, mul(d, (l - j.length) / l), h);
-      } else pull(A, B, ra, rb, d, h);
+        const corr = addS(d, a2, -s);
+        const T = tgt(j.target, t);
+        push = pull3(A, B, ra, rb, corr, h);
+        const pa3 = worldPt(A, j.ra), pb3 = worldPt(B, j.rb), s3 = -dot(sub(pb3, pa3), a2), r3a = sub(pa3, A ? A.x : [0, 0, 0]), r3b = B ? sub(pb3, B.x) : [0, 0, 0];
+        if (T != null) turnPush += pullAxis(A, B, r3a, r3b, a2, clamp(T, j.min ?? -Infinity, j.max ?? Infinity) - s3, h, (1 - clamp(j.stiffness, 0, 1)) ** 2 * .05 + 1e-8, j, 'm', it);
+        else if (j.speed != null) { if (!it) j.goal = clamp((j.goal ?? s3) + j.speed * h, j.min ?? -Infinity, j.max ?? Infinity); turnPush += pullAxis(A, B, r3a, r3b, a2, j.goal - s3, h, 1e-6, j, 'm', it); }
+        const pa4 = worldPt(A, j.ra), pb4 = worldPt(B, j.rb), s4 = -dot(sub(pb4, pa4), a2), r4a = sub(pa4, A ? A.x : [0, 0, 0]), r4b = B ? sub(pb4, B.x) : [0, 0, 0];
+        if (j.min != null && s4 < j.min) turnPush += pullAxis(A, B, r4a, r4b, a2, j.min - s4, h, 0, j, 'lo', it);
+        if (j.max != null && s4 > j.max) turnPush += pullAxis(A, B, r4a, r4b, a2, j.max - s4, h, 0, j, 'hi', it);
+      } else if (j.kind === 'spring' || j.kind === 'rope') {
+        const l = len(d), dP = sub(B ? add(B.px, rbP) : j.rb, A ? add(A.px, raP) : j.ra), lP = len(dP), n = lP > 1e-9 ? mul(dP, 1 / lP) : l > 1e-9 ? mul(d, 1 / l) : null;
+        // the push goes along the line as it was; how far it must go is measured along the line as it is
+        const c = n && l > 1e-9 ? Math.max(.2, dot(n, mul(d, 1 / l))) : 1;
+        if (n && (j.kind === 'spring' || l > j.length)) turnPush += pullAxis(A, B, raP, rbP, n, (l - j.length) / c, h, j.kind === 'spring' ? 1 / Math.max(+j.k || 1, 1e-6) : 0, j, j.kind === 'spring' ? 's' : 'r', it);
+      } else push = pull3(A, B, raP, rbP, d, h);
+      // what the joint does, in newtons and newton metres: what it pushed this step over the step's time squared
+      const ih2 = 1 / (h * h);
+      j.accF = add(j.accF || [0, 0, 0], mul(push, ih2)); j.accT = (j.accT || 0) + turnPush * ih2;
     }
     function jointSpeed(j, h) {
-      if (!j.damping || j.off) return;
+      if (!j.damping || j.off || j.asForce) return;
       const A = j.a, B = j.b, k = Math.min(1, j.damping * h);
       if (j.kind === 'spring' || j.kind === 'rope') {
         // a spring's damping slows the two ends coming together or apart

@@ -4687,6 +4687,33 @@ async def break_prop(prop: str, at: float | str | None = None, pieces: int | Non
 
 
 @mcp.tool()
+async def set_magnet(prop: str, grade: str | None = "N42", steel: bool | None = None) -> dict:
+    """Make a prop in the open 3D world (PROP by id or name) a permanent magnet of GRADE ("N35", "N38", "N40", "N42",
+    "N45", "N48", "N50", "N52", "Samarium cobalt" or "Ferrite"; null: not a magnet), magnetized along its own up: a
+    cylinder is a disc magnet (its width the diameter, its height the thickness), anything else a block. STEEL true
+    makes it magnetic steel that magnets pull on (as thick, flat, unsaturated steel). Magnets and steel push and pull
+    in the world's physics with forces checked against the published formulas (check_physics). Returns the pull on
+    the prop now if it is a magnet, in newtons, with the low and high ends the grades' spread of strength allows."""
+    a: dict = {"prop": prop}
+    a["grade"] = grade
+    if steel is not None:
+        a["steel"] = steel
+    return await acall("set_magnet", a)
+
+
+@mcp.tool()
+async def check_physics(only: str | None = None) -> dict:
+    """Run Riptide's physics on cases whose answers are known in advance (falling, throwing, pendulums, springs,
+    motors holding a load, friction on flat ground and slopes, rolling, bouncing, collisions, a stack of boxes,
+    magnets' fields and pulls) and say how far off each came out, against its tolerance. ONLY: just the checks whose
+    name has these words. The same solver runs every world, part and drop test."""
+    a: dict = {}
+    if only:
+        a["only"] = only
+    return await acall("check_physics", a)
+
+
+@mcp.tool()
 async def set_rules(prop: str, rules: list[dict], layer: str | None = None) -> dict:
     """Give a prop of a 3D world (PROP by id or name; LAYER the world, the first if left out) rules for the Walk view and
     exported games, replacing any it had (an empty list takes them away). Each rule is {"when": one of "near" (you come

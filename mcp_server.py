@@ -4780,6 +4780,20 @@ async def sound_trick(clip: str, trick: Literal["reverse", "swell", "tape_stop",
 
 
 @mcp.tool()
+async def stylize(layer: str, kind: Literal["solarize", "edges", "neon", "relief", "none"] | None = None,
+                  amount: float | None = None, detail: float | None = None, angle: float | None = None) -> dict:
+    """A classic picture filter on a layer (LAYER by id or name; a picture, clip, text, shape or adjustment layer):
+    solarize turns the brightest tones back towards dark, edges leaves the edges as lines on white, neon leaves them
+    glowing on black, relief presses the picture into metal lit from ANGLE degrees (135); none takes it off. AMOUNT
+    0 to 100 mixes it with the picture (100), DETAIL 0 to 100 how fine an edge counts (50)."""
+    a: dict = {"layer": layer}
+    for k, v in (("kind", kind), ("amount", amount), ("detail", detail), ("angle", angle)):
+        if v is not None:
+            a[k] = v
+    return await acall("stylize", a)
+
+
+@mcp.tool()
 async def cells(layer: str, kind: Literal["crystal", "glass", "dots", "none"] | None = None, size: float | None = None,
                 lead: float | None = None, ground: str | None = None, variation: int | None = None) -> dict:
     """Remake a layer (LAYER by id or name: a picture, clip, text, shape or adjustment layer) from cells: crystal

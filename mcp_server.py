@@ -3660,6 +3660,22 @@ async def halftone(layer: str | int, screen: str | None = None, cell: float | No
 
 
 @mcp.tool()
+async def distort(layer: str | int, kind: Literal["twirl", "bulge", "pinch", "polar", "polar_to_flat", "wave", "ripple", "off"] | None = None,
+                  amount: float | None = None, radius: float | None = None, middle_x: float | None = None, middle_y: float | None = None,
+                  waves: float | None = None, angle: float | None = None, speed: float | None = None) -> dict:
+    """Bend a picture, clip, any layer or an adjustment layer (LAYER, an id or name) as a whole. KIND: twirl (turned
+    round its middle, most at the middle), bulge (swelled out from the middle; pinch, or a negative AMOUNT, pulls it
+    in), polar (wrapped round its middle, its bottom edge to a point: a flat panorama becomes a little planet),
+    polar_to_flat (a round picture opened out flat), wave (waves across it), ripple (rings out from the middle), or
+    off. AMOUNT -100 to 100 (a twirl of up to a whole turn, how much it bulges or pinches, how far into the wrap, how
+    high the waves). RADIUS % of half the box that a twirl, bulge or ripple reaches; MIDDLE_X and MIDDLE_Y % of the
+    box; WAVES across the box (or rings in the radius); ANGLE degrees for waves; SPEED cycles a second for waves and
+    ripples that keep moving. Amount, middle, radius, waves and angle key. Leave any out to keep it."""
+    return await acall("distort", {k: v for k, v in {"layer": layer, "kind": kind, "amount": amount, "radius": radius, "middle_x": middle_x,
+                                                     "middle_y": middle_y, "waves": waves, "angle": angle, "speed": speed}.items() if v is not None})
+
+
+@mcp.tool()
 async def paint_look(layer: str | int, look: Literal["oil", "watercolour", "pencil", "ink", "cartoon", "off"] | None = None,
                      brush: float | None = None, detail: float | None = None, paper: float | None = None,
                      amount: float | None = None, ink: str | None = None, paper_colour: str | None = None) -> dict:

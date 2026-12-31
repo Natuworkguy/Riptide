@@ -4674,6 +4674,23 @@ async def remove_background(layer: str | None = None, backdrop: str = "none", sh
 
 
 @mcp.tool()
+async def lens_flare(layer: str | None = None, at: list[float] | str | None = None, kind: str | None = None,
+                     colour: str | None = None, brightness: float | None = None, size: float | None = None,
+                     rays: float | None = None, ghosts: float | None = None, variation: int | None = None) -> dict:
+    """Add a lens flare, or change one (LAYER by id or name): the glow, rays and halo of a bright light at AT
+    ([x, y] on the canvas, or "brightest" for the brightest spot of the picture under it), with the lens's ghosts
+    lined up through the middle of the frame. KIND: zoom, prime (wide), long (a rainbow ring), streak (anamorphic)
+    or sun. COLOUR tints the glow; BRIGHTNESS, SIZE, RAYS and GHOSTS are percentages (100 as made); VARIATION turns
+    the rays and varies the ghosts. It is drawn with Screen, so it only lightens."""
+    a: dict = {}
+    for k, v in (("layer", layer), ("at", at), ("kind", kind), ("colour", colour), ("brightness", brightness),
+                 ("size", size), ("rays", rays), ("ghosts", ghosts), ("variation", variation)):
+        if v is not None:
+            a[k] = v
+    return await acall("lens_flare", a)
+
+
+@mcp.tool()
 async def highlight_reel(layer: str | None = None, length: float = 30, piece: float = 3, song: str | None = None,
                          new_page: bool = True, find_only: bool = False) -> dict:
     """Make a highlight reel from a long clip (a game, a match, a talk, a trip): the moments where the sound jumps

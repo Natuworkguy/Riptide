@@ -11,7 +11,7 @@ const World = (() => {
   const R = () => R3D._;
   // how a world is laid out on the frame: through a lens, or all round for 360 video and VR, on a planetarium's dome, or
   // as a little planet (pano.js)
-  const PROJS = [['flat', 'Through the lens'], ['sphere', '360 all round'], ['dome', 'Dome, 180° up'], ['planet', 'Little planet']];
+  const PROJS = [['flat', 'Through the lens'], ['sphere', '360 all round'], ['dome', 'Dome, 180° up'], ['planet', 'Little planet'], ['vr180', 'VR180, 3D in front']];
   const LETTERBOXES = [['none', 'None'], ['2.39', '2.39 : 1 (scope)'], ['2', '2 : 1'], ['1.85', '1.85 : 1']];
   // how the world is drawn, for animated films (filmlook.js)
   const LOOKS = [['natural', 'Natural'], ['feature', 'Animated feature: soft light, rim light, rich colour'], ['toon', 'Cel shaded: flat shades, ink lines'], ['painted', 'Painted: brush strokes on paper'], ['outline', 'Outlined: lit as it is, ink lines round the shapes']];
@@ -45,23 +45,23 @@ const World = (() => {
     'ground', 'groundColor', 'floorFinish', 'water', 'waves', 'chop', 'swell', 'curl', 'waveDist', 'waveAngle', 'plants', 'grass', 'grassH', 'sway', 'swayLoop',
     'peaks', 'snow', 'trees', 'road',
     'pass', 'passProp', 'passNear', 'passFar',
-    'fog', 'haze', 'hazeFall', 'hazeGlow', 'dust', 'eye', 'pov', 'hands', 'bob', 'sleeve', 'heading', 'pitch', 'travel', 'lens', 'focus', 'dof', 'exposure', 'bloom', 'grain', 'fringe', 'ao', 'render', 'proj', 'style', 'ink', 'rim', 'samples', 'pace', 'clock', 'shutter', 'letterbox', 'boxed', 'godrays', 'flare', 'star', 'streaks', 'rain', 'rainPools', 'wet', 'objects', 'shots'];
+    'fog', 'haze', 'hazeFall', 'hazeGlow', 'dust', 'eye', 'pov', 'hands', 'bob', 'sleeve', 'heading', 'pitch', 'travel', 'lens', 'focus', 'dof', 'exposure', 'bloom', 'grain', 'fringe', 'ao', 'render', 'proj', 'stereo', 'eyes', 'conv', 'style', 'ink', 'rim', 'samples', 'pace', 'clock', 'shutter', 'letterbox', 'boxed', 'godrays', 'flare', 'star', 'streaks', 'rain', 'rainPools', 'wet', 'objects', 'shots'];
   const DEFAULTS = { pass: '', passProp: '', passNear: 0, passFar: 0, hdri: '', hdriTurn: 0, hdriPower: 100, floorFinish: '', sky: 'sunset', sunEl: 8, sunAz: 10, sunPower: 100, clouds: 45, wind: 4, gravity: 9.81, ground: 'ocean', groundColor: '#8a6a45',
     water: '#0b4a46', waves: .6, chop: 50, swell: 0, curl: .5, waveDist: 45, waveAngle: -20, plants: '#c09a48', grass: 60, grassH: .9, sway: 3, swayLoop: false,
     peaks: 900, snow: 62, trees: 70, road: 7,
-    fog: 8, haze: 0, hazeFall: 250, hazeGlow: 60, dust: 0, eye: 1.7, pov: false, hands: 'reach', bob: 0, sleeve: '#1f2833', heading: 0, pitch: 0, travel: 0, lens: 35, focus: 0, dof: 0, exposure: 0, bloom: 30, grain: 15, fringe: 10, ao: 0, render: 'preview', proj: 'flat', style: 'natural', ink: 100, rim: 60, samples: 128, pace: 100, clock: '', shutter: 0, letterbox: 'none', boxed: false, godrays: 0, flare: 0, star: 0, streaks: 0, rain: 0, rainPools: false, wet: 0 };
+    fog: 8, haze: 0, hazeFall: 250, hazeGlow: 60, dust: 0, eye: 1.7, pov: false, hands: 'reach', bob: 0, sleeve: '#1f2833', heading: 0, pitch: 0, travel: 0, lens: 35, focus: 0, dof: 0, exposure: 0, bloom: 30, grain: 15, fringe: 10, ao: 0, render: 'preview', proj: 'flat', stereo: 'none', eyes: 6.4, conv: 0, style: 'natural', ink: 100, rim: 60, samples: 128, pace: 100, clock: '', shutter: 0, letterbox: 'none', boxed: false, godrays: 0, flare: 0, star: 0, streaks: 0, rain: 0, rainPools: false, wet: 0 };
   const LABELS = { pass: 'Pass', passProp: 'Matte of', passNear: 'Nearest m', passFar: 'Farthest m', hdri: 'Sky photo', hdriTurn: 'Photo turn°', hdriPower: 'Photo light %', floorFinish: 'Ground finish', sky: 'Sky', sunEl: 'Sun height°', sunAz: 'Sun around°', sunPower: 'Sun %', clouds: 'Clouds %', wind: 'Wind m/s', gravity: 'Gravity m/s²',
     ground: 'Ground', groundColor: 'Ground colour', water: 'Water', waves: 'Waves m', chop: 'Chop %', swell: 'Breaker m', curl: 'Curl',
     waveDist: 'Breaker at m', waveAngle: 'Breaker turn°', plants: 'Plants', grass: 'Plants %', grassH: 'Plant height m', sway: 'Sway m/s', swayLoop: 'Loop sway',
     peaks: 'Peaks m', snow: 'Snow line %', trees: 'Pines %', road: 'Road width m',
     pov: 'First person', hands: 'Hands', bob: 'Head bob %', sleeve: 'Sleeves',
     fog: 'Fog', haze: 'Height fog', hazeFall: 'Fog thins over m', hazeGlow: 'Sun in fog %', dust: 'Dust', eye: 'Eye height m', heading: 'Look around°', pitch: 'Look up°', travel: 'Travel m', lens: 'Lens mm',
-    focus: 'Focus m', dof: 'Depth of field', exposure: 'Exposure', bloom: 'Bloom', grain: 'Grain', fringe: 'Fringe', ao: 'Contact shade', render: 'Render', proj: 'Projection', style: 'Look', ink: 'Ink lines %', rim: 'Rim light %', samples: 'Samples', pace: 'World speed %', clock: 'Clock starts at s', boxed: 'In its box', shutter: 'Motion blur°', letterbox: 'Letterbox', godrays: 'Light shafts', flare: 'Lens flare', star: 'Sunstar', streaks: 'Light streaks', rain: 'Rain', rainPools: 'Rain pools', wet: 'Wet ground' };
+    focus: 'Focus m', dof: 'Depth of field', exposure: 'Exposure', bloom: 'Bloom', grain: 'Grain', fringe: 'Fringe', ao: 'Contact shade', render: 'Render', proj: 'Projection', stereo: 'Stereo 3D', eyes: 'Eyes cm apart', conv: 'Screen at m', style: 'Look', ink: 'Ink lines %', rim: 'Rim light %', samples: 'Samples', pace: 'World speed %', clock: 'Clock starts at s', boxed: 'In its box', shutter: 'Motion blur°', letterbox: 'Letterbox', godrays: 'Light shafts', flare: 'Lens flare', star: 'Sunstar', streaks: 'Light streaks', rain: 'Rain', rainPools: 'Rain pools', wet: 'Wet ground' };
   const COLORS = ['groundColor', 'water', 'plants', 'sleeve'];
-  const NUMBERS = FIELDS.filter(k => !['pass', 'passProp', 'sky', 'ground', 'objects', 'shots', 'swayLoop', 'rainPools', 'hdri', 'floorFinish', 'render', 'proj', 'style', 'letterbox', 'boxed', 'pov', 'hands', ...COLORS].includes(k));
+  const NUMBERS = FIELDS.filter(k => !['pass', 'passProp', 'sky', 'ground', 'objects', 'shots', 'swayLoop', 'rainPools', 'hdri', 'floorFinish', 'render', 'proj', 'stereo', 'style', 'letterbox', 'boxed', 'pov', 'hands', ...COLORS].includes(k));
   const GROUPS = [['World', ['hdri', 'hdriTurn', 'hdriPower', 'sky', 'sunEl', 'sunAz', 'sunPower', 'clouds', 'wind', 'gravity', 'fog', 'haze', 'hazeFall', 'hazeGlow', 'dust', 'rain', 'rainPools', 'wet']],
     ['Ground', ['ground', 'groundColor', 'floorFinish', 'water', 'waves', 'chop', 'swell', 'curl', 'waveDist', 'waveAngle', 'plants', 'grass', 'grassH', 'sway', 'swayLoop', 'peaks', 'snow', 'trees', 'road']],
-    ['Lens', ['render', 'proj', 'pass', 'passProp', 'passNear', 'passFar', 'style', 'ink', 'rim', 'samples', 'pace', 'clock', 'shutter', 'letterbox', 'boxed', 'godrays', 'flare', 'star', 'streaks', 'eye', 'pov', 'hands', 'bob', 'sleeve', 'heading', 'pitch', 'travel', 'lens', 'focus', 'dof', 'exposure', 'bloom', 'grain', 'fringe', 'ao']]];
+    ['Lens', ['render', 'proj', 'stereo', 'eyes', 'conv', 'pass', 'passProp', 'passNear', 'passFar', 'style', 'ink', 'rim', 'samples', 'pace', 'clock', 'shutter', 'letterbox', 'boxed', 'godrays', 'flare', 'star', 'streaks', 'eye', 'pov', 'hands', 'bob', 'sleeve', 'heading', 'pitch', 'travel', 'lens', 'focus', 'dof', 'exposure', 'bloom', 'grain', 'fringe', 'ao']]];
   const STEP = { gravity: .1, waves: .05, curl: .01, grassH: .05, eye: .05, exposure: .05 };
   const deg = v => (+v || 0) * Math.PI / 180;
   const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -81,6 +81,10 @@ const World = (() => {
     if (k === 'hdriTurn' || k === 'hdriPower') return !!o.hdri;
     if (k === 'floorFinish') return o.ground === 'floor' || o.ground === 'desert' || o.ground === 'field';
     if (k === 'focus') return o.dof > 0 || keyed;
+    // two eyes: in 3D through the lens, or VR180; the screen's distance only through the lens
+    if (k === 'eyes') return (o.stereo && o.stereo !== 'none') || o.proj === 'vr180' || keyed;
+    if (k === 'conv') return (o.stereo && o.stereo !== 'none' && (!o.proj || o.proj === 'flat')) || keyed;
+    if (k === 'stereo') return !o.proj || o.proj === 'flat' || (o.stereo && o.stereo !== 'none');
     if (k === 'hazeFall' || k === 'hazeGlow') return o.haze > 0 || keyed;
     if (k === 'samples') return o.render === 'path' || o.render === 'native';
     // a render pass (passes.js): the matte's prop, and the depth's range
@@ -1264,7 +1268,7 @@ const World = (() => {
         sharpShadow(built.get(L.id), ss > 1 ? 4096 : 2048);
         // a 360 or dome frame is filmed in six directions and laid out flat (pano.js); the path tracer films through a lens
         let src = renderer.domElement;
-        if (path && !os.pass && !panoOn(os)) await World.traceFrame(L, os, ts, st.B, st.cam, W, H, Math.max(1, Math.round((+os.samples || 128) / n)));
+        if (path && !os.pass && !panoOn(os) && !(typeof Stereo !== 'undefined' && Stereo.on(os))) await World.traceFrame(L, os, ts, st.B, st.cam, W, H, Math.max(1, Math.round((+os.samples || 128) / n)));
         else src = film(st.B, st.cam, os, ts, W, H);
         // kept before the page gets a turn: the editor's own view draws into the same canvas, at its own size
         g.globalAlpha = 1 / (i + 1); g.drawImage(src, 0, 0, W, H);
@@ -1283,6 +1287,8 @@ const World = (() => {
   const panoOn = o => typeof Pano !== 'undefined' && Pano.on(o);
   function film(B, cam, o, t, W, H) {
     if (panoOn(o)) return Pano.shoot(cam, o, W, H, (c2, o2, F) => { if (renderer.domElement.width !== F || renderer.domElement.height !== F) renderer.setSize(F, F, false); shoot(B, c2, o2, t, F, F); return renderer.domElement; });
+    // in 3D through the lens (stereo.js): filmed from two eyes
+    if (typeof Stereo !== 'undefined' && Stereo.on(o)) return Stereo.shoot(cam, o, W, H, (c2, w, h) => { if (renderer.domElement.width !== w || renderer.domElement.height !== h) renderer.setSize(w, h, false); shoot(B, c2, o, t, w, h); return renderer.domElement; });
     shoot(B, cam, o, t, W, H); return renderer.domElement;
   }
   // film the staged world through its lens, into the renderer's canvas
@@ -1419,7 +1425,7 @@ const World = (() => {
   };
 
   const World = { LETTERBOXES, RENDERS, SKIES, GROUNDS, tex, stateKey,
-    CHOICES: { sky: SKIES, ground: GROUNDS, render: RENDERS, proj: PROJS, style: LOOKS, letterbox: LETTERBOXES, hands: HANDS, pov: [['false', 'Off'], ['true', 'On']], boxed: [['false', 'Cropped to it'], ['true', 'Fitted in it']] }, FIELDS, DEFAULTS, LABELS, COLORS, NUMBERS, GROUPS, STEP, PRESETS, PARTS, FINISHES: Object.keys(FINISHES), FINISH_LOOKS: FINISHES,
+    CHOICES: { sky: SKIES, ground: GROUNDS, render: RENDERS, proj: PROJS, stereo: [['none', 'Off'], ['anaglyph', 'Red and cyan glasses'], ['sbs', 'Side by side'], ['tb', 'Top and bottom']], style: LOOKS, letterbox: LETTERBOXES, hands: HANDS, pov: [['false', 'Off'], ['true', 'On']], boxed: [['false', 'Cropped to it'], ['true', 'Fitted in it']] }, FIELDS, DEFAULTS, LABELS, COLORS, NUMBERS, GROUPS, STEP, PRESETS, PARTS, FINISHES: Object.keys(FINISHES), FINISH_LOOKS: FINISHES,
     GLSL: { NOISE, SKY }, airFor, look, sunDir,
     shows, draw, stage, shoot, worldOf, camera, gl, ensureIds, findPart, finish, custom, M, lin, deg, partGeometry, materialProps, materialValue, MATERIAL_FIELDS, keyed, heading, placeOf, standing, rng, rebuild,
     get renderer() { return renderer; }, get available() { return !!T; }, prepareFrame, loaded, bars, worldTime, propCamera, shotAt, partMatrix,

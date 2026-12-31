@@ -878,8 +878,8 @@ def start_export():
                      "alpha": bool(cfg.get("alpha")) and fmt in ALPHA,
                      # the markers as the video's own chapters (chapters.py)
                      "chapters": cfg.get("chapters") if isinstance(cfg.get("chapters"), list) else None,
-                     # a world filmed all round fills the frame: the MP4 is marked as 360 video (spherical.py)
-                     "spherical": cfg.get("spherical") == "equirect"}
+                     # a world filmed all round (or VR180) fills the frame: the MP4 is marked as such (spherical.py)
+                     "spherical": cfg.get("spherical") if cfg.get("spherical") in ("equirect", "vr180") else None}
     return jsonify(id=sid)
 
 
@@ -978,7 +978,7 @@ def finish_export(sid):
     data = out.read_bytes()
     if s.get("spherical") and fmt == "mp4":
         try:
-            data = spherical.inject(data)
+            data = spherical.inject(data, s["spherical"])
         except ValueError:
             pass  # left as a flat video: still plays, only not turned into a view you look about in
     shutil.rmtree(folder, ignore_errors=True)

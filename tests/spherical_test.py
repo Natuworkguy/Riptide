@@ -10,18 +10,18 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import spherical  # noqa: E402
 
 
-def run(tmp: Path, faststart: bool):
-    src = tmp / ("fast.mp4" if faststart else "plain.mp4")
+def run(tmp: Path, faststart: bool, mode: str = "equirect"):
+    src = tmp / f"{mode}-{faststart}.mp4"
     cmd = ["ffmpeg", "-y", "-loglevel", "error", "-f", "lavfi", "-i", "testsrc=size=128x64:rate=10:duration=1",
            "-f", "lavfi", "-i", "sine=frequency=440:duration=1", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", "-shortest"]
     if faststart:
         cmd += ["-movflags", "+faststart"]
     subprocess.run(cmd + [str(src)], check=True)
     data = src.read_bytes()
-    marked = spherical.inject(data)
+    marked = spherical.inject(data, mode)
     assert spherical.is_marked(marked) and not spherical.is_marked(data)
     assert spherical.inject(marked) == marked, "marking twice changes nothing"
-    out = tmp / ("fast-360.mp4" if faststart else "plain-360.mp4")
+    out = tmp / f"{mode}-{faststart}-marked.mp4"
     out.write_bytes(marked)
     # every frame decodes the same as before
     def frames(p):
@@ -35,8 +35,7 @@ def run(tmp: Path, faststart: bool):
     assert r.stdout == r0.stdout, "the sound is the same"
     probe = json.loads(subprocess.run(["ffprobe", "-v", "error", "-print_format", "json", "-show_streams", str(out)], capture_output=True, text=True, check=True).stdout)
     v = next(s for s in probe["streams"] if s["codec_type"] == "video")
-    side = [d for d in v.get("side_data_list", []) if "pherical" in d.get("side_data_type", "")]
-    return side
+    return {d.get("side_data_type"): d for d in v.get("side_data_list", [])}
 
 
 def main():
@@ -47,7 +46,21 @@ def main():
         tmp = Path(t)
         for fast in (True, False):
             side = run(tmp, fast)
-            assert side and side[0].get("projection") == "equirectangular", side
+            sp = side.get("Spherical Mapping")
+            assert sp and sp.get("projection") == "equirectangular", side
+            assert "Stereo 3D" not in side or side["Stereo 3D"].get("type") == "2D", side
+            side = run(tmp, fast, "vr180")
+            sp, st = side.get("Spherical Mapping"), side.get("Stereo 3D")
+            assert sp and "equirectangular" in sp.get("projection", ""), side
+            # cropped to the half in front: a quarter of the way round off each side, which the reader gives in pixels of
+            # the whole way round (the 128 across are the half in the middle)
+            assert sp.get("projection") == "tiled equirectangular" and abs(sp["bound_left"] - sp["bound_right"]) <= 2 and sp["bound_left"] + sp["bound_right"] == 128, sp
+            assert st and st.get("type") == "side by side", side
+        try:
+            spherical.inject(b"\x00\x00\x00\x08moov", "cube")
+            raise AssertionError("an unknown mode is refused")
+        except ValueError:
+            pass
     try:
         spherical.inject(b"\x00\x00\x00\x08free")
         raise AssertionError("a file with no moov is refused")

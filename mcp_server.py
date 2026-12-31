@@ -4525,6 +4525,21 @@ async def colour_blind_view(see_as: Literal["none", "protan", "deutan", "tritan"
 
 
 @mcp.tool()
+async def behind_subject(layer: str, photo: str | None = None, box: list[float] | None = None) -> dict:
+    """Put words (or any layer) behind the subject of the photo under them, the magazine-cover look: the subject is
+    cut out by itself and laid over LAYER as a picture layer that follows the photo, so the words run behind the
+    person or building while the background stays behind the words. LAYER and PHOTO by id or name; PHOTO is the top
+    picture under LAYER unless given. BOX [left, top, right, bottom] in the photo's pixels narrows where the subject
+    is looked for. A selection made on the photo first is used as the subject."""
+    a: dict = {"layer": layer}
+    if photo is not None:
+        a["photo"] = photo
+    if box is not None:
+        a["box"] = box
+    return await acall("behind_subject", a)
+
+
+@mcp.tool()
 async def level_picture(layer: str | None = None, find_only: bool = False) -> dict:
     """Straighten a picture layer by itself: its long straight lines (a horizon, a shoreline, door frames, a
     building's sides) are found and it is turned so they run level and upright, then cropped to fill. Says the tilt

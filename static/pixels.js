@@ -15,7 +15,7 @@ const Pixels = (() => {
     ['clone', 'Clone', 'S'], ['heal', 'Heal', 'J'], ['redeye', 'Red eye', 'J'], ['tone', 'Light and dark', 'O'], ['focus', 'Soften, sharpen and smudge', 'R'], ['mixer', 'Mixer brush', 'B twice']];
   // brushes that work on what is already there: copy from another spot, mend it to match, lighten or darken, soften or sharpen
   const RETOUCH = new Set(['clone', 'heal', 'tone', 'focus', 'mixer']), STROKING = new Set(['brush', 'erase', 'liquify', ...RETOUCH]);
-  const TONE = [['dodge', 'Lighten'], ['burn', 'Darken']], FOCUS = [['blur', 'Soften'], ['sharpen', 'Sharpen'], ['smudge', 'Smudge']];
+  const TONE = [['dodge', 'Lighten'], ['burn', 'Darken'], ['saturate', 'More colour'], ['desaturate', 'Less colour'], ['colour', 'Paint colour']], FOCUS = [['blur', 'Soften'], ['sharpen', 'Sharpen'], ['smudge', 'Smudge']];
   const LIQ = [['push', 'Push'], ['pucker', 'Pucker'], ['bloat', 'Bloat'], ['twirl', 'Twirl']];
   const GRAD = [['linear', 'Straight'], ['radial', 'Round']];
   // Mirror: brush and eraser strokes copied across the picture's middle as they are painted (left and right, top and
@@ -402,6 +402,7 @@ const Pixels = (() => {
   // Clone, Heal, Light and dark, Soften and sharpen: what the stroke does, worked out in the box round it and laid on
   // through the stroke itself. Clone copies from FROM away (the source minus where it lands); Heal copies the same and
   // then takes on the colour and light of what is round the stroke, so a spot or a crease goes and the skin stays.
+  const hexRGB = h => { const m = /^#?([0-9a-f]{6}|[0-9a-f]{3})\b/i.exec(String(h)); if (!m) return [255, 0, 0]; let x = m[1]; if (x.length === 3) x = [...x].map(ch => ch + ch).join(''); return [0, 2, 4].map(i => parseInt(x.slice(i, i + 2), 16)); };
   function retouch(c, op, sel, w, h) {
     const P = op.points || []; if (!P.length) return;
     const size = Math.max(1, op.size || 40), r = size / 2 + 2, k = Math.max(0, Math.min(100, op.strength ?? 50)) / 100;
@@ -424,6 +425,17 @@ const Pixels = (() => {
         for (let i = 0; i < e.length; i += 4) for (let q = 0; q < 3; q++) e[i + q] = e[i + q] + d[i + q] - sd[i + q];
         g.putImageData(img, bx, by);
       }
+    } else if (op.do === 'tone' && (op.mode === 'saturate' || op.mode === 'desaturate' || op.mode === 'colour')) {
+      // the sponge: colour pushed away from grey or toward it, the light kept; or a new colour painted in at the same
+      // lightness, so the shading and texture under it stay (a colour replacement brush)
+      g.drawImage(c.canvas, 0, 0); const img = g.getImageData(bx, by, bw, bh), e = img.data, a = k * (op.mode === 'colour' ? 1 : .6);
+      const col = op.mode === 'colour' ? hexRGB(op.color || '#ff0000') : null, cl = col && (.2126 * col[0] + .7152 * col[1] + .0722 * col[2]);
+      for (let i = 0; i < e.length; i += 4) {
+        const y = .2126 * e[i] + .7152 * e[i + 1] + .0722 * e[i + 2];
+        if (col) { for (let q = 0; q < 3; q++) { const want = cl > 1 ? col[q] * y / cl : y; e[i + q] = e[i + q] + (want - e[i + q]) * a; } continue; }
+        const f = op.mode === 'saturate' ? 1 + a : 1 - a; for (let q = 0; q < 3; q++) e[i + q] = y + (e[i + q] - y) * f;
+      }
+      g.putImageData(img, bx, by);
     } else if (op.do === 'tone') {
       g.drawImage(c.canvas, 0, 0); const img = g.getImageData(bx, by, bw, bh), e = img.data, a = k * .5, up = op.mode !== 'burn';
       for (let i = 0; i < e.length; i += 4) {
@@ -802,7 +814,7 @@ const Pixels = (() => {
   function barHTML() {
     const range = (lab, key, min, max, show, step = 1) => `<div class="grp" data-show="${show}"><span class="lab">${lab}</span><input type="range" min="${min}" max="${max}" step="${step}" data-set="${key}"><span class="val" data-val="${key}"></span></div>`;
     bar.innerHTML = `<div class="grp"><div class="seg">${TOOLS.map(([k, l, key]) => `<button class="tb small" data-mode="${k}" title="${l} (${key})">${l}</button>`).join('')}</div></div>
-      <div class="grp" data-show="brush bucket gradient mixer" data-pic><input type="color" data-color title="Colour (⌥-click the picture with the brush to pick one)"></div>
+      <div class="grp" data-show="brush bucket gradient mixer tone" data-pic><input type="color" data-color title="Colour (⌥-click the picture with the brush to pick one)"></div>
       <div class="grp" data-show="gradient"><div class="seg">${GRAD.map(([k, l]) => `<button class="tb small" data-grad="${k}">${l}</button>`).join('')}</div></div>
       <div class="grp" data-show="gradient" data-pic><div class="seg"><button class="tb small" data-gradto="clear" title="The colour fading out to nothing">To clear</button><button class="tb small" data-gradto="color" title="The colour blending into a second colour">To colour</button></div><input type="color" data-color2 title="The second colour"></div>
       <div class="grp" data-show="brush bucket gradient sel" data-mask><div class="seg"><button class="tb small" data-paint="#000000" title="Paint black: hides the layer there (X swaps)">Hide</button><button class="tb small" data-paint="#ffffff" title="Paint white: shows the layer there (X swaps)">Show</button></div></div>
@@ -1193,7 +1205,7 @@ const Pixels = (() => {
     const n = v => kept ? Math.round(v) : v;
     if (d.mode === 'liquify') return { do: 'liquify', mode: tool.liq, points: d.points, size: n(tool.size), strength: n(tool.strength) };
     if (d.mode === 'clone' || d.mode === 'heal') return { do: d.mode, points: d.points, from: tool.from, size: n(tool.size), hardness: n(tool.hard), opacity: n(tool.opacity) };
-    if (d.mode === 'tone') return { do: 'tone', mode: tool.tone, points: d.points, size: n(tool.size), strength: n(tool.strength) };
+    if (d.mode === 'tone') return { do: 'tone', mode: tool.tone, points: d.points, size: n(tool.size), strength: n(tool.strength), ...(tool.tone === 'colour' ? { color: tool.color } : {}) };
     if (d.mode === 'focus') return { do: 'focus', mode: tool.focus, points: d.points, size: n(tool.size), strength: n(tool.strength) };
     if (d.mode === 'mixer') return { do: 'mixer', points: d.points, size: n(tool.size), color: tool.color, wet: n(tool.wet), load: n(tool.load) };
     return { do: d.mode, points: d.points, size: n(tool.size), hardness: n(tool.hard), opacity: n(tool.opacity), ...(d.mode === 'brush' || !kept ? { color: tool.color } : {}), ...(d.sym ? { sym: d.sym } : {}), ...(tool.tip && tool.tip !== 'round' ? { tip: tool.tip } : {}) };

@@ -891,8 +891,12 @@ function shapeTransition(o, tr, L, t) {
       const n = Math.sin(t * 91.7) * 43758.5453, r = n - Math.floor(n);
       o.x += (r - .5) * 120 * q; o.rgb += 24 * q; o.opacity *= r < q * .5 ? .25 : 1; break;
     }
+    // a module's own transition (window.TRANSITION_KINDS[kind]: shape(o, tr, p, L, t) changes the layer's state,
+    // clip(c, p, w, h, tr, t) draws the part of the layer's own box that shows)
+    default: window.TRANSITION_KINDS?.[tr.kind]?.shape?.(o, tr, p, L, t);
   }
-  return { wipe: tr.kind === 'wipe' ? { p, dx, dy, w: Math.abs(w), h: Math.abs(h) } : null,
+  const own = window.TRANSITION_KINDS?.[tr.kind]?.clip;
+  return { clip: own ? { f: own, p, tr, w: Math.abs(w), h: Math.abs(h) } : null, wipe: tr.kind === 'wipe' ? { p, dx, dy, w: Math.abs(w), h: Math.abs(h) } : null,
     dip: tr.kind === 'dipblack' || tr.kind === 'dipwhite' ? { color: tr.kind === 'dipblack' ? '#000' : '#fff', a: q, w: Math.abs(w), h: Math.abs(h) } : null };
 }
 // a layer's blur, RGB split and adjustments, as a canvas filter ('' for none)
@@ -996,6 +1000,7 @@ function drawLayer(c, L, t) {
   if (fx?.wipe && !deep) { const { p, dx, dy, w, h } = fx.wipe; c.beginPath();
     if (dx) c.rect(dx < 0 ? -w / 2 : w / 2 - w * p, -h / 2, w * p, h); else c.rect(-w / 2, dy < 0 ? -h / 2 : h / 2 - h * p, w, h * p);
     c.clip(); }
+  if (fx?.clip && !deep) { const { f, p, tr: tq, w, h } = fx.clip; c.beginPath(); f(c, p, w, h, tq, t); c.clip(); }
   if (L.type === 'world') {
     // the world fills only its own box (the one its selection outline shows), not the whole frame
     { const w = (o.w ?? S.w) * o.scale * o.sx, h = (o.h ?? S.h) * o.scale * o.sy, M = c.getTransform();
@@ -6569,7 +6574,7 @@ const LIVE = (() => {
       blend_modes: BLENDS.map(b => b[0] === 'source-over' ? 'normal' : b[0]), looks: Object.keys(LOOKS),
       drawing: { doodles: Object.keys(Draw.DOODLES), marks: Draw.MARKS.map(m => m[0]), settings: Draw.SETTINGS.map(s => s[0]), palette: Draw.INK },
       components: 'make_component turns a group or frame into a component; add_instance copies it, and each instance follows every change to the component except props changed on that instance (its own text or colour). list_components shows them; reset_instance and detach_instance.',
-      transitions: { kinds: TRANSITIONS.map(t => t[0]), note: 'a layer\'s tin and tout: {kind, dur, dir}; dir left, right, up or down for wipe, slide and push; smooth (video only) hides a jump cut inside one shot by flowing the picture across it, the clips back to back with no overlap' },
+      transitions: { kinds: TRANSITIONS.map(t => t[0]), note: 'a layer\'s tin and tout: {kind, dur, dir}; dir left, right, up or down for wipe, slide, push, barn, blinds and whip; smooth (video only) hides a jump cut inside one shot by flowing the picture across it, the clips back to back with no overlap' },
       product_shots: { products: Object.keys(Product.KINDS), plinths: Object.keys(Product.PODIUM), lights: Object.fromEntries(Object.entries(Product.RIGS).map(([k, r]) => [k, r.label])),
         note: 'product_studio builds a lit set round one product; studio_lights relights a world; parts cyc, softbox, podium and product' },
       photo: { develop: Photo.DEV, mixer_colours: Photo.BANDS.map(b => b[0]), local_fields: Photo.LOCAL_FIELDS, local_kinds: ['brush', 'radial', 'linear'],

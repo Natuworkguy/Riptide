@@ -3660,6 +3660,26 @@ async def halftone(layer: str | int, screen: str | None = None, cell: float | No
 
 
 @mcp.tool()
+async def compare(layer: str | int | None = None, with_: str | None = None, split: float | None = None,
+                  direction: Literal["across", "down"] | None = None, swap: bool | None = None, grab: bool = False,
+                  name: str | None = None, forget: str | None = None, stop: bool = False) -> dict:
+    """Compare the frame in the editor with how it was, as when grading or retouching: a line splits the canvas, one
+    side shows LAYER (a picture, clip or adjustment layer) before its looks (grade, curves, develop, LUT, effects; its
+    place, mask and key kept), or WITH_ a still by its id or name, and the other side shows it now. SPLIT 0 to 1 is
+    where the line is; DIRECTION across (side by side) or down (above and below); SWAP puts them the other way.
+    GRAB keeps a still of the frame as it shows now (NAME it), kept with the project; FORGET a still by id or name;
+    STOP ends comparing. Only a way of looking: nothing changes and exports never show it. With nothing given,
+    says whether it is comparing and lists the stills."""
+    a = {"layer": layer, "with": with_, "split": split, "direction": direction, "swap": swap, "name": name, "forget": forget}
+    a = {k: v for k, v in a.items() if v is not None}
+    if grab:
+        a["grab"] = True
+    if stop:
+        a["stop"] = True
+    return await acall("compare", a)
+
+
+@mcp.tool()
 async def distort(layer: str | int, kind: Literal["twirl", "bulge", "pinch", "polar", "polar_to_flat", "wave", "ripple", "off"] | None = None,
                   amount: float | None = None, radius: float | None = None, middle_x: float | None = None, middle_y: float | None = None,
                   waves: float | None = None, angle: float | None = None, speed: float | None = None) -> dict:

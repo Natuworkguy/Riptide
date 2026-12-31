@@ -973,6 +973,18 @@ async def notes_from_audio(clip: str, instrument: str | None = None) -> dict:
 
 
 @mcp.tool()
+async def drums_from_audio(clip: str, bpm: float | None = None) -> dict:
+    """Turn a sound clip of drums (CLIP by id) into a beat maker pattern: kicks, snares, closed and open hats found by
+    where each hit's weight lies, on sixteenths at the clip's own tempo (found from its kicks, or BPM 40 to 300 when
+    known), folded into the shortest loop of one, two or four bars that fits. Makes a Beat clip under the original.
+    Returns the pattern, the tempo, the bars and how many of each drum were heard."""
+    a: dict = {"clip": clip}
+    if bpm is not None:
+        a["bpm"] = bpm
+    return await acall("drums_from_audio", a)
+
+
+@mcp.tool()
 async def world_weather(world: str | int | None = None, snowfall: float | None = None, flake_size: float | None = None,
                         northern_lights: float | None = None, lights_hue: float | None = None, rain: float | None = None,
                         wet: float | None = None, wind: float | None = None) -> dict:

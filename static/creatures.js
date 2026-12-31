@@ -107,5 +107,5 @@
     g.add(w);
     return g;
   };
-  if (window.SceneEd) SceneEd.add('whale', { type: 'whale', scale: 1, breach: 1, rate: .5 }, 'Humpback whale');
+  if (typeof SceneEd !== 'undefined') SceneEd.add('whale', { type: 'whale', scale: 1, breach: 1, rate: .5 }, 'Humpback whale');
 })();

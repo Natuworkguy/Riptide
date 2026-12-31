@@ -4548,6 +4548,22 @@ async def set_behaviour(part: str, kind: str, text: str | None = None, angle: fl
 
 
 @mcp.tool()
+async def add_flock(kind: Literal["birds", "gulls", "crows", "starlings", "bats", "butterflies", "fish"] = "birds",
+                    at: list[float] | None = None, size: list[float] | None = None, count: int | None = None,
+                    speed: float | None = None, creature_size: float | None = None, seed: int | None = None,
+                    name: str | None = None, layer: str | None = None) -> dict:
+    """Add a flock to a 3D world (LAYER, the first if left out): birds, gulls, crows, a starling murmuration, bats,
+    butterflies or a school of fish, each steering by its neighbours so the flock wheels, splits and joins as a real
+    one does. They keep inside a box SIZE [w, h, d] metres round AT [x, y, z]; COUNT (1 to 800), SPEED m/s and
+    CREATURE_SIZE (times its usual size) change them, and another SEED gives another flight. One step to undo."""
+    a: dict = {"kind": kind}
+    for k, v in (("at", at), ("size", size), ("count", count), ("speed", speed), ("creature_size", creature_size), ("seed", seed), ("name", name), ("layer", layer)):
+        if v is not None:
+            a[k] = v
+    return await acall("add_flock", a)
+
+
+@mcp.tool()
 async def break_prop(prop: str, at: float | str | None = None, pieces: int | None = None, force: float | None = None,
                      hit_speed: float | None = None, off: bool = False, layer: str | None = None) -> dict:
     """Make a top-level prop of a 3D world (PROP by id or name; LAYER the world, the first if left out) break into

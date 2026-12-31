@@ -4504,6 +4504,20 @@ async def connect(from_layer: str, to_layer: str, route: Literal["straight", "el
 
 
 @mcp.tool()
+async def vote(action: Literal["start", "cast", "take", "results", "top", "end", "clear"] = "results", each: int | None = None,
+               layer: str | None = None, who: str | None = None, count: int | None = None) -> dict:
+    """A vote on notes, frames or any layers, as after a brainstorm: start gives everyone EACH votes (3 unless set);
+    cast puts one of WHO's votes (yours unless given) on LAYER, take takes one back; results lists what has votes,
+    most first, with who gave them (a note goes by its words); top picks the COUNT most voted; end stops the vote and
+    keeps the totals on show; clear takes every vote off. Votes are kept with the project."""
+    a: dict = {"action": action}
+    for k, v in {"each": each, "layer": layer, "who": who, "count": count}.items():
+        if v is not None:
+            a[k] = v
+    return await acall("vote", a)
+
+
+@mcp.tool()
 async def sticky_note(text: str | None = None, colour: Literal["yellow", "pink", "green", "blue", "purple", "orange"] | None = None,
                       x: float | None = None, y: float | None = None, near: str | None = None, note: str | None = None,
                       sort: bool = False, notes: list[str] | None = None) -> dict:

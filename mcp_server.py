@@ -4504,6 +4504,20 @@ async def connect(from_layer: str, to_layer: str, route: Literal["straight", "el
 
 
 @mcp.tool()
+async def tidy_diagram(layer: str, direction: Literal["down", "right"] = "down", gap: float = 70, spacing: float = 40,
+                       route: Literal["straight", "elbow", "curve"] | None = "elbow", animate: bool = False) -> dict:
+    """Lay out the diagram LAYER belongs to (every layer joined to it by connectors, see connect) as a tidy chart:
+    DIRECTION down puts each layer in the row after the furthest one leading to it (right: in columns), each row
+    ordered so lines cross as little as they can, every layer over the middle of those it leads to, GAP px between
+    rows and SPACING px side by side, the whole kept where it was. ROUTE sets the lines' route (elbow bends out of the
+    bottom and into the top, or the sides); ANIMATE moves them there over 0.6 s from the playhead. One step of undo."""
+    a: dict = {"layer": layer, "direction": direction, "gap": gap, "spacing": spacing, "animate": animate}
+    if route:
+        a["route"] = route
+    return await acall("tidy_diagram", a)
+
+
+@mcp.tool()
 async def smart_bin(action: Literal["list", "add", "edit", "show"] = "list", name: str | None = None, bin: str | None = None,
                     stars: int | None = None, label: Literal["red", "yellow", "green", "blue", "purple"] | None = None,
                     kind: Literal["video", "picture", "sound", "model"] | None = None, tags: list[str] | None = None,

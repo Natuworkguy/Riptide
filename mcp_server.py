@@ -4830,6 +4830,20 @@ async def long_shadow(layer: str, kind: Literal["long", "radial", "none"] | None
 
 
 @mcp.tool()
+async def caustics(layer: str, amount: float | None = None, size: float | None = None, speed: float | None = None,
+                   color: str | None = None, variation: int | None = None) -> dict:
+    """Water's dancing net of light on a layer (LAYER by id or name; a picture, clip, text, shape, or an adjustment
+    layer for everything under it), as on a pool's floor or an aquarium wall: AMOUNT 0 to 300 (60 when first set; 0
+    takes it off), SIZE px of its cells on a 1080 tall frame (220), SPEED 0 to 1000 percent (100; 0 holds it), COLOR
+    of the light (#d8f4ff)."""
+    a: dict = {"layer": layer}
+    for k, v in (("amount", amount), ("size", size), ("speed", speed), ("color", color), ("variation", variation)):
+        if v is not None:
+            a[k] = v
+    return await acall("caustics", a)
+
+
+@mcp.tool()
 async def old_film(layer: str, look: Literal["silent", "home", "sepia", "none"] | None = None, dust: float | None = None,
                    scratches: float | None = None, hairs: float | None = None, flicker: float | None = None,
                    burnt_edges: float | None = None, tone: Literal["none", "bw", "sepia"] | None = None,

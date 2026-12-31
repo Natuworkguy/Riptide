@@ -29,7 +29,7 @@ const Game = (() => {
   async function write(opt = {}) {
     const L = worldLayer(opt.layer); if (!L) throw new Error('there is no 3D world to make a game of: add a world first');
     const t = opt.time ?? time, out = await exportWorld(L, t, 'glb'), light = lightOf(L, t), title = String(opt.title || L.name || projectName || 'A world').trim();
-    const acts = []; let rules = 0; (function walk(xs) { for (const P of Array.isArray(xs) ? xs : []) { if (P?.act?.kind) acts.push(P.act.kind); rules += P?.rules?.length || 0; walk(P?.children); } })(L.p.objects);
+    const acts = []; let rules = 0; (function walk(xs) { for (const P of Array.isArray(xs) ? xs : []) { if (P?.act?.kind) acts.push(P.act.kind); rules += (P?.rules?.length || 0) + (P?.mind?.kind ? 1 : 0); walk(P?.children); } })(L.p.objects);
     const data = { title, camera: out.scene.camera, ground: out.scene.world.ground, light, gravity: +out.scene.world.gravity || 9.81 };
     const html = `<!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
@@ -42,6 +42,7 @@ canvas{display:block}
 #start h1{margin:0 0 10px;font-size:22px}#start p{margin:0 0 14px;color:#c9ccd2}#start button{margin-top:6px;padding:10px 18px;border:0;border-radius:8px;background:#4c8dff;color:#fff;font-size:15px;cursor:pointer}
 #hud{position:fixed;left:16px;top:16px;display:flex;flex-direction:column;gap:8px;z-index:3;pointer-events:none}
 #hud div{background:rgba(0,0,0,.5);padding:6px 12px;border-radius:8px}
+#hud div.alert.seen{background:rgba(190,30,40,.85);font-weight:700}
 #say{position:fixed;left:50%;bottom:48px;transform:translateX(-50%);max-width:70vw;background:rgba(0,0,0,.6);padding:10px 16px;border-radius:10px;z-index:3;display:none;text-align:center}
 #done{position:fixed;inset:0;display:none;place-items:center;background:rgba(0,0,0,.5);z-index:4}
 #done .card{padding:24px 28px;background:rgba(20,22,26,.92);border-radius:14px;text-align:center}#done b{display:block;font-size:22px;margin-bottom:8px}
@@ -85,8 +86,8 @@ canvas{display:block}
     });
     if (RE) { const props = [], named = new Set(); gl.scene.traverse(n => { const pr = n.userData?.prop; if (pr && pr.id != null) props.push({ n, pr }); });
       for (const { pr } of props) for (const r of pr.rules || []) for (const x of r.do || []) if (x.target != null && x.target !== '') named.add(String(x.target).toLowerCase());
-      for (const { n, pr } of props) if (pr.rules?.length || named.has(String(pr.id).toLowerCase()) || named.has(String(pr.name || '').toLowerCase()))
-        ruleItems.push({ id: pr.id, name: pr.name, node: n, base: { p: n.position.clone(), q: n.quaternion.clone(), v: n.visible }, rules: pr.rules || [], act: !!pr.act?.kind }); }
+      for (const { n, pr } of props) if (pr.rules?.length || pr.mind?.kind || named.has(String(pr.id).toLowerCase()) || named.has(String(pr.name || '').toLowerCase()))
+        ruleItems.push({ id: pr.id, name: pr.name, node: n, base: { p: n.position.clone(), q: n.quaternion.clone(), v: n.visible }, rules: pr.rules || [], act: !!pr.act?.kind, mind: pr.mind?.kind ? pr.mind : null }); }
     document.getElementById('loading').remove(); start();
   }, e => { document.getElementById('loading').textContent = 'This world could not be opened: ' + (e?.message || e); });
   // the walker: eyes 1.7 m up, steps up onto anything knee high, stopped by walls, falling, jumping
@@ -95,6 +96,16 @@ canvas{display:block}
   const start0 = me.p.clone(), keys = new Set(), ray = new T.Raycaster(), down = new T.Vector3(0, -1, 0);
   const shown = o => { for (let q = o; q; q = q.parent) if (!q.visible) return false; return true; };
   const hits = (o, d, far) => { ray.set(o, d); ray.far = far; return ray.intersectObjects(solid, false).find(h => !through.has(h.object) && shown(h.object)); };
+  // what a prop that moves by itself sees and bumps into: everything solid but itself
+  const own = (o, n) => { for (let q = o; q; q = q.parent) if (q === n) return true; return false; };
+  const hitsBut = (o, d, far, self) => { ray.set(o, d); ray.far = far; return ray.intersectObjects(solid, false).find(h => !through.has(h.object) && shown(h.object) && !own(h.object, self)); };
+  const looks = {
+    clear: (a, b, self) => { const d = b.clone().sub(a), L = d.length(); return L < 1e-6 || !hitsBut(a, d.multiplyScalar(1 / L), L, self); },
+    ahead: (foot, mv, self, rad, hgt) => { const L = mv.length(); if (L < 1e-9) return null; const dir = mv.clone().multiplyScalar(1 / L); let best = null;
+      for (const h of [Math.min(.4, hgt * .4), Math.min(1.1, hgt * .85)]) { const x = hitsBut(foot.clone().setY(foot.y + h), dir, L + rad + .05, self); if (x && x.face && (!best || x.distance < best.distance)) best = x; }
+      if (!best) return null; const n = best.face.normal.clone().transformDirection(best.object.matrixWorld); n.y = 0; return n.lengthSq() ? n.normalize() : null; },
+    floor: (x, y, z, self) => { const h = hitsBut(new T.Vector3(x, y, z), down, 60, self); return h ? h.point.y : (D.ground === 'none' || D.ground === 'ocean' || D.ground === 'land' ? null : 0); },
+  };
   function floorAt(p) { const h = hits(new T.Vector3(p.x, p.y - eye + step, p.z), down, step + 60); const flat = D.ground === 'none' || D.ground === 'ocean' || D.ground === 'land' ? -Infinity : 0; return Math.max(flat, h ? h.point.y : -Infinity); }
   function blocked(p, d, len) { for (const hgt of [.55, 1.2]) { const h = hits(new T.Vector3(p.x, p.y - eye + hgt, p.z), d.clone().normalize(), len + .3); if (h) return true; } return false; }
   addEventListener('keydown', e => { keys.add(e.code); if (e.code === 'Space') e.preventDefault(); if (e.code === 'KeyE') pressE = true; });
@@ -114,7 +125,7 @@ canvas{display:block}
   const total = () => acts.filter(x => x.a.kind === 'pickup').length, clock = s => Math.floor(s / 60) + ':' + String(Math.floor(s % 60)).padStart(2, '0');
   function ending(win, text) { finished = true; const s = (performance.now() - t0) / 1000; done.querySelector('b').textContent = text; done.querySelector('span').textContent = clock(s); done.style.display = 'grid'; document.exitPointerLock?.(); }
   function start() { document.getElementById('go').onclick = () => { document.getElementById('start').remove(); playing = true; t0 = performance.now(); cv.requestPointerLock?.();
-    RE?.start(ruleItems, { say: (text, secs) => { ruleSay = { text, until: performance.now() + secs * 1000 }; }, end: ending, teleport: at => { me.p.set(at.x, at.y + eye, at.z); me.vy = 0; } }); }; requestAnimationFrame(frame); }
+    RE?.start(ruleItems, { ...looks, say: (text, secs) => { ruleSay = { text, until: performance.now() + secs * 1000 }; }, end: ending, teleport: at => { me.p.set(at.x, at.y + eye, at.z); me.vy = 0; } }); }; requestAnimationFrame(frame); }
   function behave(dt) {
     let said = null; const feet = new T.Vector3(me.p.x, me.p.y - eye, me.p.z), w = new T.Vector3();
     for (const x of acts) {
@@ -136,6 +147,7 @@ canvas{display:block}
     if (RE && !finished) { RE.step(dt, feet, pressE); RE.place(); near = RE.hint(feet); if (!said && ruleSay && ruleSay.until > performance.now()) said = ruleSay.text; }
     pressE = false;
     const parts = []; if (total()) parts.push('<div>' + got.size + ' of ' + total() + '</div>'); if (flash && flash.until > performance.now()) parts.push('<div>' + flash.text.replace(/</g, '&lt;') + '</div>');
+    const al = RE && !finished ? RE.alert() : null; if (al) parts.push('<div class="alert ' + al + '">' + (al === 'seen' ? 'Spotted' : 'Searching') + '</div>');
     if (RE) for (const [k, v] of RE.counts) parts.push('<div>' + String(k).replace(/</g, '&lt;') + ': ' + String(v).replace(/</g, '&lt;') + '</div>');
     hud.innerHTML = parts.join(''); say.style.display = said && !finished ? 'block' : 'none'; if (said) say.textContent = said;
     const hn = document.getElementById('hint'); hn.style.display = near && !finished ? 'flex' : 'none'; if (near) hn.querySelector('span').textContent = near;

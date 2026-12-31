@@ -4637,16 +4637,44 @@ async def set_rules(prop: str, rules: list[dict], layer: str | None = None) -> d
     exported games, replacing any it had (an empty list takes them away). Each rule is {"when": one of "near" (you come
     within "near" metres, 2 if left out), "leave" (you walk away), "press" (you press E within "near" metres), "start"
     (the walk starts), "after" ("secs" after the start), "every" (every "secs"), "count" (the count named "count"
-    reaches "reach"); "once": true to fire only the first time; "do": a list of {"act": "move" (to "x", "y", "z" metres
+    reaches "reach", going up or down), "sees" (a prop that moves by itself first sees you), "caught" (it catches you);
+    "once": true to fire only the first time; "do": a list of {"act": "move" (to "x", "y", "z" metres
     from where it was built, over "secs"), "turn" (to "deg" degrees about up, over "secs"), "hide", "show", "toggle",
     "say" ("text" for "secs"), "add" ("amount", 1 if left out, to the count named "count", "Score" if left out), "set"
-    (the count to "amount"), "teleport" (you to the target), "win" or "lose" (ends the walk saying "text"); "target":
+    (the count to "amount"), "teleport" (you to the target), "back" (you to where the walk started), "win" or "lose"
+    (ends the walk saying "text"); "target":
     another prop by id or name, this one if left out; "after": seconds to wait first}}. The props themselves never
     change; every walk starts afresh."""
     a: dict = {"prop": prop, "rules": rules}
     if layer is not None:
         a["layer"] = layer
     return await acall("set_rules", a)
+
+
+@mcp.tool()
+async def set_mind(prop: str, kind: Literal["guard", "chaser", "flee", "follow", "wander", "none"] = "guard",
+                   route: list[list[float]] | None = None, walk: float | None = None, run: float | None = None,
+                   sight: float | None = None, fov: float | None = None, hear: float | None = None,
+                   catch: float | None = None, forget: float | None = None, roam: float | None = None,
+                   pause: float | None = None, near: float | None = None, face: float | None = None,
+                   on_catch: Literal["lose", "back", "rules"] | None = None, text: str | None = None,
+                   layer: str | None = None) -> dict:
+    """Make a prop of a 3D world (PROP by id or name; LAYER the world) move by itself in the Walk view and exported
+    games. "guard" walks ROUTE ([across, along] points in metres from where it stands, looped, waiting PAUSE seconds at
+    each) at WALK m/s and chases you at RUN m/s when it sees you: within SIGHT metres, inside its FOV degrees in front
+    or within HEAR metres behind, with nothing in the way. Out of sight for FORGET seconds, it goes back to its round.
+    "chaser" sees all round and roams ROAM metres about its place. "flee" runs from you inside SIGHT metres, "follow"
+    keeps within NEAR metres of you, "wander" roams. All go round walls and keep to the ground. When a guard or chaser
+    gets within CATCH metres, ON_CATCH "lose" ends the walk saying TEXT ("Caught"), "back" takes you back to the start
+    saying it, "rules" leaves it to the prop's "caught" rules (set_rules). FACE turns which way counts as its front.
+    "none" takes it away. The props themselves never change; every walk starts afresh."""
+    a: dict = {"prop": prop, "kind": kind}
+    for k, v in (("route", route), ("walk", walk), ("run", run), ("sight", sight), ("fov", fov), ("hear", hear),
+                 ("catch", catch), ("forget", forget), ("roam", roam), ("pause", pause), ("near", near), ("face", face),
+                 ("on_catch", on_catch), ("text", text), ("layer", layer)):
+        if v is not None:
+            a[k] = v
+    return await acall("set_mind", a)
 
 
 @mcp.tool()

@@ -19,6 +19,8 @@ const Melody = (() => {
   const REAL = [['piano', 'Piano'], ['violins', 'Strings'], ['cellos', 'Cellos'], ['harp', 'Harp'], ['horn', 'Horn'], ['trumpet', 'Trumpet'], ['glockenspiel', 'Glockenspiel']];
   const STANDIN = { piano: 'keys', violins: 'pad', cellos: 'pad', harp: 'pluck', horn: 'lead', trumpet: 'lead', glockenspiel: 'bell' };
   const LO = 36, HI = 96;          // C2 to C7
+  // instruments a module adds (window.INSTRUMENTS: has, voice, name, wet, options, command, run, resolve), such as synth.js
+  const EXTRA = (window.INSTRUMENTS ||= []), extraOf = inst => EXTRA.find(x => x.has?.(inst));
   const nameOf = m => NAMES[((m % 12) + 12) % 12] + (Math.floor(m / 12) - 1);
   function midiOf(x) {
     if (typeof x === 'number') return Math.round(x);
@@ -33,7 +35,7 @@ const Melody = (() => {
     for (let k = 0; k < 2; k++) { let n = 0; do { x++; } while (!inKey(x, M) || ++n < 2); out.push(x); } return out; }   // every other note of the scale: a triad
   function norm(M) {
     const own = M?.inst === 'sample' && M.sample?.sid && S.sounds?.[M.sample.sid];
-    const bars = [1, 2, 4, 8, 16].includes(+M?.bars) ? +M.bars : 2, inst = own ? 'sample' : [...OWN, ...REAL].some(([k]) => k === M?.inst) ? M.inst : 'keys';
+    const bars = [1, 2, 4, 8, 16].includes(+M?.bars) ? +M.bars : 2, inst = own ? 'sample' : [...OWN, ...REAL].some(([k]) => k === M?.inst) || extraOf(M?.inst) ? M.inst : 'keys';
     const key = NAMES.includes(M?.key) ? M.key : 'C', scale = SCALES[M?.scale] ? M.scale : 'major';
     const notes = (M?.notes || []).map(n => ({ n: Math.max(LO, Math.min(HI, midiOf(n.n))), t: Math.max(0, Math.round(+n.t || 0)), d: Math.max(1, Math.round(+n.d || 1)), v: Math.max(.05, Math.min(1, +n.v || .8)) }))
       .filter(n => n.t < bars * 16).map(n => ({ ...n, d: Math.min(n.d, bars * 16 - n.t) }));
@@ -77,8 +79,8 @@ const Melody = (() => {
   // a held note let go now: its level falls away and its sources stop soon after
   function letGo(h, c) { if (!h) return; const t = c.currentTime, gg = h.g.gain; if (gg.cancelAndHoldAtTime) gg.cancelAndHoldAtTime(t); else gg.cancelScheduledValues(t); gg.setTargetAtTime(0.0001, t, .06); for (const x of h.s) try { x.stop(t + .6); } catch {} }
   // a sound of your own played as an instrument: pitched from the note it was recorded at
-  const synthOf = M => M.inst === 'sample' ? (c, o, t, m, len, v) => SoundBank.play(c, o, M.sample.sid, t, v * 1.1, m, M.sample.root, len) : SYN[real(M) ? STANDIN[M.inst] : M.inst];
-  const instName = M => M.inst === 'sample' ? (S.sounds?.[M.sample?.sid]?.name || 'Sound').replace(/\.[^.]+$/, '') : [...OWN, ...REAL].find(([k]) => k === M.inst)[1];
+  const synthOf = M => M.inst === 'sample' ? (c, o, t, m, len, v) => SoundBank.play(c, o, M.sample.sid, t, v * 1.1, m, M.sample.root, len) : extraOf(M.inst) ? extraOf(M.inst).voice(M.inst) : SYN[real(M) ? STANDIN[M.inst] : M.inst];
+  const instName = M => M.inst === 'sample' ? (S.sounds?.[M.sample?.sid]?.name || 'Sound').replace(/\.[^.]+$/, '') : extraOf(M.inst) ? extraOf(M.inst).name(M.inst) : [...OWN, ...REAL].find(([k]) => k === M.inst)[1];
   function room(c, out, mix) { const n = Math.round(c.sampleRate * 1.4), b = new AudioBuffer({ length: n, numberOfChannels: 2, sampleRate: c.sampleRate });
     for (let ch = 0; ch < 2; ch++) { const d = b.getChannelData(ch); let x = 7 + ch; for (let i = 0; i < n; i++) { x = (Math.imul(x, 1103515245) + 12345) & 0x7fffffff; d[i] = (x / 0x3fffffff - 1) * Math.exp(-i / n * 6) * .5; } }
     const dry = c.createGain(), wet = c.createGain(), cv = c.createConvolver(); cv.buffer = b; dry.gain.value = 1; wet.gain.value = mix; dry.connect(out); dry.connect(cv).connect(wet).connect(out); return dry; }
@@ -88,7 +90,7 @@ const Melody = (() => {
   async function renderOwn(M) {
     if (M.inst === 'sample') await SoundBank.load([M.sample.sid]);
     const SR = 44100, len = M.repeat * 4 * spb(), off = new OfflineAudioContext(2, Math.ceil((len + 2.5) * SR), SR), bus = off.createGain(); bus.gain.value = .9; bus.connect(off.destination);
-    playNotes(off, room(off, bus, WET[M.inst] ?? .15), M, 0, M.repeat);
+    playNotes(off, room(off, bus, extraOf(M.inst)?.wet?.(M.inst) ?? WET[M.inst] ?? .15), M, 0, M.repeat);
     const buf = await off.startRendering(); let pk = 0; for (let ch = 0; ch < 2; ch++) for (const v of buf.getChannelData(ch)) pk = Math.max(pk, Math.abs(v));
     if (pk > .95) for (let ch = 0; ch < 2; ch++) { const d = buf.getChannelData(ch); for (let i = 0; i < d.length; i++) d[i] *= .95 / pk; }
     // the last notes ring on past the bar line, as an instrument's would, until they die away
@@ -169,7 +171,7 @@ const Melody = (() => {
     const opt = (list, cur) => list.map(([k, v]) => `<option value="${k}"${k === cur ? ' selected' : ''}>${v}</option>`).join('');
     w.innerHTML = `<div class="modal melody"><h3>${c0 ? 'Edit the notes' : 'Write notes'}</h3>
       <div class="mm-top"><button class="btn" data-a="play">Play</button><button class="btn" data-a="rec">Record</button>
-        <select class="mfield" data-k="inst"><optgroup label="Riptide's own">${opt(OWN, M.inst)}</optgroup><optgroup label="Real instruments (the server)">${opt(REAL, M.inst)}</optgroup><optgroup label="Yours">${M.inst === 'sample' ? `<option value="sample" selected>${esc(instName(M))}</option>` : ''}<option value="@own">A sound of your own…</option></optgroup></select>
+        <select class="mfield" data-k="inst"><optgroup label="Riptide's own">${opt(OWN, M.inst)}</optgroup><optgroup label="Real instruments (the server)">${opt(REAL, M.inst)}</optgroup><optgroup label="Yours">${M.inst === 'sample' ? `<option value="sample" selected>${esc(instName(M))}</option>` : ''}<option value="@own">A sound of your own…</option></optgroup>${EXTRA.map(x => x.options?.(M.inst) || '').join('')}</select>
         <label class="mm-f"><input class="mfield" type="number" min="40" max="300" value="${Math.round(S.bpm > 0 ? S.bpm : 120)}" data-k="bpm"> a minute</label>
         <select class="mfield" data-k="key">${NAMES.map(k => `<option${k === M.key ? ' selected' : ''}>${k}</option>`).join('')}</select>
         <select class="mfield" data-k="scale">${Object.keys(SCALES).map(k => `<option${k === M.scale ? ' selected' : ''}>${k}</option>`).join('')}</select>
@@ -272,6 +274,9 @@ const Melody = (() => {
     w.addEventListener('keyup', e => { const i = KEYS.indexOf(e.key.toLowerCase()); if (i >= 0) for (const o2 of [-2, -1, 0, 1, 2]) up(60 + 12 * o2 + i); });
     w.tabIndex = -1; w.focus();
     w.addEventListener('change', e => { const k = e.target.dataset.k; if (!k) return; const v = e.target.value;
+      const ex = k === 'inst' && EXTRA.find(x => x.command?.(v));
+      if (ex) { const sel = e.target; sel.value = M.inst;
+        ex.run(v, M, inst => { M.inst = inst; const og = [...sel.querySelectorAll('optgroup')]; for (const g of og.slice(3)) g.remove(); sel.insertAdjacentHTML('beforeend', EXTRA.map(x => x.options?.(M.inst) || '').join('')); sel.value = inst; draw(); hear(M, 60, .6); }); return; }
       if (k === 'inst' && v === '@own') { const sel = e.target; sel.value = M.inst === 'sample' ? 'sample' : M.inst;
         SoundBank.choose(sel, M.sample?.sid, async sid => { try { note.textContent = 'Listening for the note it was recorded at…'; const root = await SoundBank.rootOf(sid); await SoundBank.load([sid]);
           M.inst = 'sample'; M.sample = { sid, root }; let o2 = sel.querySelector('option[value=sample]'); if (!o2) { o2 = document.createElement('option'); o2.value = 'sample'; sel.querySelector('option[value="@own"]').before(o2); }
@@ -306,7 +311,8 @@ const Melody = (() => {
   (window.CLIP_MENU ||= []).push((T, c) => c.melody ? [{ label: 'Edit the notes…', act: () => open(c.id) }] : []);
   LIVE.ops.write_notes = async a => {
     a ||= {}; if (a.bpm != null) { const v = +a.bpm; if (!(v >= 40 && v <= 300)) throw new Error('bpm is 40 to 300'); S.bpm = v; }
-    if (a.instrument && a.instrument !== 'sample' && ![...OWN, ...REAL].some(([k]) => k === a.instrument)) throw new Error(`instrument is one of ${[...OWN, ...REAL].map(([k]) => k).join(', ')}, or sample with a sound`);
+    if (a.instrument && a.instrument !== 'sample' && ![...OWN, ...REAL].some(([k]) => k === a.instrument)) { const r = EXTRA.map(x => x.resolve?.(a.instrument)).find(Boolean);
+      if (!r) throw new Error(`instrument is one of ${[...OWN, ...REAL].map(([k]) => k).join(', ')}, the name of one of the project's synths (make_synth), or sample with a sound`); a = { ...a, instrument: r }; }
     let sample = null; if (a.instrument === 'sample' || a.sound) { const sid = SoundBank.find(a.sound); if (!sid) throw new Error('sample needs sound: a sound of the project, by name or id');
       sample = { sid, root: a.root != null ? midiOf(a.root) : await SoundBank.rootOf(sid) }; }
     if (a.key && !NAMES.includes(a.key)) throw new Error(`key is one of ${NAMES.join(' ')}`); if (a.scale && !SCALES[a.scale]) throw new Error(`scale is one of ${Object.keys(SCALES).join(', ')}`);

@@ -4684,6 +4684,27 @@ async def remove_background(layer: str | None = None, backdrop: str = "none", sh
 
 
 @mcp.tool()
+async def shatter(layer: str, kind: str | None = None, at: float | None = None, pieces: int | None = None,
+                  force: float | None = None, gravity: float | None = None, spin: float | None = None,
+                  depth: float | None = None, impact: list[float] | None = None, fade_after: float | None = None,
+                  edges: float | None = None, assemble: bool | None = None, variation: int | None = None) -> dict:
+    """Break a layer (picture, clip, text or shape; LAYER by id or name) into pieces that fly apart. KIND: glass
+    (shards running out from the hit, smaller near it), shards (even), tiles, bricks, tri (triangles), or none to
+    stop it. AT is when it breaks, in seconds into the layer (1 unless given); PIECES 4 to 300 (40); FORCE, GRAVITY
+    and SPIN 0 to 100 or more (50 each); DEPTH 0 to 100 (40), how much pieces grow towards the lens or shrink away;
+    IMPACT [x %, y %] of its box where it is hit (the middle unless given); FADE_AFTER seconds (0 keeps them);
+    EDGES 0 to 100, the light along glass breaks; ASSEMBLE true runs it backwards, the pieces flying in and whole at
+    AT; VARIATION other pieces. As a transition use set_transition kind shatter."""
+    a: dict = {"layer": layer}
+    for k, v in (("kind", kind), ("at", at), ("pieces", pieces), ("force", force), ("gravity", gravity), ("spin", spin),
+                 ("depth", depth), ("impact", impact), ("fade_after", fade_after), ("edges", edges),
+                 ("assemble", assemble), ("variation", variation)):
+        if v is not None:
+            a[k] = v
+    return await acall("shatter", a)
+
+
+@mcp.tool()
 async def path_blur(layer: str, paths: list[list[list[float]]] | None = None, length: float | None = None) -> dict:
     """Smear a layer along lines, as if things moved along them (light trails round a bend, swirling water): PATHS
     is a list of lines, each a list of [x %, y %] points across and down the layer (two or more); every pixel is
@@ -5381,7 +5402,7 @@ async def set_transition(layer: str, kind: str = "fade", side: Literal["in", "ou
     """A transition on a clip: side "next" goes from this clip into the one that starts where it ends (they are
     made to overlap by the duration, the clip on top playing through it); "in" or "out" on the clip alone (a fade
     from or to the background). kind: fade (crossfade), dipblack, dipwhite, wipe, slide, push, zoom, blur, glitch, spin, pop,
-    iris, clock, barn (split doors), diamond, blinds, blocks, flip, whip, crosszoom, pixelate, stretch (list_capabilities
+    iris, clock, barn (split doors), diamond, blinds, blocks, flip, whip, crosszoom, pixelate, stretch, shatter (list_capabilities
     transitions), or none to take one off. direction is for wipe, slide, push, barn, blinds and whip.
     kind smooth (video only) hides a jump cut inside one shot, such as those remove_pauses leaves: the picture flows
     from one side's frame to the other's; with side "next" the clips stay back to back, nothing overlaps."""

@@ -4830,6 +4830,21 @@ async def long_shadow(layer: str, kind: Literal["long", "radial", "none"] | None
 
 
 @mcp.tool()
+async def texture(layer: str, kind: Literal["canvas", "burlap", "paper", "brick", "sand", "picture", "none"] | None = None,
+                  picture: str | None = None, relief: float | None = None, scale: float | None = None,
+                  angle: float | None = None, variation: int | None = None) -> dict:
+    """Print a layer (LAYER by id or name; a shape, text, picture, clip or adjustment layer) onto a surface: canvas,
+    burlap, paper, brick, sand(stone), or picture, the relief of PICTURE (a picture in the project by name, or a
+    picture layer); none takes it off. RELIEF 0 to 200 how deep the bumps are (50), SCALE 5 to 2000 percent how big
+    (100), ANGLE the degrees the light comes from (120)."""
+    a: dict = {"layer": layer}
+    for k, v in (("kind", kind), ("picture", picture), ("relief", relief), ("scale", scale), ("angle", angle), ("variation", variation)):
+        if v is not None:
+            a[k] = v
+    return await acall("texture", a)
+
+
+@mcp.tool()
 async def scribble(layer: str, kind: Literal["scribble", "hatch", "cross", "engrave", "none"] | None = None,
                    ink: str | None = None, paper: str | None = None, width: float | None = None, gap: float | None = None,
                    angle: float | None = None, wobble: float | None = None, redraw: float | None = None,

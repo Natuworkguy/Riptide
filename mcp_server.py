@@ -3884,13 +3884,30 @@ async def focus_blur(layer: str | int, kind: str | None = None, blur: float | No
 
 
 @mcp.tool()
+async def timer(kind: Literal["down", "up", "bar"] = "down", seconds: float | None = None, at: float | None = None,
+                format: Literal["clock", "clockt", "hms", "number"] | None = None, layer: str | None = None,
+                color: str | None = None, thickness: float | None = None, top: bool = False) -> dict:
+    """A timer: kind down adds a clock counting down from SECONDS to nothing from AT (the playhead unless given), up a
+    clock counting up for SECONDS; format clock (1:05), clockt (1:05.3), hms (0:01:05) or number. kind bar adds a
+    progress bar that fills across the bottom of the frame (TOP: the top) over the whole timeline, or over LAYER's
+    time, in COLOR (#ff3b5c), THICKNESS px thick."""
+    a: dict = {"kind": kind, "top": top}
+    for k, v in (("seconds", seconds), ("at", at), ("format", format), ("layer", layer), ("color", color), ("thickness", thickness)):
+        if v is not None:
+            a[k] = v
+    return await acall("timer", a)
+
+
+@mcp.tool()
 async def count_up(layer: str | int, to: float, start_value: float = 0, seconds: float = 2, at: float | None = None,
-                   text: str | None = None, decimals: int | None = None, thousands: bool | None = None) -> dict:
+                   text: str | None = None, decimals: int | None = None, thousands: bool | None = None,
+                   format: Literal["number", "clock", "clockt", "hms"] | None = None) -> dict:
     """Make a text layer (LAYER, an id or name) count from START_VALUE to TO over SECONDS, easing to a stop, from AT
     (seconds; the playhead if not given). The text's # becomes the number ("# users", "$#m"); with no #, the whole
-    text is the number. TEXT sets the text first; DECIMALS and THOUSANDS (commas) set how the number reads."""
+    text is the number. TEXT sets the text first; DECIMALS and THOUSANDS (commas) set how the number reads; FORMAT
+    clock, clockt or hms shows it as seconds on a clock (1:05, 1:05.3, 0:01:05)."""
     args: dict = {"layer": layer, "to": to, "from": start_value, "seconds": seconds}
-    for k, v in {"at": at, "text": text, "decimals": decimals, "thousands": thousands}.items():
+    for k, v in {"at": at, "text": text, "decimals": decimals, "thousands": thousands, "format": format}.items():
         if v is not None:
             args[k] = v
     return await acall("count_up", args)

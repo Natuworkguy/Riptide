@@ -17,7 +17,7 @@ if (typeof Human !== 'undefined' && Human) (() => {
   const CROWN = [0, 172.5, -3], away = (p, c, dz = 0) => [p[0] - c[0], (p[1] - c[1]) * .4 - 1.5, p[2] - c[2] + dz];
   const front = p => sm(1, 7, p[2]) * sm(166, 171, p[1]), side = p => sm(4.5, 7, Math.abs(p[0])), low = p => sm(167, 160, p[1]), nape = p => sm(-2, -6, p[2]) * sm(166, 156, p[1]);
   // combed off a parting: away from the line x = at on either side, and back or forward a little
-  const parted = (at, back = -.25) => p => { const s = p[0] >= at ? 1 : -1, f = sm(-5, 0, p[2]); return [mix(p[0] * .8, s * 6, f), -3.2 - 3 * low(p), mix(-4, back * 6 + 1.5 * side(p) * back - 1.5 * front(p) * sm(170.8, 168.6, p[1]), f)]; };
+  const parted = (at, back = -.25) => p => { const s = p[0] >= at ? 1 : -1, f = sm(-5, 0, p[2]); const by = Math.exp(-(((p[0] - at) / 2.1) ** 2)) * sm(4, 7.5, p[2]); return [mix(p[0] * .8, s * 6 * (1 - .45 * by), f), -3.2 - 3 * low(p), mix(-4, back * 6 + 1.5 * side(p) * back - 1.5 * front(p) * sm(170.8, 168.6, p[1]) - 6 * by, f)]; };
   const swept = (x = 0, up = 1.5) => p => [p[0] * .25 + x, up * front(p) - 1.6 * low(p) - 2 * nape(p), -6];
   const fringe = p => p[2] > 4.4 && p[1] > 167.2 && Math.abs(p[0]) < 5.4 + .25 * (p[2] - 4.4);
   const zoneOf = (st, c) => st.zone && st.zone(c) || (st.part != null ? (c[0] >= st.part ? 1 : -1) : 0);
@@ -45,6 +45,8 @@ if (typeof Human !== 'undefined' && Human) (() => {
   function grows(x, y, z, W) {
     let l = LINE[0][1]; for (let i = 1; i < LINE.length; i++) if (z <= LINE[i][0]) { const a = LINE[i - 1], b = LINE[i]; l = mix(a[1], b[1], sm(0, 1, (z - a[0]) / (b[0] - a[0]))); break; } else l = LINE[i][1];
     const f = clamp(num(W.fem, 0), -1, 1), hl = num(W.hair?.line, 0) * .012; if (z > 4) l += hl * 3 - .75 + (f < 0 ? -f * .55 * Human.clamp(1 - Math.abs(Math.abs(x) - 4.8) / 2.6, 0, 1) : 0);
+    // (it comes down a little in the middle, where a parting starts)
+    if (z > 4) l -= .60 * Math.exp(-((x / 1.55) ** 2));
     l += .28 * Math.sin(x * 2.7 + z * 1.9) + .16 * Math.sin(x * 6.1 - z * 4.3);
     return sm(-.3, 1.05, y - l);
   }
@@ -131,6 +133,8 @@ if (typeof Human !== 'undefined' && Human) (() => {
       const out = new Float32Array(n * 4); for (let i = 0, j = 0; i < n; i++) { const a = total * i / (n - 1); while (j < arc.length - 2 && arc[j + 1] < a) j++; const u = clamp((a - arc[j]) / Math.max(1e-6, arc[j + 1] - arc[j]), 0, 1); for (let c = 0; c < 3; c++) out[i * 4 + c] = mix(pts[j][c], pts[j + 1][c], u); out[i * 4 + 3] = a; }
       // corners from landing on things rounded off
       for (let pass = 0; pass < 2; pass++) for (let i = 1; i < n - 1; i++) for (let c = 0; c < 3; c++) out[i * 4 + c] = .5 * out[i * 4 + c] + .25 * (out[i * 4 - 4 + c] + out[i * 4 + 4 + c]);
+      // no lock hangs quite like its neighbour: each sways its own way, so they cross and part here and there
+      const sway = (st.sway ?? (st.cut ? .34 : st.len(c0) > 4 && !tie ? .16 : 0)) * (1 + num(hr.frizz, 0) / 120); if (sway) { const f1 = d.u() * 6.28, f2 = d.u() * 6.28, s1 = .24 + .14 * d.u(), s2 = .17 + .12 * d.u(), am = sway * (.5 + .9 * d.u()), base = out.slice(), q3 = [0, 0, 0]; for (let i = 1; i < n; i++) { const a = i * 4, e = Math.min(n - 1, i + 1) * 4, z = (i - 1) * 4, w = am * sm(1.5, 11, base[a + 3]); if (w < .004) continue; const t = unit([base[e] - base[z], base[e + 1] - base[z + 1], base[e + 2] - base[z + 2]]); for (let c = 0; c < 3; c++) q3[c] = base[a + c]; field(q3, grad); const b = [t[1] * grad[2] - t[2] * grad[1], t[2] * grad[0] - t[0] * grad[2], t[0] * grad[1] - t[1] * grad[0]], u1 = w * Math.sin(base[a + 3] * s1 + f1), u2 = w * .45 * (1 + Math.sin(base[a + 3] * s2 + f2)); for (let c = 0; c < 3; c++) out[a + c] += b[c] * u1 + grad[c] * u2; } }
       G.push({ pts: out, c0, part, len: total });
     }
     return { G, field, mv };
@@ -181,7 +185,7 @@ void whichStrand(){int s=gl_InstanceID*128+int(position.z+.5);if(s>=hairMany)s=0
  q=ivec2((s%256)*2,s/256);hairS0=texelFetch(hairMove,q,0).xyz;hairS1=texelFetch(hairMove,q+ivec2(1,0),0).xyz;
 #endif
 }
-uniform highp sampler2D guides;uniform vec4 hairWave,hairSet;uniform float hairLoose;uniform mat4 hairChest;uniform float hairWide,hairMs;uniform vec2 hairPx;varying vec4 vHair;varying vec3 vHairT;varying vec3 vHairP;varying vec2 vHairC;varying vec3 vHairN;
+uniform highp sampler2D guides;uniform vec4 hairWave,hairSet;uniform float hairLoose;uniform mat4 hairChest;uniform float hairWide,hairMs;uniform vec2 hairPx;varying vec4 vHair;varying vec3 vHairT;varying vec3 vHairP;varying vec2 vHairC;varying vec3 vHairN;varying float vHairL;
 vec4 guideAt(float g,float u){int n=hairN;float x=u*float(n-1);int i=min(int(x),n-2);float f=x-float(i);int j=int(g+.5),o=(j/4096)*n;j=j%4096;
  vec4 a=texelFetch(guides,ivec2(o+max(i-1,0),j),0),b=texelFetch(guides,ivec2(o+i,j),0),c=texelFetch(guides,ivec2(o+i+1,j),0),d=texelFetch(guides,ivec2(o+min(i+2,n-1),j),0);
  vec4 m=(c-a)*.5,q=(d-b)*.5;float f2=f*f,f3=f2*f;return (2.*f3-3.*f2+1.)*b+(f3-2.*f2+f)*m+(3.*f2-2.*f3)*c+(f3-f2)*q;}
@@ -212,7 +216,7 @@ vec3 strandAt(float u,out float arc){
  return p;}
 `;
   const SHADE = `
-uniform vec3 hairColor,hairTip,hairRoot,hairAccent;varying float vHairA;uniform vec4 hairLook;uniform highp sampler3D hairBox;uniform vec3 hairLo,hairSize;uniform mat3 hairIn;varying vec4 vHair;varying vec3 vHairT;varying vec3 vHairP;varying vec2 vHairC;varying vec3 vHairN;
+uniform vec3 hairColor,hairTip,hairRoot,hairAccent;varying float vHairA,vHairL;uniform vec4 hairLook;uniform highp sampler3D hairBox;uniform vec3 hairLo,hairSize;uniform mat3 hairIn;varying vec4 vHair;varying vec3 vHairT;varying vec3 vHairP;varying vec2 vHairC;varying vec3 vHairN;
 vec4 hairOpen;vec3 hairBase,hairFar;float hairH;
 float gs(float b,float x){return exp(-.5*x*x/(b*b))/(2.50663*b);}
 void RE_Direct_Hair(const in IncidentLight light,const in vec3 pos,const in vec3 N,const in vec3 V,const in vec3 cc,const in PhysicalMaterial mat,inout ReflectedLight sum){
@@ -226,7 +230,7 @@ void RE_Direct_Hair(const in IncidentLight light,const in vec3 pos,const in vec3
  vec3 TRT=gs(B*1.9,sl+sv-.14+sh)*exp(17.*cp-16.78)*.75*pow(hairBase,vec3(.8/cd));
  float tone=dot(hairBase,vec3(.3,.6,.1));
  // light that has been from strand to strand: softer, and more strongly the hair's own colour the deeper it goes
- vec3 fn=normalize(hairFar+1e-4);float wrap=clamp((dot(fn,L)+.65)/1.65,0.,1.);vec3 ms=sqrt(max(hairBase,vec3(0.)))*wrap*.3183*pow(max(hairBase/max(tone,.004),vec3(.02)),vec3((1.-open)*.55))*1.05*(1.+1.5*(1.-smoothstep(.01,.14,tone)))*(.45+.55*cl);
+ vec3 fn=normalize(hairFar+1e-4);float wrap=clamp((dot(fn,L)+.65)/1.65,0.,1.);vec3 ms=sqrt(max(hairBase,vec3(0.)))*wrap*.3183*pow(max(hairBase/max(tone,.004),vec3(.02)),vec3((1.-open)*.32))*1.05*(1.+1.5*(1.-smoothstep(.01,.14,tone)))*(.45+.55*cl);
  vec3 E=light.color*3.14159;
  sum.directSpecular+=E*open*(R*hairLook.y*vec3(min(.8,.30+.95*sqrt(tone)))+TT*open*hairLook.z*.55+TRT*hairLook.y*.72);
  sum.directDiffuse+=E*ms*mix(open,sqrt(open),.35)*hairBase/max(sqrt(hairBase),vec3(.03));
@@ -237,9 +241,12 @@ void RE_Direct_Hair(const in IncidentLight light,const in vec3 pos,const in vec3
   const one = {};
   const emptyBox = () => one.box ||= (() => { const t = new T.Data3DTexture(new Uint8Array([255, 128, 128, 128]), 1, 1, 1); t.format = T.RGBAFormat; t.needsUpdate = true; return t; })();
   const colour = (v, d) => { const c = new T.Color(); try { c.set(COLORS[v] || v || d); } catch { c.set(d); } return c; };
+  // light goes from strand to strand and comes out brighter and stronger in colour than any one of them, brown and red
+  // hair most of all: each strand is that much darker and duller, so the head of hair is the colour that was picked
+  const truer = c => { const t = Math.max(.002, .3 * c.r + .6 * c.g + .1 * c.b), w = Math.exp(-((Math.log(t / .065) / 1.25) ** 2)), k = 1 - .48 * w; for (const a of ['r', 'g', 'b']) c[a] = mix(c[a], t, .20 * w) * k; return c; };
   function hairMaterial(o) {
     const m = new T.MeshPhysicalMaterial({ color: 0xffffff, roughness: .5, side: T.DoubleSide }); m.name = o.name || 'Hair'; 
-    const c = colour(o.color, '#2a190f'), U = { guides: { value: o.guides }, hairWave: { value: new T.Vector4(...(o.wave || [0, 0, 0]), o.wave?.[3] ?? 1) }, hairSet: { value: new T.Vector4(o.lock || 0, o.fuzz || 0, o.taper ?? .35, 0) }, hairLoose: { value: o.loose || 0 }, hairWide: { value: o.wide }, hairColor: { value: c }, hairAccent: { value: colour(o.accent, '#b04a8a') }, hairTip: { value: o.tip ? colour(o.tip) : c.clone().multiplyScalar(1.22) }, hairRoot: { value: o.root ? colour(o.root) : c.clone().multiplyScalar(.72) },
+    const c = truer(colour(o.color, '#2a190f')), U = { guides: { value: o.guides }, hairWave: { value: new T.Vector4(...(o.wave || [0, 0, 0]), o.wave?.[3] ?? 1) }, hairSet: { value: new T.Vector4(o.lock || 0, o.fuzz || 0, o.taper ?? .35, 0) }, hairLoose: { value: o.loose || 0 }, hairWide: { value: o.wide }, hairColor: { value: c }, hairAccent: { value: colour(o.accent, '#b04a8a') }, hairTip: { value: o.tip ? colour(o.tip) : c.clone().multiplyScalar(1.22) }, hairRoot: { value: o.root ? colour(o.root) : c.clone().multiplyScalar(.72) },
       hairLook: { value: new T.Vector4(o.rough ?? .2, o.gloss ?? 1, 1, o.box ? 0 : .85) }, hairBox: { value: o.box?.map || emptyBox() }, hairLo: { value: o.box?.lo || new T.Vector3(-1e4, -1e4, -1e4) }, hairSize: { value: o.box?.size || new T.Vector3(2e4, 2e4, 2e4) }, hairIn: { value: new T.Matrix3() }, hairPx: { value: new T.Vector2(1, 1) }, hairList: { value: o.list }, hairMany: { value: o.many }, hairMs: { value: 0 }, hairChest: { value: new T.Matrix4() }, hairN: { value: o.guides.userData.n }, hairMove: { value: o.move || null } };
     Object.defineProperty(m.userData, 'hair', { enumerable: false, value: U }); m.defines = { ...m.defines, ...(o.own ? { HAIR_OWN: 1 } : {}), ...(o.moves ? { HAIR_MOVES: 1 } : {}) };
     const vert = (sh, plain) => { Object.assign(sh.uniforms, U); sh.vertexShader = sh.vertexShader.replace('#include <common>', () => '#include <common>\n' + STRAND)
@@ -256,12 +263,19 @@ void RE_Direct_Hair(const in IncidentLight light,const in vec3 pos,const in vec3
  // too fine for the picture: fewer strands, each as fine as can be drawn, so hair stays lines and never turns to grain
  if(w<mn)w=fract(hairW.z*7.31+hairW.w*3.17)<w/mn?mn:0.;
  mvPosition.xyz+=ac*position.x*w; }
- gl_Position=projectionMatrix*mvPosition;vHair=vec4(hU,hairW.z,hairW.w-.5,hA);vHairA=hairT;vHairP=hP;vHairN=normalize((modelViewMatrix*vec4(objectNormal,0.)).xyz);`); };
+ gl_Position=projectionMatrix*mvPosition;vHair=vec4(hU,hairW.z,hairW.w-.5,hA);vHairA=hairT;vHairP=hP;
+ #ifdef HAIR_OWN
+ vHairL=1.;
+ #else
+ // no two strands are the same shade, nor two locks
+ vHairL=(.62+.80*pow(hh(hairW.z*91.7+1.3),1.5))*(.80+.42*hh(hairG.x+11.7));
+ #endif
+vHairN=normalize((modelViewMatrix*vec4(objectNormal,0.)).xyz);`); };
     m.onBeforeCompile = sh => { vert(sh);
       sh.fragmentShader = sh.fragmentShader.replace('#include <lights_physical_pars_fragment>', () => '#include <lights_physical_pars_fragment>\n' + SHADE)
         .replace('#include <map_fragment>', `
  hairOpen=texture(hairBox,(vHairP-hairLo+.5)/hairSize);hairOpen.yzw=(hairOpen.yzw-.50196)*2.;hairFar=normalize(vHairN);
- float v_=(.74+.52*vHair.y)*(.9+.35*vHair.z);hairBase=mix(mix(hairRoot,hairColor,smoothstep(0.,2.2,vHair.w)),hairTip,smoothstep(.45,1.,vHair.x)*.8)*v_;hairBase=mix(hairBase,hairAccent*(.55+.45*smoothstep(0.,3.,vHair.w))*v_,step(.5,vHairA));hairBase=clamp(hairBase,vec3(.0035),vec3(.92));diffuseColor.rgb=hairBase;`)
+ float v_=(.74+.52*vHair.y)*(.9+.35*vHair.z)*vHairL;hairBase=mix(mix(hairRoot,hairColor,smoothstep(0.,2.2,vHair.w)),hairTip,smoothstep(.45,1.,vHair.x)*.8)*v_;hairBase=mix(hairBase,hairAccent*(.55+.45*smoothstep(0.,3.,vHair.w))*v_,step(.5,vHairA));hairBase=clamp(hairBase,vec3(.0035),vec3(.92));diffuseColor.rgb=hairBase;`)
         .replace('#include <normal_fragment_begin>', 'float faceDirection=1.;vec3 normal=normalize(vHairN);vec3 nonPerturbedNormal=normal;')
         .replace('#include <lights_fragment_end>', `{ float sky=mix(hairOpen.x,1.,hairLook.w);sky*=sky*.5+.5;vec3 Tt=normalize(vHairT),V=geometryViewDir;vec3 fk=normalize(hairFar-Tt*dot(hairFar,Tt)+1e-4);
  vec3 amb=ambientLightColor*0.;
@@ -311,7 +325,7 @@ void RE_Direct_Hair(const in IncidentLight light,const in vec3 pos,const in vec3
     // guides by place, so each strand finds its nearest quickly
     const cell = new Map(), ck = (x, y, z) => (Math.floor(x / 1.6) + 50) * 10000 + (Math.floor(y / 1.6)) * 100 + Math.floor(z / 1.6) + 50; R.forEach((c, i) => { const k = ck(...c); (cell.get(k) || cell.set(k, []).get(k)).push(i); });
     for (let i = 0; i < many; i++) {
-      const r = root(d, W, {}); if (!r) continue; const c = [r.c0[0] * flip, r.c0[1], r.c0[2]], pt = zoneOf(st, st.part != null && c[2] > -4 ? [c[0] + .22 * Math.sin(c[2] * 1.25 + (+W.seed || 0)) + .30 * d.g(), c[1], c[2]] : c);   // (a parting wanders, and hairs cross it)
+      const r = root(d, W, {}); if (!r) continue; const c = [r.c0[0] * flip, r.c0[1], r.c0[2]], pt = zoneOf(st, st.part != null && c[2] > -4 ? [c[0] + .22 * Math.sin(c[2] * 1.25 + (+W.seed || 0)) + .46 * d.g(), c[1], c[2]] : c);   // (a parting wanders, and hairs cross it)
       let a = -1, b = -1, e = -1, da = 1e9, db = 1e9, de = 1e9;
       for (let x = -1; x <= 1; x++) for (let y = -1; y <= 1; y++) for (let z = -1; z <= 1; z++) for (const q of cell.get(ck(c[0] + x * 1.6, c[1] + y * 1.6, c[2] + z * 1.6)) || []) { const g = G[q]; if (g.part !== pt && (c[2] > -4 || pt === 2 || g.part === 2)) continue; const l = (g.c0[0] - c[0]) ** 2 + (g.c0[1] - c[1]) ** 2 + (g.c0[2] - c[2]) ** 2; if (l < da) { e = b; de = db; b = a; db = da; a = q; da = l; } else if (l < db) { e = b; de = db; b = q; db = l; } else if (l < de) { e = q; de = l; } }
       if (a < 0) continue; if (b < 0) { b = a; db = 1e9; } if (e < 0) { e = a; de = 1e9; }
@@ -367,7 +381,7 @@ void RE_Direct_Hair(const in IncidentLight light,const in vec3 pos,const in vec3
     for (const s of [1, -1]) { const L = all.filter(r => r.c0[0] * s > 0); let a = L[0], b = L[0]; for (const r of L) { if (r.c0[0] * s < a.c0[0] * s) a = r; if (r.c0[0] * s > b.c0[0] * s) b = r; } if (!a) continue; const x0 = a.c0[0] * s, x1 = b.c0[0] * s; for (const r of L) { const t = (r.c0[0] * s - x0) / (x1 - x0), y = mix(a.c0[1], b.c0[1], t), top = r.c0[1] > y; r.t = t; r.top = top; r.s = s; r.k = t; } const pick = (top, n, t0, t1) => { const M = L.filter(r => r.top === top).sort((a, b) => a.t - b.t); let j = 0; for (let q = 0; q < n; q++) { const at = mix(t0, t1, (q + .5 * d.u()) / n); while (j < M.length - 1 && M[j].t < at) j++; let best = null; for (let e = Math.max(0, j - 5); e < Math.min(M.length, j + 5); e++) if (!M[e].used && (!best || Math.abs(M[e].t - at) < Math.abs(best.t - at))) best = M[e]; if (best && Math.abs(best.t - at) < .06) { best.used = 1; roots.push(best); } } }; pick(true, 120, .08, 1); pick(false, 54, .25, .99); }
     return shorts(kit, roots, (r, p, n, d, m) => { const t = r.t, top = r.top, L = (top ? mix(.42, .92, sm(.05, .8, t)) * (1 - .2 * sm(.9, 1, t)) : .38) * len * (.7 + .42 * d.u()), fan = (t - .46) * 1.15, c = Math.round(t * 34) / 34 - t, out = []; const a = top ? -.25 : -.28; let x = p.slice(), ang = a + .08 * d.g(); const o = unit([r.s * fan + r.s * c * 5, 0, 1]); for (let j = 0; j < m; j++) { out.push(x.slice()); const q = L / (m - 1); x[0] += o[0] * Math.cos(ang) * q; x[2] += o[2] * Math.cos(ang) * q; x[1] += Math.sin(ang) * q; ang += (top ? 1.12 : -.5) / (m - 1); } return out; }, { name: 'Lashes', color: l.color || '#0d0807', wide: .0052 * (1 + num(l.thickness, 0) / 100), taper: .85, seg: 7, n: 7, rough: .3, gloss: .5, salt: 3 });
   }
-  const BEARDS = { stubble: { name: 'Stubble', len: () => .22, many: 13000 }, short: { name: 'Short beard', len: p => .95, many: 21000 }, full: { name: 'Full beard', len: p => 1.5 + 1.5 * sm(156, 151.5, p[1]) * sm(4, 11, p[2]), many: 22000 }, long: { name: 'Long beard', len: p => 1.8 + 6 * sm(156, 151, p[1]) * sm(4, 11, p[2]), many: 22000 }, moustache: { name: 'Moustache', len: () => 1.1, many: 4500, only: 'tash' }, goatee: { name: 'Goatee', len: p => 1.2 + .8 * sm(154, 151, p[1]), many: 8000, only: 'chin' }, none: { name: 'None' } };
+  const BEARDS = { stubble: { name: 'Stubble', len: () => .22, many: 13000 }, short: { name: 'Short beard', len: p => .95, many: 29000 }, full: { name: 'Full beard', len: p => 1.5 + 1.5 * sm(156, 151.5, p[1]) * sm(4, 11, p[2]), many: 22000 }, long: { name: 'Long beard', len: p => 1.8 + 6 * sm(156, 151, p[1]) * sm(4, 11, p[2]), many: 22000 }, moustache: { name: 'Moustache', len: () => 1.1, many: 4500, only: 'tash' }, goatee: { name: 'Goatee', len: p => 1.2 + .8 * sm(154, 151, p[1]), many: 8000, only: 'chin' }, none: { name: 'None' } };
   const blob = (x, y, z, c, r) => Math.exp(-(((x - c[0]) / r[0]) ** 2 + ((y - c[1]) / r[1]) ** 2 + ((z - c[2]) / r[2]) ** 2));
   function beardAt(x, y, z, u, v, only) {
     const ax = Math.abs(x), M = maskAt(u, v, 0), out = (M / 255 - .502) * 2, off = sm(.05, .22, out);
@@ -380,7 +394,7 @@ void RE_Direct_Hair(const in IncidentLight light,const in vec3 pos,const in vec3
     const W = kit.W, k = W.hair?.beard, st = BEARDS[k]; if (!st || k === 'none') return null; const d = Human.dice((+W.seed || 0) * 67 + 9), q = Human.hair.quality || 1, lk = 1 + num(W.hair?.beardLength, 0) / 100;
     const roots = sow(Math.round(st.many * (q < .2 ? .4 : 1)), d, { near: (x, y, z) => y < 164.5 && y > 146.5 && z > 1 ? 1 : 0, at: (x, y, z, u, v) => beardAt(x, y, z, u, v, st.only) }), c = colour(W.hair?.beardColor || colorOf(W)).multiplyScalar(.85);
     return shorts(kit, roots, (r, p, n, d, m) => { const c = r.c0, s = Math.sign(c[0]) || 1, chin = sm(156.5, 152, c[1]) * sm(4, 10, c[2]), tash = c[1] > 156.3 && Math.abs(c[0]) < 3.2 && c[2] > 11, L = st.len(c) * lk * (.7 + .55 * d.u()) * mix(.35, 1, r.g); const f = tash ? [s * .9, -.75, .1] : [c[0] * .03, -1, .12 + .3 * chin], t = f[0] * n[0] + f[1] * n[1] + f[2] * n[2]; for (let a = 0; a < 3; a++) f[a] -= n[a] * t; unit(f); const li = L < .4 ? .55 : .42, w = [d.g(), d.g(), d.g()], cu = .05 + .09 * Math.min(1, L / 2), ph = d.u() * 6.28; const out = [], x = p.slice(), v = unit([0, 1, 2].map(a => n[a] * li + f[a] * (1 - li) + .13 * w[a])); for (let a = 0; a < 3; a++) x[a] -= n[a] * .02; for (let j = 0; j < m; j++) { const u = j / (m - 1); out.push(x.map((q, a) => q + (L > .5 ? cu * Math.sin(ph + u * L * 3.4 + a * 1.9) * u : 0))); v[1] -= .12 * L / (m - 1); v[0] -= x[0] * .012 * chin * L / (m - 1); unit(v); for (let a = 0; a < 3; a++) x[a] += v[a] * L / (m - 1); } return out; },
-      { name: 'Beard', color: '#' + c.getHexString(), wide: .0062, taper: .4, seg: st.len([0, 155, 12]) > .5 ? 7 : 2, n: 8, rough: .3, gloss: .6, salt: 5, shadow: true });
+      { name: 'Beard', color: '#' + c.getHexString(), wide: .0062, taper: .4, seg: st.len([0, 155, 12]) > .5 ? 7 : 2, n: 8, rough: .34, gloss: .22, salt: 5, shadow: true });
   }
   Human.PARTS_OF.push((g, kit) => {
     const { H, A } = Human.data, bone = kit.B.list[H.boneAt.Head], put = m => { if (!m) return; m.scale.setScalar(Human.CM); bone.add(m); };

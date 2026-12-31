@@ -89,6 +89,39 @@ const Human = (() => {
     for (let a = 0; a < 3; a++) eyes[0][a] += eye[a]; J[H.boneAt.LeftEye].add(V3(...eye));
   }
 
+  // ----- the head's measure -----
+  // The scans' heads came out broader across the cheeks and jaw than heads are, men's faces longer too, and women's
+  // crowns lower (set against tables of measured adults): brought back to those, as much for one person as another, so
+  // who is broad stays broad. Eyes, nose and mouth keep nearly their own size, and so fill the face as they should.
+  function measured(P, J, eyes, W) {
+    const { H, A } = D, R = A.pos, m = (1 - clamp(num(W.fem, 0), -1, 1)) / 2, sm = (a, b, v) => { const t = clamp((v - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
+    const jaw = mix(.915, .855, m), cheek = mix(.950, .905, m), crown = mix(1.015, .975, m), mid = mix(1.02, .975, m), low = mix(1, .945, m), up = mix(.85, 0, m), back = mix(1.035, 1, m);
+    const across = y => y < 153 ? mix(1, jaw, sm(145, 151.5, y)) : y < 160 ? mix(jaw, cheek, sm(153, 160, y)) : mix(cheek, crown, sm(161.5, 169.5, y));
+    const at = (x, y, z, X, Y, Z) => { const on = sm(145, 151, Y), k = across(Y), a = Math.abs(X), i = mix(1, mid, on), w = sm(2.4, 7.0, a), f = i + (k - i) * w;
+      // (the ears move in with the side of the head and keep their own size)
+      const e = Math.min(1, 7.6 / Math.max(a, 7.6)); return [x * (1 - e) + x * e * f, y + (Y < 162.4 ? (162.4 - Y) * (1 - low) * sm(141, 151.5, Y) : 0) + up * sm(167.5, 173.5, Y), Z < 0 && Y > 150 ? z * mix(1, back, sm(150, 158, Y) * sm(0, -5, Z)) : z]; };
+    for (let v = 0; v < H.n; v++) { const q = v * 3; if (R[q + 1] < 141 || Math.abs(R[q]) > 12) continue; const o = at(P[q], P[q + 1], P[q + 2], R[q], R[q + 1], R[q + 2]); P[q] = o[0]; P[q + 1] = o[1]; P[q + 2] = o[2]; }
+    eyes.forEach((e, j) => { const E = H.eyes[j], o = at(e[0], e[1], e[2], E[0], E[1], E[2]); J[H.boneAt[j ? 'RightEye' : 'LeftEye']].add(V3(o[0] - e[0], o[1] - e[1], o[2] - e[2])); e[0] = o[0]; e[1] = o[1]; e[2] = o[2]; });
+  }
+
+  // ----- teeth: each a little its own way round, its own length and place -----
+  let toothOf = null;
+  // which tooth each point belongs to: [its points, its middle, whether it is an upper one, its number out from the middle]
+  function teeth() {
+    if (toothOf) return toothOf; const { H, A } = D, [from, count] = H.groups[3], up = new Map(), find = x => { while (up.get(x) !== x) { up.set(x, up.get(up.get(x))); x = up.get(x); } return x; };
+    for (let i = from; i < from + count; i++) { const v = A.of[A.idx[i]]; if (!up.has(v)) up.set(v, v); } for (let i = from; i < from + count; i += 3) { const a = find(A.of[A.idx[i]]); up.set(find(A.of[A.idx[i + 1]]), a); up.set(find(A.of[A.idx[i + 2]]), a); }
+    const by = new Map(); for (const v of up.keys()) { const k = find(v); (by.get(k) || by.set(k, []).get(k)).push(v); }
+    toothOf = [...by.values()].map(pts => { const lo = [1e9, 1e9, 1e9], hi = [-1e9, -1e9, -1e9]; for (const v of pts) for (let a = 0; a < 3; a++) { lo[a] = Math.min(lo[a], A.pos[v * 3 + a]); hi[a] = Math.max(hi[a], A.pos[v * 3 + a]); } return { pts, lo, hi, mid: lo.map((l, a) => (l + hi[a]) / 2) }; });
+    // (told apart by where their middles stand: the upper row's are over the lower's)
+    for (const t of toothOf) t.upper = t.mid[1] > 155.85; for (const u of [true, false]) for (const s of [1, -1]) toothOf.filter(t => t.upper === u && Math.sign(t.mid[0]) === s).sort((a, b) => b.mid[2] - a.mid[2]).forEach((t, i) => t.n = i); return toothOf;
+  }
+  function bite(P, W) {
+    const d = dice((+W.seed || 0) * 101 + 23), k = num(W.crooked, 40) / 40 * num(W.variety, 1), worn = clamp((num(W.age, 28) - 30) / 45, 0, 1), g = () => clamp(d.g(), -2, 2); const gap = d.u() < .14 ? .035 + .03 * d.u() : 0;
+    for (const t of teeth()) { const r = [g(), g(), g(), g(), g(), g()], crowd = t.upper ? 1 : 1.5, yaw = r[0] * .055 * k * crowd * (t.n < 5 ? 1 : .4), roll = r[1] * .028 * k * crowd, tip = r[2] * .03 * k, dy = r[3] * .016 * k + (t.upper && t.n === 1 ? .055 : 0) + (t.upper && t.n === 2 ? -.015 : 0), dz = r[4] * .022 * k * crowd, wide = 1 + r[5] * .02 * k + (t.upper && t.n === 1 ? -.05 : 0), s = Math.sign(t.mid[0]) || 1;
+      let cx = 0, cy = 0, cz = 0; for (const v of t.pts) { cx += P[v * 3]; cy += P[v * 3 + 1]; cz += P[v * 3 + 2]; } cx /= t.pts.length; cy /= t.pts.length; cz /= t.pts.length;
+      for (const v of t.pts) { const q = v * 3; let x = (P[q] - cx) * wide, y = P[q + 1] - cy, z = P[q + 2] - cz; const a = x + yaw * z - roll * y, b = y + roll * x - tip * z, c = z - yaw * x + tip * y; P[q] = cx + a + (t.upper && t.n < 2 ? s * gap * (t.n ? .5 : 1) : 0); P[q + 1] = cy + b * (1 - .07 * worn) + dy + (t.upper ? .02 : -.02) * worn; P[q + 2] = cz + c + dz; } }
+  }
+
   // ----- the shape: every point's place, arms held out as the scans stood, in centimetres -----
   function shape(W) {
     const { H, A } = D, n = H.n, P = new Float32Array(A.pos), fc = faceCoords(W), bc = bodyCoords(W);
@@ -105,7 +138,7 @@ const Human = (() => {
     }
     const eyes = H.eyes.map((e, j) => { const q = e.slice(); for (let k = 0; k < fc.length; k++) for (let a = 0; a < 4; a++) q[a] += fc[k] * A.idEye[(k * 2 + j) * 4 + a]; return q; });
     const J = H.joints.map(j => V3(...j)); J[H.boneAt.LeftEye].set(...eyes[0].slice(0, 3)); J[H.boneAt.RightEye].set(...eyes[1].slice(0, 3));
-    aged(P, W); uneven(P, J, eyes, W); stretch(P, J, eyes, W);
+    aged(P, W); uneven(P, J, eyes, W); measured(P, J, eyes, W); bite(P, W); stretch(P, J, eyes, W);
     return { P, J, eyes, fc, bc };
   }
   // longer or shorter legs, arms, body and neck, wider or narrower shoulders: each bone's length scaled, what it
@@ -294,5 +327,5 @@ const Human = (() => {
         vb.set(S.N[r.a * 3], S.N[r.a * 3 + 1], S.N[r.a * 3 + 2]).normalize(); vc.set(N[r.a * 3], N[r.a * 3 + 1], N[r.a * 3 + 2]).normalize(); q0.setFromUnitVectors(vb, vc); va.fromArray(tip, i * 3); vb.copy(va).applyQuaternion(q0).sub(va); d[o + 4] = d[o] + vb.x; d[o + 5] = d[o + 1] + vb.y; d[o + 6] = d[o + 2] + vb.z; }); tex.needsUpdate = true; }
   }
 
-  return { load, body, wake, build, shape, stance, get data() { return D; }, PARTS_OF, ALSO, unpack, express, CM, dice, normalsOf, spread, clamp, mix, num, V3, keyOf, made };
+  return { load, teeth, body, wake, build, shape, stance, get data() { return D; }, PARTS_OF, ALSO, unpack, express, CM, dice, normalsOf, spread, clamp, mix, num, V3, keyOf, made };
 })();

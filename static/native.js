@@ -43,7 +43,7 @@ const Native = (() => {
     if (quality === 'final' && +o.samples > 0) job.samples = +o.samples;
     Object.assign(job, await propsGlb(B, eye));
     // a person the lens is focused on is sharp at the eyes, as a photographer would have it
-    if (job.eyes?.length && job.camera.dof) { let best = .45; const f = job.camera.focus, p = new T.Vector3(); for (const e of job.eyes) { const d = p.fromArray(e).sub(pos).dot(dir) - .01; if (Math.abs(d - f) < best) { best = Math.abs(d - f); job.camera.focus = d; } } }
+    if (job.eyes?.length && job.camera.dof) { let best = .45; const f = job.camera.focus, p = new T.Vector3(); for (const e of job.eyes) { const d = p.fromArray(e).sub(pos).dot(dir) - .01; if (Math.abs(d - f) < best) { best = Math.abs(d - f); job.camera.focus = d; job.camera.near = true; } } }
     return job;
   }
   // the props and 3D layers as a glTF: what is only for the editor (camera guides, light beams drawn as cones,

@@ -190,8 +190,8 @@ def coat(): top('coat','suiting',neck(8.6,.4,vee=20),92,52,lambda Y:I(Y,[90,92,1
 def puffer():
     # quilted: filled bands round the body and down the sleeves, stitched flat between
     def fill(X,TT,C):
-        s,_=limb(C,A);arm=np.clip((np.abs(C[:,0])-20)/6,0,1);u=np.where(np.abs(C[:,0])>24,s/6.2,(C[:,1]-94)/6.8);b=np.abs(np.sin(np.pi*u))**.62;e=np.clip(edge_distance(C,TT)/3.0,0,1);return X+normals(X,TT)*(1.7*b*e)[:,None]
-    top('puffer','nylon',neck(9.0,1.0),93,53,lambda Y:I(Y,[88,93,96,112,125,138,146],[1.10,1.12,1.18,1.20,1.17,1.09,1.03]),lambda s:I(s,[-5,3,25,46,50,55],[1.08,1.24,1.32,1.34,1.20,1.14]),.5,cuff=1.1,gap=.9,off=1.3,size=.95,length=1.0,bend=.6,sleek=70,iron=5,layer=3,shape=fill,extra=lambda X,TT:[(*standup(X,TT),0)],front=np.where((z>0)&(y>85),ax-(1.6+.02*(y-92)),99))
+        s,_=limb(C,A);arm=np.clip((np.abs(C[:,0])-20)/6,0,1);u=np.where(np.abs(C[:,0])>24,s/6.2,(C[:,1]-94)/6.8);b=np.abs(np.sin(np.pi*u))**.62;e=np.clip(edge_distance(C,TT)/3.0,0,1);return X+normals(X,TT)*((1.25-.50*arm)*b*e)[:,None]
+    top('puffer','nylon',neck(9.0,1.0),93,53,lambda Y:I(Y,[88,93,96,112,125,138,146],[1.08,1.10,1.13,1.14,1.12,1.06,1.02]),lambda s:I(s,[-5,3,25,46,50,55],[1.05,1.10,1.14,1.18,1.12,1.08]),.5,cuff=1.1,gap=.9,off=1.3,size=.95,length=1.0,bend=.6,sleek=70,iron=5,layer=3,shape=fill,extra=lambda X,TT:[(*standup(X,TT),0)],front=np.where((z>0)&(y>85),ax-(1.6+.02*(y-92)),99))
 def cardigan(): top('cardigan','wool',neck(8.6,.8,vee=16),87,51,lambda Y:I(Y,[86,90,94,112,125,138,146],[1.05,1.08,1.22,1.22,1.15,1.06,1.02]),lambda s:I(s,[-5,3,25,46,54],[1.06,1.16,1.22,1.24,1.20]),.4,cuff=1.3,gap=.7,off=1.05,size=1.08,length=1.0,bend=.55,sleek=70,layer=3,iron=5,front=np.where((z>0)&(y>85),ax-(2.2+.02*(y-87)),99))
 def pants(name,kind,ease,hem,waist=101,length=1.035,thick=.2,gap=.3,size=1.0,bend=.35,hips=1.03,off=.5,layer=1):
     f=np.minimum.reduce([waist-y,y-hem,np.where(wa>.5,-1,99)]);X,TT=body_region(f,off,size);R0=eased(lambda Y:I(Y,[80,90,98,102],[hips,hips,1.0,1.0]),1,lambda s:I(s,[-10,0,15,42,60,85],ease))

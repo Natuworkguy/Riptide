@@ -4682,6 +4682,20 @@ async def remove_background(layer: str | None = None, backdrop: str = "none", sh
 
 
 @mcp.tool()
+async def path_blur(layer: str, paths: list[list[list[float]]] | None = None, length: float | None = None) -> dict:
+    """Smear a layer along lines, as if things moved along them (light trails round a bend, swirling water): PATHS
+    is a list of lines, each a list of [x %, y %] points across and down the layer (two or more); every pixel is
+    smeared along the line nearest it, blending between lines. LENGTH px is how far the smear reaches (40 unless set).
+    An empty PATHS list takes it off. LAYER by id or name; an adjustment layer smears what is under it."""
+    a: dict = {"layer": layer}
+    if paths is not None:
+        a["paths"] = paths
+    if length is not None:
+        a["length"] = length
+    return await acall("path_blur", a)
+
+
+@mcp.tool()
 async def colour_warp(layer: str, moves: list[dict] | None = None, reset: bool = False) -> dict:
     """Warp a layer's colours on the colour wheel (LAYER by id or name; an adjustment layer warps what is under it).
     MOVES: [{"from": [hue degrees, saturation 0-1], "to": [hue degrees, saturation 0-1]}, ...], each taking the

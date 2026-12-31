@@ -108,7 +108,7 @@ def strands(world, sent, root):
         d.points.foreach_set("position", P.ravel())
         u = np.tile(np.linspace(0, 1, seg, dtype=np.float32), n)
         fine = h["name"] == "HairStrands"
-        wide = float(h["wide"]) * (1 if fine else 1.35 if h["name"] == "Lashes" else 1.1)
+        wide = float(h["wide"]) * (1 if fine else 1.9 if h["name"] == "Lashes" else 1.1)
         # (each leaves the skin fine and is its full width within a centimetre)
         long = np.repeat(np.linalg.norm(np.diff(P.reshape(n, seg, 3), axis=1), axis=2).sum(1), seg)
         taper = np.minimum(1, .35 + u * long / 1.1) * (1 - .8 * np.clip((u - .55) / .45, 0, 1) ** 1.5)
@@ -117,8 +117,9 @@ def strands(world, sent, root):
         col = np.repeat(K[:, :3], seg, 0) * (1 - tip) + np.repeat(K[:, 3:], seg, 0) * tip
         tint = d.attributes.new("tint", "FLOAT_COLOR", "POINT")
         tint.data.foreach_set("color", np.concatenate([np.clip(col, .0005, 1), np.ones((len(col), 1))], 1).astype(np.float32).ravel())
-        d.materials.append(hair_material(world))
+        d.materials.append(lash_material(world) if h["name"] == "Lashes" else hair_material(world))
         ob = bpy.data.objects.new(h["name"], d)
+        ob.pass_index = HAIR
         m = np.array(h["matrix"], float).reshape(4, 4).T
         turn = np.array([[1, 0, 0, 0], [0, 0, -1, 0], [0, 1, 0, 0], [0, 0, 0, 1.]])
         world.col.objects.link(ob)
@@ -126,6 +127,35 @@ def strands(world, sent, root):
         ob.matrix_parent_inverse = Matrix.Identity(4)
         ob.matrix_basis = Matrix((turn @ m @ turn.T).tolist())
         world.hairs.append(ob)
+
+
+def fine(clean, noisy, index):
+    """CLEAN with some of the light and shade of NOISY, most of it in the hair. Only brightness: colour stays clean."""
+    w = np.array([.3, .6, .1], np.float32)
+    a, b = np.maximum(clean, 0) @ w, np.maximum(noisy, 0) @ w
+    ratio = np.clip((b + .002) / (a + .002), .45, 1.9)
+    mask = (index == HAIR).astype(np.float32)
+    for ax in (0, 1):
+        mask = (np.roll(mask, 1, ax) + mask + np.roll(mask, -1, ax)) / 3
+    return clean * (1 + (.13 + .47 * mask) * (ratio - 1))[..., None]
+
+
+HAIR = 7
+
+
+def lash_material(world):
+    """Lashes, with whatever is on them, stay dark however they are lit."""
+    from .world import Nodes
+    m = world.bpy.data.materials.get("people-lash")
+    if m:
+        return m
+    m = world.bpy.data.materials.new("people-lash")
+    m.use_nodes = True
+    k = Nodes(m.node_tree)
+    out = k.n("ShaderNodeOutputMaterial")
+    b = k.n("ShaderNodeBsdfPrincipled", inputs={"Base Color": (.006, .004, .003, 1), "Roughness": .6, "Specular IOR Level": .15})
+    k.l(b.outputs[0], out.inputs["Surface"])
+    return m
 
 
 def hair_material(world):

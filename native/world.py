@@ -937,7 +937,14 @@ class World:
         cd.dof.use_dof = dof > 0
         if dof > 0:
             cd.dof.focus_distance = float(c.get("focus") or 10)
-            cd.dof.aperture_fstop = max(.7, 16 / (1 + dof / 6))
+            stop = max(.7, 16 / (1 + dof / 6))
+            if c.get("near"):
+                # someone's face: the lens is closed until the hair behind the eyes is as sharp as the eyes, near enough
+                s, behind, f = cd.dof.focus_distance, .11, cd.lens / 1000
+                soft = cd.sensor_height / 1000 * (.0009 + .00002 * dof)
+                if s > f + .05:
+                    stop = max(stop, f * f * behind / (soft * (s - f) * (s + behind)))
+            cd.dof.aperture_fstop = stop
         sc = self.sc
         sc.render.resolution_x, sc.render.resolution_y = W, H
         sc.render.resolution_percentage = 100
@@ -1064,6 +1071,13 @@ class World:
         W, H = int(job["width"]), int(job["height"])
         q = QUALITY.get(job.get("quality") or "good", QUALITY["good"])
         sc.cycles.samples = int(job.get("samples") or q["samples"])
+        # someone's face close to: hair and skin need the light sampled more finely than a room does
+        self.close = bool(job["camera"].get("near")) and job.get("quality") != "draft"
+        if self.close and not job.get("samples"):
+            sc.cycles.samples = int(q["samples"] * 1.5)
+        sc.cycles.adaptive_threshold = .008 if self.close else .02
+        vl = sc.view_layers[0]
+        vl.cycles.denoising_store_passes = vl.use_pass_object_index = self.close
         b = q["bounces"]
         sc.cycles.max_bounces, sc.cycles.diffuse_bounces, sc.cycles.glossy_bounces = b, max(2, b // 2), max(2, b // 2)
         sc.cycles.transmission_bounces, sc.cycles.transparent_max_bounces, sc.cycles.volume_bounces = b, 8, 0
@@ -1149,6 +1163,10 @@ class World:
                         return np.asarray(ch[n], np.float32)
             raise KeyError(cands)
         rgb = np.stack([get("Combined.R"), get("Combined.G"), get("Combined.B")], -1)
+        if self.close:
+            # cleaning the grain away takes the finest strands and pores with it: part of their light and shade goes back
+            from . import people
+            rgb = people.fine(rgb, np.stack([get("Noisy Image.R"), get("Noisy Image.G"), get("Noisy Image.B")], -1), get("Object Index.X", "IndexOB.X", "Object Index.V"))
         P = np.stack([get("Position.X"), get("Position.Y"), get("Position.Z")], -1)
         Z = get("Depth.Z", ".Z")
         sky = Z > 1e8

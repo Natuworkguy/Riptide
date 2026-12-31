@@ -4682,6 +4682,18 @@ async def remove_background(layer: str | None = None, backdrop: str = "none", sh
 
 
 @mcp.tool()
+async def colour_warp(layer: str, moves: list[dict] | None = None, reset: bool = False) -> dict:
+    """Warp a layer's colours on the colour wheel (LAYER by id or name; an adjustment layer warps what is under it).
+    MOVES: [{"from": [hue degrees, saturation 0-1], "to": [hue degrees, saturation 0-1]}, ...], each taking the
+    nearest point of a grid of 12 hues by 4 rings (0.25, 0.5, 0.75, 1) to a new place; the colours round it follow
+    smoothly, far ones stay, and brightness is kept. RESET puts the grid back first."""
+    a: dict = {"layer": layer, "reset": reset}
+    if moves is not None:
+        a["moves"] = moves
+    return await acall("colour_warp", a)
+
+
+@mcp.tool()
 async def camera_shake(layer: str | None = None, kind: str | None = None, amount: float | None = None,
                        turn: float | None = None, speed: float | None = None, variation: int | None = None,
                        hide_edges: bool | None = None) -> dict:

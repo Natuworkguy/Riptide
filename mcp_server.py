@@ -3852,12 +3852,14 @@ async def tune_voice(track: str | None = None, clip: str | None = None, key: str
 
 @mcp.tool()
 async def repair_sound(clip: str | None = None, track: str | None = None, clipped: bool | None = None,
-                       clicks: float | None = None, even: Literal["gently", "evenly", "tightly", "off"] | None = None) -> dict:
+                       clicks: float | None = None, even: Literal["gently", "evenly", "tightly", "off"] | None = None,
+                       pops: float | None = None) -> dict:
     """Repair a sound clip (CLIP, its id, or the first clip on TRACK). CLIPPED true fills in the peaks that were cut
     flat when the recording went over the top, drawn back in from the sound either side, and brings the clip down
     just enough for them to fit (false takes it off). CLICKS (0 to 100: 40 a little, 70 some, 100 a lot; 0 leaves
     them) takes out clicks, pops and crackle, the short bursts the sound around them could not have made, each filled
-    in from both sides. EVEN evens out a voice as a dialogue leveller does: each stretch of speech brought up or down
+    in from both sides. POPS (0 to 100, as CLICKS) takes the rumble out of the thumps a p or a b blows into a close
+    microphone, only in those moments, so the voice keeps its body elsewhere. EVEN evens out a voice as a dialogue leveller does: each stretch of speech brought up or down
     towards the voice's usual level (gently: about half of the way, slowly; evenly; tightly: all of the way), at most
     18 dB, pauses held rather than lifted, peaks kept under full scale (off takes it off). Done before the clip's other
     repairs, kept in exports. Returns how many peaks were filled in, how many dB quieter the clip was made, how many
@@ -3873,6 +3875,8 @@ async def repair_sound(clip: str | None = None, track: str | None = None, clippe
         a["clicks"] = clicks
     if even is not None:
         a["even"] = even
+    if pops is not None:
+        a["pops"] = pops
     return await acall("repair_sound", a, timeout=300)
 
 

@@ -962,6 +962,22 @@ async def export_document(path: str, at_time: float | str | None = None) -> dict
 
 
 @mcp.tool()
+async def world_weather(world: str | int | None = None, snowfall: float | None = None, flake_size: float | None = None,
+                        northern_lights: float | None = None, lights_hue: float | None = None, rain: float | None = None,
+                        wet: float | None = None, wind: float | None = None) -> dict:
+    """Weather in a 3D world (WORLD by id or name; the first if not given): SNOWFALL 0 to 100 flakes drifting down
+    round the camera (FLAKE_SIZE 10 to 500 percent), NORTHERN_LIGHTS 0 to 300 curtains of light in a night sky (they
+    show once the sun is down or under a night sky; LIGHTS_HUE turns their colours), RAIN 0 to 100, WET ground 0 to
+    100, WIND -100 to 100 m/s, which snow and rain go with."""
+    a: dict = {}
+    for k, v in (("world", world), ("snowfall", snowfall), ("flake_size", flake_size), ("northern_lights", northern_lights),
+                 ("lights_hue", lights_hue), ("rain", rain), ("wet", wet), ("wind", wind)):
+        if v is not None:
+            a[k] = v
+    return await acall("world_weather", a)
+
+
+@mcp.tool()
 async def world_stereo(mode: Literal["anaglyph", "sbs", "tb", "none"] = "anaglyph", world: str | int | None = None,
                        eyes: float | None = None, screen: float | None = None) -> dict:
     """Film a 3D world (WORLD by id or name; the first if not given) in 3D through its lens, from two eyes EYES cm

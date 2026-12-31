@@ -4583,7 +4583,7 @@ async def export_midi(path: str, clip: str | None = None) -> dict:
 async def write_notes(notes: list[dict] | None = None, instrument: str = "keys", bpm: float | None = None,
                       key: str | None = None, scale: str | None = None, bars: Literal[1, 2, 4, 8, 16] | None = None,
                       repeat_bars: int | None = None, volume: float | None = None, at: float | None = None,
-                      clip: str | None = None) -> dict:
+                      clip: str | None = None, chords: dict | str | None = None, arpeggiate: dict | bool | None = None) -> dict:
     """Notes played as a sound clip, as written in a piano roll. NOTES is a list of {"note": "C4" (or a MIDI number,
     or a list of them for a chord), "at": the beat it starts on (0 is the first, quarters of a beat allowed),
     "length": beats, "velocity": 0 to 1}. INSTRUMENT is one of Riptide's own, made as it plays (keys, bass, lead,
@@ -4591,10 +4591,14 @@ async def write_notes(notes: list[dict] | None = None, instrument: str = "keys",
     glockenspiel). BPM sets the project's tempo; KEY (C, C#, ... B) and SCALE (major, minor, pentatonic, minor
     pentatonic, blues, dorian, chromatic) are kept for editing by hand; BARS is the written length (from the notes
     when not given); REPEAT_BARS how long the clip plays in all. AT is where it starts, in seconds (the playhead
-    unless given); CLIP is a notes clip's id to change instead of adding one. One step to undo."""
+    unless given); CLIP is a notes clip's id to change instead of adding one. CHORDS writes a chord a bar in KEY,
+    added to any NOTES: a progression's name (pop, sad, fifties, jazz, twelve-bar blues, epic (minor), dark (minor),
+    lift, canon) or steps such as "I V vi IV" (lower case minor), or {"progression": ..., "style": held, beats,
+    pushes, broken or updown}. ARPEGGIATE plays each chord's notes one after another: true, or {"every": beats,
+    "direction": up, down or updown}. One step to undo."""
     a: dict = {"instrument": instrument}
     for k, v in {"notes": notes, "bpm": bpm, "key": key, "scale": scale, "bars": bars, "repeat_bars": repeat_bars,
-                 "volume": volume, "at": at, "clip": clip}.items():
+                 "volume": volume, "at": at, "clip": clip, "chords": chords, "arpeggiate": arpeggiate}.items():
         if v is not None:
             a[k] = v
     return await acall("write_notes", a)

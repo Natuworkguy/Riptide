@@ -1231,13 +1231,16 @@ const World = (() => {
   // or a frame finished for an export would never match the one drawn and the export would get the plain one
   const stateKey = o => JSON.stringify(o, (k, v) => k[0] === '_' ? undefined : v);
   const frameKey = (L, o, t) => `${t}|${stateKey(o)}|${World.version}`;
-  async function prepareFrame(t) {
-    // what the frame needs loaded (a model, a person's body, a texture) is asked for by building it once; then the
-    // frame waits for it, up to half a minute, so it is never filmed with a stand-in
+  // what the frame needs loaded (a model, a person's body, a texture) is asked for by building it once; then the
+  // frame waits for it, up to half a minute, so it is never filmed with a stand-in
+  async function loaded(t) {
     if (gl()) {
       for (const L of S.layers) if (L.type === 'world' && !L.hidden && visibleAt(L, t)) { try { stage(L, state(L, t), t); } catch (_) { /* drawn as it can be */ } }
       for (let i = 0; i < 600 && World.pending > 0; i++) await new Promise(r => setTimeout(r, 50));
     }
+  }
+  async function prepareFrame(t) {
+    await loaded(t);
     for (const L of S.layers) {
       if (L.type !== 'world' || L.hidden || !visibleAt(L, t)) continue;
       const o = state(L, t), path = o.render === 'path' && World.traceFrame, shutter = clamp(+o.shutter || 0, 0, 360);
@@ -1406,7 +1409,7 @@ const World = (() => {
     CHOICES: { sky: SKIES, ground: GROUNDS, render: RENDERS, style: LOOKS, letterbox: LETTERBOXES, hands: HANDS, pov: [['false', 'Off'], ['true', 'On']], boxed: [['false', 'Cropped to it'], ['true', 'Fitted in it']] }, FIELDS, DEFAULTS, LABELS, COLORS, NUMBERS, GROUPS, STEP, PRESETS, PARTS, FINISHES: Object.keys(FINISHES), FINISH_LOOKS: FINISHES,
     GLSL: { NOISE, SKY }, airFor, look, sunDir,
     shows, draw, stage, shoot, worldOf, camera, gl, ensureIds, findPart, finish, custom, M, lin, deg, partGeometry, materialProps, materialValue, MATERIAL_FIELDS, keyed, heading, placeOf, standing, rng, rebuild,
-    get renderer() { return renderer; }, get available() { return !!T; }, prepareFrame, bars, worldTime, propCamera, shotAt, partMatrix,
+    get renderer() { return renderer; }, get available() { return !!T; }, prepareFrame, loaded, bars, worldTime, propCamera, shotAt, partMatrix,
     // bumped when something props are built from finishes loading (a model, a texture), so they are built again
     version: 0, stageHooks: [], envHooks: [] };
   return World;

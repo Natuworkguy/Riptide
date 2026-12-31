@@ -98,6 +98,7 @@ if (typeof Human !== 'undefined' && Human) (() => {
     const second = colour(p.color2, '#f2efe8'), pat = ['plain', 'stripes', 'check', 'dots', 'block'].indexOf(p.pattern), shoe = w.lift > 0;
     const U = { weave: { value: tile(w.kind) }, cloth: { value: new T.Vector4(K[0], K[1], K[4], RIB[name] || 0) }, second: { value: second }, pat: { value: new T.Vector4(Math.max(0, pat), num(p.scale, 1), w.kind === 'denim' ? 1 : name === 'hoodie' || name === 'chunky' || name === 'offshoulder' ? -1 : name === 'pleats' ? -2 : 0, shoe ? 1 : 0) }, front: { value: name === 'shirt' ? 1 : name === 'blazer' || name === 'coat' ? 2 : name === 'polo' ? 3 : name === 'trousers' ? 4 : name === 'denimjacket' ? 5 : 0 }, crease: { value: new T.Vector2(...(w.lift || name === 'pleats' ? [0, 1] : (([a, b]) => [a * (w.posed ? .34 : /trousers|skirt/.test(name) ? .1 : WEARS.bottom[name] ? .5 : 1), b])(CREASE[w.kind] || CREASE.knit))) }, trim: { value: new T.Vector2(...trimOf(name, p)) }, knit: { value: new T.Vector4(...(TURNS[w.kind] || [0, 0]), 0, 0) }, soleC: { value: colour(p.color2, base.getHSL({}).l > .35 ? '#ece9e2' : '#1a1817') } };
     Object.defineProperty(m.userData, 'cloth', { enumerable: false, value: U });
+    Object.defineProperty(m.userData, 'weave', { enumerable: false, value: { kind: w.kind, size: K[0], depth: K[1], tint: K[4], shoe, around: TURNS[w.kind]?.[0] || 0 } });
     m.onBeforeCompile = sh => { Object.assign(sh.uniforms, U);
       sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute vec3 rest;attribute vec4 clothInfo;attribute vec3 restN;varying vec3 vRest,vRestN;varying vec4 vInfo;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvRest=rest;vRestN=restN;vInfo=clothInfo;');
       sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
@@ -357,5 +358,5 @@ float seamAt(vec3 p,out vec3 g){ // where the pieces of a garment are sewn: roun
     for (const m of list) { m.morphTargetInfluences[0] = k[0]; m.morphTargetInfluences[1] = k[1]; }
   }
   const up2_ = new T.Vector3();
-  Human.wear = { sleeves, joined, sewn, along, onArm, normals, WEARS, PATTERNS, outfit, ends, room, left, get pieces() { return C; } };
+  Human.wear = { tile, sleeves, joined, sewn, along, onArm, normals, WEARS, PATTERNS, outfit, ends, room, left, get pieces() { return C; } };
 })();

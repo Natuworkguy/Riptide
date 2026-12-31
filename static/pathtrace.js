@@ -16,6 +16,14 @@ const PathTrace = (() => {
     return pt;
   }
 
+  // The tracer joins every mesh into one. One without colours at its points is given some with four parts, so those with
+  // three get a fourth while it does, or whichever comes second turns black.
+  function fourColours(scene) {
+    const was = []; scene.traverse(q => { const c = q.isMesh && q.geometry?.attributes.color; if (!c || c.itemSize !== 3 || was.some(w => w[0] === q.geometry)) return;
+      const n = c.count, a = new Float32Array(n * 4); for (let i = 0; i < n; i++) { a[i * 4] = c.getX(i); a[i * 4 + 1] = c.getY(i); a[i * 4 + 2] = c.getZ(i); a[i * 4 + 3] = 1; } was.push([q.geometry, c]); q.geometry.setAttribute('color', new T.BufferAttribute(a, 4)); });
+    return () => { for (const [g, c] of was) g.setAttribute('color', c); };
+  }
+
   // The procedural sky as a picture all round (equirectangular, in floats), for the tracer to light the world with.
   const SKY_W = 1024, SKY_H = 512;
   function skyPicture(B, o) {
@@ -73,7 +81,7 @@ const PathTrace = (() => {
       const sk = JSON.stringify(o) + '|' + World.version + '|' + B.propsKey + '|' + (B.members || []).map(m => m.matrixWorld.elements.join()).join() + '|' + t;
       const ck = [c.position.toArray(), c.quaternion.toArray(), c.fov, W, H].join();
       // (made people are drawn by shaders of their own: plain meshes stand in for them here)
-      if (sk !== sceneKey) { const back = typeof Human !== 'undefined' && Human?.solid ? Human.solid(B.scene, B.scene, 14000) : null; try { p.setScene(B.scene, c); } finally { back?.(); } sceneKey = sk; camKey = ck; }
+      if (sk !== sceneKey) { const back = typeof Human !== 'undefined' && Human?.solid ? Human.solid(B.scene, B.scene, 14000) : null; const plain = fourColours(B.scene); try { p.setScene(B.scene, c); } finally { plain(); back?.(); } sceneKey = sk; camKey = ck; }
       else if (ck !== camKey) { p.setCamera(c); camKey = ck; }
       const until = performance.now() + budgetMs;
       do { p.renderSample(); } while (p.samples < samples && performance.now() < until);

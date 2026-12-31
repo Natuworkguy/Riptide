@@ -4487,6 +4487,23 @@ async def export_pdf(path: str, scale: float = 2, frames: list[str] | None = Non
 
 
 @mcp.tool()
+async def connect(from_layer: str, to_layer: str, route: Literal["straight", "elbow", "curve"] = "straight", colour: str | None = None,
+                  width: float | None = None, gap: float | None = None,
+                  end: Literal["arrow", "triangle", "circle", "square", "diamond", "bar", "none"] | None = None,
+                  start: Literal["arrow", "triangle", "circle", "square", "diamond", "bar", "none"] | None = None) -> dict:
+    """Join two layers (FROM_LAYER and TO_LAYER, ids or names) with a line that stays joined as they move, for
+    flowcharts, mind maps and explainers: ROUTE straight, elbow (across, down, across with rounded bends) or curve,
+    from the edge of one to the edge of the other, GAP px clear of each, with an arrow at its END unless another end
+    or none is given (and START for the other end). COLOUR and WIDTH style it. It is a drawn line, under both layers;
+    move or key either and it follows every frame. One step of undo."""
+    a: dict = {"from": from_layer, "to": to_layer, "route": route}
+    for k, v in {"colour": colour, "width": width, "gap": gap, "end": end, "start": start}.items():
+        if v is not None:
+            a[k] = v
+    return await acall("connect", a)
+
+
+@mcp.tool()
 async def smart_bin(action: Literal["list", "add", "edit", "show"] = "list", name: str | None = None, bin: str | None = None,
                     stars: int | None = None, label: Literal["red", "yellow", "green", "blue", "purple"] | None = None,
                     kind: Literal["video", "picture", "sound", "model"] | None = None, tags: list[str] | None = None,

@@ -4715,6 +4715,22 @@ async def remove_background(layer: str | None = None, backdrop: str = "none", sh
 
 
 @mcp.tool()
+async def sound_trick(clip: str, trick: Literal["reverse", "swell", "tape_stop", "tape_start", "stutter"],
+                      seconds: float | None = None, at: float | None = None, slice: float | None = None,
+                      repeats: int | None = None) -> dict:
+    """A production trick on a sound clip (CLIP by id), made into a new sound for it (undo brings the old one back):
+    reverse plays it backwards; swell puts a reverse reverb swell SECONDS long (2) before it on a track of its own,
+    the clip's start echoing backwards into it; tape_stop slows its last SECONDS (1) down to a halt, tape_start runs
+    its first SECONDS (0.6) up from a standstill; stutter repeats the slice at AT (timeline seconds, the playhead
+    unless given), SLICE seconds long (a sixteenth of a beat at the song's tempo, else 0.125), REPEATS times (4)."""
+    a: dict = {"clip": clip, "trick": trick}
+    for k, v in (("seconds", seconds), ("at", at), ("slice", slice), ("repeats", repeats)):
+        if v is not None:
+            a[k] = v
+    return await acall("sound_trick", a, timeout=120)
+
+
+@mcp.tool()
 async def glow(layer: str | None = None, amount: float | None = None, threshold: float | None = None,
                size: float | None = None, tint: str | None = None, tint_amount: float | None = None,
                dirt: float | None = None, variation: int | None = None) -> dict:

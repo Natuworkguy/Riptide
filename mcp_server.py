@@ -1473,7 +1473,10 @@ async def clean_audio(track: str | None = None, layer: str | None = None, bus: s
                       match_loudness: float | None = None, mix_loudness: float | str | None = None,
                       reverb: float | None = None, room: float | None = None, echo: float | None = None,
                       echo_ms: float | None = None, echo_repeats: float | None = None, pitch: float | None = None,
-                      gate: float | None = None, gate_depth: float | None = None, reset: bool = False) -> dict:
+                      gate: float | None = None, gate_depth: float | None = None, drive: float | None = None,
+                      lo_fi: float | None = None, chorus: float | None = None, flanger: float | None = None,
+                      phaser: float | None = None, phaser_hz: float | None = None, stereo_width: float | None = None,
+                      reset: bool = False) -> dict:
     """Clean up and even out sound, the way audio editors do. Works on a whole audio track (track: its id, name or
     number from get_project) or on a video layer's own sound (layer: its id or name). preset "voice" listens to the
     recording and sets everything for speech (noise reduction from how noisy it is, mains hum if it finds any, a voice
@@ -1488,13 +1491,18 @@ async def clean_audio(track: str | None = None, layer: str | None = None, bus: s
     milliseconds (20 to 2000), each echo_repeats percent of the one before (0 to 90). pitch moves it up or down in
     semitones (-12 to 12, 12 an octave) without changing its speed. gate is a noise gate's line in dB (-80 to 0, 0
     off; -45 to -35 for a close voice): quieter than that and it is turned down by gate_depth dB (6 to 80, 30 by
-    default), so room noise, breaths and another mic go quiet between words.
+    default), so room noise, breaths and another mic go quiet between words. Colour and movement, each 0-100:
+    drive (warm, then gritty, then fuzzy distortion), lo_fi (fewer bits and a lower sample rate), chorus (copies
+    slightly late and out of tune spread left and right), flanger (a short sweeping echo), phaser (swept notches,
+    phaser_hz sweeps a second, 0.05 to 8); stereo_width 0-200 (0 mono, 100 as it was, 200 wider).
     reset takes all clean-up off first. Changes play live and go into exports. BUS (a sound bus's name) sets the
     bus's own EQ, level, gain, reverb and echo instead (noise reduction, de-essing, the gate and pitch stay on tracks)."""
     args = {k: v for k, v in dict(track=track, layer=layer, bus=bus, preset=preset, eq=eq, noise_reduction=noise_reduction, hum=hum,
             low_cut=low_cut, low=low, mid=mid, mid_hz=mid_hz, presence=presence, high=high, level=level, de_ess=de_ess,
             gain=gain, match_loudness=match_loudness, mix_loudness=mix_loudness, reverb=reverb, room=room, echo=echo,
-            echo_ms=echo_ms, echo_repeats=echo_repeats, pitch=pitch, gate=gate, gate_depth=gate_depth).items() if v is not None}
+            echo_ms=echo_ms, echo_repeats=echo_repeats, pitch=pitch, gate=gate, gate_depth=gate_depth, drive=drive,
+            lo_fi=lo_fi, chorus=chorus, flanger=flanger, phaser=phaser, phaser_hz=phaser_hz,
+            stereo_width=stereo_width).items() if v is not None}
     if reset:
         args["reset"] = True
     return await acall("clean_audio", args, timeout=120)

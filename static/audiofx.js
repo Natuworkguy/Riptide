@@ -1,6 +1,7 @@
 // Cleaning up sound, on an audio track or on a video clip's own sound: noise reduction that learns the noise from the
 // recording's quiet moments, hum removal (50 or 60 Hz and its harmonics), a low cut, a four-band EQ with presets, level
-// (a compressor that evens loud and quiet words out), de-essing and gain. "Clean up voice" sets all of it from the
+// (a compressor that evens loud and quiet words out), de-essing and gain, and colour and movement: drive, lo-fi,
+// chorus, flanger, phaser and stereo width. "Clean up voice" sets all of it from the
 // recording itself. Loudness is measured the broadcast way (LUFS: K-weighted and gated), a track can be matched to a
 // loudness, and the export brings the whole mix to the loudness a platform plays at, with a limiter so it never clips.
 // The preview plays through the same chain as the export. Settings live on the track (T.fx) or the video layer
@@ -22,17 +23,20 @@ const AudioFX = (() => {
 #props .btnrow.afxbtns{flex-wrap:wrap;row-gap:4px}
 #props .btnrow.afxbtns .tb{flex:1 1 auto}
 ` }));
-  const DEF = { nr: 0, hum: 0, lowcut: 0, low: 0, mid: 0, midF: 1000, pres: 0, high: 0, level: 0, deess: 0, gain: 0, verb: 0, verbSize: 40, echo: 0, echoMs: 350, echoFb: 35, pitch: 0, gate: 0, gateRange: 30 };
+  const DEF = { nr: 0, hum: 0, lowcut: 0, low: 0, mid: 0, midF: 1000, pres: 0, high: 0, level: 0, deess: 0, gain: 0, verb: 0, verbSize: 40, echo: 0, echoMs: 350, echoFb: 35, pitch: 0, gate: 0, gateRange: 30, drive: 0, crush: 0, chorus: 0, flanger: 0, phaser: 0, phaserRate: .5, width: 100 };
   const FIELDS = Object.keys(DEF);
-  const LIMITS = { gate: [-80, 0], gateRange: [6, 80], pitch: [-12, 12], verb: [0, 100], verbSize: [0, 100], echo: [0, 100], echoMs: [20, 2000], echoFb: [0, 90], nr: [0, 100], hum: [0, 60], lowcut: [0, 500], low: [-18, 18], mid: [-18, 18], midF: [150, 6000], pres: [-18, 18], high: [-18, 18], level: [0, 100], deess: [0, 100], gain: [-30, 30] };
-  const LABELS = { gate: 'Gate below', gateRange: 'Gate depth', pitch: 'Pitch', verb: 'Reverb', verbSize: 'Room', echo: 'Echo', echoMs: 'Echo every', echoFb: 'Repeats', nr: 'Noise', hum: 'Hum', lowcut: 'Low cut', low: 'Low', mid: 'Mid', midF: 'Mid at', pres: 'Presence', high: 'High', level: 'Level', deess: 'De-ess', gain: 'Gain' };
-  const TIPS = { gate: 'A noise gate: quieter than this (dB) and it is turned down, so the room, breaths and the other mic go quiet between words. 0 is off; −45 to −35 suits a close voice', gateRange: 'How far down it goes while the gate is shut: 20 dB keeps a little room, 60 dB is near silence', pitch: 'Higher or lower without changing the speed, in semitones: 12 is an octave. Big moves sound like a cartoon or a monster', verb: 'How much of the room it sounds in: the sound with its reflections, mixed in', verbSize: 'How big the room is: a small booth at 0, a hall at 70, a cathedral at 100',
+  const LIMITS = { drive: [0, 100], crush: [0, 100], chorus: [0, 100], flanger: [0, 100], phaser: [0, 100], phaserRate: [.05, 8], width: [0, 200], gate: [-80, 0], gateRange: [6, 80], pitch: [-12, 12], verb: [0, 100], verbSize: [0, 100], echo: [0, 100], echoMs: [20, 2000], echoFb: [0, 90], nr: [0, 100], hum: [0, 60], lowcut: [0, 500], low: [-18, 18], mid: [-18, 18], midF: [150, 6000], pres: [-18, 18], high: [-18, 18], level: [0, 100], deess: [0, 100], gain: [-30, 30] };
+  const LABELS = { drive: 'Drive', crush: 'Lo-fi', chorus: 'Chorus', flanger: 'Flanger', phaser: 'Phaser', phaserRate: 'Sweep', width: 'Width', gate: 'Gate below', gateRange: 'Gate depth', pitch: 'Pitch', verb: 'Reverb', verbSize: 'Room', echo: 'Echo', echoMs: 'Echo every', echoFb: 'Repeats', nr: 'Noise', hum: 'Hum', lowcut: 'Low cut', low: 'Low', mid: 'Mid', midF: 'Mid at', pres: 'Presence', high: 'High', level: 'Level', deess: 'De-ess', gain: 'Gain' };
+  const TIPS = { drive: 'Overdrive: pushed into a warm, then gritty, then fuzzy distortion, as a valve amp or a pedal does', crush: 'Lo-fi: fewer bits and a lower sample rate, from an old sampler to a toy',
+    chorus: 'Chorus: copies slightly late and slightly out of tune, spread left and right, so one voice or guitar sounds like several', flanger: 'Flanger: a very short sweeping echo, the jet-plane whoosh',
+    phaser: 'Phaser: notches swept up and down the sound, the swirl of a phase pedal', phaserRate: 'How many times a second the phaser sweeps up and down', width: 'Stereo width: 0 is mono, 100 as it was, up to 200 wider than it was',
+    gate: 'A noise gate: quieter than this (dB) and it is turned down, so the room, breaths and the other mic go quiet between words. 0 is off; −45 to −35 suits a close voice', gateRange: 'How far down it goes while the gate is shut: 20 dB keeps a little room, 60 dB is near silence', pitch: 'Higher or lower without changing the speed, in semitones: 12 is an octave. Big moves sound like a cartoon or a monster', verb: 'How much of the room it sounds in: the sound with its reflections, mixed in', verbSize: 'How big the room is: a small booth at 0, a hall at 70, a cathedral at 100',
     echo: 'How loud the echoes are, mixed in', echoMs: 'The time between echoes: 100 to 200 ms is a slap off a wall, 300 to 600 ms a canyon', echoFb: 'How much of each echo comes back again: more makes a longer trail', nr: 'Noise reduction: how much of the steady background (hiss, fans, air, room tone) to take away',
     lowcut: 'Cuts the rumble below this: handling noise, traffic, wind. 80 to 100 Hz suits most voices', low: 'Body, at 120 Hz and below',
     mid: 'Boxiness or honk, around Mid at', midF: 'Where Mid works: 250 to 500 Hz for a boxy room, 1 to 2 kHz for honk', pres: 'Clarity and closeness, at 4 kHz',
     high: 'Air and sparkle, at 9 kHz and up', level: 'Evens out loud and quiet words, like a compressor', deess: 'Softens harsh s and sh sounds', gain: 'Louder or quieter, after the rest' };
-  const UNITS = { gate: 'dB', gateRange: 'dB', pitch: 'st', verb: '%', verbSize: '%', echo: '%', echoMs: 'ms', echoFb: '%', nr: '%', lowcut: 'Hz', low: 'dB', mid: 'dB', midF: 'Hz', pres: 'dB', high: 'dB', level: '%', deess: '%', gain: 'dB' };
-  const STEPS = { gate: 1, gateRange: 1, pitch: .5, verb: 1, verbSize: 1, echo: 1, echoMs: 10, echoFb: 1, nr: 1, lowcut: 5, low: .5, mid: .5, midF: 10, pres: .5, high: .5, level: 1, deess: 1, gain: .5 };
+  const UNITS = { drive: '%', crush: '%', chorus: '%', flanger: '%', phaser: '%', phaserRate: 'Hz', width: '%', gate: 'dB', gateRange: 'dB', pitch: 'st', verb: '%', verbSize: '%', echo: '%', echoMs: 'ms', echoFb: '%', nr: '%', lowcut: 'Hz', low: 'dB', mid: 'dB', midF: 'Hz', pres: 'dB', high: 'dB', level: '%', deess: '%', gain: 'dB' };
+  const STEPS = { drive: 1, crush: 1, chorus: 1, flanger: 1, phaser: 1, phaserRate: .05, width: 1, gate: 1, gateRange: 1, pitch: .5, verb: 1, verbSize: 1, echo: 1, echoMs: 10, echoFb: 1, nr: 1, lowcut: 5, low: .5, mid: .5, midF: 10, pres: .5, high: .5, level: 1, deess: 1, gain: .5 };
   const EQS = [
     ['flat', 'Flat', { lowcut: 0, low: 0, mid: 0, midF: 1000, pres: 0, high: 0 }],
     ['voice', 'Voice: clear and close', { lowcut: 90, low: 1, mid: -2.5, midF: 350, pres: 3, high: 2 }],
@@ -48,8 +52,8 @@ const AudioFX = (() => {
   const CEIL = Math.pow(10, -1.5 / 20);                 // the limiter's ceiling: −1.5 dB, so the peaks between samples stay under −1
   const clampF = (k, v) => { const [a, b] = LIMITS[k]; v = +v; return !isFinite(v) ? DEF[k] : Math.max(a, Math.min(b, v)); };
   const norm = f => { const o = { ...DEF }; if (f) for (const k of FIELDS) if (f[k] != null) o[k] = k === 'hum' ? (+f[k] === 50 || +f[k] === 60 ? +f[k] : 0) : clampF(k, f[k]); return o; };
-  const SHAPE = new Set(['midF', 'verbSize', 'echoMs', 'echoFb', 'gateRange']);           // settings that only say how, not how much
-  const on = f => !!f && FIELDS.some(k => !SHAPE.has(k) && +f[k]);
+  const SHAPE = new Set(['midF', 'verbSize', 'echoMs', 'echoFb', 'gateRange', 'phaserRate', 'width']);           // settings that only say how, not how much
+  const on = f => !!f && (FIELDS.some(k => !SHAPE.has(k) && +f[k]) || (f.width != null && Math.abs(+f.width - 100) > .5));
   const cleans = f => !!f && (+f.nr > 0 || +f.deess > 0 || +f.gate < 0);
   const db = v => v > 0 ? 20 * Math.log10(v) : -Infinity;
   const r1 = v => Math.round(v * 10) / 10;
@@ -229,7 +233,18 @@ class RiptidePitch extends AudioWorkletProcessor {
     return true;
   }
 }
-registerProcessor('riptide-pitch', RiptidePitch);`;
+registerProcessor('riptide-pitch', RiptidePitch);
+// lo-fi: each sample held for a few (a lower sample rate, its aliasing kept) and rounded to fewer levels
+class RiptideCrush extends AudioWorkletProcessor {
+  constructor(o) { super(); this.c = +(o.processorOptions || {}).crush || 0; this.h = [0, 0]; this.n = [0, 0]; this.port.onmessage = e => { if (e.data.crush != null) this.c = +e.data.crush; }; }
+  process(ins, outs) {
+    const x = ins[0] || [], y = outs[0], d = Math.max(0, Math.min(100, this.c)) / 100, hold = Math.max(1, Math.round(1 + d * d * 23)), q = Math.pow(2, 15 - d * 13);
+    for (let ch = 0; ch < y.length; ch++) { const a = x[ch] || x[0], o = y[ch]; if (!a) { o.fill(0); continue; }
+      for (let i = 0; i < o.length; i++) { if (this.n[ch] <= 0) { this.h[ch] = Math.round(a[i] * q) / q; this.n[ch] = hold; } this.n[ch]--; o[i] = d > 0 ? this.h[ch] : a[i]; } }
+    return true;
+  }
+}
+registerProcessor('riptide-crush', RiptideCrush);`;
   let wkURL = null;
   const workletURL = () => wkURL ||= URL.createObjectURL(new Blob([WORKLET], { type: 'application/javascript' }));
   async function addWorklet(ctx) { if (!ctx.audioWorklet) return false; try { await ctx.audioWorklet.addModule(workletURL()); return true; } catch (e) { console.warn('noise reduction preview unavailable', e); return false; } }
@@ -294,11 +309,57 @@ registerProcessor('riptide-pitch', RiptidePitch);`;
     const bq = (type, f, q) => { const b = ctx.createBiquadFilter(); b.type = type; b.frequency.value = f; if (q) b.Q.value = q; x.connect(b); x = b; return b; };
     n.hp = bq('highpass', 10, .7071); n.hum = [1, 2, 3, 4].map(() => bq('peaking', 1000, 1));
     n.low = bq('lowshelf', 120); n.mid = bq('peaking', 1000, .9); n.pres = bq('peaking', 4200, 1.1); n.high = bq('highshelf', 9000);
-    n.comp = ctx.createDynamicsCompressor(); x.connect(n.comp); n.out = ctx.createGain(); n.comp.connect(n.out);
+    n.comp = ctx.createDynamicsCompressor(); x.connect(n.comp); n.out = ctx.createGain();
+    // colour and movement after the level control: drive, lo-fi, phaser, chorus, flanger, then the stereo width
+    const post = colour(ctx, n, n.comp, wk); post.connect(n.out);
     // echo: a delay that feeds back into itself; reverb: the sound in a room made of decaying noise; both mixed in
-    n.dl = ctx.createDelay(2.5); n.fb = ctx.createGain(); n.echo = ctx.createGain(); n.comp.connect(n.dl); n.dl.connect(n.fb); n.fb.connect(n.dl); n.dl.connect(n.echo); n.echo.connect(n.out);
-    n.conv = ctx.createConvolver(); n.verb = ctx.createGain(); n.comp.connect(n.conv); n.conv.connect(n.verb); n.verb.connect(n.out);
+    n.dl = ctx.createDelay(2.5); n.fb = ctx.createGain(); n.echo = ctx.createGain(); post.connect(n.dl); n.dl.connect(n.fb); n.fb.connect(n.dl); n.dl.connect(n.echo); n.echo.connect(n.out);
+    n.conv = ctx.createConvolver(); n.verb = ctx.createGain(); post.connect(n.conv); n.conv.connect(n.verb); n.verb.connect(n.out);
     setChain(n, fx); return n;
+  }
+  // ----- colour and movement: each a dry path and a wet one summed, the wet one silent while it is off -----
+  function colour(ctx, n, src, wk) {
+    const G = v => { const g = ctx.createGain(); g.gain.value = v; return g; }, osc = hz => { const o = ctx.createOscillator(); o.type = 'sine'; o.frequency.value = hz; o.start(); return o; };
+    // made two channels first (a mono recording to both sides), as the chorus and the width work on left and right
+    const up = G(1); up.channelCount = 2; up.channelCountMode = 'explicit'; up.channelInterpretation = 'speakers'; src.connect(up); src = up;
+    const stage = (from, build) => { const dry = G(1), wet = G(0), sum = G(1); from.connect(dry); dry.connect(sum); build(from).connect(wet); wet.connect(sum); return { dry, wet, sum }; };
+    // drive: a soft clipper; lo-fi: a staircase of fewer levels and the top cut as a lower sample rate would
+    n.drv = stage(src, i => { n.shaper = ctx.createWaveShaper(); n.shaper.oversample = '4x'; i.connect(n.shaper); n.drvOut = G(1); n.shaper.connect(n.drvOut); return n.drvOut; });
+    // (where the sound's own small programs can run, the samples are held too, as a lower sample rate does)
+    n.lofi = stage(n.drv.sum, i => { if (wk) { n.crk = new AudioWorkletNode(ctx, 'riptide-crush', { numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [2], channelCount: 2, channelCountMode: 'explicit', channelInterpretation: 'speakers', processorOptions: { crush: 0 } }); i.connect(n.crk); return n.crk; }
+      n.steps = ctx.createWaveShaper(); i.connect(n.steps); n.lofiLp = ctx.createBiquadFilter(); n.lofiLp.type = 'lowpass'; n.lofiLp.Q.value = .5; n.steps.connect(n.lofiLp); return n.lofiLp; });
+    // phaser: four all-pass filters swept together by a slow wave, mixed with the dry sound to make moving notches
+    n.pha = stage(n.lofi.sum, i => { let y = i; n.aps = [0, 1, 2, 3].map(() => { const b = ctx.createBiquadFilter(); b.type = 'allpass'; b.frequency.value = 900; b.Q.value = .7; y.connect(b); y = b; return b; });
+      n.phLfo = osc(.5); n.phDepth = G(700); n.phLfo.connect(n.phDepth); for (const b of n.aps) n.phDepth.connect(b.frequency); return y; });
+    // chorus: left and right each a copy about 18 ms late, its delay wavering the other way to the other side's
+    n.cho = stage(n.pha.sum, i => { const sp = ctx.createChannelSplitter(2), mg = ctx.createChannelMerger(2); i.connect(sp); n.choLfo = osc(.8);
+      for (const ch of [0, 1]) { const d = ctx.createDelay(.1); d.delayTime.value = .018 + ch * .004; const dep = G(ch ? -.0035 : .0035); n.choLfo.connect(dep); dep.connect(d.delayTime); sp.connect(d, ch); d.connect(mg, 0, ch); }
+      return mg; });
+    // flanger: a 1 to 5 ms delay swept slowly, fed back into itself
+    n.fla = stage(n.cho.sum, i => { const d = ctx.createDelay(.05); d.delayTime.value = .003; n.flaLfo = osc(.25); const dep = G(.0022); n.flaLfo.connect(dep); dep.connect(d.delayTime); const fb = G(.55); i.connect(d); d.connect(fb); fb.connect(d); return d; });
+    // width: the side (left minus right) turned up or down against the middle
+    const sp = ctx.createChannelSplitter(2), mg = ctx.createChannelMerger(2); n.fla.sum.connect(sp); n.wLL = G(1); n.wRR = G(1); n.wLR = G(0); n.wRL = G(0);
+    sp.connect(n.wLL, 0); sp.connect(n.wRL, 0); sp.connect(n.wRR, 1); sp.connect(n.wLR, 1); n.wLL.connect(mg, 0, 0); n.wLR.connect(mg, 0, 0); n.wRR.connect(mg, 0, 1); n.wRL.connect(mg, 0, 1);
+    return mg;
+  }
+  const CURVES = new Map();
+  function curveOf(kind, v) {
+    const key = kind + ':' + Math.round(v); if (CURVES.has(key)) return CURVES.get(key); const N = 4096, c = new Float32Array(N);
+    // drive: pushed K times harder into a soft clip, brought back down by the root of K, so a little drive is a little
+    // louder and a lot is no louder than the sound was
+    if (kind === 'drive') { const k = 1 + v / 100 * 24, b = Math.sqrt(k); for (let i = 0; i < N; i++) { const x = i / (N - 1) * 2 - 1; c[i] = Math.tanh(k * x) / b; } }
+    else { const bits = 16 - v / 100 * 14, q = Math.pow(2, bits - 1); for (let i = 0; i < N; i++) { const x = i / (N - 1) * 2 - 1; c[i] = Math.round(x * q) / q; } }
+    if (CURVES.size > 64) CURVES.clear(); CURVES.set(key, c); return c;
+  }
+  function setColour(n, f, put) {
+    const mix = (st, on, w = 1, d = 1) => { put(st.wet.gain, on ? w : 0); put(st.dry.gain, on ? d : 1); };
+    if (f.drive > 0) n.shaper.curve = curveOf('drive', f.drive); mix(n.drv, f.drive > 0, 1, 0);
+    if (n.crk) n.crk.port.postMessage({ crush: f.crush }); else if (f.crush > 0) { n.steps.curve = curveOf('crush', f.crush); put(n.lofiLp.frequency, 18000 * Math.pow(.25, f.crush / 100)); }
+    mix(n.lofi, f.crush > 0, 1, 0);
+    put(n.phLfo.frequency, f.phaserRate); mix(n.pha, f.phaser > 0, f.phaser / 100, 1 - f.phaser / 200);
+    mix(n.cho, f.chorus > 0, f.chorus / 100 * .8, 1 - f.chorus / 400);
+    mix(n.fla, f.flanger > 0, f.flanger / 100 * .7, 1 - f.flanger / 300);
+    const w = f.width / 100, a = (1 + w) / 2, b = (1 - w) / 2; put(n.wLL.gain, a); put(n.wRR.gain, a); put(n.wLR.gain, b); put(n.wRL.gain, b);
   }
   // a room: two channels of noise dying away over its reverb time (60 dB down), the same noise every time so the
   // preview and the export sound alike; the first 8 ms left out as the sound's own way to the walls
@@ -323,6 +384,7 @@ registerProcessor('riptide-pitch', RiptidePitch);`;
     put(n.dl.delayTime, f.echoMs / 1000); put(n.fb.gain, f.echoFb / 100); put(n.echo.gain, f.echo / 100 * .8);
     if (f.verb > 0 && n.room !== f.verbSize) { n.room = f.verbSize; n.conv.buffer = room(ctx, f.verbSize); }
     put(n.verb.gain, f.verb > 0 ? f.verb / 100 * 1.2 : 0);
+    if (n.drv) setColour(n, f, put);
     n.wk?.port.postMessage({ nr: f.nr, deess: f.deess, gate: f.gate, gateRange: f.gateRange }); n.pk?.port.postMessage({ pitch: f.pitch });
   }
 
@@ -587,6 +649,9 @@ registerProcessor('riptide-pitch', RiptidePitch);`;
       </div></div>
       <div class="sec afxsec" data-owner="${key}"><div class="sech">Space</div><div class="grid">
       ${row('pitch')}${row('verb')}${row('verbSize')}${row('echo')}${row('echoMs')}${row('echoFb')}
+      </div></div>
+      <div class="sec afxsec" data-owner="${key}"><div class="sech">Colour and movement</div><div class="grid">
+      ${row('drive')}${row('crush')}${row('chorus')}${row('flanger')}${row('phaser')}${row('phaserRate')}${row('width')}
       </div></div>`;
   }
   // a bus's own settings: its level and mute, then the parts of clean-up that work on a mix of tracks
@@ -602,6 +667,7 @@ registerProcessor('riptide-pitch', RiptidePitch);`;
       <div class="wide afxeqwrap"><canvas class="afxeq" data-owner="${key}"></canvas></div>
       ${row('lowcut')}${row('low')}${row('mid')}${row('midF')}${row('pres')}${row('high')}${row('level')}${row('gain')}
       ${row('verb')}${row('verbSize')}${row('echo')}${row('echoMs')}${row('echoFb')}
+      ${row('drive')}${row('crush')}${row('chorus')}${row('flanger')}${row('phaser')}${row('phaserRate')}${row('width')}
       </div></div>`;
   }
   function mixNote(m) {
@@ -747,7 +813,8 @@ registerProcessor('riptide-pitch', RiptidePitch);`;
 
   // ---------- for agents ----------
   const AKEY = { gate: 'gate', gate_depth: 'gateRange', noise_reduction: 'nr', hum: 'hum', low_cut: 'lowcut', low: 'low', mid: 'mid', mid_hz: 'midF', presence: 'pres', high: 'high', level: 'level', de_ess: 'deess', gain: 'gain',
-    reverb: 'verb', room: 'verbSize', echo: 'echo', echo_ms: 'echoMs', echo_repeats: 'echoFb', pitch: 'pitch' };
+    reverb: 'verb', room: 'verbSize', echo: 'echo', echo_ms: 'echoMs', echo_repeats: 'echoFb', pitch: 'pitch',
+    drive: 'drive', lo_fi: 'crush', chorus: 'chorus', flanger: 'flanger', phaser: 'phaser', phaser_hz: 'phaserRate', stereo_width: 'width' };
   const fxOut = f => { const o = norm(f), r = {}; for (const [a, k] of Object.entries(AKEY)) r[a] = o[k]; return r; };
   function ownerArg(a) {
     if (a.layer != null) { const L = S.layers.find(l => l.id === +a.layer) || S.layers.find(l => l.name === String(a.layer));

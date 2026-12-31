@@ -4487,6 +4487,16 @@ async def export_pdf(path: str, scale: float = 2, frames: list[str] | None = Non
 
 
 @mcp.tool()
+async def blob_brush(points: list[list[float]], size: float = 24, colour: str = "#141413", erase: bool = False,
+                     steady: float = 0) -> dict:
+    """Paint one stroke of the blob brush along POINTS ([[x, y], ...] in canvas pixels): it leaves a filled shape SIZE
+    px wide with round ends, and joins every blob brush shape of the same COLOUR it touches into one shape. ERASE
+    true cuts the stroke out of every blob brush shape it crosses instead. STEADY (0 to 100) smooths a shaky line.
+    One step of undo. Returns whether it joined other shapes, and the shape's layer."""
+    return await acall("blob_brush", {"points": points, "size": size, "colour": colour, "erase": erase, "steady": steady})
+
+
+@mcp.tool()
 async def split_screen(layers: list[str] | None = None,
                        layout: Literal["auto", "side", "stack", "three", "threeDown", "bigTwo", "grid4", "grid6", "grid9", "pip"] = "auto",
                        gap: float = 16, corners: float = 0, border: str | None = None, size: float = 30,

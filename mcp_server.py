@@ -4548,6 +4548,26 @@ async def set_behaviour(part: str, kind: str, text: str | None = None, angle: fl
 
 
 @mcp.tool()
+async def add_decal(mark: Literal["picture", "words", "stain", "cracks", "arrow", "stripes"] | None = None,
+                    picture: str | None = None, text: str | None = None, color: str | None = None,
+                    at: list[float] | None = None, facing: Literal["down", "floor", "forward", "wall", "back", "left", "right"] | None = None,
+                    turn: list[float] | None = None, size: list[float] | None = None, opacity: float | None = None,
+                    wear: float | None = None, name: str | None = None, layer: str | None = None) -> dict:
+    """Lay a decal onto a 3D world (LAYER, the first if left out): a PICTURE of the project (by its name or id; a
+    PNG keeps its see-through parts), TEXT in a COLOR ("words"), or a ready mark ("stain", "cracks", "arrow", a road
+    arrow, or "stripes", a zebra crossing). It is a box SIZE [w, h, depth] metres at AT [x, y, z] that throws its
+    picture along its depth onto every surface inside it that faces it, following their shape: FACING "down" (onto
+    the floor, the default) or "wall"/"forward" (onto what is in front), "back", "left", "right", or TURN [x, y, z]
+    degrees. OPACITY and WEAR are percentages. One step to undo."""
+    a: dict = {}
+    for k, v in (("mark", mark), ("picture", picture), ("text", text), ("color", color), ("at", at), ("facing", facing), ("turn", turn),
+                 ("size", size), ("opacity", opacity), ("wear", wear), ("name", name), ("layer", layer)):
+        if v is not None:
+            a[k] = v
+    return await acall("add_decal", a)
+
+
+@mcp.tool()
 async def add_flock(kind: Literal["birds", "gulls", "crows", "starlings", "bats", "butterflies", "fish"] = "birds",
                     at: list[float] | None = None, size: list[float] | None = None, count: int | None = None,
                     speed: float | None = None, creature_size: float | None = None, seed: int | None = None,

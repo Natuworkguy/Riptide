@@ -4525,6 +4525,27 @@ async def colour_blind_view(see_as: Literal["none", "protan", "deutan", "tritan"
 
 
 @mcp.tool()
+async def make_slideshow(pictures: list[str] | None = None, seconds: float = 4, transition: str = "dissolve",
+                         motion: str = "move", song: str | None = None, on_beats: bool = True, start: float | None = None,
+                         whole_pictures: bool = True) -> dict:
+    """Make a slideshow from pictures already in Media (by asset id, file name or the name of a picture layer; all of
+    them when PICTURES is left out), one after another from START (the playhead unless given). Each fills the frame
+    and, with MOTION "move", pans and zooms toward its detail ("still" holds it). TRANSITION is "dissolve" or "cut".
+    SONG (a sound in Media, by id or name) sets the length, shared evenly, and with ON_BEATS each change lands on a
+    beat; without a song each picture shows for SECONDS. WHOLE_PICTURES puts a picture much taller or wider than the
+    canvas whole over a softened copy of itself instead of cropping it. Says each layer's in and out and the change
+    times."""
+    a: dict = {"seconds": seconds, "transition": transition, "motion": motion, "on_beats": on_beats, "whole_pictures": whole_pictures}
+    if pictures is not None:
+        a["pictures"] = pictures
+    if song is not None:
+        a["song"] = song
+    if start is not None:
+        a["start"] = start
+    return await acall("make_slideshow", a)
+
+
+@mcp.tool()
 async def make_seamless(layer: str | None = None, overlap: float = 0.15, even_light: float = 1.0, fill_canvas: bool = False,
                         check_only: bool = False) -> dict:
     """Make a picture layer (stones, grass, bark, cloth, a wall) into a tile that repeats with no seams, as a new

@@ -4483,6 +4483,18 @@ async def export_pdf(path: str, scale: float = 2, frames: list[str] | None = Non
 
 
 @mcp.tool()
+async def font_features(layer: str | int | None = None, features: list[str] | str | None = None) -> dict:
+    """A text layer's OpenType features: the other letter and number forms its font carries. With no FEATURES, lists
+    what the layer's font offers (tag and name: stylistic sets under the names the font gives them, character
+    variants, tnum numbers all one width, onum old-style numbers, zero a slashed zero, smcp the font's own small
+    capitals, case, sups, subs and more) and which are on. FEATURES (tags, like ["ss01", "tnum"], or [] for none) turns
+    those on. Works with fonts added as files (TTF, OTF, WOFF); library and system fonts can't be read. One step of
+    undo."""
+    args: dict = {k: v for k, v in {"layer": layer, "features": features}.items() if v is not None}
+    return await acall("font_features", args)
+
+
+@mcp.tool()
 async def export_booklet(path: str, kind: Literal["saddle", "spreads"] = "saddle", dpi: float = 300, creep_mm: float = 0,
                          crop_marks: bool = True, cmyk: bool | None = None) -> dict:
     """Write the frames as a booklet PDF at PATH. KIND saddle lays the pages two to a side of a sheet in printing order,

@@ -92,6 +92,7 @@ Think of Riptide as one app: a free, open source replacement for Figma, Blender,
   and waves (other layers take it across). Along keeps its colours on the line as it is drawn on, dashed or ended,
   and the ends take the colour where they sit. Across and Radial stay vector in SVG and go to slide decks as gradient
   lines (and come back); Along goes to both as a picture. Agents use line_style with color2 and gradient
+- Font features: right-click a text layer, Font features, and tick the other forms its font carries: stylistic sets under the names the font gives them (Inter's open digits, say), character variants (a single-storey a), numbers all one width for tables or old-style for running text, a slashed zero, the font's own small capitals, forms for all capitals, superscript and subscript. Font features in the Text section holds them as the font's tags (ss01 tnum). It works with fonts you add as TTF, OTF or WOFF files, since their files are at hand; library and system fonts can't be read. Agents use font_features.
 - Find and replace (Ctrl or Cmd + F): words in every text layer, on the open page or all of them, found and
   changed in one go. The bar over the canvas has Find, Replace with, Match case (Aa), Whole words and All pages;
   Next picks each text layer that has the words in turn, Replace changes the picked one and goes on, and Replace all

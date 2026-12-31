@@ -5592,13 +5592,27 @@ async def sequence_clips(layers: list[str], start: float | str = 0, lengths: lis
 
 
 @mcp.tool()
+async def picture_wipe(layer: str, picture: str | None = None, softness: float | None = None,
+                       light_first: bool | None = None, side: Literal["in", "out"] | None = None) -> dict:
+    """Shape a layer's picture wipe (set_transition kind picwipe first): PICTURE is a picture in the project, by its
+    name or a picture layer, whose light the wipe follows, the dark parts first ("" for the layer's own light);
+    LIGHT_FIRST turns it round; SOFTNESS 0 to 100 is how soft the moving edge is (15). SIDE picks the in or the out
+    transition (both if not given)."""
+    a: dict = {"layer": layer}
+    for k, v in (("picture", picture), ("softness", softness), ("light_first", light_first), ("side", side)):
+        if v is not None:
+            a[k] = v
+    return await acall("picture_wipe", a)
+
+
+@mcp.tool()
 async def set_transition(layer: str, kind: str = "fade", side: Literal["in", "out", "next"] = "next",
                          duration: float = 0.5, direction: Literal["left", "right", "up", "down"] | None = None) -> dict:
     """A transition on a clip: side "next" goes from this clip into the one that starts where it ends (they are
     made to overlap by the duration, the clip on top playing through it); "in" or "out" on the clip alone (a fade
     from or to the background). kind: fade (crossfade), dipblack, dipwhite, wipe, slide, push, zoom, blur, glitch, spin, pop,
-    iris, clock, barn (split doors), diamond, blinds, blocks, flip, whip, crosszoom, pixelate, stretch, shatter, cards (card wipe), pageturn, ink, burn, roughwipe (list_capabilities
-    transitions), or none to take one off. direction is for wipe, slide, push, barn, blinds, whip, cards, pageturn and roughwipe.
+    iris, clock, barn (split doors), diamond, blinds, blocks, flip, whip, crosszoom, pixelate, stretch, shatter, cards (card wipe), pageturn, ink, burn, roughwipe, picwipe (a
+    picture wipe: its shape from a picture's light, set with picture_wipe) (list_capabilities transitions), or none to take one off. direction is for wipe, slide, push, barn, blinds, whip, cards, pageturn and roughwipe.
     kind smooth (video only) hides a jump cut inside one shot, such as those remove_pauses leaves: the picture flows
     from one side's frame to the other's; with side "next" the clips stay back to back, nothing overlaps."""
     return await acall("set_transition", {"id": layer, "kind": kind, "side": side, "duration": duration, "direction": direction})

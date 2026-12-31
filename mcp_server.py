@@ -1250,7 +1250,9 @@ async def add_world(scene: Literal["wave", "bigsun", "afterglow", "goldfield", "
     Physics: a world simulates (rigid bodies, joints, cloth, buoyancy, a robot arm) once anything in it falls or it
     has a cloth, joint or robot. Each top-level prop takes "phys": "falls" (gravity, collisions, friction, bounce) |
     "fixed" (others hit it; the default for boxes, spheres and the other basic shapes) | "driven" (moves only as keyed,
-    and pushes what it meets) | "none" (passed through). With it: "mass" (kg; else from its finish and size: wood is
+    and pushes what it meets) | "breaks" (stands as it is, then breaks into "breakPieces" pieces, 12 if left out, that
+    fly apart at "breakForce" m/s and fall: at "breakAt" seconds, or, with breakAt "", when something moving at least
+    "breakHit" m/s reaches it; break_prop sets these) | "none" (passed through). With it: "mass" (kg; else from its finish and size: wood is
     light, steel heavy), "bounce" and "friction" (%), "vel" [x, y, z] m/s and "spinVel" [x, y, z] degrees a second it
     starts with, "physAt" (seconds: until then it follows its keys, then it is let go with the speed it had), and
     "shape" "auto" (its mesh) | "parts" | "box" | "sphere" for a model or other built prop (how it collides). Props placed inside
@@ -4543,6 +4545,20 @@ async def set_behaviour(part: str, kind: str, text: str | None = None, angle: fl
         if v is not None:
             a[k] = v
     return await acall("set_behaviour", a)
+
+
+@mcp.tool()
+async def break_prop(prop: str, at: float | str | None = None, pieces: int | None = None, force: float | None = None,
+                     hit_speed: float | None = None, off: bool = False, layer: str | None = None) -> dict:
+    """Make a top-level prop of a 3D world (PROP by id or name; LAYER the world, the first if left out) break into
+    pieces with real physics: AT seconds into the film, or "hit" to break when something moving at least HIT_SPEED
+    m/s (3 if left out) reaches it. PIECES (2 to 40, 12 if left out) fly apart at FORCE m/s (1.5) and fall, tumble and
+    settle. The prop is drawn whole until it breaks. OFF true makes it whole for good again. One step to undo."""
+    a: dict = {"prop": prop, "off": off}
+    for k, v in (("at", at), ("pieces", pieces), ("force", force), ("hit_speed", hit_speed), ("layer", layer)):
+        if v is not None:
+            a[k] = v
+    return await acall("break_prop", a)
 
 
 @mcp.tool()

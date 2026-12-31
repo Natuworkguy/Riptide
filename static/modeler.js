@@ -529,9 +529,10 @@ const Modeler = (() => {
     const hidden = []; B.props.traverse(n => { if (n.visible && (n.userData.guide || n.userData.bulb || n.isPoints || n.material?.isShaderMaterial)) { n.visible = false; hidden.push(n); } });
     const wrap = new T.Group(); wrap.name = 'Model'; wrap.scale.setScalar(1 / M); wrap.position.y = -g / M;
     const parent = B.props.parent; wrap.add(B.props);
+    const back = kind !== 'usdz' && typeof Human !== 'undefined' && Human.plain ? Human.plain(wrap) : null;
     try { if (kind === 'usdz') return new Blob([(await Usd.usdz(wrap)).bytes], { type: 'model/vnd.usdz+zip' });
       return new Blob([await new T.GLTFExporter().parseAsync(wrap, { binary: true, onlyVisible: true })], { type: 'model/gltf-binary' }); }
-    finally { parent?.add(B.props); for (const n of hidden) n.visible = true; }
+    finally { back?.(); parent?.add(B.props); for (const n of hidden) n.visible = true; }
   }
   async function save(kind) {
     if (!parts().some(P => !P.hidden)) return say('Nothing to export yet: add a shape first');

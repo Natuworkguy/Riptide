@@ -6451,11 +6451,12 @@ async function exportWorld(L, t, kind = 'glb') {
   const wrap = new T.Group(); wrap.name = L.name || 'Scene'; wrap.scale.setScalar(1 / M); wrap.position.y = -ground / M;
   wrap.userData.riptideScene = scene;
   const parents = roots.map(r => r.parent); for (const r of roots) wrap.add(r);
+  const back = kind !== 'usdz' && typeof Human !== 'undefined' && Human.plain ? Human.plain(wrap) : null;
   try { if (kind === 'usdz') { const u = await Usd.usdz(wrap, { floor: false });
       if (!u.meshes) throw new Error(u.floors ? 'there is nothing in this world to export but its endless floor, which a .usdz leaves out: add props or people first' : 'there is nothing in this world to export');
       return { scene, usdz: u.bytes, meshes: u.meshes, materials: u.materials, textures: u.textures, floor_left_out: !!u.floors }; }
     return { scene, glb: new Uint8Array(await new T.GLTFExporter().parseAsync(wrap, { binary: true, onlyVisible: true })) }; }
-  finally { roots.forEach((r, i) => { parents[i]?.add(r); }); for (const n of hidden) n.visible = true; }
+  finally { back?.(); roots.forEach((r, i) => { parents[i]?.add(r); }); for (const n of hidden) n.visible = true; }
 }
 // from a world's right-click menu: the file, downloaded
 async function exportWorldFile(L, kind = 'glb') {

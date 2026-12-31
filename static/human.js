@@ -234,15 +234,18 @@ const Human = (() => {
 
   // Cloth that goes round both legs in one piece (a skirt, the skirts of a coat) is pushed out by a leg as it swings,
   // but still hangs straight down: it moves across with the leg, and only a little of the leg's rise, until the leg is
-  // so high that the cloth lies along it, as when sitting. (LEVEL: a short skirt, and cloth that swings and is kept off the legs anyway, can hang level for longer)
-  function hanging(sk, level) {
-    const k_ = level ? 1 : 0, all = sk.hangs ||= []; if (all[k_]) return all[k_]; const at = n => sk.bones.findIndex(b => b.name === 'mixamorig' + n), hip = at('Hips'), legs = ['LeftUpLeg', 'RightUpLeg', 'LeftLeg', 'RightLeg'].map(at).filter(i => i >= 0), s = new T.Skeleton(sk.bones.slice(), sk.boneInverses), A = new T.Matrix4(), H = new T.Matrix4(), u = V3(0, 1, 0), base = T.Skeleton.prototype.update;
-    const back = legs.map(i => sk.boneInverses[i].clone().invert()), sm = (a, b, v) => { const t = clamp((v - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); }; legs.forEach(i => { const b = new T.Bone(); b.matrixAutoUpdate = b.matrixWorldAutoUpdate = false; b.name = sk.bones[i].name; s.bones[i] = b; });
+  // so high that the cloth lies along it, as when sitting. (KIND level: a short skirt, and cloth that swings and is kept off the legs anyway, can hang level for longer; coat: open at the front, so over a lap it lies well clear)
+  function hanging(sk, kind) {
+    const k_ = Math.max(0, ['hangs', 'level', 'coat'].indexOf(kind)), level = k_ === 1, over = k_ === 2 ? [.058, .105] : [.026, .026], all = sk.hangs ||= []; if (all[k_]) return all[k_]; const at = n => sk.bones.findIndex(b => b.name === 'mixamorig' + n), hip = at('Hips'), legs = ['LeftUpLeg', 'RightUpLeg', 'LeftLeg', 'RightLeg'].map(at).filter(i => i >= 0), s = new T.Skeleton(sk.bones.slice(), sk.boneInverses), A = new T.Matrix4(), H = new T.Matrix4(), u = V3(0, 1, 0), base = T.Skeleton.prototype.update;
+    const laps = [0, 0], back = legs.map(i => sk.boneInverses[i].clone().invert()), sm = (a, b, v) => { const t = clamp((v - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); }; legs.forEach(i => { const b = new T.Bone(); b.matrixAutoUpdate = b.matrixWorldAutoUpdate = false; b.name = sk.bones[i].name; s.bones[i] = b; });
     s.pose = () => { sk.settle?.(); H.multiplyMatrices(sk.bones[hip].matrixWorld, sk.boneInverses[hip]); const h = H.elements, p = sk.bones[hip].parent; if (p) u.setFromMatrixColumn(p.matrixWorld, 1).normalize();
       legs.forEach((i, k) => { A.multiplyMatrices(sk.bones[i].matrixWorld, sk.boneInverses[i]); const a = A.elements, turn = Math.acos(clamp((a[4] * h[4] + a[5] * h[5] + a[6] * h[6]) / (Math.hypot(a[4], a[5], a[6]) * Math.hypot(h[4], h[5], h[6]) || 1), -1, 1)), keep = 1 - mix(.16, 1, level ? sm(.75, 1.3, turn) : sm(.38, .62, turn));
         for (let c = 0; c < 16; c += 4) { const x = a[c] - h[c], y = a[c + 1] - h[c + 1], z = a[c + 2] - h[c + 2], d = (x * u.x + y * u.y + z * u.z) * keep; a[c] -= d * u.x; a[c + 1] -= d * u.y; a[c + 2] -= d * u.z; }
         // (as far out as the leg is at that height, not as far as the part of the leg that was there when it hung)
-        const out = (1 / Math.max(.6, Math.cos(turn)) - 1) * keep * (level ? 1.5 : 1), y0 = back[k].elements[13]; for (let r = 0; r < 3; r++) { const v = (a[4 + r] - h[4 + r]) * out; a[4 + r] += v; a[12 + r] -= v * y0; } s.bones[i].matrixWorld.multiplyMatrices(A, back[k]); }); };
+        const out = (1 / Math.max(.6, Math.cos(turn)) - 1) * keep * (level ? 1.5 : 1), y0 = back[k].elements[13]; for (let r = 0; r < 3; r++) { const v = (a[4 + r] - h[4 + r]) * out; a[4 + r] += v; a[12 + r] -= v * y0; } 
+        // (cloth over a lap lies on top of the thighs, and hangs down in front of the knees)
+        if (k < 2) laps[k] = sm(.95, 1.4, turn); const lap = k < 2 ? over[0] * laps[k] : over[1] * laps[k - 2]; if (lap) for (let r = 0; r < 3; r++) a[12 + r] += a[8 + r] * lap;
+        s.bones[i].matrixWorld.multiplyMatrices(A, back[k]); }); };
     s.update = function () { s.pose(); base.call(this); };
     s.body = sk; s.nth = 1 + k_; return all[k_] = s;
   }
@@ -309,7 +312,7 @@ const Human = (() => {
     return c;
   }
   // after a clone: its own skeleton shares out its twists too
-  function wake(g, c) { let sk = null; g.traverse(n => { if (n.isSkinnedMesh) { if (!sk) { sk = n.skeleton; twisting(sk, c.human.axes); } else n.skeleton = sk; } }); g.traverse(n => { if (n.isSkinnedMesh && n.userData.round) n.skeleton = hanging(sk, n.userData.round === 'level'); }); Object.defineProperty(g.userData, 'human', { enumerable: false, configurable: true, value: c.human }); return g; }
+  function wake(g, c) { let sk = null; g.traverse(n => { if (n.isSkinnedMesh) { if (!sk) { sk = n.skeleton; twisting(sk, c.human.axes); } else n.skeleton = sk; } }); g.traverse(n => { if (n.isSkinnedMesh && n.userData.round) n.skeleton = hanging(sk, n.userData.round); }); Object.defineProperty(g.userData, 'human', { enumerable: false, configurable: true, value: c.human }); return g; }
 
   // ----- the face's expressions -----
   // Each is a movement of the scanned face (the usual 52 names), and any mix of them is their sum. A person keeps a

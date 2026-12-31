@@ -19,7 +19,7 @@ if (typeof Human !== 'undefined' && Human) (() => {
   // the bones as they stand now, in the world: twelve numbers each, a point at a time in metres
   function bonesOf(g, at) {
     let sk = null; g.traverse(n => { if (!sk && n.isSkinnedMesh) sk = n.skeleton; }); let top = g; while (top.parent) top = top.parent; top.updateMatrixWorld(true);
-    const all = [...sk.bones]; for (const s of [sk.hangs?.[0], sk.hangs?.[1]]) { s?.pose(); all.push(...(s || sk).bones); } const many = sk.bones.length, M = new Float64Array(all.length * 12); // (after them the same bones as cloth round both legs has them)
+    const all = [...sk.bones]; for (const s of [sk.hangs?.[0], sk.hangs?.[1], sk.hangs?.[2]]) { s?.pose(); all.push(...(s || sk).bones); } const many = sk.bones.length, M = new Float64Array(all.length * 12); // (after them the same bones as cloth round both legs has them)
     all.forEach((b, i) => { m4.multiplyMatrices(b.matrixWorld, sk.boneInverses[i % many]); if (at) m4.premultiply(at); const e = m4.elements, o = i * 12; for (let c = 0; c < 4; c++) for (let r = 0; r < 3; r++) M[o + c * 3 + r] = e[c * 4 + r]; }); return M;
   }
   const armsOf = g => { Human.wear.sleeves(g); const l = []; g.traverse(n => { if (n.userData.sleeves) l.push(n); }); return l[0] ? [l[0].morphTargetInfluences[0], l[0].morphTargetInfluences[1]] : [0, 0]; };

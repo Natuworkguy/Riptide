@@ -562,9 +562,9 @@ material.sheenRoughness = mix( .75, .35, hairAmt );`)
     // standing: the weight on one leg, then after a while the other: the hips over it, the other knee eased
     // (a made person stands as people do: further over the one leg, the other foot out and ahead, shoulders tipped back
     // against the hips, no two arms the same)
-    const made = g.userData.human ? 1 : 0, own = made ? Math.sin(((+g.userData.human.W?.seed || 0) + 1) * 12.9898) : 0, w = clamp(Math.sin(t * .23 + seed + own * 2.4) * (made ? 3 : 1.6), -1, 1), free = s => made * clamp(-w * s, 0, 1), breathe = Math.sin(t * 1.55 + seed);
-    const idle = { feet: { L: { z: .03 + free(1) * .055, y: L.ankleY, pitch: 0, toe: 0, x: .02 + free(1) * .035 }, R: { z: -.02 + free(-1) * .075, y: L.ankleY, pitch: 0, toe: 0, x: -.02 - free(-1) * .035 } },
-      bob: -.012 - Math.abs(w) * .008 + breathe * .002, shift: w * (.03 + made * .012), turn: w * (2.5 + made * 2.5) + wander(t, seed) * 1.5, drop: -w * (3.5 + made * 1.8), lean: .5,
+    const made = g.userData.human ? 1 : 0, own = made ? Math.sin(((+g.userData.human.W?.seed || 0) + 1) * 12.9898) : 0, own2 = made ? Math.sin(((+g.userData.human.W?.seed || 0) + 1) * 4.1414 + 1) : 0, w = clamp(Math.sin(t * .23 + seed + own * 2.4) * (made ? 3 : 1.6), -1, 1), free = s => made * clamp(-w * s, 0, 1), breathe = Math.sin(t * 1.55 + seed);
+    const idle = { feet: { L: { z: .03 + free(1) * .085, y: L.ankleY, pitch: 0, toe: 0, x: .02 + free(1) * .045 }, R: { z: -.02 + free(-1) * .11, y: L.ankleY, pitch: 0, toe: 0, x: -.02 - free(-1) * .045 } },
+      bob: -.012 - Math.abs(w) * .008 + breathe * .002, shift: w * (.03 + made * .022), turn: w * (2.5 + made * 4.5) + wander(t, seed) * 1.5, drop: -w * (3.5 + made * 2.8), lean: .5 + 1.2 * own2,
       arms: 0, elbow: 10, swing: 0, run: 0, bank: 0, breathe, idle: w, still: 1 };
     let st;
     if (move === 'idle' && !o.gp) st = idle;
@@ -637,8 +637,8 @@ material.sheenRoughness = mix( .75, .35, hairAmt );`)
     // look where the directions say
     const lk = o.look || [0, 0], look = wander(t * 1.4, seed + 3) * 9 * still + clamp(+lk[0] || 0, -75, 75), nod = wander(t * 1.1, seed + 9) * 3 * still;
     const up = clamp(+lk[1] || 0, -35, 35), under = st.turn + twist;
-    set('Neck', q4(-st.lean * .6 + br * .4 - up * .4, (-under + look) * .45, st.drop * (.25 * (1 - made) + tip * .5) + own * 1.2 * still * made));
-    set('Head', q4(-st.lean * .4 + nod + br * .5 - up * .6, (-under + look) * .55, st.drop * (.25 * (1 - made) + tip * .4) + own * 2.2 * still * made));
+    set('Neck', q4(-st.lean * .6 + br * .4 - up * .4, (-under + look) * .45 + own2 * 3.5 * still, st.drop * (.25 * (1 - made) + tip * .5) + own * 1.8 * still * made));
+    set('Head', q4(-st.lean * .4 + nod + br * .5 - up * .6, (-under + look) * .55 + own2 * 4.5 * still, st.drop * (.25 * (1 - made) + tip * .4) + own * 3.2 * still * made));
     // the eyes lead a turn of the head
     const eye = clamp((+lk[0] || 0) * .25, -14, 14), eyeUp = clamp(up * .2, -8, 8);
     if (eye || eyeUp) for (const n of ['LeftEye', 'RightEye']) { const b = bone(n); if (b) b.quaternion.copy(q4(-eyeUp, eye, 0, 'YXZ')); }
@@ -646,21 +646,22 @@ material.sheenRoughness = mix( .75, .35, hairAmt );`)
     for (const [s, n, side] of [['L', 'Left', 1], ['R', 'Right', -1]]) {
       const sw = st.swing * side * -1;                    // the left arm comes forward as the right leg does
       const fwd = st.arms * sw + mix(2, 6, rn) + wander(t * .8, seed + side) * 1.5 * still + made * still * (side * own * 5 - free(side) * 2);
-      const outA = 7 + 6 * rn + (st.idle ? Math.max(0, st.idle * side) * 1.5 : 0) + Math.abs(sw) * mix(1, 3, rn);
-      set(n + 'Shoulder', q4(-sw * mix(2.5, 4, rn), 0, side * (br * .8)));
+      const outA = 7 + 6 * rn + (st.idle ? Math.max(0, st.idle * side) * 1.5 + Math.max(0, -st.idle * side) * 7 * made : 0) + Math.abs(sw) * mix(1, 3, rn);
+      set(n + 'Shoulder', q4(-sw * mix(2.5, 4, rn), 0, side * (br * .8 - made * still * (2.2 + 1.4 * own2 * side))));
       set(n + 'Arm', q4(-fwd, side * -6, side * (outA - c.armRest)));
-      const elbow = st.elbow + Math.max(0, fwd) * mix(.4, .35, rn) + (4 + br) * still + made * still * (4 + 5 * side * own + 5 * free(side));
+      const elbow = st.elbow + Math.max(0, fwd) * mix(.4, .35, rn) + (4 + br) * still + made * still * (5 + 8 * side * own + 9 * free(side));
       set(n + 'ForeArm', q4(0, side * -elbow * .1, 0).multiply(q4(-(elbow - c.elbowRest), 0, 0)));
       // the hand turned in a little, the wrist easing with the swing
       set(n + 'Hand', q4(-4 - sw * mix(6, 4, rn) + made * still * own * side * 5, side * (-10 - made * still * (6 + 5 * own * side)), side * 4));
       // fingers half curled and spread a touch, the little finger most; the thumb across a little
       FINGERS.forEach((f, i) => {
-        const curl = mix(16, 38, rn) + i * 5 + made * still * (4 + 6 * own * side + 3 * Math.sin(i * 2.1 + own * 9));
-        set(`${n}Hand${f}1`, q4(0, 0, -side * curl * .7).multiply(q4((i - 1.5) * 3, 0, 0)));
-        set(`${n}Hand${f}2`, q4(0, 0, -side * curl));
-        set(`${n}Hand${f}3`, q4(0, 0, -side * curl * .7));
+        // (a made hand at rest: the forefinger nearly straight, each finger after it further in, bent most at the middle joint)
+        const at = made * (1 - rn), curl = mix(mix(16, 38, rn) + i * 5, 13 + i * 7 + 5 * own * side + 3 * Math.sin(i * 2.1 + own * 9 + side), at), k1 = mix(.7, .62, at), k3 = mix(.7, .55, at);
+        set(`${n}Hand${f}1`, q4(0, 0, -side * curl * k1).multiply(q4((i - 1.5) * mix(3, 1.6, at), 0, 0)));
+        set(`${n}Hand${f}2`, q4(0, 0, -side * curl * mix(1, 1.25, at)));
+        set(`${n}Hand${f}3`, q4(0, 0, -side * curl * k3));
       });
-      set(`${n}HandThumb1`, q4(0, side * 10, -side * 6)); set(`${n}HandThumb2`, q4(0, 0, -side * 10)); set(`${n}HandThumb3`, q4(0, 0, -side * 12));
+      set(`${n}HandThumb1`, q4(10 * made, side * (10 - 8 * made), -side * (6 + 16 * made))); set(`${n}HandThumb2`, q4(0, 0, -side * (10 + 6 * made))); set(`${n}HandThumb3`, q4(0, 0, -side * (12 + 10 * made)));
     }
     return true;
   }
@@ -677,6 +678,7 @@ material.sheenRoughness = mix( .75, .35, hairAmt );`)
   // gives, laid over whatever the body is doing (walking, standing) by its weight.
   const sn = (u, hz, p = 0) => Math.sin(u * TAU * hz + p);
   const env = (u, dur, a = .35, b = .35) => clamp(Math.min(u / a, (dur - u) / b), 0, 1);
+  const lead = (u, s) => { const x = clamp(.5 + .8 * Math.sin(u * 1.25 + s), 0, 1); return x * x * (3 - 2 * x); };     // which hand is doing the talking: first one, then the other
   const beat = (u, s) => wander(u * 2.2, s) * 1.4;     // a smooth wander, about -1 to 1
   const GESTURES = {
     wave: { label: 'Wave', len: 2.4, R: u => ({ at: [.27 + .06 * sn(u, 2.1), .42, .1], pole: [1, -1.3, -.3], wrist: [0, 0, 18 * sn(u, 2.1, .6)], twist: 70, curl: .08, thumb: .15 }),
@@ -689,8 +691,8 @@ material.sheenRoughness = mix( .75, .35, hairAmt );`)
       return { at: [.021 + .045 * c, -.15 + .015 * c, .27], pole: [1, -1, -.3], curl: -.25, thumb: 0, thumbBase: [0, 35, 35],
         aim: { fingers: [.87 * Math.sin(a), .5, .87 * Math.cos(a)], palm: [-Math.cos(a) * Math.cos(r), Math.sin(r), Math.sin(a) * Math.cos(r)] } };
     }, head: u => [-4, 0, 0] },
-    talk: { label: 'Talk with the hands', len: 3, L: (u, s) => ({ at: [.17 + .05 * beat(u, s), -.25 + .06 * beat(u, s + 2), .23 + .05 * beat(u, s + 4)], pole: [1, -1, -.6], curl: .3 + .15 * beat(u, s + 6), twist: 35 + 30 * beat(u, s + 8), wrist: [-10, 0, 0] }),
-      R: (u, s) => ({ at: [.16 + .06 * beat(u, s + 1), -.22 + .07 * beat(u, s + 3), .25 + .05 * beat(u, s + 5)], pole: [1, -1, -.6], curl: .3 + .15 * beat(u, s + 7), twist: 35 + 30 * beat(u, s + 9), wrist: [-10, 0, 0] }),
+    talk: { label: 'Talk with the hands', len: 3, L: (u, s) => { const k = lead(u, s + 2.2); return { at: [.21 - .02 * k + .05 * beat(u, s), -.31 + .13 * k + .04 * beat(u, s + 2), .25 + .02 * k + .04 * beat(u, s + 4)], pole: [1, -1, -.6], curl: .36 - .14 * k + .12 * beat(u, s + 6), twist: 15 + 45 * k + 22 * beat(u, s + 8), wrist: [-4 - 10 * k, 0, 6 * beat(u, s + 3)] }; },
+      R: (u, s) => { const k = 1 - lead(u, s + 2.2); return { at: [.20 - .02 * k + .06 * beat(u, s + 1), -.31 + .16 * k + .05 * beat(u, s + 3), .25 + .03 * k + .04 * beat(u, s + 5)], pole: [1, -1, -.6], curl: .36 - .14 * k + .12 * beat(u, s + 7), twist: 15 + 45 * k + 22 * beat(u, s + 9), wrist: [-4 - 10 * k, 0, 6 * beat(u, s + 4)] }; },
       head: (u, s) => [3 * beat(u * 1.6, s + 11), 6 * beat(u * .7, s + 12), 3 * beat(u * .9, s + 13)] },
     shrug: { label: 'Shrug', len: 1.5, both: (u, s, dur) => { const e = Math.sin(Math.PI * clamp(u / dur, 0, 1)) ** .6; return { at: [.28, -.29 + .05 * e, .2], pole: [.5, -1, -.6], curl: .05, thumb: .05, twist: 95, wrist: [-15, 0, 0] }; },
       shrug: (u, s, dur) => 16 * Math.sin(Math.PI * clamp(u / dur, 0, 1)) ** .6, head: (u, s, dur) => [0, 0, 9 * Math.sin(Math.PI * clamp(u / dur, 0, 1))], spine: (u, s, dur) => [-3 * Math.sin(Math.PI * clamp(u / dur, 0, 1)), 0, 0] },
@@ -768,13 +770,14 @@ material.sheenRoughness = mix( .75, .35, hairAmt );`)
     arm.quaternion.slerp(armQ, w); fore.quaternion.slerp(foreQ, w);
     hand.quaternion.slerp(handQ, w);
     // the fingers: curled as it says, the index and thumb on their own if given
-    const curlOf = i => spec.fingers?.[i] ?? (i === 0 && spec.index != null ? spec.index : spec.curl ?? .3);
+    // (a loose hand's fingers never bend alike: the forefinger least, the little one most)
+    const loose = g.userData.human && !spec.fingers ? clamp(1 - Math.abs((spec.curl ?? .3) - .3) / .45, 0, 1) : 0, curlOf = i => spec.fingers?.[i] ?? (i === 0 && spec.index != null ? spec.index : (spec.curl ?? .3) + loose * [-.17, -.03, .07, .13][i]);
     FINGERS.forEach((f, i) => {
       const k = 8 + 78 * clamp(curlOf(i), -.5, 1) + i * 3 * clamp(1 + 10 * curlOf(i), 0, 1), spread = (i - 1.5) * (4 - 3 * clamp(curlOf(i), 0, 1));
-      const qs = [q4(0, 0, -side * k * .75).multiply(q4(spread, 0, 0)), q4(0, 0, -side * k), q4(0, 0, -side * k * .8)];
+      const qs = [q4(0, 0, -side * k * (.75 - .2 * loose)).multiply(q4(spread * (1 - .4 * loose), 0, 0)), q4(0, 0, -side * k * (1 + .15 * loose)), q4(0, 0, -side * k * (.8 - .3 * loose))];
       qs.forEach((q, j) => { const x = bone(`${n}Hand${f}${j + 1}`); if (x) x.quaternion.slerp(q, w); });
     });
-    const th = clamp(spec.thumb ?? .2, -2, 1), tb = spec.thumbBase, tq = [tb ? q4(+tb[0] || 0, side * (+tb[1] || 0), side * (+tb[2] || 0)) : q4(0, side * (10 + 20 * th), -side * (6 + 22 * th)), q4(0, 0, -side * (10 + 35 * th)), q4(0, 0, -side * (12 + 40 * th))];
+    const th = clamp((spec.thumb ?? .2) + .25 * loose, -2, 1), tb = spec.thumbBase || (loose > .3 ? [0, -28 * loose, -8] : null), tq = [tb ? q4(+tb[0] || 0, side * (+tb[1] || 0), side * (+tb[2] || 0)) : q4(0, side * (10 + 20 * th), -side * (6 + 22 * th)), q4(0, 0, -side * (10 + 35 * th)), q4(0, 0, -side * (12 + 40 * th))];
     tq.forEach((q, j) => { const x = bone(`${n}HandThumb${j + 1}`); if (x) x.quaternion.slerp(q, w); });
   }
   // AIM = {fingers, palm}: which way the fingers point and the palm faces, in the chest's frame mirrored as AT is

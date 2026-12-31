@@ -9,8 +9,9 @@
 // as little as it can from the last; Break up the chords plays every chord's notes one after another. It plays on
 // Riptide's own instruments, made as it plays (electric piano, bass, lead, pad, plucked string, bell), or on the
 // real recorded instruments of the Riptide server (piano, strings, cellos, harp, horn, trumpet, glockenspiel), which
-// are heard once the notes are on the timeline. Put it on the timeline makes it a sound clip; right-click the clip,
-// Edit the notes…, to change it again. Agents use write_notes.
+// are heard once the notes are on the timeline, or on a sound of your own, played up and down from its note. Put
+// it on the timeline makes it a sound clip; right-click the clip, Edit the notes…, to change it again. Agents use
+// write_notes.
 const Melody = (() => {
   const NAMES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'], BLACK = new Set([1, 3, 6, 8, 10]);
   const SCALES = { major: [0, 2, 4, 5, 7, 9, 11], minor: [0, 2, 3, 5, 7, 8, 10], pentatonic: [0, 2, 4, 7, 9], 'minor pentatonic': [0, 3, 5, 7, 10], blues: [0, 3, 5, 6, 7, 10], dorian: [0, 2, 3, 5, 7, 9, 10], chromatic: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11] };
@@ -31,11 +32,13 @@ const Melody = (() => {
   function chordOn(m, M) { const sc = SCALES[M.scale]; if (sc.length < 5) return [m, m + 7]; const out = [m]; let x = m;
     for (let k = 0; k < 2; k++) { let n = 0; do { x++; } while (!inKey(x, M) || ++n < 2); out.push(x); } return out; }   // every other note of the scale: a triad
   function norm(M) {
-    const bars = [1, 2, 4, 8, 16].includes(+M?.bars) ? +M.bars : 2, inst = [...OWN, ...REAL].some(([k]) => k === M?.inst) ? M.inst : 'keys';
+    const own = M?.inst === 'sample' && M.sample?.sid && S.sounds?.[M.sample.sid];
+    const bars = [1, 2, 4, 8, 16].includes(+M?.bars) ? +M.bars : 2, inst = own ? 'sample' : [...OWN, ...REAL].some(([k]) => k === M?.inst) ? M.inst : 'keys';
     const key = NAMES.includes(M?.key) ? M.key : 'C', scale = SCALES[M?.scale] ? M.scale : 'major';
     const notes = (M?.notes || []).map(n => ({ n: Math.max(LO, Math.min(HI, midiOf(n.n))), t: Math.max(0, Math.round(+n.t || 0)), d: Math.max(1, Math.round(+n.d || 1)), v: Math.max(.05, Math.min(1, +n.v || .8)) }))
       .filter(n => n.t < bars * 16).map(n => ({ ...n, d: Math.min(n.d, bars * 16 - n.t) }));
-    return { bars, inst, key, scale, notes, repeat: Math.max(bars, Math.min(256, Math.round(+M?.repeat || bars * 2))), vol: Math.max(0, Math.min(1, M?.vol ?? .8)) };
+    return { bars, inst, key, scale, notes, repeat: Math.max(bars, Math.min(256, Math.round(+M?.repeat || bars * 2))), vol: Math.max(0, Math.min(1, M?.vol ?? .8)),
+      ...(own ? { sample: { sid: M.sample.sid, root: Math.round(+M.sample.root || 60) } } : {}) };
   }
   const real = M => REAL.some(([k]) => k === M.inst);
 
@@ -73,14 +76,17 @@ const Melody = (() => {
   };
   // a held note let go now: its level falls away and its sources stop soon after
   function letGo(h, c) { if (!h) return; const t = c.currentTime, gg = h.g.gain; if (gg.cancelAndHoldAtTime) gg.cancelAndHoldAtTime(t); else gg.cancelScheduledValues(t); gg.setTargetAtTime(0.0001, t, .06); for (const x of h.s) try { x.stop(t + .6); } catch {} }
-  const synthOf = M => SYN[real(M) ? STANDIN[M.inst] : M.inst];
+  // a sound of your own played as an instrument: pitched from the note it was recorded at
+  const synthOf = M => M.inst === 'sample' ? (c, o, t, m, len, v) => SoundBank.play(c, o, M.sample.sid, t, v * 1.1, m, M.sample.root, len) : SYN[real(M) ? STANDIN[M.inst] : M.inst];
+  const instName = M => M.inst === 'sample' ? (S.sounds?.[M.sample?.sid]?.name || 'Sound').replace(/\.[^.]+$/, '') : [...OWN, ...REAL].find(([k]) => k === M.inst)[1];
   function room(c, out, mix) { const n = Math.round(c.sampleRate * 1.4), b = new AudioBuffer({ length: n, numberOfChannels: 2, sampleRate: c.sampleRate });
     for (let ch = 0; ch < 2; ch++) { const d = b.getChannelData(ch); let x = 7 + ch; for (let i = 0; i < n; i++) { x = (Math.imul(x, 1103515245) + 12345) & 0x7fffffff; d[i] = (x / 0x3fffffff - 1) * Math.exp(-i / n * 6) * .5; } }
     const dry = c.createGain(), wet = c.createGain(), cv = c.createConvolver(); cv.buffer = b; dry.gain.value = 1; wet.gain.value = mix; dry.connect(out); dry.connect(cv).connect(wet).connect(out); return dry; }
-  const WET = { keys: .16, pad: .25, pluck: .18, bell: .22, lead: .12, bass: 0 };
+  const WET = { keys: .16, pad: .25, pluck: .18, bell: .22, lead: .12, bass: 0, sample: .1 };
   function playNotes(c, out, M, t0, bars) { const syn = synthOf(M), n = M.bars * 16;
     for (let r = 0; r * n < bars * 16; r++) for (const x of M.notes) { const at = r * n + x.t; if (at >= bars * 16) continue; syn(c, out, t0 + at * step(), x.n, Math.min(x.d, bars * 16 - at) * step(), x.v * M.vol); } }
   async function renderOwn(M) {
+    if (M.inst === 'sample') await SoundBank.load([M.sample.sid]);
     const SR = 44100, len = M.repeat * 4 * spb(), off = new OfflineAudioContext(2, Math.ceil((len + 2.5) * SR), SR), bus = off.createGain(); bus.gain.value = .9; bus.connect(off.destination);
     playNotes(off, room(off, bus, WET[M.inst] ?? .15), M, 0, M.repeat);
     const buf = await off.startRendering(); let pk = 0; for (let ch = 0; ch < 2; ch++) for (const v of buf.getChannelData(ch)) pk = Math.max(pk, Math.abs(v));
@@ -99,7 +105,7 @@ const Melody = (() => {
   // opts.track: put it on that track; opts.quiet: leave the undo step to the caller (several clips made as one)
   async function put(M, clipId = null, at = time, opts = {}) {
     M = norm(M); if (!M.notes.length) throw new Error('There are no notes yet');
-    const label = [...OWN, ...REAL].find(([k]) => k === M.inst)[1], name = `${label} notes.wav`;
+    const label = instName(M), name = `${label} notes.wav`;
     let sid, dur;
     if (real(M)) { if (typeof Scores === 'undefined') throw new Error('Real instruments need the Riptide server');
       const st = await Scores.ready(true); if (!st?.ready) throw new Error(`Real instruments need the Riptide server's sampler${st?.error ? `: ${st.error}` : ''}`);
@@ -153,6 +159,7 @@ const Melody = (() => {
   // one sound card context for hearing single notes, kept, as a browser allows only a few at once
   let pac = null; const preview = () => { pac ||= new (window.AudioContext || window.webkitAudioContext)(); if (pac.state === 'suspended') pac.resume(); return pac; };
   function hear(M, m, len = .5) { const ac = preview(); synthOf(M)(ac, ac.destination, ac.currentTime + .02, m, len, .8); }
+  const esc = x => String(x ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
   const CW = 18, RH = 13, KW = 46;
   function open(clipId = null) {
     const [, c0] = clipId ? findClip(clipId) : [null, null];
@@ -161,7 +168,7 @@ const Melody = (() => {
     const opt = (list, cur) => list.map(([k, v]) => `<option value="${k}"${k === cur ? ' selected' : ''}>${v}</option>`).join('');
     w.innerHTML = `<div class="modal melody"><h3>${c0 ? 'Edit the notes' : 'Write notes'}</h3>
       <div class="mm-top"><button class="btn" data-a="play">Play</button><button class="btn" data-a="rec">Record</button>
-        <select class="mfield" data-k="inst"><optgroup label="Riptide's own">${opt(OWN, M.inst)}</optgroup><optgroup label="Real instruments (the server)">${opt(REAL, M.inst)}</optgroup></select>
+        <select class="mfield" data-k="inst"><optgroup label="Riptide's own">${opt(OWN, M.inst)}</optgroup><optgroup label="Real instruments (the server)">${opt(REAL, M.inst)}</optgroup><optgroup label="Yours">${M.inst === 'sample' ? `<option value="sample" selected>${esc(instName(M))}</option>` : ''}<option value="@own">A sound of your own…</option></optgroup></select>
         <label class="mm-f"><input class="mfield" type="number" min="40" max="300" value="${Math.round(S.bpm > 0 ? S.bpm : 120)}" data-k="bpm"> a minute</label>
         <select class="mfield" data-k="key">${NAMES.map(k => `<option${k === M.key ? ' selected' : ''}>${k}</option>`).join('')}</select>
         <select class="mfield" data-k="scale">${Object.keys(SCALES).map(k => `<option${k === M.scale ? ' selected' : ''}>${k}</option>`).join('')}</select>
@@ -264,6 +271,10 @@ const Melody = (() => {
     w.addEventListener('keyup', e => { const i = KEYS.indexOf(e.key.toLowerCase()); if (i >= 0) for (const o2 of [-2, -1, 0, 1, 2]) up(60 + 12 * o2 + i); });
     w.tabIndex = -1; w.focus();
     w.addEventListener('change', e => { const k = e.target.dataset.k; if (!k) return; const v = e.target.value;
+      if (k === 'inst' && v === '@own') { const sel = e.target; sel.value = M.inst === 'sample' ? 'sample' : M.inst;
+        SoundBank.choose(sel, M.sample?.sid, async sid => { try { note.textContent = 'Listening for the note it was recorded at…'; const root = await SoundBank.rootOf(sid); await SoundBank.load([sid]);
+          M.inst = 'sample'; M.sample = { sid, root }; let o2 = sel.querySelector('option[value=sample]'); if (!o2) { o2 = document.createElement('option'); o2.value = 'sample'; sel.querySelector('option[value="@own"]').before(o2); }
+          o2.textContent = instName(M); sel.value = 'sample'; draw(); hear(M, root, .6); } catch (err) { note.textContent = err.message; } }); return; }
       if (k === 'inst') M.inst = v; else if (k === 'key') M.key = v; else if (k === 'scale') M.scale = v; else if (k === 'len') dlen = +v;
       else if (k === 'keep') keep = e.target.checked; else if (k === 'chords') chords = e.target.checked;
       else if (k === 'bpm') { if (+v >= 40 && +v <= 300) S.bpm = +v; }
@@ -277,7 +288,8 @@ const Melody = (() => {
       if (a === 'fill') { try { M.notes = chordsFor(M, w.querySelector('[data-k=prog]').value, w.querySelector('[data-k=style]').value); } catch (err) { note.textContent = err.message; return; } draw(); return; }
       if (a === 'arp') { M.notes = arpeggiate(M.notes, Math.max(1, dlen), 'up'); draw(); return; }
       if (a === 'play' || a === 'rec') { if (live) { stopAll(); return; }
-        loop(a === 'rec'); e.target.textContent = 'Stop'; return; }
+        const go = () => { loop(a === 'rec'); e.target.textContent = 'Stop'; };
+        if (M.inst === 'sample') SoundBank.load([M.sample.sid]).then(go).catch(err => { note.textContent = err.message; }); else go(); return; }
       if (a === 'ok') { stopAll(); e.target.disabled = true; note.textContent = real(M) ? 'Playing the notes on real instruments (the first time fetches the recordings)…' : 'Making the sound…';
         put(M, clipId).then(c => { close(true); status(`${S.sounds[c.sound].name}: ${c.melody.notes.length} notes, ${c.melody.repeat} bars at ${Math.round(S.bpm || 120)} a minute`); })
           .catch(err => { e.target.disabled = false; note.textContent = err.message; }); }
@@ -293,7 +305,9 @@ const Melody = (() => {
   (window.CLIP_MENU ||= []).push((T, c) => c.melody ? [{ label: 'Edit the notes…', act: () => open(c.id) }] : []);
   LIVE.ops.write_notes = async a => {
     a ||= {}; if (a.bpm != null) { const v = +a.bpm; if (!(v >= 40 && v <= 300)) throw new Error('bpm is 40 to 300'); S.bpm = v; }
-    if (a.instrument && ![...OWN, ...REAL].some(([k]) => k === a.instrument)) throw new Error(`instrument is one of ${[...OWN, ...REAL].map(([k]) => k).join(', ')}`);
+    if (a.instrument && a.instrument !== 'sample' && ![...OWN, ...REAL].some(([k]) => k === a.instrument)) throw new Error(`instrument is one of ${[...OWN, ...REAL].map(([k]) => k).join(', ')}, or sample with a sound`);
+    let sample = null; if (a.instrument === 'sample' || a.sound) { const sid = SoundBank.find(a.sound); if (!sid) throw new Error('sample needs sound: a sound of the project, by name or id');
+      sample = { sid, root: a.root != null ? midiOf(a.root) : await SoundBank.rootOf(sid) }; }
     if (a.key && !NAMES.includes(a.key)) throw new Error(`key is one of ${NAMES.join(' ')}`); if (a.scale && !SCALES[a.scale]) throw new Error(`scale is one of ${Object.keys(SCALES).join(', ')}`);
     let notes = (a.notes || []).flatMap(n => (Array.isArray(n.note) ? n.note : [n.note]).map(p => ({ n: midiOf(p), t: Math.round((+n.at || 0) * 4), d: Math.max(1, Math.round((+n.length || 1) * 4)), v: n.velocity ?? .8 })));
     if (a.chords) { const ch = typeof a.chords === 'string' ? { progression: a.chords } : a.chords, prog = Object.keys(PROGS).find(k => k.toLowerCase() === String(ch.progression || '').toLowerCase()) || ch.progression;
@@ -302,9 +316,9 @@ const Melody = (() => {
     if (a.arpeggiate) { const ar = typeof a.arpeggiate === 'object' ? a.arpeggiate : {}; notes = arpeggiate(notes, Math.max(1, Math.round((+ar.every || .5) * 4)), ar.direction || 'up'); }
     if (!notes.length) throw new Error('notes is a list of {note: "C4" (or a list for a chord), at: beat, length: beats, velocity: 0 to 1}, or give chords');
     const last = Math.max(...notes.map(n => n.t + n.d)), bars = a.bars || [1, 2, 4, 8, 16].find(b => b * 16 >= last) || 16;
-    const M = { bars, inst: a.instrument || 'keys', key: a.key || 'C', scale: a.scale || 'major', notes, repeat: a.repeat_bars || bars, vol: a.volume };
+    const M = { bars, inst: sample ? 'sample' : a.instrument || 'keys', sample, key: a.key || 'C', scale: a.scale || 'major', notes, repeat: a.repeat_bars || bars, vol: a.volume };
     const c = await put(M, a.clip || null, a.at ?? time);
-    return { ok: true, clip: c.id, track: tracks().find(T => T.clips.includes(c))?.name, start: c.start, seconds: +c.len.toFixed(3), notes: c.melody.notes.length, bars: c.melody.repeat, bpm: S.bpm || 120 };
+    return { ok: true, clip: c.id, track: tracks().find(T => T.clips.includes(c))?.name, start: c.start, seconds: +c.len.toFixed(3), notes: c.melody.notes.length, bars: c.melody.repeat, bpm: S.bpm || 120, ...(c.melody.sample ? { sound_root: nameOf(c.melody.sample.root) } : {}) };
   };
   return { open, put, norm, score, midiOf, nameOf, snap, chordOn, chordsFor, arpeggiate, PROGS };
 })();

@@ -1,11 +1,11 @@
 // A beat maker, as a drum machine's step grid: Make a beat… (the palette) opens a grid of sixteenth notes, a row for
 // each drum (kick, snare, clap, closed and open hi-hat, low and high tom, rim, shaker and cowbell, all made by
 // Riptide itself, no recordings needed). Click a step to play that drum there, again for an accent, again to clear
-// it; click a drum's name to hear it. Play loops the pattern at the project's tempo while you work, Swing pushes
-// every second sixteenth late for a looser feel, and the pattern can be one, two or four bars, repeated as long as
-// you like. Put it on the timeline makes it a sound clip on a Beat track, heard in exports like any sound; right-
-// click that clip, Edit the beat…, to change it again. Ready patterns (four on the floor, boom bap, trap, rock,
-// a shuffle) give a start. Agents use make_beat.
+// it; click a drum's name to hear it, or to play a sound of your own in its row. Play loops the pattern at the
+// project's tempo while you work, Swing pushes every second sixteenth late for a looser feel, and the pattern can be
+// one, two or four bars, repeated as long as you like. Put it on the timeline makes it a sound clip on a Beat track,
+// heard in exports like any sound; right-click that clip, Edit the beat…, to change it again. Ready patterns (four
+// on the floor, boom bap, trap, rock, a shuffle) give a start. Agents use make_beat.
 const Beat = (() => {
   const ROWS = [['kick', 'Kick'], ['snare', 'Snare'], ['clap', 'Clap'], ['hat', 'Closed hat'], ['open', 'Open hat'], ['ltom', 'Low tom'], ['htom', 'High tom'], ['rim', 'Rim'], ['shaker', 'Shaker'], ['bell', 'Cowbell']];
   const IDS = ROWS.map(r => r[0]);
@@ -23,7 +23,9 @@ const Beat = (() => {
     const bars = [1, 2, 4].includes(+b?.bars) ? +b.bars : 1, n = bars * 16, rows = {};
     for (const id of IDS) { let s = String(b?.rows?.[id] || '').replace(/\s/g, ''); s = s.replace(/[xX]/g, m => m === 'X' ? '2' : '1').replace(/[-._]/g, '0').replace(/[^012]/g, '0');
       if (s && s.length < n) s = s.repeat(Math.ceil(n / s.length)); rows[id] = (s || '').slice(0, n).padEnd(n, '0'); }
-    return { bars, swing: Math.max(0, Math.min(60, +b?.swing || 0)), repeat: Math.max(bars, Math.min(256, Math.round(+b?.repeat || bars * 4))), rows, vol: Math.max(0, Math.min(1, b?.vol ?? .9)) };
+    // a row may play a sound of your own in place of Riptide's drum
+    const sounds = Object.fromEntries(Object.entries(b?.sounds || {}).filter(([id, sid]) => IDS.includes(id) && S.sounds?.[sid]));
+    return { bars, swing: Math.max(0, Math.min(60, +b?.swing || 0)), repeat: Math.max(bars, Math.min(256, Math.round(+b?.repeat || bars * 4))), rows, vol: Math.max(0, Math.min(1, b?.vol ?? .9)), ...(Object.keys(sounds).length ? { sounds } : {}) };
   }
 
   // ----- the drums, made from oscillators and noise -----
@@ -47,13 +49,16 @@ const Beat = (() => {
     bell: (c, o, t, v) => { for (const f of [545, 815]) { const os = c.createOscillator(), fl = c.createBiquadFilter(), g = c.createGain(); os.type = 'square'; os.frequency.value = f; fl.type = 'bandpass'; fl.frequency.value = 2400; fl.Q.value = 1;
       env(c, g, t, .22 * v, .001, .28); os.connect(fl).connect(g).connect(o); os.start(t); os.stop(t + .33); } },
   };
+  const hit = (c, out, b, id, t, v) => b.sounds?.[id] && typeof SoundBank !== 'undefined' ? SoundBank.play(c, out, b.sounds[id], t, v) : DRUM[id](c, out, t, v);
+  const loadOwn = b => typeof SoundBank !== 'undefined' ? SoundBank.load(Object.values(b.sounds || {})) : Promise.resolve();
   // a step's time from the bar's start: every second sixteenth late by the swing
   const stepAt = (i, swing) => i * spb() / 4 + (i % 2 ? swing / 100 * spb() / 4 : 0);
   function play(c, out, b, t0, from = 0, to = b.bars * 16) {
-    for (let i = from; i < to; i++) { const k = i % (b.bars * 16); for (const id of IDS) { const v = +b.rows[id][k]; if (v) DRUM[id](c, out, t0 + stepAt(i, b.swing), (v === 2 ? 1 : .72) * b.vol); } }
+    for (let i = from; i < to; i++) { const k = i % (b.bars * 16); for (const id of IDS) { const v = +b.rows[id][k]; if (v) hit(c, out, b, id, t0 + stepAt(i, b.swing), (v === 2 ? 1 : .72) * b.vol); } }
   }
   async function renderWav(b) {
     // (no compressor: one starts out pressing down and lets go over a quarter second, so the first hits came out quiet)
+    await loadOwn(b);
     const SR = 44100, len = b.repeat * 4 * spb(), off = new OfflineAudioContext(1, Math.ceil((len + .5) * SR), SR), bus = off.createGain();
     bus.gain.value = .8; bus.connect(off.destination); play(off, bus, b, 0, 0, b.repeat * 16);
     const buf = await off.startRendering();
@@ -86,7 +91,7 @@ const Beat = (() => {
     live = { ac, t0: ac.currentTime + .08, next: 0 };
     live.timer = setInterval(() => { const b = get(), L = live; if (!L) return; const n = b.bars * 16, horizon = L.ac.currentTime + .12;
       for (; ; L.next++) { const bar = Math.floor(L.next / n), i = L.next % n, at = L.t0 + bar * b.bars * 4 * spb() + stepAt(i, b.swing); if (at > horizon) break;
-        for (const id of IDS) { const v = +b.rows[id][i]; if (v) DRUM[id](L.ac, bus, at, (v === 2 ? 1 : .72) * b.vol); }
+        for (const id of IDS) { const v = +b.rows[id][i]; if (v) hit(L.ac, bus, b, id, at, (v === 2 ? 1 : .72) * b.vol); }
         setTimeout(() => mark(i), Math.max(0, (at - L.ac.currentTime) * 1000)); } }, 25);
   }
   const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -96,7 +101,7 @@ const Beat = (() => {
     const [, c0] = clipId ? findClip(clipId) : [null, null];
     let b = norm(c0?.beat || { bars: 1, rows: READY['Four on the floor'], repeat: 8 });
     const w = document.createElement('div'); w.className = 'modal-wrap';
-    const grid = () => ROWS.map(([id, nm]) => `<div class="bm-row"><button class="bm-name" data-hear="${id}">${nm}</button><div class="bm-steps">${[...b.rows[id]].map((v, i) => `<button class="bm-cell${v === '1' ? ' on' : v === '2' ? ' on acc' : ''}${i % 4 === 0 ? ' beat' : ''}${i % 16 === 0 && i ? ' bar' : ''}" data-r="${id}" data-i="${i}"></button>`).join('')}</div></div>`).join('');
+    const grid = () => ROWS.map(([id, nm]) => `<div class="bm-row"><button class="bm-name${b.sounds?.[id] ? ' own' : ''}" data-hear="${id}" title="${b.sounds?.[id] ? esc(S.sounds[b.sounds[id]].name) + ': ' : ''}Hear it, or play a sound of your own here">${nm}</button><div class="bm-steps">${[...b.rows[id]].map((v, i) => `<button class="bm-cell${v === '1' ? ' on' : v === '2' ? ' on acc' : ''}${i % 4 === 0 ? ' beat' : ''}${i % 16 === 0 && i ? ' bar' : ''}" data-r="${id}" data-i="${i}"></button>`).join('')}</div></div>`).join('');
     w.innerHTML = `<div class="modal beatmaker"><h3>${c0 ? 'Edit the beat' : 'Make a beat'}</h3>
       <div class="bm-top"><button class="btn" data-a="play">Play</button>
         <label class="bm-f"><input class="mfield" type="number" min="40" max="300" value="${Math.round(S.bpm > 0 ? S.bpm : 120)}" data-k="bpm"> a minute</label>
@@ -123,11 +128,17 @@ const Beat = (() => {
     w.addEventListener('click', e => {
       const cell = e.target.closest('.bm-cell'); if (cell) { const id = cell.dataset.r, i = +cell.dataset.i, r = [...b.rows[id]]; r[i] = String((+r[i] + 1) % 3); b.rows[id] = r.join('');
         cell.classList.toggle('on', r[i] !== '0'); cell.classList.toggle('acc', r[i] === '2');
-        if (r[i] !== '0' && !live) { const ac = preview(); DRUM[id](ac, ac.destination, ac.currentTime + .02, r[i] === '2' ? 1 : .72); } return; }
-      const hear = e.target.closest('[data-hear]')?.dataset.hear; if (hear) { const ac = preview(); DRUM[hear](ac, ac.destination, ac.currentTime + .02, 1); return; }
+        if (r[i] !== '0' && !live) { const ac = preview(); hit(ac, ac.destination, b, id, ac.currentTime + .02, r[i] === '2' ? 1 : .72); } return; }
+      const nameBtn = e.target.closest('[data-hear]'), hear = nameBtn?.dataset.hear;
+      if (hear) { const ac = preview(), id = hear;
+        UI.menu(nameBtn, [{ value: 'hear', label: 'Hear it' }, ...(typeof SoundBank !== 'undefined' ? [{ value: 'own', label: 'Play a sound of your own…' }] : []), ...(b.sounds?.[id] ? [{ value: 'back', label: `Back to Riptide's ${ROWS.find(r => r[0] === id)[1].toLowerCase()}` }] : [])], null, v => {
+          if (v === 'hear') loadOwn(b).then(() => hit(ac, ac.destination, b, id, ac.currentTime + .02, 1));
+          else if (v === 'back') { delete b.sounds[id]; if (!Object.keys(b.sounds).length) delete b.sounds; redraw(); }
+          else if (v === 'own') SoundBank.choose(nameBtn, b.sounds?.[id], async sid => { (b.sounds ||= {})[id] = sid; await loadOwn(b); redraw(); hit(ac, ac.destination, b, id, ac.currentTime + .02, 1); }); });
+        return; }
       const a = e.target.closest('button')?.dataset.a; if (!a && e.target === w) return close(); if (!a) return;
       if (a === 'x') { if (S.bpm !== bpm0) { if (bpm0 > 0) S.bpm = bpm0; else delete S.bpm; } return close(); }
-      if (a === 'play') { if (live) { stopLive(); e.target.textContent = 'Play'; } else { startLive(() => b, mark); e.target.textContent = 'Stop'; } return; }
+      if (a === 'play') { if (live) { stopLive(); e.target.textContent = 'Play'; } else loadOwn(b).then(() => { startLive(() => b, mark); e.target.textContent = 'Stop'; }); return; }
       if (a === 'ok') { stopLive(); e.target.disabled = true; note.textContent = 'Making the beat…';
         put(b, clipId).then(c => { w.remove(); status(`${S.sounds[c.sound].name}: ${b.repeat} bar${b.repeat > 1 ? 's' : ''} at ${Math.round(S.bpm || 120)} a minute`); }).catch(err => { e.target.disabled = false; note.textContent = err.message; }); }
     });
@@ -136,7 +147,7 @@ const Beat = (() => {
     `.beatmaker{width:min(980px,calc(100vw - 40px))}.bm-top{display:flex;flex-wrap:wrap;align-items:center;gap:10px;margin:14px 0}
      .bm-top .mfield{margin:0;height:28px;width:auto}.bm-top input.mfield{width:64px}.bm-f{display:flex;align-items:center;gap:6px;color:var(--dim);font-size:12px}.bm-f input[type=range]{width:100px;accent-color:var(--accent)}
      .bm-grid{display:flex;flex-direction:column;gap:6px;overflow-x:auto;padding-bottom:6px}.bm-row{display:flex;align-items:center;gap:10px}
-     .bm-name{width:84px;flex:none;text-align:left;color:var(--dim);font-size:12px;padding:4px 0}.bm-name:hover{color:var(--text)}
+     .bm-name{width:84px;flex:none;text-align:left;color:var(--dim);font-size:12px;padding:4px 0}.bm-name.own{color:var(--accent)}.bm-name:hover{color:var(--text)}
      .bm-steps{display:flex;gap:4px}.bm-cell{width:22px;height:22px;flex:none;border-radius:4px;background:var(--field);border:1px solid var(--line-2)}
      .bm-cell.beat{border-color:var(--line-3, #555)}.bm-cell.bar{margin-left:10px}.bm-cell:nth-child(4n+1):not(:first-child):not(.bar){margin-left:6px}
      .bm-cell.on{background:var(--accent);border-color:var(--accent);opacity:.62}.bm-cell.on.acc{opacity:1}.bm-cell.now{box-shadow:0 0 0 2px #fff6}
@@ -149,7 +160,8 @@ const Beat = (() => {
     if (!rows || !Object.keys(rows).length) throw new Error(`Give a pattern (rows of x, X and -, for ${IDS.join(', ')}) or a preset`);
     const bad = Object.keys(rows).filter(k => !IDS.includes(k)); if (bad.length) throw new Error(`No drum ${bad.join(', ')}: they are ${IDS.join(', ')}`);
     const longest = Math.max(...Object.values(rows).map(s => String(s).replace(/\s/g, '').length));
-    const b = { bars: a.bars || (longest > 32 ? 4 : longest > 16 ? 2 : 1), swing: a.swing || 0, repeat: a.repeat_bars, rows, vol: a.volume };
+    const sounds = {}; for (const [id, x] of Object.entries(a.sounds || {})) { if (!IDS.includes(id)) throw new Error(`No drum ${id}: they are ${IDS.join(', ')}`); sounds[id] = SoundBank.find(x); }
+    const b = { bars: a.bars || (longest > 32 ? 4 : longest > 16 ? 2 : 1), swing: a.swing || 0, repeat: a.repeat_bars, rows, vol: a.volume, sounds };
     const c = await put(b, a.clip || null, a.at ?? time);
     return { ok: true, clip: c.id, track: tracks().find(T => T.clips.includes(c))?.name, start: c.start, seconds: +c.len.toFixed(3), bpm: S.bpm || 120, bars: c.beat.repeat, pattern: Object.fromEntries(Object.entries(c.beat.rows).filter(([, s]) => /[12]/.test(s)).map(([k, s]) => [k, s.replace(/0/g, '-').replace(/1/g, 'x').replace(/2/g, 'X')])) };
   };

@@ -96,7 +96,7 @@ Think of Riptide as one app: a free, open source replacement for Figma, Blender,
   changed in one go. The bar over the canvas has Find, Replace with, Match case (Aa), Whole words and All pages;
   Next picks each text layer that has the words in turn, Replace changes the picked one and goes on, and Replace all
   changes every one at once, one step of undo. It looks in a layer's Text, its keyed texts, its Changing words and
-  its Retype, and styled words keep their looks; agents use find_replace
+  its Retype, and styled words keep their looks; agents use find_replace. Pattern (.*) finds by a pattern instead (\d+ any number, ^ and $ a line's start and end), and Replace with puts back what each pair of brackets caught as $1, $2, so (\d+)-(\d+) to $1 to $2 rewrites every range; Ready patterns has the common fixes (double spaces, a space before punctuation, a word typed twice, spaces at a line's end, a dash between numbers).
 - Working together (File: Work together…): several people edit one project at once, each in their own window,
   through one Riptide server (this computer's for people on its network, or the office's in Settings, Server).
   Share the open project and send the link; whoever opens it, with access to that server, joins and gets the

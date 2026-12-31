@@ -4808,12 +4808,14 @@ async def behind_subject(layer: str, photo: str | None = None, box: list[float] 
 
 
 @mcp.tool()
-async def level_picture(layer: str | None = None, find_only: bool = False) -> dict:
+async def level_picture(layer: str | None = None, find_only: bool = False, fill_corners: bool = False) -> dict:
     """Straighten a picture layer by itself: its long straight lines (a horizon, a shoreline, door frames, a
     building's sides) are found and it is turned so they run level and upright, then cropped to fill. Says the tilt
-    found in degrees and whether level or upright lines decided it; FIND_ONLY changes nothing. LAYER by id or name
-    (the selected layer unless given). A picture with no straight lines is left as it is."""
-    a: dict = {"find_only": find_only}
+    found in degrees and whether level or upright lines decided it; FIND_ONLY changes nothing. FILL_CORNERS keeps the
+    whole picture instead: it is turned for good and the empty corners the turn leaves are filled from the picture
+    round them (a new picture in Media, one step to undo). LAYER by id or name (the selected layer unless given). A
+    picture with no straight lines is left as it is."""
+    a: dict = {"find_only": find_only, "fill_corners": fill_corners}
     if layer is not None:
         a["layer"] = layer
     return await acall("level_picture", a)

@@ -109,5 +109,5 @@ const Extend = (() => {
     if (a.shape) { const s = SHAPES.find(x => x[0] === String(a.shape)); if (!s) throw new Error(`shape is ${SHAPES.map(x => x[0]).join(', ')}`); const im = imageFor(L.p.asset), [w, h] = sizeOf(im); add = forShape(w, h, s[1], a.at || 'middle'); }
     return extend(L, add, a.fill !== false, () => {});
   };
-  return { extend, forShape, open };
+  return { extend, forShape, open, seam };
 })();

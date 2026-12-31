@@ -962,14 +962,30 @@ async def export_document(path: str, at_time: float | str | None = None) -> dict
 
 
 @mcp.tool()
-async def world_projection(projection: Literal["sphere", "dome", "planet", "flat"] = "sphere", world: str | int | None = None,
+async def world_stereo(mode: Literal["anaglyph", "sbs", "tb", "none"] = "anaglyph", world: str | int | None = None,
+                       eyes: float | None = None, screen: float | None = None) -> dict:
+    """Film a 3D world (WORLD by id or name; the first if not given) in 3D through its lens, from two eyes EYES cm
+    apart (6.4): anaglyph for red and cyan glasses (red on the left eye), sbs side by side (each eye squeezed into half
+    the frame, the left on the left, for 3D TVs and headsets), tb top and bottom (the left eye on top); none is flat
+    again. SCREEN is the distance in metres that sits on the screen (0 is where the camera looks): nearer comes out of
+    it, farther goes into it. For a world filmed all round, use world_projection vr180 instead."""
+    a: dict = {"mode": mode}
+    for k, v in (("world", world), ("eyes", eyes), ("screen", screen)):
+        if v is not None:
+            a[k] = v
+    return await acall("world_stereo", a)
+
+
+@mcp.tool()
+async def world_projection(projection: Literal["sphere", "vr180", "dome", "planet", "flat"] = "sphere", world: str | int | None = None,
                            size: int | None = None) -> dict:
     """Film a 3D world (WORLD by id or name; the first if not given) all round instead of through its lens: sphere is
     360 video (an equirectangular frame twice as wide as tall; an MP4 export of it is marked as 360 video for players,
-    headsets and video sites), dome a 180 degree fisheye looking up for a planetarium dome (front at the bottom), planet
-    a little planet (the world as a small globe; a longer lens makes it bigger); flat goes back to the lens. The world is
-    made to fill the frame. SIZE (256 to 8192) also sets the frame: SIZE wide and half as tall for sphere, SIZE square
-    for dome and planet. The camera stays level; Look around (heading) turns the view."""
+    headsets and video sites), vr180 the half in front in 3D for a headset (an eye each side, eyes apart by the world's
+    eyes, 6.4 cm; an MP4 export is marked as VR180), dome a 180 degree fisheye looking up for a planetarium dome (front
+    at the bottom), planet a little planet (the world as a small globe; a longer lens makes it bigger); flat goes back
+    to the lens. The world is made to fill the frame. SIZE (256 to 8192) also sets the frame: SIZE wide and half as tall
+    for sphere and vr180, SIZE square for dome and planet. The camera stays level; Look around (heading) turns the view."""
     a: dict = {"projection": projection}
     if world is not None:
         a["world"] = world

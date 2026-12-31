@@ -1699,8 +1699,8 @@ function finishLayer(c, L, t, i, depth = 0) {
   if (!rg) return;
   if (+o.lensBend) lensBend(a, rg, o, L.type === 'adjust' ? rg : pixelRegion(L, t, { ...o, lensBend: 0 }, M, W, H) || rg);
   // red and blue fringes put in or taken out (fringe.js)
-  // (a world filmed all round has no lens to fringe it: pano.js)
-  if (typeof Fringe !== 'undefined' && (+o.fringe || +o.caR || +o.caB) && !(L.type === 'world' && typeof Pano !== 'undefined' && Pano.on(o))) Fringe.apply(a, rg, o, L.type === 'adjust' ? rg : pixelRegion(L, t, { ...o, lensBend: 0 }, M, W, H) || rg, k);
+  // (a world filmed all round has no lens to fringe it, pano.js, and one in 3D has its fringe in each eye, stereo.js)
+  if (typeof Fringe !== 'undefined' && (+o.fringe || +o.caR || +o.caB) && !(L.type === 'world' && ((typeof Pano !== 'undefined' && Pano.on(o)) || (typeof Stereo !== 'undefined' && Stereo.on(o))))) Fringe.apply(a, rg, o, L.type === 'adjust' ? rg : pixelRegion(L, t, { ...o, lensBend: 0 }, M, W, H) || rg, k);
   // each colour made again from a mix of red, green and blue (chanmix.js)
   if (typeof ChanMix !== 'undefined' && ChanMix.on(o)) ChanMix.apply(a, rg, o);
   // a range of colours moved by its inks, and a coloured glass over it all (selcolour.js)

@@ -4525,6 +4525,20 @@ async def colour_blind_view(see_as: Literal["none", "protan", "deutan", "tritan"
 
 
 @mcp.tool()
+async def zoom_to_action(layer: str | None = None, most: float = 2.0, hold: float = 1.2, ease: float = 0.5,
+                         find_only: bool = False) -> dict:
+    """Zoom a video clip (a screen recording above all) in on where things happen and back out when the whole
+    picture changes or nothing happens for HOLD seconds, as the clip's own scale and place keys (its old ones are
+    replaced). MOST is the closest zoom (1.1 to 4); EASE the seconds each move takes. Says each hold: from, to, the
+    middle of the view (0..1 across and down) and the zoom. FIND_ONLY changes nothing. LAYER by id or name, the
+    selected one unless given."""
+    a: dict = {"most": most, "hold": hold, "ease": ease, "find_only": find_only}
+    if layer is not None:
+        a["layer"] = layer
+    return await acall("zoom_to_action", a)
+
+
+@mcp.tool()
 async def make_slideshow(pictures: list[str] | None = None, seconds: float = 4, transition: str = "dissolve",
                          motion: str = "move", song: str | None = None, on_beats: bool = True, start: float | None = None,
                          whole_pictures: bool = True) -> dict:

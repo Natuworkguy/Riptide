@@ -11,6 +11,9 @@
 //     speed.
 //   Sequence layers: the picked layers one after another in their order in the layer list, each starting as the one
 //     before ends (or that long before, crossfading, or after, with a gap), their keys going with them.
+//   Bake into keyframes: a layer's music links and formulas made into the keyframes they give, thinned to the few
+//     that keep within a 250th of how far each moves, so the move can be changed by hand and goes to formats that only
+//     take keys.
 const KeyAssist = (() => {
   const near = (a, b) => Math.abs(a - b) < 1e-6;
   const byLayer = id => S.layers.find(l => l.id === id);
@@ -49,31 +52,57 @@ const KeyAssist = (() => {
   }
   // ----- smoothing out: keep the fewest keys whose smooth curve stays within TOL (a share of the property's range) of
   // the run; the curve through what is left keeps its speed through each key, as a hand-drawn curve would
+  // the fewest of the points (T, V) whose smooth curve keeps within TOL of all of them: their places, and each piece's
+  // timing curve
+  function fit(T, V, tol, span) {
+    const n = T.length;
+    // how fast it changes at each point, from the points right round it (a little wider over many, against wobble)
+    const w = n > 20 ? 2 : 1, slope = i => { const a = Math.max(0, i - w), b = Math.min(n - 1, i + w); return (V[b] - V[a]) / ((T[b] - T[a]) || 1); };
+    const curveOf = idx => { const m = idx.map(i => slope(i));
+      return idx.slice(0, -1).map((i, q) => { const j = idx[q + 1], dt = T[j] - T[i], dv = V[j] - V[i];
+        if (Math.abs(dv) < 1e-9 * span) return [1 / 3, 1 / 3, 2 / 3, 2 / 3];
+        const cl = v => Math.max(-2, Math.min(3, v)); return [1 / 3, cl(m[q] * dt / dv / 3), 2 / 3, cl(1 - m[q + 1] * dt / dv / 3)]; }); };
+    // the timing curve with its handles a third of the way along, as cubic: y(s) at s of the way
+    const hermite = h => s => 3 * (1 - s) * (1 - s) * s * h[1] + 3 * (1 - s) * s * s * h[3] + s * s * s;
+    const worstOf = (idx, bz) => { let worst = 0, at = -1;
+      for (let q = 0; q < idx.length - 1; q++) { const i = idx[q], j = idx[q + 1], f = hermite(bz[q]);
+        for (let r = i + 1; r < j; r++) { const v = V[i] + (V[j] - V[i]) * f((T[r] - T[i]) / ((T[j] - T[i]) || 1)), d = Math.abs(V[r] - v) / span; if (d > worst) { worst = d; at = r; } } }
+      return [worst, at]; };
+    // from the two ends, the point the smooth curve misses most added each time, until it is close enough
+    const keep = new Set([0, n - 1]);
+    let idx = [...keep].sort((a, b) => a - b), bz = curveOf(idx);
+    for (let guard = 0; guard < n; guard++) { const [w, at] = worstOf(idx, bz); if (w <= tol || at < 0) break; keep.add(at); idx = [...keep].sort((a, b) => a - b); bz = curveOf(idx); }
+    return { idx, bz: bz.map(h => h.map(v => Math.round(v * 10000) / 10000)) };
+  }
+  // ----- smoothing out: keep the fewest keys whose smooth curve stays within TOL (a share of the property's range) of
+  // the run; the curve through what is left keeps its speed through each key, as a hand-drawn curve would
   function smooth(tol = .02) {
     const gs = chosen().filter(g => g.keys.length >= 3); if (!gs.length) throw new Error('Pick three or more keyframes of one property');
     let before = 0, after = 0;
-    for (const g of gs) { const K = g.keys, n = K.length, T = K.map(k => k.t), V = K.map(k => +k.v), span = (Math.max(...V) - Math.min(...V)) || 1;
-      // the curves through the kept keys: each piece a timing curve set from the speed either side of its keys
-      const curveOf = idx => { const m = idx.map((i, q) => { const a = idx[Math.max(0, q - 1)], b = idx[Math.min(idx.length - 1, q + 1)]; return (V[b] - V[a]) / ((T[b] - T[a]) || 1); });
-        return idx.slice(0, -1).map((i, q) => { const j = idx[q + 1], dt = T[j] - T[i], dv = V[j] - V[i];
-          if (Math.abs(dv) < 1e-9 * span) return [1 / 3, 1 / 3, 2 / 3, 2 / 3];
-          const cl = v => Math.max(-2, Math.min(3, v)); return [1 / 3, cl(m[q] * dt / dv / 3), 2 / 3, cl(1 - m[q + 1] * dt / dv / 3)]; }); };
-      const worstOf = (idx, bz) => { let worst = 0, at = -1;
-        for (let q = 0; q < idx.length - 1; q++) { const i = idx[q], j = idx[q + 1], f = bezier(bz[q]);
-          for (let r = i + 1; r < j; r++) { const v = V[i] + (V[j] - V[i]) * f((T[r] - T[i]) / ((T[j] - T[i]) || 1)), d = Math.abs(V[r] - v) / span; if (d > worst) { worst = d; at = r; } } }
-        return [worst, at]; };
-      // start from the straight-line thinning, then add back the worst-kept key until the smooth curve is close enough
-      const keep = new Set([0, n - 1]);
-      const dp = (a, b) => { let worst = -1, at = -1; for (let r = a + 1; r < b; r++) { const v = V[a] + (V[b] - V[a]) * (T[r] - T[a]) / ((T[b] - T[a]) || 1), d = Math.abs(V[r] - v) / span; if (d > worst) { worst = d; at = r; } }
-        if (worst > tol) { keep.add(at); dp(a, at); dp(at, b); } };
-      dp(0, n - 1);
-      let idx = [...keep].sort((a, b) => a - b), bz = curveOf(idx);
-      for (let guard = 0; guard < n; guard++) { const [w, at] = worstOf(idx, bz); if (w <= tol || at < 0) break; keep.add(at); idx = [...keep].sort((a, b) => a - b); bz = curveOf(idx); }
-      before += n; after += idx.length;
+    for (const g of gs) { const K = g.keys, T = K.map(k => k.t), V = K.map(k => +k.v), { idx, bz } = fit(T, V, tol, (Math.max(...V) - Math.min(...V)) || 1);
+      before += K.length; after += idx.length;
       const kept = new Set(idx.map(i => K[i])), gone = new Set(K.filter(k => !kept.has(k)));
       g.L.keys[g.prop] = g.L.keys[g.prop].filter(k => !gone.has(k));
-      idx.slice(0, -1).forEach((i, q) => { const k = K[i]; if (k.ease === 'step') return; k.ease = 'bezier'; k.bz = bz[q].map(v => Math.round(v * 10000) / 10000); }); }
+      idx.slice(0, -1).forEach((i, q) => { const k = K[i]; if (k.ease === 'step') return; k.ease = 'bezier'; k.bz = bz[q]; }); }
     commit(); refresh(); return { keys_before: before, keys_after: after };
+  }
+  // ----- baking: a layer's music links and formulas made into keyframes you can see and change -----
+  // sampled every frame over the layer's time, then thinned to the keys whose curve keeps within a 250th of the range
+  // it moves over; the link or formula is then taken off
+  async function bake(L, { music = true, formulas = true } = {}) {
+    if (!L) throw new Error('Pick a layer');
+    const fromMusic = music ? (L.react || []).filter(r => r.source !== 'mic').map(r => r.prop) : [];
+    const fromExpr = formulas && L.ex && typeof Expr !== 'undefined' ? String(L.ex).split('\n').map(s => /^\s*([A-Za-z]\w*)\s*=/.exec(s)?.[1]).filter(Boolean) : [];
+    const props = [...new Set([...fromMusic, ...fromExpr])].filter(p => ANIM.includes(p)); if (!props.length) throw new Error(`${L.name} has no music links or formulas to bake`);
+    if (fromMusic.length && typeof Reactive !== 'undefined') await Reactive.ready();
+    const t0 = lin(L), t1 = Math.min(S.dur, lout(L)), n = Math.max(1, Math.round((t1 - t0) * FPS)), T = [], rows = props.map(() => []);
+    for (let i = 0; i <= n; i++) { const t = t0 + (t1 - t0) * i / n, o = state(L, t); T.push(+t.toFixed(4)); props.forEach((p, j) => rows[j].push(+o[p] || 0)); }
+    const made = {};
+    props.forEach((p, j) => { const V = rows[j], span = Math.max(...V) - Math.min(...V), { idx, bz } = fit(T, V, .004, span || 1);
+      L.keys[p] = idx.map((i, q) => ({ t: T[i], v: +V[i].toFixed(4), ...(q < idx.length - 1 ? { ease: 'bezier', bz: bz[q] } : { ease: 'linear' }) })); made[p] = idx.length; });
+    if (music && L.react) { L.react = L.react.filter(r => r.source === 'mic' || !props.includes(r.prop)); if (!L.react.length) delete L.react; }
+    if (formulas && L.ex) { const left = String(L.ex).split('\n').filter(s => { const m = /^\s*([A-Za-z]\w*)\s*=/.exec(s); return !(m && props.includes(m[1])); }).join('\n').trim(); if (left) L.ex = left; else delete L.ex; }
+    commit(); refresh(); return { keys: made, frames: n + 1 };
   }
   // ----- wiggle -----
   const hash = (a, b) => { let h = Math.imul(a | 0, 374761393) ^ Math.imul(b | 0, 668265263); h = Math.imul(h ^ (h >>> 13), 1274126177); h ^= h >>> 16; return (h >>> 0) / 2147483647.5 - 1; };
@@ -128,6 +157,7 @@ const KeyAssist = (() => {
     ['Wiggle…', () => { const L = cur(); if (!L) return status('Pick a layer'); askWiggle(
       v => run(() => wiggle(L, String(v.what).trim() === 'position' ? ['x', 'y'] : [String(v.what).trim()], { perSecond: +v.per || 4, amount: +v.amount || 20, seed: Date.now() % 1000 }), r => `${r.keys} wiggle keys from ${fmtTime(r.from)} to ${fmtTime(r.to)}`)); }],
     ['Sequence layers (one after another)', () => run(() => sequence(selLayers()), r => `${r.order.length} layers one after another, ending at ${fmtTime(r.ends)}`)],
+    ['Bake music links and formulas into keyframes', () => bake(cur()).then(r => status(`Baked into keyframes: ${Object.entries(r.keys).map(([p, n]) => `${p} ${n} keys`).join(', ')}`)).catch(e => status(e.message))],
   ];
   for (const [label, act] of CMDS) COMMANDS.push({ group: 'Keyframes', label, keys: [], run: act });
   (window.LAYER_MENU ||= []).push(L => L && Object.values(L.keys).some(ks => ks.length) ? [{ label: 'Keyframe helpers', sub: CMDS.map(([label, act]) => ({ label, act })) }] : []);
@@ -144,10 +174,11 @@ const KeyAssist = (() => {
       case 'smooth': pickKeys(); return tidy(smooth(a.tolerance != null ? Math.max(.001, Math.min(.5, +a.tolerance / 100)) : .02));
       case 'wiggle': { const p = a.property === 'position' || !a.property ? ['x', 'y'] : [].concat(a.property); return { ok: true, ...wiggle(L, p, { from: a.from, to: a.to, perSecond: a.per_second ?? 4, amount: a.amount ?? 20, seed: a.seed ?? 1 }) }; }
       case 'even_speed': return { ok: true, ...evenSpeed(L) };
+      case 'bake': return bake(L, { music: a.music !== false, formulas: a.formulas !== false }).then(r => ({ ok: true, ...r }));
       case 'sequence': { const Ls = [].concat(a.layers || []).map(v => S.layers.find(l => String(l.id) === String(v) || l.name === v)); if (Ls.some(x => !x)) throw new Error('One of the layers is not there');
         return { ok: true, ...sequence(Ls, Math.max(0, +a.overlap || 0), !!a.crossfade) }; }
     }
-    throw new Error('do is easy_ease, ease_in, ease_out, reverse, smooth, wiggle, even_speed or sequence');
+    throw new Error('do is easy_ease, ease_in, ease_out, reverse, smooth, wiggle, even_speed, bake or sequence');
   };
-  return { easy, reverse, smooth, wiggle, evenSpeed, sequence, chosen };
+  return { easy, reverse, smooth, wiggle, evenSpeed, sequence, bake, fit, chosen };
 })();

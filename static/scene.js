@@ -226,10 +226,12 @@ const SceneEd = (() => {
   const walker = { vy: 0, onGround: false, t: 0 };
   // what can be stood on: props, members, and what a module lays down to walk on (B.solid: shaped land)
   const solids = () => [B?.props, ...(B?.members || []), ...(B?.solid || [])].filter(Boolean);
+  // what is hidden, itself or by what holds it (a rule that hides a prop), is walked through
+  const seen = o => { for (let q = o; q; q = q.parent) if (!q.visible) return false; return true; };
   // the floor under a point: the ground, or the top of whatever is under it, looking down from STEP above it
   function floorAt(p, step) {
     const ray = new T.Raycaster(new T.Vector3(p.x, p.y + step, p.z), new T.Vector3(0, -1, 0), 0, step + 50 * M);
-    const h = ray.intersectObjects(solids(), true).find(x => x.object.visible && x.object.isMesh);
+    const h = ray.intersectObjects(solids(), true).find(x => seen(x.object) && x.object.isMesh);
     return Math.max(gnd ?? 0, h ? h.point.y : -Infinity);
   }
   function walk() {
@@ -249,7 +251,7 @@ const SceneEd = (() => {
       for (let tries = 0; tries < 2 && mv.lengthSq(); tries++) {
         let hit = null;
         for (const hgt of [.55, 1.2]) { const dir = mv.clone().normalize(), ray = new T.Raycaster(new T.Vector3(feet.x, feet.y + hgt * M, feet.z), dir, 0, mv.length() + .3 * M);
-          const h = ray.intersectObjects(solids(), true).find(x => x.object.visible && x.object.isMesh && x.face); if (h && (!hit || h.distance < hit.distance)) hit = h; }
+          const h = ray.intersectObjects(solids(), true).find(x => seen(x.object) && x.object.isMesh && x.face); if (h && (!hit || h.distance < hit.distance)) hit = h; }
         if (!hit) break;
         const n = hit.face.normal.clone().transformDirection(hit.object.matrixWorld); n.y = 0; if (!n.lengthSq()) break; n.normalize();
         const into = mv.dot(n); if (into < 0) mv.addScaledVector(n, -into); else break;

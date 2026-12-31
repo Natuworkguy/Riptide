@@ -6434,7 +6434,7 @@ async function exportWorld(L, t, kind = 'glb') {
   const o = state(L, t), { B, cam, ground } = World.stage(L, o, t);
   const byId = new Map(); (function walk(xs) { for (const P of Array.isArray(xs) ? xs : []) { if (P?.id) byId.set(P.id, P); walk(P?.children); } })(o.objects);
   B.props?.traverse(n => { const P = n.isGroup && byId.get(n.userData.partId);
-    if (P) { n.name = P.name || P.type; n.userData.prop = { id: P.id, type: P.type, name: P.name || P.type, move: P.move, body: P.body, count: P.count, size: P.size, say: P.say, act: P.act }; } });
+    if (P) { n.name = P.name || P.type; n.userData.prop = { id: P.id, type: P.type, name: P.name || P.type, move: P.move, body: P.body, count: P.count, size: P.size, say: P.say, act: P.act, rules: P.rules }; } });
   const M = World.M, eye = +o.eye || 1.7, T = window.RiptideThree;
   const pos = cam.position.clone().divideScalar(M); pos.y += eye;
   const dir = new T.Vector3(0, 0, -1).applyQuaternion(cam.quaternion);

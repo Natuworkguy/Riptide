@@ -256,6 +256,8 @@ const SceneEd = (() => {
   }
   function walkStep(dt) {
     const K = ghost.keys, G = padNow(), eye = 1.7 * M, feet = cam.position.clone(); feet.y -= eye;
+    // a module can take the walk over (drive.js, while you drive a car)
+    for (const x of extras) if (x.drives?.(dt, cam, G)) { movingView(); return; }
     if (G) { padLook(G, dt); padPress(G); }
     const fw = new T.Vector3(0, 0, -1).applyQuaternion(cam.quaternion); fw.y = 0; fw.normalize();
     const side = new T.Vector3(-fw.z, 0, fw.x), mv = new T.Vector3();

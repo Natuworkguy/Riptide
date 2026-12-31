@@ -60,6 +60,8 @@ canvas{display:block}
   const T = window.RiptideThree, D = ${JSON.stringify(data).replace(/</g, '\\u003c')}, GLB = '${b64(out.glb)}';
   // the props' rules, as in the Walk view
   const RE = ${rules ? `(${Rules.engine.toString()})(T, 1)` : 'null'}, ruleItems = []; let pressE = false, ruleSay = null;
+  // cars you drive, as in the Walk view
+  const DR = ${acts.includes('drive') && typeof Drive !== 'undefined' ? `(${Drive.engine.toString()})(T, 1)` : 'null'}, cars = []; let drCam = null, drKmh = 0;
   const renderer = new T.WebGLRenderer({ antialias: true }); renderer.setPixelRatio(Math.min(2, devicePixelRatio || 1)); renderer.setSize(innerWidth, innerHeight);
   renderer.shadowMap.enabled = true; renderer.shadowMap.type = T.PCFSoftShadowMap; renderer.toneMapping = T.ACESFilmicToneMapping; renderer.toneMappingExposure = D.light.exposure; renderer.outputColorSpace = T.SRGBColorSpace;
   document.body.appendChild(renderer.domElement);
@@ -82,7 +84,8 @@ canvas{display:block}
     gl.scene.traverse(n => {
       if (n.isMesh) { n.castShadow = n.receiveShadow = true; if (!/^Water/.test(n.name)) solid.push(n); }
       const a = n.userData?.prop?.act; if (a && a.kind) { n.updateMatrixWorld(true); acts.push({ n, a, name: n.userData.prop.name || 'Pickup', p0: n.position.clone(), q0: n.quaternion.clone(), open: 0, swing: 1 });
-        if (a.kind !== 'door' && a.kind !== 'jump') n.traverse(m => { if (m.isMesh) through.add(m); }); }
+        if (a.kind !== 'door' && a.kind !== 'jump' && a.kind !== 'drive') n.traverse(m => { if (m.isMesh) through.add(m); });
+        if (a.kind === 'drive') cars.push({ id: n.userData.prop.id, node: n, name: n.userData.prop.name || 'the car', near: +a.near || 3.5, base: { p: n.position.clone(), q: n.quaternion.clone(), v: n.visible } }); }
     });
     if (RE) { const props = [], named = new Set(); gl.scene.traverse(n => { const pr = n.userData?.prop; if (pr && pr.id != null) props.push({ n, pr }); });
       for (const { pr } of props) for (const r of pr.rules || []) for (const x of r.do || []) if (x.target != null && x.target !== '') named.add(String(x.target).toLowerCase());
@@ -144,9 +147,12 @@ canvas{display:block}
       else if (a.kind === 'jump' && d <= (+a.near || .8) && me.ground) { me.vy = Math.sqrt(2 * D.gravity * Math.max(.2, +a.height || 3)); me.ground = false; }
     }
     let near = null;
+    if (DR && pressE) { if (DR.driving) { const o = DR.exit(); me.p.set(o.at.x, o.at.y + eye, o.at.z); me.yaw = o.yaw + Math.PI; drCam = null; pressE = false; } else { const c = nearCar(feet); if (c) { DR.enter(c, looks); pressE = false; } } }
     if (RE && !finished) { RE.step(dt, feet, pressE); RE.place(); near = RE.hint(feet); if (!said && ruleSay && ruleSay.until > performance.now()) said = ruleSay.text; }
+    if (DR && !near) { if (DR.driving) near = 'Get out'; else { const c = nearCar(feet); if (c) near = 'Drive ' + c.name; } }
     pressE = false;
     const parts = []; if (total()) parts.push('<div>' + got.size + ' of ' + total() + '</div>'); if (flash && flash.until > performance.now()) parts.push('<div>' + flash.text.replace(/</g, '&lt;') + '</div>');
+    if (DR?.driving) parts.push('<div>' + drKmh + ' km/h</div>');
     const al = RE && !finished ? RE.alert() : null; if (al) parts.push('<div class="alert ' + al + '">' + (al === 'seen' ? 'Spotted' : 'Searching') + '</div>');
     if (RE) for (const [k, v] of RE.counts) parts.push('<div>' + String(k).replace(/</g, '&lt;') + ': ' + String(v).replace(/</g, '&lt;') + '</div>');
     hud.innerHTML = parts.join(''); say.style.display = said && !finished ? 'block' : 'none'; if (said) say.textContent = said;
@@ -159,7 +165,15 @@ canvas{display:block}
   function padButtons() { const G = padNow(); if (!G) return null; const a = !!G.buttons[0]?.pressed, x = !!G.buttons[2]?.pressed, st = !!G.buttons[9]?.pressed;
     if ((a && !padWas.a) || (st && !padWas.start)) { if (!playing && document.getElementById('go')) document.getElementById('go').click(); else if (finished) location.reload(); }
     if (x && !padWas.x) pressE = true; padWas.a = a; padWas.x = x; padWas.start = st; return G; }
+  function nearCar(feet) { let best = null; for (const c of cars) { const w = c.node.getWorldPosition(new T.Vector3()), d = Math.hypot(w.x - feet.x, w.z - feet.z); if (d <= c.near && (!best || d < best.d)) best = { c, d }; } return best?.c || null; }
+  function drive(dt) {
+    const G = padNow(), sx = G && Math.abs(G.axes[0]) >= .15 ? G.axes[0] : 0, g = G ? (G.buttons[7]?.value || 0) - (G.buttons[6]?.value || 0) : 0;
+    const inp = { go: (keys.has('KeyW') || keys.has('ArrowUp') ? 1 : 0) - (keys.has('KeyS') || keys.has('ArrowDown') ? 1 : 0) || g, steer: (keys.has('KeyA') || keys.has('ArrowLeft') ? 1 : 0) - (keys.has('KeyD') || keys.has('ArrowRight') ? 1 : 0) || -sx, brake: keys.has('Space') || !!G?.buttons[0]?.pressed };
+    if (touch.walk) { inp.go = Math.max(-1, Math.min(1, -touch.walk.dy / 60)); inp.steer = Math.max(-1, Math.min(1, -touch.walk.dx / 60)); }
+    const r = DR.step(dt, inp, looks); DR.place(); drCam = r; drKmh = r.kmh; me.p.set(r.feet.x, r.feet.y + eye, r.feet.z); me.vy = 0; me.ground = true;
+  }
   function walk(dt) {
+    if (DR?.driving) return drive(dt);
     const G = padNow(), run = keys.has('ShiftLeft') || keys.has('ShiftRight') || (!!G && ((G.buttons[6]?.value || 0) > .4 || (G.buttons[7]?.value || 0) > .4 || !!G.buttons[10]?.pressed)), sp = (run ? 6 : 3) * dt;
     let f = (keys.has('KeyW') || keys.has('ArrowUp') ? 1 : 0) - (keys.has('KeyS') || keys.has('ArrowDown') ? 1 : 0), s = (keys.has('KeyD') || keys.has('ArrowRight') ? 1 : 0) - (keys.has('KeyA') || keys.has('ArrowLeft') ? 1 : 0);
     if (touch.walk) { f = Math.max(-1, Math.min(1, -touch.walk.dy / 60)); s = Math.max(-1, Math.min(1, touch.walk.dx / 60)); }
@@ -177,13 +191,13 @@ canvas{display:block}
   function frame(now) {
     const dt = Math.min(.05, (now - last) / 1000); last = now; padButtons();
     if (playing && !finished) { walk(dt); behave(dt); }
-    cam.position.copy(me.p); cam.rotation.set(me.pitch, me.yaw, 0, 'YXZ');
+    if (DR?.driving && drCam) { cam.position.copy(drCam.cam); cam.lookAt(drCam.look); } else { cam.position.copy(me.p); cam.rotation.set(me.pitch, me.yaw, 0, 'YXZ'); }
     sun.position.copy(me.p).addScaledVector(sunDir, 200); sun.target.position.copy(me.p); sun.target.updateMatrixWorld();
     renderer.render(scene, cam); requestAnimationFrame(frame);
   }
   addEventListener('resize', () => { renderer.setSize(innerWidth, innerHeight); cam.aspect = innerWidth / innerHeight; cam.updateProjectionMatrix(); });
   // where the walker is, for a page that wraps this one
-  window.riptideGame = { me, keys, get playing() { return playing; }, get finished() { return finished; }, floorAt, blocked, solid, rules: RE, press() { pressE = true; } };
+  window.riptideGame = { me, keys, get playing() { return playing; }, get finished() { return finished; }, floorAt, blocked, solid, rules: RE, drive: DR, looks: typeof looks !== 'undefined' ? looks : null, press() { pressE = true; } };
 })();
 </script>
 </body></html>`;

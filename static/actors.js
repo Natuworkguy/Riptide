@@ -92,7 +92,7 @@ const Actors = (() => {
       w.traverse(n => { if (n.isMesh) n.material = look.get(n.material) || n.material; });
       if (x < 0) w.rotation.y = Math.PI;
       holder.position.set(x, y, z); if (z > 0) holder.rotation.y = steer;
-      spinner.rotation.x = spin; spinner.add(w); holder.add(spinner); g.add(holder);
+      spinner.rotation.x = spin; spinner.add(w); holder.add(spinner); g.add(holder); holder.userData.wheel = z > 0 ? 'front' : 'back'; spinner.userData.spin = true;
     }
     if (P.beams) for (const x of [-.6, .6]) { const s = new T.SpotLight(0xfff1d8, 1.1, 40 * M, deg(24), .6, 0); s.position.set(x, .7, 2.3); s.target.position.set(x * 1.4, -.2, 16); s.castShadow = false; g.add(s, s.target); }
     if (P.lights !== false) for (const x of [-.6, .6]) { const r = new T.PointLight(0xff1a0a, .5, 3 * M, 2); r.position.set(x, .8, -2.5); g.add(r); }
@@ -140,7 +140,7 @@ const Actors = (() => {
       const w = new T.Group(), wheel = new T.Group(); w.position.set(x, .34, z); if (z > 0) w.rotation.y = steer;
       wheel.add(new T.Mesh(tyre, mat('rubber', '#141414')), new T.Mesh(rim, mat('aluminium')));
       const sp = new T.Mesh(spoke, mat('aluminium')); sp.position.x = Math.sign(x) * .03; wheel.add(sp);
-      wheel.rotation.x = spin; w.add(wheel); g.add(w);
+      wheel.rotation.x = spin; w.add(wheel); g.add(w); w.userData.wheel = z > 0 ? 'front' : 'back'; wheel.userData.spin = true;   // for driving it (drive.js)
     }
     g.scale.setScalar(M); return g;
   };

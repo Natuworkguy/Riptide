@@ -4504,6 +4504,23 @@ async def connect(from_layer: str, to_layer: str, route: Literal["straight", "el
 
 
 @mcp.tool()
+async def sticky_note(text: str | None = None, colour: Literal["yellow", "pink", "green", "blue", "purple", "orange"] | None = None,
+                      x: float | None = None, y: float | None = None, near: str | None = None, note: str | None = None,
+                      sort: bool = False, notes: list[str] | None = None) -> dict:
+    """Sticky notes for brainstorms and plans: a square note in a soft COLOUR with TEXT that wraps inside it and gets
+    smaller as there is more of it, at X, Y or next to NEAR (a layer). NOTE changes an existing note's TEXT or COLOUR
+    instead. SORT lays NOTES (or every note) out in a column for each colour. A note is a frame with words in it, so
+    it can be joined with connect and grown with grow_diagram."""
+    a: dict = {}
+    for k, v in {"text": text, "colour": colour, "x": x, "y": y, "near": near, "note": note, "notes": notes}.items():
+        if v is not None:
+            a[k] = v
+    if sort:
+        a["sort"] = True
+    return await acall("sticky_note", a)
+
+
+@mcp.tool()
 async def grow_diagram(layer: str, beside: bool = False, text: str | None = None) -> dict:
     """Grow a mind map or chart from LAYER (an id or name): a copy of its look joined to it by a line, after it (or,
     BESIDE true, after the one that leads to it, so beside it), with TEXT in it if it is a text layer, and the chart

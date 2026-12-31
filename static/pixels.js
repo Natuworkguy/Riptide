@@ -284,6 +284,36 @@ const Pixels = (() => {
     if (sel) { const g = sheet.getContext('2d'); g.globalCompositeOperation = 'destination-in'; g.drawImage(sel, 0, 0); g.globalCompositeOperation = 'source-over'; }
     c.save(); c.globalAlpha = clamp(alpha, 0, 1); c.globalCompositeOperation = op; c.drawImage(sheet, 0, 0); c.restore();
   }
+  // the patch tool: what is selected filled with the picture FROM away ([dx, dy]), its texture kept and its light and
+  // colour bent to meet what is round the selection, as a membrane: the difference along the edge spread smoothly over
+  // the inside (worked small first, then settled at full size), so no edge shows where it was put
+  function patch(c, op, sel, w, h) {
+    if (!sel || !Array.isArray(op.from)) return; const [dx, dy] = op.from.map(v => Math.round(+v || 0)); if (!dx && !dy) return;
+    const SA = sel.getContext('2d', { willReadFrequently: true }).getImageData(0, 0, w, h).data; let x0 = w, y0 = h, x1 = -1, y1 = -1;
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) if (SA[(y * w + x) * 4 + 3] > 8) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+    if (x1 < 0) return; x0 = Math.max(0, x0 - 2); y0 = Math.max(0, y0 - 2); x1 = Math.min(w - 1, x1 + 2); y1 = Math.min(h - 1, y1 + 2);
+    const bw = x1 - x0 + 1, bh = y1 - y0 + 1, T = c.getImageData(x0, y0, bw, bh), Sx = canvasOf(bw, bh), sg = Sx.getContext('2d', { willReadFrequently: true });
+    sg.drawImage(c.canvas, -(x0 + dx), -(y0 + dy)); const Sd = sg.getImageData(0, 0, bw, bh).data, D = T.data, n = bw * bh;
+    const inside = new Uint8Array(n), A = new Float32Array(n); for (let y = 0; y < bh; y++) for (let x = 0; x < bw; x++) { const a = SA[((y + y0) * w + x + x0) * 4 + 3] / 255; A[y * bw + x] = a; if (a > .02) inside[y * bw + x] = 1; }
+    for (let q = 0; q < 3; q++) {
+      // the membrane: zero laplacian inside, the target minus the source on the ring round it
+      const solve = (W, H, inn, bnd, init) => { const m = init || new Float32Array(W * H); for (let i = 0; i < W * H; i++) if (!inn[i]) m[i] = bnd[i];
+        const it = Math.min(400, 2 * Math.max(W, H) + 20); for (let k = 0; k < it; k++) for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { const i = y * W + x; if (!inn[i]) continue;
+          let s = 0, c2 = 0; if (x > 0) { s += m[i - 1]; c2++; } if (x < W - 1) { s += m[i + 1]; c2++; } if (y > 0) { s += m[i - W]; c2++; } if (y < H - 1) { s += m[i + W]; c2++; } if (c2) m[i] += 1.9 * (s / c2 - m[i]); }
+        return m; };
+      const bnd = new Float32Array(n); for (let i = 0; i < n; i++) bnd[i] = D[i * 4 + q] - Sd[i * 4 + q];
+      // a quarter size first, its answer the start at full size
+      const k = 4, W2 = Math.max(1, Math.ceil(bw / k)), H2 = Math.max(1, Math.ceil(bh / k)), inn2 = new Uint8Array(W2 * H2), b2 = new Float32Array(W2 * H2), cnt = new Float32Array(W2 * H2);
+      for (let y = 0; y < bh; y++) for (let x = 0; x < bw; x++) { const j = Math.floor(y / k) * W2 + Math.floor(x / k), i = y * bw + x; if (inside[i]) inn2[j] = 1; else { b2[j] += bnd[i]; cnt[j]++; } }
+      for (let j = 0; j < b2.length; j++) { if (cnt[j]) { b2[j] /= cnt[j]; if (cnt[j] > 2) inn2[j] = 0; } }
+      const m2 = solve(W2, H2, inn2, b2), init = new Float32Array(n);
+      for (let y = 0; y < bh; y++) for (let x = 0; x < bw; x++) init[y * bw + x] = m2[Math.min(H2 - 1, Math.floor(y / k)) * W2 + Math.min(W2 - 1, Math.floor(x / k))];
+      const m = (() => { const mm = init; for (let i = 0; i < n; i++) if (!inside[i]) mm[i] = bnd[i]; const W = bw, H = bh; for (let it = 0; it < 80; it++) for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { const i = y * W + x; if (!inside[i]) continue;
+        let s = 0, c2 = 0; if (x > 0) { s += mm[i - 1]; c2++; } if (x < W - 1) { s += mm[i + 1]; c2++; } if (y > 0) { s += mm[i - W]; c2++; } if (y < H - 1) { s += mm[i + W]; c2++; } if (c2) mm[i] += 1.9 * (s / c2 - mm[i]); } return mm; })();
+      for (let i = 0; i < n; i++) if (inside[i]) { const v = Sd[i * 4 + q] + m[i], a = A[i]; D[i * 4 + q] = Math.max(0, Math.min(255, Math.round(D[i * 4 + q] * (1 - a) + v * a))); }
+    }
+    c.putImageData(T, x0, y0);
+  }
   // the background eraser: under the brush, only the colour that was under its middle as the stroke began (or, with
   // Sample as it goes, wherever the middle is) is erased, within Tolerance, and only where it touches the middle
   // without crossing other colours (Joined), so a stroke along a person's edge takes the sky and leaves the hair. Pixels
@@ -560,6 +590,7 @@ const Pixels = (() => {
       case 'brush': lay(c, strokeSheet(op, w, h), sel, a, 'source-over'); return sel;
       case 'erase': lay(c, strokeSheet(op, w, h), sel, a, 'destination-out'); return sel;
       case 'bgerase': bgErase(c, op, sel, w, h); return sel;
+      case 'patch': patch(c, op, sel, w, h); return sel;
       case 'fill': { const s = canvasOf(w, h), g = s.getContext('2d'); g.fillStyle = op.color || '#000000'; g.fillRect(0, 0, w, h); lay(c, s, sel, a, 'source-over'); return sel; }
       case 'clear': { if (!sel) return sel; const s = canvasOf(w, h); s.getContext('2d').drawImage(sel, 0, 0); lay(c, s, null, 1, 'destination-out'); return sel; }
       case 'liquify': liquify(c, op, w, h); return sel;
@@ -786,7 +817,9 @@ const Pixels = (() => {
       g.save(); g.setTransform(...M); g.globalAlpha = .28; g.drawImage(tint(sel), 0, 0); g.restore();
       // and its edge, where it is half selected, dashed light on dark so it shows on any colour (a soft selection's tint alone can vanish into a sky)
       const E = edgeOf(sel); if (E) { const z = Math.hypot(M[0], M[1]); g.save(); g.setTransform(...M); g.lineWidth = 1.2 * d / z; g.setLineDash([4 * d / z, 4 * d / z]);
-        g.lineDashOffset = -ants * d / z; g.strokeStyle = 'rgba(255,255,255,.95)'; g.stroke(E); g.lineDashOffset = (4 - ants) * d / z; g.strokeStyle = 'rgba(0,0,0,.85)'; g.stroke(E); g.restore(); }
+        g.lineDashOffset = -ants * d / z; g.strokeStyle = 'rgba(255,255,255,.95)'; g.stroke(E); g.lineDashOffset = (4 - ants) * d / z; g.strokeStyle = 'rgba(0,0,0,.85)'; g.stroke(E); g.restore();
+        // the outline being dragged onto the part to mend it with
+        if (tool.drag?.mode === 'patch') { const [ox, oy] = [tool.drag.to[0] - tool.drag.from[0], tool.drag.to[1] - tool.drag.from[1]]; g.save(); g.setTransform(...M); g.translate(ox, oy); g.lineWidth = 2 * d / z; g.setLineDash([]); g.strokeStyle = 'rgba(80,150,255,.95)'; g.stroke(E); g.restore(); } }
     }
     // the mirror's lines through the picture's middle, while the brush or eraser mirrors
     if (tool.sym && tool.sym !== 'off' && (tool.mode === 'brush' || tool.mode === 'erase')) {
@@ -874,6 +907,7 @@ const Pixels = (() => {
       <div class="grp" data-show="sel"><button class="tb small pmenu" data-saved title="Keep this selection under a name, and bring back one kept before">Saved<em>▾</em></button><button class="tb small" data-act="invert" title="Select what is not selected (⇧⌘I)">Invert</button><button class="tb small" data-act="deselect" title="Select nothing (⌘D)">Deselect</button>
         <button class="tb small" data-act="fill" title="Fill the selection with the colour">Fill</button><button class="tb small" data-act="clear" title="Clear what is selected (⌫)">Delete</button>
         <button class="tb small" data-act="around" data-pic title="Take out what is selected and rebuild it from what is round it (⇧⌫)">Fill from around</button>
+        <button class="tb small" data-act="patch" data-pic title="Then drag the selection onto the part of the picture to mend it with: its texture comes over, matched to the light and colour round the selection">Patch</button>
         <button class="tb small" data-act="lift" data-pic title="Lift what is selected onto a layer of its own to drag somewhere else, with what was behind it filled from around">Move it</button>
         <button class="tb small" data-act="words" data-pic title="Fill what is selected with a picture made from your words, by a picture maker that is plugged in">Fill from words</button>
         <button class="tb small" data-act="copy" data-pic title="Copy what is selected to a layer of its own (⌘J)">To a layer</button>
@@ -986,6 +1020,7 @@ const Pixels = (() => {
       sync(); return paintOver(); }
     if (what === 'nomask') { delete L.pmask; MASKS.delete(L.id); SEL.delete('m' + L.id); end(true); refresh(); return status(`${L.name} has no painted mask now`); }
     if (what === 'showall') { addMask(L, { do: 'deselect' }); addMask(L, { do: 'fill', color: '#ffffff' }); refresh(); sync(); return paintOver(); }
+    if (what === 'patch') { if (onMask()) return; if (!selection(L)) return status('Select what to mend first'); tool.patchArm = true; sync(); return status('Now drag the selection onto the part of the picture to mend it with'); }
     const sel = selection(L);
     if (what === 'fill') addTo(L, { do: 'fill', color: tool.color, opacity: tool.opacity });
     else if (!sel) return status('Select something first');
@@ -1207,6 +1242,8 @@ const Pixels = (() => {
       drawLive(L); return;
     }
     if (onMask() && !MASK_TOOLS.has(m)) return;
+    // the patch tool, armed: this drag moves the selection's outline onto the part to mend it with
+    if (tool.patchArm && !onMask() && selection(L)) { tool.drag = { mode: 'patch', from: p, to: p }; try { cv.setPointerCapture(e.pointerId); } catch {} return paintOver(); }
     if (STROKING.has(m)) {
       if ((m === 'clone' || m === 'heal') && !tool.from) tool.from = keep.from = [r1(tool.src[0] - p[0]), r1(tool.src[1] - p[1])];
       const id = paintable(L), im = imageFor(id); if (!ready(im) || !im._sig) { refresh(false, false); }
@@ -1306,6 +1343,9 @@ const Pixels = (() => {
       addTo(L, { do: 'gradient', kind: tool.grad, a: [r1(d.from[0]), r1(d.from[1])], b: [r1(d.to[0]), r1(d.to[1])], color: tool.color, ...(two ? { color2: two } : {}), opacity: Math.round(tool.opacity) });
       refresh(); sync(); return paintOver();
     }
+    if (d.mode === 'patch') { tool.patchArm = false; const by = [Math.round(d.to[0] - d.from[0]), Math.round(d.to[1] - d.from[1])];
+      if (Math.hypot(by[0], by[1]) < 2) { sync(); status('Patch: drag the selection further, onto the part to mend it with'); return paintOver(); }
+      add(L, { do: 'patch', from: by }); refresh(); sync(); status(`Mended from ${Math.round(Math.hypot(by[0], by[1]))} px away`); return paintOver(); }
     if (d.mag) { const p = srcAt(L, e); if (p) Livewire.move(d.mag, p); d.points = Livewire.points(d.mag, true); }
     const box = [r1(d.from[0]), r1(d.from[1]), r1(d.to[0]), r1(d.to[1])];
     if (d.mode === 'lasso' ? d.points.length < 3 : Math.abs(box[2] - box[0]) < 1 || Math.abs(box[3] - box[1]) < 1) {
@@ -1382,7 +1422,7 @@ const Pixels = (() => {
   COMMANDS.push({ group: 'Image', label: 'Turn into a picture (to paint on it)', keys: [], run: async () => {
     const L = cur(); try { const P = await rasterize(L); refresh(); status(`${P.name} is a picture now: paint on it with Paint and select`); } catch (e) { status(e.message); } } });
   const findL = ref => { const L = S.layers.find(l => l.id === +ref) || S.layers.find(l => l.name === String(ref)); if (!L) throw new Error(`No layer ${JSON.stringify(ref)}`); return L; };
-  const OPS = new Set(['brush', 'erase', 'bgerase', 'bucket', 'gradient', 'select', 'deselect', 'invert', 'refine', 'fill', 'clear', 'liquify', 'clone', 'heal', 'tone', 'focus', 'savesel', 'loadsel', 'delsel', 'redeye', 'mixer']);
+  const OPS = new Set(['brush', 'erase', 'bgerase', 'patch', 'bucket', 'gradient', 'select', 'deselect', 'invert', 'refine', 'fill', 'clear', 'liquify', 'clone', 'heal', 'tone', 'focus', 'savesel', 'loadsel', 'delsel', 'redeye', 'mixer']);
   const STEP_NAMES = { save_selection: 'savesel', load_selection: 'loadsel', forget_selection: 'delsel' };
   let filled = null;
   Object.assign(LIVE.ops, {
@@ -1434,6 +1474,7 @@ const Pixels = (() => {
         if ((op.do === 'clone' || op.do === 'heal') && !(Array.isArray(op.from) && op.from.length === 2 && op.from.every(Number.isFinite)))
           throw new Error(`A ${op.do} step needs from: [dx, dy], how far the spot to copy from is from where the stroke goes`);
         if (op.do === 'select' && !['rect', 'ellipse', 'lasso', 'magnetic', 'wand', 'subject', 'range'].includes(op.kind)) throw new Error('A select step needs kind: rect, ellipse, lasso, magnetic, wand, subject or range');
+        if (op.do === 'patch' && !(Array.isArray(op.from) && op.from.length === 2 && op.from.every(Number.isFinite))) throw new Error('A patch step needs from: [dx, dy], how far away the part to mend the selection with is');
         if (op.do === 'select' && op.kind === 'magnetic') {
           // a rough outline laid onto the picture's edges, kept as the lasso it makes
           const pic = imageFor(L.p.asset); if (!ready(pic)) throw new Error(`${L.name}'s picture is still loading`);

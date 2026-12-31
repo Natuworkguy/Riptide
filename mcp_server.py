@@ -3213,6 +3213,8 @@ async def paint_pixels(layer: str, steps: list[dict]) -> dict:
         "xy" | "radial", "at": [x, y] the middle, "n": sides for radial} paints its mirror copies too; "tip": "round" |
         "pencil" | "chalk" (both over a paper grain) | "spray" (a mist of dots) | "marker" (a 45 degree chisel));
       {"do": "erase", "points", "size", "hardness", "opacity"};
+      {"do": "patch", "from": [dx, dy]}: the patch tool: what is selected filled with the picture DX, DY away, its
+        texture kept and its light and colour matched to what is round the selection (select first);
       {"do": "bgerase", "points", "size", "hardness", "tolerance" (0-100), "sample": "once" (the colour under the
         first point) | "move" (whatever is under the brush's middle as it goes), "join": "joined" (only where it
         touches the middle) | "any"}: a background eraser, taking only that colour, part-background pixels kept

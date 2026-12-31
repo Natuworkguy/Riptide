@@ -29,7 +29,7 @@ const Game = (() => {
   async function write(opt = {}) {
     const L = worldLayer(opt.layer); if (!L) throw new Error('there is no 3D world to make a game of: add a world first');
     const t = opt.time ?? time, out = await exportWorld(L, t, 'glb'), light = lightOf(L, t), title = String(opt.title || L.name || projectName || 'A world').trim();
-    const acts = []; (function walk(xs) { for (const P of Array.isArray(xs) ? xs : []) { if (P?.act?.kind) acts.push(P.act.kind); walk(P?.children); } })(L.p.objects);
+    const acts = []; let rules = 0; (function walk(xs) { for (const P of Array.isArray(xs) ? xs : []) { if (P?.act?.kind) acts.push(P.act.kind); rules += P?.rules?.length || 0; walk(P?.children); } })(L.p.objects);
     const data = { title, camera: out.scene.camera, ground: out.scene.world.ground, light, gravity: +out.scene.world.gravity || 9.81 };
     const html = `<!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
@@ -47,15 +47,18 @@ canvas{display:block}
 #done .card{padding:24px 28px;background:rgba(20,22,26,.92);border-radius:14px;text-align:center}#done b{display:block;font-size:22px;margin-bottom:8px}
 #dot{position:fixed;left:50%;top:50%;width:4px;height:4px;margin:-2px 0 0 -2px;border-radius:50%;background:rgba(255,255,255,.8);z-index:2}
 #loading{position:fixed;inset:0;display:grid;place-items:center;color:#aaa;z-index:6;background:#000}
+#hint{position:fixed;left:50%;bottom:110px;transform:translateX(-50%);display:none;gap:8px;align-items:center;padding:8px 12px;border-radius:8px;background:rgba(0,0,0,.6);z-index:3;cursor:pointer}#hint b{display:inline-grid;place-items:center;width:22px;height:22px;border-radius:5px;background:#fff;color:#111;font-size:13px}
 </style></head><body>
 <div id="loading">Loading…</div>
 <div id="start"><div class="card"><h1>${esc(title)}</h1><p>Look round with the mouse, walk with W A S D or the arrows, run with Shift, jump with Space. On a phone, drag on the left to walk and on the right to look.</p><button id="go">Play</button></div></div>
-<div id="hud"></div><div id="say"></div><div id="done"><div class="card"><b></b><span></span></div></div><div id="dot"></div>
+<div id="hud"></div><div id="say"></div><div id="hint"><b>E</b><span></span></div><div id="done"><div class="card"><b></b><span></span></div></div><div id="dot"></div>
 <!-- ${await notice()} -->
 <script>${(await three()).replace(/<\/script/gi, '<\\/script')}</script>
 <script>
 (() => {
   const T = window.RiptideThree, D = ${JSON.stringify(data).replace(/</g, '\\u003c')}, GLB = '${b64(out.glb)}';
+  // the props' rules, as in the Walk view
+  const RE = ${rules ? `(${Rules.engine.toString()})(T, 1)` : 'null'}, ruleItems = []; let pressE = false, ruleSay = null;
   const renderer = new T.WebGLRenderer({ antialias: true }); renderer.setPixelRatio(Math.min(2, devicePixelRatio || 1)); renderer.setSize(innerWidth, innerHeight);
   renderer.shadowMap.enabled = true; renderer.shadowMap.type = T.PCFSoftShadowMap; renderer.toneMapping = T.ACESFilmicToneMapping; renderer.toneMappingExposure = D.light.exposure; renderer.outputColorSpace = T.SRGBColorSpace;
   document.body.appendChild(renderer.domElement);
@@ -80,16 +83,22 @@ canvas{display:block}
       const a = n.userData?.prop?.act; if (a && a.kind) { n.updateMatrixWorld(true); acts.push({ n, a, name: n.userData.prop.name || 'Pickup', p0: n.position.clone(), q0: n.quaternion.clone(), open: 0, swing: 1 });
         if (a.kind !== 'door' && a.kind !== 'jump') n.traverse(m => { if (m.isMesh) through.add(m); }); }
     });
+    if (RE) { const props = [], named = new Set(); gl.scene.traverse(n => { const pr = n.userData?.prop; if (pr && pr.id != null) props.push({ n, pr }); });
+      for (const { pr } of props) for (const r of pr.rules || []) for (const x of r.do || []) if (x.target != null && x.target !== '') named.add(String(x.target).toLowerCase());
+      for (const { n, pr } of props) if (pr.rules?.length || named.has(String(pr.id).toLowerCase()) || named.has(String(pr.name || '').toLowerCase()))
+        ruleItems.push({ id: pr.id, name: pr.name, node: n, base: { p: n.position.clone(), q: n.quaternion.clone(), v: n.visible }, rules: pr.rules || [], act: !!pr.act?.kind }); }
     document.getElementById('loading').remove(); start();
   }, e => { document.getElementById('loading').textContent = 'This world could not be opened: ' + (e?.message || e); });
   // the walker: eyes 1.7 m up, steps up onto anything knee high, stopped by walls, falling, jumping
   const eye = 1.7, step = .45, me = { p: new T.Vector3(...D.camera.pos), vy: 0, ground: false, yaw: 0, pitch: 0 };
   { const d = D.camera.dir; me.yaw = Math.atan2(-d[0], -d[2]); me.pitch = Math.asin(Math.max(-1, Math.min(1, d[1]))); }
   const start0 = me.p.clone(), keys = new Set(), ray = new T.Raycaster(), down = new T.Vector3(0, -1, 0);
-  const hits = (o, d, far) => { ray.set(o, d); ray.far = far; return ray.intersectObjects(solid, false).find(h => !through.has(h.object) && h.object.visible); };
+  const shown = o => { for (let q = o; q; q = q.parent) if (!q.visible) return false; return true; };
+  const hits = (o, d, far) => { ray.set(o, d); ray.far = far; return ray.intersectObjects(solid, false).find(h => !through.has(h.object) && shown(h.object)); };
   function floorAt(p) { const h = hits(new T.Vector3(p.x, p.y - eye + step, p.z), down, step + 60); const flat = D.ground === 'none' || D.ground === 'ocean' || D.ground === 'land' ? -Infinity : 0; return Math.max(flat, h ? h.point.y : -Infinity); }
   function blocked(p, d, len) { for (const hgt of [.55, 1.2]) { const h = hits(new T.Vector3(p.x, p.y - eye + hgt, p.z), d.clone().normalize(), len + .3); if (h) return true; } return false; }
-  addEventListener('keydown', e => { keys.add(e.code); if (e.code === 'Space') e.preventDefault(); }); addEventListener('keyup', e => keys.delete(e.code));
+  addEventListener('keydown', e => { keys.add(e.code); if (e.code === 'Space') e.preventDefault(); if (e.code === 'KeyE') pressE = true; });
+  document.getElementById('hint').addEventListener('pointerdown', e => { pressE = true; e.stopPropagation(); }); addEventListener('keyup', e => keys.delete(e.code));
   const cv = renderer.domElement;
   document.addEventListener('mousemove', e => { if (document.pointerLockElement !== cv) return; me.yaw -= e.movementX * .0022; me.pitch = Math.max(-1.45, Math.min(1.45, me.pitch - e.movementY * .0022)); });
   cv.addEventListener('click', () => { if (playing && document.pointerLockElement !== cv) cv.requestPointerLock?.(); });
@@ -103,7 +112,9 @@ canvas{display:block}
   const hud = document.getElementById('hud'), say = document.getElementById('say'), done = document.getElementById('done');
   let playing = false, t0 = 0, got = new Set(), finished = false, flash = null;
   const total = () => acts.filter(x => x.a.kind === 'pickup').length, clock = s => Math.floor(s / 60) + ':' + String(Math.floor(s % 60)).padStart(2, '0');
-  function start() { document.getElementById('go').onclick = () => { document.getElementById('start').remove(); playing = true; t0 = performance.now(); cv.requestPointerLock?.(); }; requestAnimationFrame(frame); }
+  function ending(win, text) { finished = true; const s = (performance.now() - t0) / 1000; done.querySelector('b').textContent = text; done.querySelector('span').textContent = clock(s); done.style.display = 'grid'; document.exitPointerLock?.(); }
+  function start() { document.getElementById('go').onclick = () => { document.getElementById('start').remove(); playing = true; t0 = performance.now(); cv.requestPointerLock?.();
+    RE?.start(ruleItems, { say: (text, secs) => { ruleSay = { text, until: performance.now() + secs * 1000 }; }, end: ending, teleport: at => { me.p.set(at.x, at.y + eye, at.z); me.vy = 0; } }); }; requestAnimationFrame(frame); }
   function behave(dt) {
     let said = null; const feet = new T.Vector3(me.p.x, me.p.y - eye, me.p.z), w = new T.Vector3();
     for (const x of acts) {
@@ -121,8 +132,13 @@ canvas{display:block}
       else if (a.kind === 'goal' && close && !finished) { finished = true; const s = (performance.now() - t0) / 1000; done.querySelector('b').textContent = a.text || 'You made it'; done.querySelector('span').textContent = clock(s) + (total() ? ', ' + got.size + ' of ' + total() + ' collected' : ''); done.style.display = 'grid'; document.exitPointerLock?.(); }
       else if (a.kind === 'jump' && d <= (+a.near || .8) && me.ground) { me.vy = Math.sqrt(2 * D.gravity * Math.max(.2, +a.height || 3)); me.ground = false; }
     }
+    let near = null;
+    if (RE && !finished) { RE.step(dt, feet, pressE); RE.place(); near = RE.hint(feet); if (!said && ruleSay && ruleSay.until > performance.now()) said = ruleSay.text; }
+    pressE = false;
     const parts = []; if (total()) parts.push('<div>' + got.size + ' of ' + total() + '</div>'); if (flash && flash.until > performance.now()) parts.push('<div>' + flash.text.replace(/</g, '&lt;') + '</div>');
+    if (RE) for (const [k, v] of RE.counts) parts.push('<div>' + String(k).replace(/</g, '&lt;') + ': ' + String(v).replace(/</g, '&lt;') + '</div>');
     hud.innerHTML = parts.join(''); say.style.display = said && !finished ? 'block' : 'none'; if (said) say.textContent = said;
+    const hn = document.getElementById('hint'); hn.style.display = near && !finished ? 'flex' : 'none'; if (near) hn.querySelector('span').textContent = near;
   }
   function walk(dt) {
     const run = keys.has('ShiftLeft') || keys.has('ShiftRight'), sp = (run ? 6 : 3) * dt;
@@ -146,11 +162,11 @@ canvas{display:block}
   }
   addEventListener('resize', () => { renderer.setSize(innerWidth, innerHeight); cam.aspect = innerWidth / innerHeight; cam.updateProjectionMatrix(); });
   // where the walker is, for a page that wraps this one
-  window.riptideGame = { me, keys, get playing() { return playing; }, get finished() { return finished; }, floorAt, blocked, solid };
+  window.riptideGame = { me, keys, get playing() { return playing; }, get finished() { return finished; }, floorAt, blocked, solid, rules: RE, press() { pressE = true; } };
 })();
 </script>
 </body></html>`;
-    return { html, bytes: html.length, title, acts };
+    return { html, bytes: html.length, title, acts, rules };
   }
 
   async function save() {
@@ -161,7 +177,7 @@ canvas{display:block}
   COMMANDS.push({ group: 'File', label: 'Export the world as a game (a web page)…', keys: [], run: save });
   Object.assign(LIVE.ops, {
     export_game: async a => { const r = await write({ layer: a?.layer, title: a?.title, time: a?.time != null ? Math.max(0, Math.min(S.dur, beatTime(a.time))) : time });
-      const u8 = new TextEncoder().encode(r.html); return { ok: true, html: b64(u8), title: r.title, bytes: u8.length, things_to_do: r.acts }; },
+      const u8 = new TextEncoder().encode(r.html); return { ok: true, html: b64(u8), title: r.title, bytes: u8.length, things_to_do: r.acts, rules: r.rules }; },
   });
   return { write, save };
 })();

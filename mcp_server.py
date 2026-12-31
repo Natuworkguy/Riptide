@@ -4546,6 +4546,24 @@ async def set_behaviour(part: str, kind: str, text: str | None = None, angle: fl
 
 
 @mcp.tool()
+async def set_rules(prop: str, rules: list[dict], layer: str | None = None) -> dict:
+    """Give a prop of a 3D world (PROP by id or name; LAYER the world, the first if left out) rules for the Walk view and
+    exported games, replacing any it had (an empty list takes them away). Each rule is {"when": one of "near" (you come
+    within "near" metres, 2 if left out), "leave" (you walk away), "press" (you press E within "near" metres), "start"
+    (the walk starts), "after" ("secs" after the start), "every" (every "secs"), "count" (the count named "count"
+    reaches "reach"); "once": true to fire only the first time; "do": a list of {"act": "move" (to "x", "y", "z" metres
+    from where it was built, over "secs"), "turn" (to "deg" degrees about up, over "secs"), "hide", "show", "toggle",
+    "say" ("text" for "secs"), "add" ("amount", 1 if left out, to the count named "count", "Score" if left out), "set"
+    (the count to "amount"), "teleport" (you to the target), "win" or "lose" (ends the walk saying "text"); "target":
+    another prop by id or name, this one if left out; "after": seconds to wait first}}. The props themselves never
+    change; every walk starts afresh."""
+    a: dict = {"prop": prop, "rules": rules}
+    if layer is not None:
+        a["layer"] = layer
+    return await acall("set_rules", a)
+
+
+@mcp.tool()
 async def set_mesh_modifiers(part: str | None = None, mirror: str | None = None, copies: int | None = None,
                              copy_step: list[float] | None = None, thickness: float | None = None,
                              bevel: float | None = None, bevel_segments: int | None = None,

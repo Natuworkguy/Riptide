@@ -289,9 +289,9 @@ void RE_Direct_Skin(const in IncidentLight light,const in vec3 pos,const in vec3
  // what the hair lets by from that side
  float by=clamp(skinOpen.x+dot(skinOpen.yzw,vec3(dot(L,skinA),dot(L,skinB),dot(L,skinC))),0.,1.);by=mix(.06,1.,smoothstep(.05,.75,by));skinShadow*=by;
  float nl=saturate(dot(N,L)),t=clamp(dot(skinMacro,L),-1.,1.);
- PhysicalMaterial oil=mat;oil.roughness=max(.44,mat.roughness*.84);   // (a studio lamp is a panel, not a point: its shine is broad)
+ PhysicalMaterial oil=mat;oil.roughness=max(.41,mat.roughness*.80);   // (a studio lamp is a panel, not a point: its shine is broad)
  vec3 spec=mix(BRDF_GGX(L,V,N,mat),BRDF_GGX(L,V,N,oil),skinSet.x);
- sum.directSpecular+=nl*light.color*spec*mix(.25,1.,skinShade)*by*mix(1.,.5,pow(1.-saturate(dot(skinMacro,V)),2.));
+ sum.directSpecular+=nl*light.color*spec*(1.22-.5*skinSet.w)*mix(.25,1.,skinShade)*by*mix(1.,.5,pow(1.-saturate(dot(skinMacro,V)),2.));
  // red spreads furthest, so it follows the broad shape of the flesh, and blue the fine detail
  vec3 k=vec3(1.,.8,.7)*skinCurve*skinSet.y;
  vec3 n3=vec3(mix(nl,max(t,0.),.78),mix(nl,max(t,0.),.45),mix(nl,max(t,0.),.3));
@@ -310,14 +310,14 @@ void RE_Direct_Skin(const in IncidentLight light,const in vec3 pos,const in vec3
   const lightsBegin = () => keep('lights', () => T.ShaderChunk.lights_fragment_begin.replace(/directLight\.color \*= (\( directLight\.visible && receiveShadow \) \?[^;]*);/g, 'skinShadow = vec3( $1 );').replace(/(getPointLightInfo|getSpotLightInfo|getDirectionalLightInfo|getSunLightInfo)\(/g, 'skinShadow = vec3( 1.0 ); $1('));
   function skinMaterial(part, pack) {
     const m = new T.MeshPhysicalMaterial({ map: pack[part].color.texture, roughness: 1, ior: 1.42, specularIntensity: 1 }), L = pack.L;
-    m.name = 'Skin ' + part; const U = m.userData.skin = { skinSlope: { value: pack[part].slope.texture }, skinCrease: { value: pack[part].crease?.texture || blank() }, skinMoved: { value: 0 }, skinRelief: { value: relief() }, skinDiffusion: { value: diffusion() }, skinSet: { value: new T.Vector4(.30 + .35 * L.oil, 1, 1, 1 - .5 * clamp(L.melanin / 2, 0, 1)) }, skinFine: { value: .5 + .5 * L.pores }, scalpColor: { value: new T.Color(0, 0, 0) }, scalpAmt: { value: 0 }, hairLine: { value: Array.from({ length: 14 }, () => new T.Vector2()) }, hairWho: { value: new T.Vector2() }, hairBox: { value: noBox() }, hairLo: { value: new T.Vector3() }, hairSize: { value: new T.Vector3(1, 1, 1) }, hairOn: { value: 0 } };
+    m.name = 'Skin ' + part; const U = m.userData.skin = { skinSlope: { value: pack[part].slope.texture }, skinCrease: { value: pack[part].crease?.texture || blank() }, skinMoved: { value: 0 }, skinRelief: { value: relief() }, skinDiffusion: { value: diffusion() }, skinSet: { value: new T.Vector4(.30 + .35 * L.oil, 1, 1, 1 - .5 * clamp(L.melanin / 2, 0, 1)) }, skinFine: { value: .5 + .5 * L.pores }, scalpColor: { value: new T.Color(0, 0, 0) }, scalpAmt: { value: 0 }, hairLine: { value: Array.from({ length: 14 }, () => new T.Vector2()) }, hairWho: { value: new T.Vector4() }, hairBox: { value: noBox() }, hairLo: { value: new T.Vector3() }, hairSize: { value: new T.Vector3(1, 1, 1) }, hairOn: { value: 0 } };
     // (functions and uniforms are left out of copies and saved files)
     Object.defineProperty(m.userData, 'skin', { enumerable: false, value: U });
     m.onBeforeCompile = sh => {
       Object.assign(sh.uniforms, U);
       sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute vec3 rest;attribute vec3 restN;attribute vec3 skinInfo;varying vec3 vOwn;varying vec3 vRest;varying vec3 vRestN;varying vec3 vSkin;').replace('#include <begin_vertex>', '#include <begin_vertex>\nvRest=rest;vRestN=restN;vSkin=skinInfo;vOwn=position*100.;');
       sh.fragmentShader = sh.fragmentShader
-        .replace('#include <lights_physical_pars_fragment>', () => '#include <lights_physical_pars_fragment>\n' + SKIN_PARS + 'uniform float skinFine,scalpAmt,hairOn;uniform vec3 scalpColor,hairLo,hairSize;uniform highp sampler3D hairBox;varying vec3 vOwn;uniform vec2 hairLine[14],hairWho;\nfloat scalpHere(vec3 p){float l=hairLine[0].y;for(int i=1;i<14;i++){if(p.z<=hairLine[i].x){l=mix(hairLine[i-1].y,hairLine[i].y,smoothstep(0.,1.,(p.z-hairLine[i-1].x)/(hairLine[i].x-hairLine[i-1].x)));break;}l=hairLine[i].y;}\n if(p.z>4.)l+=hairWho.y+(hairWho.x<0.?-hairWho.x*.9*clamp(1.-abs(abs(p.x)-4.8)/2.6,0.,1.):0.);if(p.z>4.)l-=.60*exp(-p.x*p.x/2.4);l+=.28*sin(p.x*2.7+p.z*1.9)+.16*sin(p.x*6.1-p.z*4.3);return smoothstep(-.1,1.5,p.y-l)*smoothstep(147.,149.,p.y)*(p.y<167.&&abs(p.x)>6.2&&p.z>-4.&&p.z<4.?smoothstep(.45,.75,vSkin.y):1.);}')
+        .replace('#include <lights_physical_pars_fragment>', () => '#include <lights_physical_pars_fragment>\n' + SKIN_PARS + 'uniform float skinFine,scalpAmt,hairOn;uniform vec3 scalpColor,hairLo,hairSize;uniform highp sampler3D hairBox;varying vec3 vOwn;uniform vec2 hairLine[14];uniform vec4 hairWho;\nfloat scalpHere(vec3 p){float l=hairLine[0].y;for(int i=1;i<14;i++){if(p.z<=hairLine[i].x){l=mix(hairLine[i-1].y,hairLine[i].y,smoothstep(0.,1.,(p.z-hairLine[i-1].x)/(hairLine[i].x-hairLine[i-1].x)));break;}l=hairLine[i].y;}\n if(p.z>4.)l+=hairWho.y+(hairWho.x<0.?-hairWho.x*.9*clamp(1.-abs(abs(p.x)-4.8)/2.6,0.,1.):0.);if(p.z>4.)l+=-hairWho.z*exp(-pow((p.x-hairWho.w*.9)/1.7,2.))-hairWho.w*.16*sin(p.x*.8+1.);l+=.28*sin(p.x*2.7+p.z*1.9)+.16*sin(p.x*6.1-p.z*4.3);return smoothstep(-.1,1.5,p.y-l)*smoothstep(147.,149.,p.y)*(p.y<167.&&abs(p.x)>6.2&&p.z>-4.&&p.z<4.?smoothstep(.45,.75,vSkin.y):1.);}')
         .replace('#include <roughnessmap_fragment>', 'float roughnessFactor=mix(roughness*texture2D(map,vMapUv).a,.95,scalpAmt*scalpHere(vRest)*(vRest.y>147.?1.:0.));')
         .replace('#include <map_fragment>', '#include <map_fragment>\ndiffuseColor.rgb=mix(diffuseColor.rgb,scalpColor*(.6+.8*fract(sin(dot(floor(vRest*42.),vec3(12.9,78.2,37.7)))*43758.5)),scalpAmt*scalpHere(vRest)*(vRest.y>147.?1.:0.));')
         .replace('#include <normal_fragment_maps>', () => `skinMacro=normal;skinShade=vSkin.z;
@@ -333,7 +333,7 @@ void RE_Direct_Skin(const in IncidentLight light,const in vec3 pos,const in vec3
  float s=length(px)/max(1e-6,length(rx));vec3 q=sign(d)*(hx*r1+hy*r2)*s;normal=normalize(abs(d)*normal-q);
  skinCurve=vSkin.x; }`)
         .replace('#include <lights_fragment_begin>', () => lightsBegin())
-        .replace('#include <aomap_fragment>', `{ float ao=skinShade;vec3 red=mix(vec3(ao),pow(vec3(ao),vec3(.62,.86,1.)),.8);reflectedLight.indirectDiffuse*=red;reflectedLight.indirectSpecular*=ao*ao*mix(1.,ao,.5);float deep=smoothstep(.0,.42,ao);reflectedLight.directDiffuse*=mix(vec3(1.),red,.45)*mix(vec3(.30,.16,.12),vec3(1.),deep);reflectedLight.directSpecular*=deep; }`)
+        .replace('#include <aomap_fragment>', `{ float ao=pow(skinShade,1.22);vec3 red=mix(vec3(ao),pow(vec3(ao),vec3(.62,.86,1.)),.8);reflectedLight.indirectDiffuse*=red;reflectedLight.indirectSpecular*=ao*ao*mix(1.,ao,.5);float deep=smoothstep(.0,.42,ao);reflectedLight.directDiffuse*=mix(vec3(1.),red,.45)*mix(vec3(.30,.16,.12),vec3(1.),deep);reflectedLight.directSpecular*=deep; }`)
         .replace('#include <opaque_fragment>', 'if(!(outgoingLight.r>=0.&&outgoingLight.g>=0.&&outgoingLight.b>=0.&&outgoingLight.r+outgoingLight.g+outgoingLight.b<1e4))outgoingLight=diffuseColor.rgb*.3;outgoingLight=min(outgoingLight,vec3(3.5));\n#include <opaque_fragment>');
     };
     m.customProgramCacheKey = () => 'riptide-human-skin';
@@ -418,12 +418,12 @@ void RE_Direct_Eye(const in IncidentLight light,const in vec3 pos,const in vec3 
  c=mix(c,vec3(dot(c,vec3(.3,.6,.1))),.26)*mix(.92,.60,smoothstep(pu,.85,q));c*=mix(.20,1.,smoothstep(1.,.80,q));                         // the dark ring
  float pup=smoothstep(pu+.035+.02*(I.g-.5),pu-.01,q);c=mix(c,vec3(.0025),pup);c*=mix(.55,1.,smoothstep(pu,pu+.16,q));
  vec2 vv=E.xy*10./26.+.5;vv.x=eyeSet.w>0.?vv.x:1.-vv.x;vec4 V_=texture2D(veinMap,vv);float side=smoothstep(.6,1.45,abs(E.x));
- vec3 wht=mix(vec3(.47,.425,.39),vec3(.48,.35,.29),side*.6);wht=mix(wht,vec3(.62,.13,.09),clamp(V_.r*eyeSet.z*1.5*(.25+.75*side),0.,.62));wht=mix(wht,vec3(.55,.42,.50),clamp(V_.g*eyeSet.z*1.3,0.,.4));
+ vec3 wht=mix(vec3(.43,.385,.35),vec3(.43,.30,.25),side*.7);wht=mix(wht,vec3(.62,.13,.09),clamp(V_.r*eyeSet.z*1.5*(.25+.75*side),0.,.62));wht=mix(wht,vec3(.55,.42,.50),clamp(V_.g*eyeSet.z*1.3,0.,.4));
  // the clear edge melts into the white
  float inn=smoothstep(ir*1.10,ir*.93,r+.02*(V_.g));eyeIris=inn;
  vec3 lc=mix(wht,wht*vec3(.42,.44,.48),smoothstep(ir*1.28,ir*1.0,r)*.75);diffuseColor.rgb=mix(lc,c,inn*limb);
  // the upper lid and its lashes shade the ball, and the corners lie deep
- diffuseColor.rgb*=mix(.55,1.,smoothstep(.66,.18,E.y))*mix(.55,1.,smoothstep(1.38,.85,abs(E.x)))*mix(.8,1.,smoothstep(-.75,-.45,E.y));
+ diffuseColor.rgb*=mix(.55,1.,smoothstep(.62,.05,E.y))*mix(.55,1.,smoothstep(1.38,.85,abs(E.x)))*mix(.8,1.,smoothstep(-.75,-.45,E.y));
  vec3 inz=normalize(vEz);vec3 tx=normalize(dFdx(vViewPosition));eyeN=mix(normalize(vNormal),inz,inn); }`)
         .replace('#include <opaque_fragment>', 'if(!(outgoingLight.r>=0.&&outgoingLight.g>=0.&&outgoingLight.b>=0.&&outgoingLight.r+outgoingLight.g+outgoingLight.b<1e4))outgoingLight=diffuseColor.rgb*.3;outgoingLight=min(outgoingLight,vec3(3.5));\n#include <opaque_fragment>')
         .replace('#include <aomap_fragment>', '');

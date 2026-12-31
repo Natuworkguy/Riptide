@@ -17,7 +17,7 @@ if (typeof Human !== 'undefined' && Human) (() => {
   const CROWN = [0, 172.5, -3], away = (p, c, dz = 0) => [p[0] - c[0], (p[1] - c[1]) * .4 - 1.5, p[2] - c[2] + dz];
   const front = p => sm(1, 7, p[2]) * sm(166, 171, p[1]), side = p => sm(4.5, 7, Math.abs(p[0])), low = p => sm(167, 160, p[1]), nape = p => sm(-2, -6, p[2]) * sm(166, 156, p[1]);
   // combed off a parting: away from the line x = at on either side, and back or forward a little
-  const parted = (at, back = -.25) => p => { const s = p[0] >= at ? 1 : -1, f = sm(-5, 0, p[2]); const by = Math.exp(-(((p[0] - at) / 2.1) ** 2)) * sm(4, 7.5, p[2]); return [mix(p[0] * .8, s * 6 * (1 - .45 * by), f), -3.2 - 3 * low(p), mix(-4, back * 6 + 1.5 * side(p) * back - 1.5 * front(p) * sm(170.8, 168.6, p[1]) - 6 * by, f)]; };
+  const parted = (at, back = -.25) => p => { const s = p[0] >= at ? 1 : -1, f = sm(-5, 0, p[2]); const by = Math.exp(-(((p[0] - at) / 2.1) ** 2)) * sm(4, 7.5, p[2]); return [mix(p[0] * .8, s * 6 * (1 - .45 * by), f), -3.2 - 3 * low(p), mix(-4, back * 6 + 1.5 * side(p) * back + .9 * front(p) * sm(170.8, 168.6, p[1]) * sm(1.2, 3.4, Math.abs(p[0] - at)) - 4.2 * by, f)]; };
   const swept = (x = 0, up = 1.5) => p => [p[0] * .25 + x, up * front(p) - 1.6 * low(p) - 2 * nape(p), -6];
   const fringe = p => p[2] > 4.4 && p[1] > 167.2 && Math.abs(p[0]) < 5.4 + .25 * (p[2] - 4.4);
   const zoneOf = (st, c) => st.zone && st.zone(c) || (st.part != null ? (c[0] >= st.part ? 1 : -1) : 0);
@@ -27,11 +27,11 @@ if (typeof Human !== 'undefined' && Human) (() => {
     sidepart: { name: 'Side part', part: 3.2, len: p => 1.7 + 7.0 * sm(167.3, 171, p[1]) * (.5 + .5 * front(p)) - .5 * low(p), flow: p => { const s = p[0] >= 3.2 ? 1 : -1, top = sm(166, 170.5, p[1]); return [mix(s * .8, s * 5, top), mix(-3.6, 1.2 * front(p), top), mix(-3.2, -2.8, top)]; }, lift: .26, fall: .09, body: .75, hold: 10, wave: [.12, .09, .25], lock: .5, fuzz: .16, strands: 1.05, seg: 12 },
     quiff: { name: 'Swept back', len: p => 1.4 + 9 * sm(166, 171, p[1]) * (.5 + .5 * front(p)), flow: swept(.4, 3.2), lift: .5, fall: .02, body: 1.7, hold: 11, wave: [.15, .08, .2], lock: .55, fuzz: .16, strands: 1.05, seg: 12 },
     pixie: { name: 'Pixie', part: -2.5, len: p => 3 + 6 * sm(164, 171, p[1]) + 2.5 * front(p) - .5 * nape(p), flow: p => { const s = p[0] >= -2.5 ? 1 : -1, top = sm(165, 170.5, p[1]), f = front(p); return [mix(p[0] * .3, s * 4.5, top), mix(-4.5, -1, top), mix(-1.5, 2.6 * f - 1.5, top)]; }, lift: .3, fall: .1, body: .9, hold: 9, wave: [.14, .10, .2], lock: .6, fuzz: .2, strands: 1.1, seg: 12 },
-    bob: { name: 'Bob', part: 1.2, len: () => 30, cut: p => 153.2 + 1.4 * sm(4, -6, p[2]), flow: parted(1.2, -.05), lift: .22, fall: .3, body: 1.5, hold: 9, wave: [.12, .05, .4], tuck: .5, lock: .42, fuzz: .24, strands: 1.1, guides: 1300, seg: 18 },
+    bob: { name: 'Bob', part: 1.2, layers: .16, len: () => 30, cut: p => 153.2 + 1.4 * sm(4, -6, p[2]), flow: parted(1.2, -.05), lift: .22, fall: .3, body: 1.5, hold: 9, wave: [.12, .05, .4], tuck: .5, lock: .42, fuzz: .24, strands: 1.1, guides: 1300, seg: 18 },
     bangs: { name: 'Long with a fringe', part: 0, zone: p => fringe(p) ? 2 : 0, len: p => 46, cut: p => fringe(p) ? 164.9 - .05 * p[0] * p[0] : 139, flow: (p, c) => fringe(c) ? [p[0] * .22, -4, 7] : parted(0, -.1)(p), lift: .2, fall: .32, body: 1.4, hold: 7, wave: [.12, .035, .4], lock: .42, fuzz: .24, strands: 1.1, guides: 1300, seg: 24 },
-    long: { name: 'Long and straight', part: .4, len: () => 46, cut: p => 136 + 2 * sm(4, -6, p[2]), flow: parted(.4, -.2), lift: .2, fall: .3, body: 1.4, hold: 8, wave: [.16, .03, .3], lock: .44, fuzz: .26, strands: 1.15, guides: 1300, seg: 24 },
-    wavy: { name: 'Long waves', part: 2, len: () => 46, cut: p => 135 + 3 * sm(4, -6, p[2]), flow: parted(2, -.2), lift: .2, fall: .28, body: 1.7, hold: 8, wave: [.85, .085, .22], lock: .56, fuzz: .28, strands: 1.15, guides: 1300, seg: 32 },
-    curly: { name: 'Curls', part: -1.5, len: () => 25, cut: p => 148, flow: parted(-1.5, -.1), lift: .42, fall: .2, body: 2.1, hold: 5, wave: [.62, .30, .04], lock: .86, fuzz: .3, strands: .95, seg: 48 },
+    long: { name: 'Long and straight', part: .4, len: () => 46, cut: p => 136 + 2 * sm(4, -6, p[2]), flow: parted(.4, -.2), lift: .2, fall: .3, body: 1.4, hold: 8, wave: [.42, .042, .22], layers: 1, lock: .46, fuzz: .30, strands: 1.15, guides: 1300, seg: 24 },
+    wavy: { name: 'Long waves', part: 2, layers: .9, len: () => 46, cut: p => 135 + 3 * sm(4, -6, p[2]), flow: parted(2, -.2), lift: .2, fall: .28, body: 1.7, hold: 8, wave: [.85, .085, .22], lock: .56, fuzz: .28, strands: 1.15, guides: 1300, seg: 32 },
+    curly: { name: 'Curls', part: -1.5, layers: .35, len: () => 25, cut: p => 148, flow: parted(-1.5, -.1), lift: .42, fall: .2, body: 2.1, hold: 5, wave: [.62, .30, .04], lock: .86, fuzz: .3, strands: .95, seg: 48 },
     coils: { name: 'Coils', len: p => 7.5 + 1.5 * sm(164, 171, p[1]) - 2 * nape(p), flow: p => { const f = front(p); return [p[0] * (1 - .3 * f), p[1] - 164 + 8 * f, p[2] * (1 - 1.1 * f)]; }, edge: .45, lift: .96, fall: .015, body: 1, hold: 30, wave: [.36, .55, 0], lock: .8, fuzz: .45, strands: 1.25, seg: 34 },
     ponytail: { name: 'Ponytail', len: () => 34, flow: null, tie: [0, 167.2, -6.4], tail: 27, lift: .12, fall: .3, body: .35, hold: 40, wave: [.35, .06, .55], lock: .5, fuzz: .13, strands: 1, seg: 30 },
     bun: { name: 'Bun', len: () => 34, flow: null, tie: [0, 171.2, -4.6], bun: 2.7, tail: 30, lift: .12, fall: .3, body: .35, hold: 40, wave: [.08, .1, .6], lock: .35, fuzz: .16, strands: 1, seg: 36 },
@@ -41,12 +41,15 @@ if (typeof Human !== 'undefined' && Human) (() => {
 
   // ----- where hair grows -----
   // the hairline, read off the average head: how high it runs at each distance forward (cm)
-  const LINE = [[-20, 150.5], [-7.5, 151], [-5, 153.5], [-3.2, 158.5], [-1.6, 163.4], [.2, 166.2], [1.8, 166.0], [2.5, 161.2], [3.6, 160.4], [4.5, 163.5], [6.2, 166.6], [8, 168.6], [9.6, 169.9], [20, 170.3]];
+  const LINE = [[-20, 150.5], [-7.5, 151], [-5, 153.5], [-3.2, 158.5], [-1.6, 163.4], [.2, 166.2], [1.8, 166.0], [2.5, 161.2], [3.6, 160.4], [4.5, 162.8], [6.2, 165.6], [8, 167.7], [9.6, 169.2], [20, 169.7]];
+  // and no two people's alike: how far it comes down in the middle, if at all, which way it leans, how high it sits
+  const ownLine = W => { const d = Human.dice((+W.seed || 0) * 109 + 7), u = d.u(); return { peak: u < .6 ? .08 * d.u() : .15 + .35 * d.u(), lean: clamp(d.g(), -1.6, 1.6), up: clamp(d.g(), -1.5, 1.5) * .28 }; };
+  const lineOf = (x, z, peak, lean) => -peak * Math.exp(-(((x - lean * .9) / 1.7) ** 2)) - lean * .16 * Math.sin(x * .8 + 1);
   function grows(x, y, z, W) {
     let l = LINE[0][1]; for (let i = 1; i < LINE.length; i++) if (z <= LINE[i][0]) { const a = LINE[i - 1], b = LINE[i]; l = mix(a[1], b[1], sm(0, 1, (z - a[0]) / (b[0] - a[0]))); break; } else l = LINE[i][1];
     const f = clamp(num(W.fem, 0), -1, 1), hl = num(W.hair?.line, 0) * .012; if (z > 4) l += hl * 3 - .75 + (f < 0 ? -f * .55 * Human.clamp(1 - Math.abs(Math.abs(x) - 4.8) / 2.6, 0, 1) : 0);
     // (it comes down a little in the middle, where a parting starts)
-    if (z > 4) l -= .60 * Math.exp(-((x / 1.55) ** 2));
+    if (z > 4) { const o = ownLine(W); l += lineOf(x, z, o.peak, o.lean) + o.up; }
     l += .28 * Math.sin(x * 2.7 + z * 1.9) + .16 * Math.sin(x * 6.1 - z * 4.3);
     return sm(-.3, 1.05, y - l);
   }
@@ -98,15 +101,17 @@ if (typeof Human !== 'undefined' && Human) (() => {
     const k = 1 + num(hr.length, 0) / 100, vol = 1 + num(hr.volume, 0) / 100, wide = S.J[H.boneAt.Head], mv = [wide.x - H.joints[H.boneAt.Head][0], wide.y - H.joints[H.boneAt.Head][1], wide.z - H.joints[H.boneAt.Head][2]];
     const flip = hr.flip ? -1 : 1, tie = st.tie && [st.tie[0] + mv[0], st.tie[1] + mv[1] + 0, st.tie[2] + mv[2]];
     if (tie) { for (let i = 0; i < 40; i++) { const s = field(tie, grad); if (Math.abs(s - .55) < .05) break; tie[0] += grad[0] * (.55 - s) * .6; tie[1] += grad[1] * (.55 - s) * .6; tie[2] += grad[2] * (.55 - s) * .6; } }
+    // most people push their hair behind one ear, or neither
+    const tuck = st.layers && W.hair?.tuck !== 0 ? (u => u < .34 ? 1 : u < .68 ? -1 : 0)(Human.dice((+W.seed || 0) * 113 + 5).u()) : 0;
     const tieN = [0, 0, 0]; if (tie) field(tie, tieN);
     for (let q = 0; q < many; q++) {
       const r = root(d, W, {}); if (!r) continue; const c0 = [r.c0[0] * flip, r.c0[1], r.c0[2]], p = [on(r, P, 0), on(r, P, 1), on(r, P, 2)], nn = unit([on(r, N, 0), on(r, N, 1), on(r, N, 2)]);
-      const layer = d.u(), jit = d.g(), part = zoneOf(st, c0), L0 = Math.max(.25, st.len(c0) * k * (1 + .07 * jit)) * mix(.45, 1, sm(.1, .8, r.g)), cutY = st.cut ? st.cut(c0) + mv[1] - (k - 1) * 22 + .35 * jit : -1e9;
+      const layer = d.u(), jit = d.g(), part = zoneOf(st, c0), L0 = Math.max(.25, st.len(c0) * k * (1 + .07 * jit)) * mix(.45, 1, sm(.1, .8, r.g)), layers = st.layers && st.part != null ? st.layers * (d.u() < .5 ? d.u() ** 1.6 * 9 : 0) + st.layers * clamp((c0[2] - 3) / 5, 0, 1) * clamp((c0[1] - 163) / 4, 0, 1) * (2 + 13 * d.u() ** 1.3) : 0, cutY = st.cut ? Math.min(st.cut(c0) + layers, 158) + mv[1] - (k - 1) * 22 + .8 * jit : -1e9, tucked = tuck && Math.sign(c0[0] - st.part) === tuck && c0[2] > -1;
       const pts = [p.slice()], stepN = st.cut || tie ? 80 : (n - 1) * 2, ds = L0 / stepN, dir = [0, 0, 0]; let len = 0;
       const own = [d.g() * .9, d.g() * .4, d.g() * 1.1 + (st.part != null ? .8 : 0)], loose = st.cut ? 1 : 0;
-      const flowAt = x => { if (tie) return [tie[0] - x[0], tie[1] - x[1], tie[2] - x[2]]; const f = st.flow([(x[0] - mv[0]) * flip, x[1] - mv[1], x[2] - mv[2]], c0); f[0] *= flip; if (loose) { f[0] += own[0]; f[1] += own[1]; f[2] += own[2]; } return f; };
+      const flowAt = x => { if (tie) return [tie[0] - x[0], tie[1] - x[1], tie[2] - x[2]]; const f = st.flow([(x[0] - mv[0]) * flip, x[1] - mv[1], x[2] - mv[2]], c0); f[0] *= flip; if (tucked) { const y = x[1] - mv[1], q = sm(170, 165, y) * sm(152, 158, y); f[0] = mix(f[0], Math.sign(c0[0]) * flip * 1.2, q); f[1] = mix(f[1], -3.4, q); f[2] = mix(f[2], -7.5, q); } if (loose) { f[0] += own[0]; f[1] += own[1]; f[2] += own[2]; } return f; };
       const tang = (f, g) => { const t = f[0] * g[0] + f[1] * g[1] + f[2] * g[2]; f[0] -= t * g[0]; f[1] -= t * g[1]; f[2] -= t * g[2]; return unit(f); };
-      const rise = st.part != null && !tie && c0[2] > 3 && zoneOf(st, c0) !== 2 ? sm(1.5, 5, c0[2]) * sm(166.4, 168.6, c0[1]) * sm(6.2, 2.5, Math.abs(c0[0])) * (.35 + .5 * d.u()) : 0, lifted = f => { const e = rise * Math.exp(-((len / 2.6) ** 2)); if (e > .01) { f[0] *= 1 - .75 * e; f[1] = mix(f[1], 3.4, e); f[2] = mix(f[2], -6.5, e); } return f; };
+      const rise = st.part != null && !tie && c0[2] > 3 && zoneOf(st, c0) !== 2 ? sm(1.5, 5, c0[2]) * sm(166.4, 168.6, c0[1]) * sm(6.2, 2.5, Math.abs(c0[0])) * (st.layers ? .10 + .42 * d.u() : .35 + .5 * d.u()) : 0, lifted = f => { const e = rise * Math.exp(-((len / 2.6) ** 2)); if (e > .01) { f[0] *= 1 - .75 * e; f[1] = mix(f[1], 3.4, e); f[2] = mix(f[2], -6.5, e); } return f; };
       let f = tang(lifted(flowAt(p)), nn); const li = clamp(st.lift * (tie ? 1 : vol), 0, 1) * (st.edge ? mix(st.edge, 1, sm(.15, 1, r.g)) : 1); for (let a = 0; a < 3; a++) dir[a] = nn[a] * li + f[a] * (1 - li) + .06 * d.g(); unit(dir);
       if (tie) {
         // drawn along the head to the tie, then on as a tail, or wound into a bun
@@ -120,7 +125,7 @@ if (typeof Human !== 'undefined' && Human) (() => {
           for (let i = 1; i <= m; i++) { v[1] -= .155 * (1 + i / m); unit(v); const fan = .055 * Math.sin(Math.min(1, i / m * 1.6) * 3.1416) * (vol); for (let a = 0; a < 3; a++) y[a] += v[a] * Lt / m + spread[a] * fan; const s = field(y, grad); if (s < .5 + rad * .8) for (let a = 0; a < 3; a++) y[a] += grad[a] * (.5 + rad * .8 - s) * .7; pts.push(y.slice()); } }
       } else for (let i = 1; i <= stepN; i++) {
         const near = field(p, grad), s = len / L0; f = tang(lifted(flowAt(p)), grad);
-        const ho = Math.exp(-((len / (st.hold * mix(1, k, .5))) ** 2)), pull = st.lift > .9 ? .02 : .55 * ho * (near < 4 ? 1 : .3), g = st.fall * ds * (.25 + sm(0, st.hold, len) * 1.4);
+        const ho = Math.exp(-((len / ((tucked ? 17 : st.hold) * mix(1, k, .5))) ** 2)), pull = st.lift > .9 ? .02 : .55 * ho * (near < 4 ? 1 : .3), g = st.fall * ds * (.25 + sm(0, st.hold, len) * 1.4);
         for (let a = 0; a < 3; a++) dir[a] += f[a] * pull * Math.min(1, ds * .8); dir[1] -= g; if (st.tuck && len > 12) { dir[0] -= Math.sign(p[0] - mv[0]) * st.tuck * .03 * ds * sm(158, 153, p[1]); } unit(dir);
         const was = p.slice(); for (let a = 0; a < 3; a++) p[a] += dir[a] * ds; len += ds;
         const s2 = field(p, grad), lay = (.22 + st.body * vol * (.12 + .88 * layer)) * sm(0, 6, len) * (.35 + .65 * sm(150, 163, p[1])); if (s2 < lay) { for (let a = 0; a < 3; a++) p[a] += grad[a] * (lay - s2); for (let a = 0; a < 3; a++) dir[a] = mix(dir[a], (p[a] - was[a]) / ds, .6); unit(dir); }
@@ -224,7 +229,13 @@ void RE_Direct_Hair(const in IncidentLight light,const in vec3 pos,const in vec3
  float cd=cos(.5*abs(asin(clamp(sv,-1.,1.))-asin(clamp(sl,-1.,1.)))),cp=clamp(dot(L-sl*Tt,V-sv*Tt)/max(1e-3,cl*cv),-1.,1.),ch=sqrt(clamp(.5+.5*cp,0.,1.));
  vec3 lo=hairIn*L;float open=clamp(hairOpen.x+dot(hairOpen.yzw,lo),0.,1.);open=mix(open,1.,hairLook.w);open*=open*(3.-2.*open)*.35+.65;
  float B=hairLook.x*1.3,sh=vHair.z*.10;
- float R=gs(B,sl+sv+.07+sh)*.25*ch*(.046+.954*pow(1.-clamp(cd*sqrt(.5+.5*dot(L,V)),0.,1.),5.));
+ 
+ #ifdef HAIR_OWN
+ const float own_=.4;
+ #else
+ const float own_=1.;
+ #endif
+ float R=own_*gs(B,sl+sv+.07+sh)*.25*ch*(.046+.954*pow(1.-clamp(cd*sqrt(.5+.5*dot(L,V)),0.,1.),5.));
  float a=1./(1.19/cd+.36*cd),h=ch*(1.+a*(.6-.8*cp));vec3 abT=pow(hairBase,vec3(.5*sqrt(max(0.,1.-h*h*a*a))/cd));float fT=pow(1.-.046,2.);
  vec3 TT=gs(B*.55,sl+sv-.035+sh)*exp(-3.65*cp-3.98)*fT*abT;
  vec3 TRT=gs(B*1.9,sl+sv-.14+sh)*exp(17.*cp-16.78)*.75*pow(hairBase,vec3(.8/cd));
@@ -317,6 +328,7 @@ vHairN=normalize((modelViewMatrix*vec4(objectNormal,0.)).xyz);`); };
     const { H } = Human.data, W = kit.W, key = styleOf(W), st = { ...STYLES[key] }; if (key === 'none') return null; const S = kit.S, hr = W.hair || {}, n = st.seg > 20 ? 32 : st.seg > 8 ? 20 : 8;
     if (hr.wave != null) st.wave = [st.wave[0] + num(hr.wave, 0) / 100 * .7, Math.max(st.wave[1], .08), Math.min(st.wave[2], .2)];
     if (hr.part != null && st.part != null && +hr.part) { const at = clamp(num(hr.part, 0) / 100, -1, 1) * 4.5; st.part = at; if (['bob', 'long', 'wavy', 'curly'].includes(key)) st.flow = parted(at, -.15); }
+    else if (st.part != null && ['bob', 'long', 'wavy', 'curly'].includes(key)) { const d = Human.dice((+W.seed || 0) * 127 + 9), at = clamp(st.part + d.g() * 1.3, -3.2, 3.2); st.part = at; st.flow = parted(at, -.17); }
     const C = comb(W, S, st, n), o = S.J[H.boneAt.Head], G = C.G, d = Human.dice((+W.seed || 0) * 41 + 13), many = Math.round(38000 * st.strands * clamp(num(hr.density, 100) / 100, .1, 2) * (Human.hair.quality || 1));
     if (Array.isArray(hr.strokes) && hr.strokes.length) brushed(G, n, hr.strokes, C.field, o);
     const box = depthBox(G, n, C.field, o, 175);
@@ -385,7 +397,7 @@ vHairN=normalize((modelViewMatrix*vec4(objectNormal,0.)).xyz);`); };
   const blob = (x, y, z, c, r) => Math.exp(-(((x - c[0]) / r[0]) ** 2 + ((y - c[1]) / r[1]) ** 2 + ((z - c[2]) / r[2]) ** 2));
   function beardAt(x, y, z, u, v, only) {
     const ax = Math.abs(x), M = maskAt(u, v, 0), out = (M / 255 - .502) * 2, off = sm(.05, .22, out);
-    const tash = 1.35 * blob(ax, y, z, [1.15, 157.35, 14.4], [2.0, .62, 2.6]) * sm(158.75, 158.2, y), line = sm(158.0, 156.9, y - Math.max(0, ax - 2.4) * .46) * sm(3.9, 5.4, z), under = 1 - .8 * blob(ax, y, z, [1.7, 154.15, 13.4], [.7, .45, 1.6]);
+    const tash = 1.35 * blob(ax, y, z, [1.15, 157.35, 14.4], [2.0, .62, 2.6]) * sm(158.75, 158.2, y), line = sm(158.1, 155.9, y - 3.3 * clamp((ax - 2.4) / 4.4, 0, 1.4) ** 1.75 + .30 * Math.sin(x * 3.1 + z * 2.3)) * sm(3.9, 5.4, z), under = 1 - .8 * blob(ax, y, z, [1.7, 154.15, 13.4], [.7, .45, 1.6]);
     const sideb = sm(5.6, 6.8, ax) * sm(163.5, 161, y) * sm(3.7, 4.7, z) * sm(8.2, 6.4, z), low = sm(150.1, 151.7, y + .9 * sm(9, 12, z) - .12 * Math.max(0, 6 - z)); let w = Math.max(line * under, tash, sideb);
     if (only === 'tash') w = tash; if (only === 'chin') w = Math.max(tash, sm(3.3, 2.5, ax) * sm(157, 156, y) * under * sm(8, 10, z));
     return clamp(w * off * low, 0, 1);
@@ -393,15 +405,15 @@ vHairN=normalize((modelViewMatrix*vec4(objectNormal,0.)).xyz);`); };
   function beard(kit) {
     const W = kit.W, k = W.hair?.beard, st = BEARDS[k]; if (!st || k === 'none') return null; const d = Human.dice((+W.seed || 0) * 67 + 9), q = Human.hair.quality || 1, lk = 1 + num(W.hair?.beardLength, 0) / 100;
     const roots = sow(Math.round(st.many * (q < .2 ? .4 : 1)), d, { near: (x, y, z) => y < 164.5 && y > 146.5 && z > 1 ? 1 : 0, at: (x, y, z, u, v) => beardAt(x, y, z, u, v, st.only) }), c = colour(W.hair?.beardColor || colorOf(W)).multiplyScalar(.85);
-    return shorts(kit, roots, (r, p, n, d, m) => { const c = r.c0, s = Math.sign(c[0]) || 1, chin = sm(156.5, 152, c[1]) * sm(4, 10, c[2]), tash = c[1] > 156.3 && Math.abs(c[0]) < 3.2 && c[2] > 11, L = st.len(c) * lk * (.7 + .55 * d.u()) * mix(.35, 1, r.g); const f = tash ? [s * .9, -.75, .1] : [c[0] * .03, -1, .12 + .3 * chin], t = f[0] * n[0] + f[1] * n[1] + f[2] * n[2]; for (let a = 0; a < 3; a++) f[a] -= n[a] * t; unit(f); const li = L < .4 ? .55 : .42, w = [d.g(), d.g(), d.g()], cu = .05 + .09 * Math.min(1, L / 2), ph = d.u() * 6.28; const out = [], x = p.slice(), v = unit([0, 1, 2].map(a => n[a] * li + f[a] * (1 - li) + .13 * w[a])); for (let a = 0; a < 3; a++) x[a] -= n[a] * .02; for (let j = 0; j < m; j++) { const u = j / (m - 1); out.push(x.map((q, a) => q + (L > .5 ? cu * Math.sin(ph + u * L * 3.4 + a * 1.9) * u : 0))); v[1] -= .12 * L / (m - 1); v[0] -= x[0] * .012 * chin * L / (m - 1); unit(v); for (let a = 0; a < 3; a++) x[a] += v[a] * L / (m - 1); } return out; },
+    return shorts(kit, roots, (r, p, n, d, m) => { const c = r.c0, s = Math.sign(c[0]) || 1, chin = sm(156.5, 152, c[1]) * sm(4, 10, c[2]), tash = c[1] > 156.3 && Math.abs(c[0]) < 3.2 && c[2] > 11, L = st.len(c) * lk * (.7 + .55 * d.u()) * mix(.22, 1, r.g ** .8); const f = tash ? [s * .9, -.75, .1] : [c[0] * .03, -1, .12 + .3 * chin], t = f[0] * n[0] + f[1] * n[1] + f[2] * n[2]; for (let a = 0; a < 3; a++) f[a] -= n[a] * t; unit(f); const li = L < .4 ? .55 : .42, w = [d.g(), d.g(), d.g()], cu = .05 + .09 * Math.min(1, L / 2), ph = d.u() * 6.28; const out = [], x = p.slice(), v = unit([0, 1, 2].map(a => n[a] * li + f[a] * (1 - li) + .13 * w[a])); for (let a = 0; a < 3; a++) x[a] -= n[a] * .02; for (let j = 0; j < m; j++) { const u = j / (m - 1); out.push(x.map((q, a) => q + (L > .5 ? cu * Math.sin(ph + u * L * 3.4 + a * 1.9) * u : 0))); v[1] -= .12 * L / (m - 1); v[0] -= x[0] * .012 * chin * L / (m - 1); unit(v); for (let a = 0; a < 3; a++) x[a] += v[a] * L / (m - 1); } return out; },
       { name: 'Beard', color: '#' + c.getHexString(), wide: .0062, taper: .4, seg: st.len([0, 155, 12]) > .5 ? 7 : 2, n: 8, rough: .34, gloss: .22, salt: 5, shadow: true });
   }
   Human.PARTS_OF.push((g, kit) => {
     const { H, A } = Human.data, bone = kit.B.list[H.boneAt.Head], put = m => { if (!m) return; m.scale.setScalar(Human.CM); bone.add(m); };
     const h = head(kit); if (h) { put(h.mesh); h.mesh.name = 'HairStrands'; const ch = kit.B.list[H.boneAt.Spine2]; g.updateMatrixWorld(true); h.mesh.userData.chest = ch.matrixWorld.clone().invert().multiply(h.mesh.matrixWorld).toArray(); kit.hair = h; }
     // the scalp shows the hair's colour between the strands
-for (const m of g.children) if (m.name === 'face' || m.name === 'body') { const U = m.material.userData.skin; if (U) { U.scalpColor.value.copy(h ? h.mesh.material.userData.hair.hairRoot.value : new T.Color(0, 0, 0)).multiplyScalar(1.1); U.scalpAmt.value = h ? h.key === 'buzz' ? .55 : .85 : 0; U.hairLine.value = LINE.map(l => new T.Vector2(...l)); U.hairWho.value.set(clamp(num(kit.W.fem, 0), -1, 1), num(kit.W.hair?.line, 0) * .036); if (h) { U.hairBox.value = h.box.map; U.hairLo.value.copy(h.box.lo).add(kit.S.J[H.boneAt.Head]); U.hairSize.value.copy(h.box.size); U.hairOn.value = 1; } } }
+for (const m of g.children) if (m.name === 'face' || m.name === 'body') { const U = m.material.userData.skin; if (U) { U.scalpColor.value.copy(h ? h.mesh.material.userData.hair.hairRoot.value : new T.Color(0, 0, 0)).multiplyScalar(1.1); U.scalpAmt.value = h ? h.key === 'buzz' ? .55 : .85 : 0; U.hairLine.value = LINE.map(l => new T.Vector2(...l)); U.hairWho.value.set(clamp(num(kit.W.fem, 0), -1, 1), num(kit.W.hair?.line, 0) * .036 + ownLine(kit.W).up, ownLine(kit.W).peak, ownLine(kit.W).lean); if (h) { U.hairBox.value = h.box.map; U.hairLo.value.copy(h.box.lo).add(kit.S.J[H.boneAt.Head]); U.hairSize.value.copy(h.box.size); U.hairOn.value = 1; } } }
     put(kit.brows = brows(kit)); put(kit.lashes = lashes(kit)); put(kit.beard = beard(kit));
   });
-  Human.hair = { ownMoves, browOf, STYLES, COLORS, BEARDS, styleOf, colorOf, beardAt, grows, quality: 1, samples: 4 };
+  Human.hair = { lineOf, ownMoves, browOf, STYLES, COLORS, BEARDS, styleOf, colorOf, beardAt, grows, quality: 1, samples: 4 };
 })();

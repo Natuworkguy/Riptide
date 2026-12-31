@@ -176,7 +176,7 @@ const Human = (() => {
   const frame = (dir, up) => { const a = dir.clone().normalize(), b = up.clone().addScaledVector(a, -up.dot(a)).normalize(); return new T.Matrix4().makeBasis(a, b, a.clone().cross(b)); };
   const between = (d0, u0, d1, u1) => new T.Quaternion().setFromRotationMatrix(frame(d1, u1).multiply(frame(d0, u0).transpose()));
   // a wide skirt holds the arms out a little
-  const fullOf = W => { const o = W && Human.wear?.outfit(W), k = { pleats: .12, skirt: .02, dress: .03, sweater: .045, hoodie: .045, chunky: .04, shirt: .02, cardigan: .05, blazer: .035, jacket: .04, denimjacket: .045, vest: .04, coat: .05, puffer: .07, tee: .02, longsleeve: .02, polo: .02 }; return o ? Math.max(...[o.top.kind, o.bottom.kind, o.over.kind].map(n => k[n] || 0)) : 0; };
+  const fullOf = W => { const o = W && Human.wear?.outfit(W), k = { pleats: .12, longskirt: .15, skirt: .02, dress: .03, sweater: .045, hoodie: .045, chunky: .04, shirt: .02, cardigan: .05, blazer: .035, jacket: .04, denimjacket: .045, vest: .04, coat: .05, puffer: .07, tee: .02, longsleeve: .02, polo: .02 }; return o ? Math.max(...[o.top.kind, o.bottom.kind, o.over.kind].map(n => k[n] || 0)) : 0; };
   function rest(J, W) {
     const { H } = D, full = fullOf(W), at = n => J[H.boneAt[n]], I = () => new T.Quaternion(), R = H.bones.map(I);
     for (const [s, g] of [['Left', 1], ['Right', -1]]) {
@@ -231,6 +231,23 @@ const Human = (() => {
     sk.settle = settle; sk.update = function () { settle(); base.call(this); };
     return settle;
   }
+
+  // Cloth that goes round both legs in one piece (a skirt, the skirts of a coat) is pushed out by a leg as it swings,
+  // but still hangs straight down: it moves across with the leg, and only a little of the leg's rise, until the leg is
+  // so high that the cloth lies along it, as when sitting. (LEVEL: a short skirt, and cloth that swings and is kept off the legs anyway, can hang level for longer)
+  function hanging(sk, level) {
+    const k_ = level ? 1 : 0, all = sk.hangs ||= []; if (all[k_]) return all[k_]; const at = n => sk.bones.findIndex(b => b.name === 'mixamorig' + n), hip = at('Hips'), legs = ['LeftUpLeg', 'RightUpLeg', 'LeftLeg', 'RightLeg'].map(at).filter(i => i >= 0), s = new T.Skeleton(sk.bones.slice(), sk.boneInverses), A = new T.Matrix4(), H = new T.Matrix4(), u = V3(0, 1, 0), base = T.Skeleton.prototype.update;
+    const back = legs.map(i => sk.boneInverses[i].clone().invert()), sm = (a, b, v) => { const t = clamp((v - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); }; legs.forEach(i => { const b = new T.Bone(); b.matrixAutoUpdate = b.matrixWorldAutoUpdate = false; b.name = sk.bones[i].name; s.bones[i] = b; });
+    s.pose = () => { sk.settle?.(); H.multiplyMatrices(sk.bones[hip].matrixWorld, sk.boneInverses[hip]); const h = H.elements, p = sk.bones[hip].parent; if (p) u.setFromMatrixColumn(p.matrixWorld, 1).normalize();
+      legs.forEach((i, k) => { A.multiplyMatrices(sk.bones[i].matrixWorld, sk.boneInverses[i]); const a = A.elements, turn = Math.acos(clamp((a[4] * h[4] + a[5] * h[5] + a[6] * h[6]) / (Math.hypot(a[4], a[5], a[6]) * Math.hypot(h[4], h[5], h[6]) || 1), -1, 1)), keep = 1 - mix(.16, 1, level ? sm(.75, 1.3, turn) : sm(.38, .62, turn));
+        for (let c = 0; c < 16; c += 4) { const x = a[c] - h[c], y = a[c + 1] - h[c + 1], z = a[c + 2] - h[c + 2], d = (x * u.x + y * u.y + z * u.z) * keep; a[c] -= d * u.x; a[c + 1] -= d * u.y; a[c + 2] -= d * u.z; }
+        // (as far out as the leg is at that height, not as far as the part of the leg that was there when it hung)
+        const out = (1 / Math.max(.6, Math.cos(turn)) - 1) * keep * (level ? 1.5 : 1), y0 = back[k].elements[13]; for (let r = 0; r < 3; r++) { const v = (a[4 + r] - h[4 + r]) * out; a[4 + r] += v; a[12 + r] -= v * y0; } s.bones[i].matrixWorld.multiplyMatrices(A, back[k]); }); };
+    s.update = function () { s.pose(); base.call(this); };
+    s.body = sk; s.nth = 1 + k_; return all[k_] = s;
+  }
+  // a file is given one skeleton only: the cloth back on the body's own while it is written, then as it was
+  function plain(root) { const l = []; root.traverse(n => { const s = n.isSkinnedMesh && n.skeleton?.body; if (s) { l.push([n, n.skeleton]); n.skeleton = s; } }); return () => { for (const [n, s] of l) n.skeleton = s; }; }
 
   // ----- drawn points and normals -----
   function normalsOf(P, only) {
@@ -292,7 +309,7 @@ const Human = (() => {
     return c;
   }
   // after a clone: its own skeleton shares out its twists too
-  function wake(g, c) { let sk = null; g.traverse(n => { if (n.isSkinnedMesh) { if (!sk) { sk = n.skeleton; twisting(sk, c.human.axes); } else n.skeleton = sk; } }); Object.defineProperty(g.userData, 'human', { enumerable: false, configurable: true, value: c.human }); return g; }
+  function wake(g, c) { let sk = null; g.traverse(n => { if (n.isSkinnedMesh) { if (!sk) { sk = n.skeleton; twisting(sk, c.human.axes); } else n.skeleton = sk; } }); g.traverse(n => { if (n.isSkinnedMesh && n.userData.round) n.skeleton = hanging(sk, n.userData.round === 'level'); }); Object.defineProperty(g.userData, 'human', { enumerable: false, configurable: true, value: c.human }); return g; }
 
   // ----- the face's expressions -----
   // Each is a movement of the scanned face (the usual 52 names), and any mix of them is their sum. A person keeps a
@@ -327,5 +344,5 @@ const Human = (() => {
         vb.set(S.N[r.a * 3], S.N[r.a * 3 + 1], S.N[r.a * 3 + 2]).normalize(); vc.set(N[r.a * 3], N[r.a * 3 + 1], N[r.a * 3 + 2]).normalize(); q0.setFromUnitVectors(vb, vc); va.fromArray(tip, i * 3); vb.copy(va).applyQuaternion(q0).sub(va); d[o + 4] = d[o] + vb.x; d[o + 5] = d[o + 1] + vb.y; d[o + 6] = d[o + 2] + vb.z; }); tex.needsUpdate = true; }
   }
 
-  return { load, teeth, body, wake, build, shape, stance, get data() { return D; }, PARTS_OF, ALSO, unpack, express, CM, dice, normalsOf, spread, clamp, mix, num, V3, keyOf, made };
+  return { load, teeth, body, wake, plain, build, shape, stance, get data() { return D; }, PARTS_OF, ALSO, unpack, express, CM, dice, normalsOf, spread, clamp, mix, num, V3, keyOf, made };
 })();

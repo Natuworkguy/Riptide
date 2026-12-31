@@ -4525,6 +4525,18 @@ async def colour_blind_view(see_as: Literal["none", "protan", "deutan", "tritan"
 
 
 @mcp.tool()
+async def level_picture(layer: str | None = None, find_only: bool = False) -> dict:
+    """Straighten a picture layer by itself: its long straight lines (a horizon, a shoreline, door frames, a
+    building's sides) are found and it is turned so they run level and upright, then cropped to fill. Says the tilt
+    found in degrees and whether level or upright lines decided it; FIND_ONLY changes nothing. LAYER by id or name
+    (the selected layer unless given). A picture with no straight lines is left as it is."""
+    a: dict = {"find_only": find_only}
+    if layer is not None:
+        a["layer"] = layer
+    return await acall("level_picture", a)
+
+
+@mcp.tool()
 async def layout_photos(layers: list[str] | None = None, layout: Literal["rows", "collage", "grid", "columns"] = "collage",
                         gap: float = 12, corners: float = 0, margin: float | None = None) -> dict:
     """Lay pictures or clips (LAYERS by id or name; every picture on the page when not given) out on the page as a

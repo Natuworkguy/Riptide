@@ -4576,6 +4576,14 @@ async def make_seamless(layer: str | None = None, overlap: float = 0.15, even_li
 
 
 @mcp.tool()
+async def find_key(clip: str, use: bool = False) -> dict:
+    """Find the musical key of a sound clip (by id, see get_timeline), and its tempo when it has a steady beat: says
+    the key (as "A minor"), how sure (0 to 1), the next likeliest key, the tempo or null, and how much each of the
+    twelve notes sounds. USE also sets the project's tempo and the key the piano roll starts in."""
+    return await acall("find_key", {"clip": clip, "use": use})
+
+
+@mcp.tool()
 async def change_tempo(clip: str, to_bpm: float | None = None, from_bpm: float | None = None, speed: float | None = None,
                        find_only: bool = False) -> dict:
     """Play a sound clip (by id, see get_timeline) at another tempo with its pitch kept: TO_BPM (the project's tempo

@@ -13,6 +13,9 @@ const Tempo = (() => {
     // refined: the tempo whose beat grid the kicks sit on best, close to the first guess
     let best = bpm, bestE = Infinity;
     for (let b = bpm * .97; b <= bpm * 1.03; b += .05) { const p = 60 / b; let e = 0; for (const h of hits) { const k = (h - hits[0]) / p * 2, f = k - Math.round(k); e += f * f; } if (e < bestE) { bestE = e; best = b; } }
+    // a beat only when most of the kicks fall on it (or half-way between): chords that change now and then are not one
+    const p = 60 / best, on = hits.filter(h => { const k = (h - hits[0]) / p * 2; return Math.abs(k - Math.round(k)) < .12; }).length;
+    if (on < hits.length * .7 || hits.length < 6) return null;
     return Math.round(best * 10) / 10;
   }
   async function change(c, o = {}) {

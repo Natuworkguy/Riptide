@@ -1590,7 +1590,7 @@ function finishes(L) {
   const p = L.p;
   return L.type === 'adjust' || maskOn(L) || !!L.pmask?.paint?.length || (p.matte || 'none') !== 'none' || p.chroma || (p.lumaKey && p.lumaKey !== 'none') || +p.lensBend || !!L.keys.lensBend?.length || +p.rays > 0 || !!L.keys.rays?.length || +p.zblur > 0 || +p.mosaic > 0 || !!L.keys.mosaic?.length || !!L.keys.zblur?.length || +p.smear > 0 || !!L.keys.smear?.length || +p.flute > 0 || !!L.keys.flute?.length || !!(p.lut && S.luts?.[p.lut]) || (typeof Displace !== 'undefined' && Displace.wants(L))
     || (L.type !== 'group' && Styles.on(L)) || Grade.graded(p, p.curves) || +p.vig > 0 || keyedAny(L, [...Grade.GRADE, ...Grade.WHEELS, ...Grade.TONE, 'qShift', 'qSat', 'qLum', 'keep', 'vig']) || Photo.needs(L)
-    || (typeof Sharpen !== 'undefined' && Sharpen.wants(L)) || (typeof SelColour !== 'undefined' && SelColour.wants(L)) || (typeof Deflicker !== 'undefined' && Deflicker.on(L)) || (typeof Fringe !== 'undefined' && Fringe.wants(L)) || (typeof FocusBlur !== 'undefined' && FocusBlur.wants(L)) || (typeof Relight !== 'undefined' && Relight.wants(L)) || (typeof Halftone !== 'undefined' && Halftone.wants(L)) || (typeof Kaleido !== 'undefined' && Kaleido.wants(L)) || (typeof SkinSmooth !== 'undefined' && SkinSmooth.wants(L)) || (typeof Retro !== 'undefined' && Retro.wants(L)) || (typeof Dither !== 'undefined' && Dither.wants(L)) || (typeof LensBlur !== 'undefined' && LensBlur.wants(L)) || (typeof BlendIf !== 'undefined' && BlendIf.wants(L)) || (typeof ChanMix !== 'undefined' && ChanMix.wants(L)) || (typeof HueCurves !== 'undefined' && HueCurves.wants(L)) || (typeof PixelSort !== 'undefined' && PixelSort.wants(L));
+    || (window.FINISH_WANTS || []).some(f => f(L)) || (typeof Sharpen !== 'undefined' && Sharpen.wants(L)) || (typeof SelColour !== 'undefined' && SelColour.wants(L)) || (typeof Deflicker !== 'undefined' && Deflicker.on(L)) || (typeof Fringe !== 'undefined' && Fringe.wants(L)) || (typeof FocusBlur !== 'undefined' && FocusBlur.wants(L)) || (typeof Relight !== 'undefined' && Relight.wants(L)) || (typeof Halftone !== 'undefined' && Halftone.wants(L)) || (typeof Kaleido !== 'undefined' && Kaleido.wants(L)) || (typeof SkinSmooth !== 'undefined' && SkinSmooth.wants(L)) || (typeof Retro !== 'undefined' && Retro.wants(L)) || (typeof Dither !== 'undefined' && Dither.wants(L)) || (typeof LensBlur !== 'undefined' && LensBlur.wants(L)) || (typeof BlendIf !== 'undefined' && BlendIf.wants(L)) || (typeof ChanMix !== 'undefined' && ChanMix.wants(L)) || (typeof HueCurves !== 'undefined' && HueCurves.wants(L)) || (typeof PixelSort !== 'undefined' && PixelSort.wants(L));
 }
 // scratch sheets the size of the canvas being drawn, reused frame to frame
 const SHEETS = [];
@@ -1722,6 +1722,9 @@ function finishLayer(c, L, t, i, depth = 0) {
   // in a few colours, the shades made of dots (dither.js), the dots fixed to the layer's own box
   if (typeof Dither !== 'undefined' && Dither.on(o)) { const cb = canvasBox(L, t), x0 = M.a * (cb.x - cb.ex) + M.e, y0 = M.d * (cb.y - cb.ey) + M.f;
     Dither.apply(A, rg, o, { x: x0, y: y0, w: 2 * cb.ex * M.a, h: 2 * cb.ey * M.d }, k); }
+  // a module's own look over the layer, fixed to its box on this sheet (window.BOX_FIXES: {on(o), apply(A, rg, o, box, k, L, t)})
+  const boxFx = (window.BOX_FIXES || []).filter(f => f.on(o));
+  if (boxFx.length) { const cb = canvasBox(L, t), box = { x: M.a * (cb.x - cb.ex) + M.e, y: M.d * (cb.y - cb.ey) + M.f, w: 2 * cb.ex * M.a, h: 2 * cb.ey * M.d }; for (const f of boxFx) f.apply(A, rg, o, box, k, L, t); }
   // pushed about by another layer (displace.js)
   if (typeof Displace !== 'undefined' && Displace.on(L, o)) Displace.apply(A, L, o, t, M, W, H);
   if (o.mosaic >= 1) mosaic(A, rg, o.mosaic * k, M);

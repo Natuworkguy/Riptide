@@ -299,7 +299,10 @@ to the part both share, then type the rest of the new one (reveal 0-1 types, 1-2
     on a full-canvas "adjust" layer it smears the whole frame), and "mosaic" (square blocks this many px across, 0
     off: with a mask on an "adjust" layer, and track_mask, it hides a face or a number plate). Shapes, drawn lines,
     pictures and clips take outline effects, all keyable, in px: "bendRound" (rounds sharp corners), "bendOffset"
-    (grows the outline, or shrinks it below 0), "bendZig" (zig-zag ridge height) with "bendZigN" (ridges per 100 px),
+    (grows the outline, or shrinks it below 0), "bendPucker" (-100 to 100: below 0 each side caves in towards the
+    middle, a star from a box; above 0 it bows out, a pillow; the corners stay put), "bendTwist" (degrees: the outline
+    turned round its middle, most at the middle, so straight sides wind into curves), "bendZig" (zig-zag ridge
+    height) with "bendZigN" (ridges per 100 px),
     "bendRough" (roughen) with "bendRoughN" (bumps per 100 px) and "bendRoughMove" (moves per second, 0 still), and
     "bendSmooth" (true: curved ridges and bumps). Fluted glass, on any layer or an "adjust" layer above
     others: "flute" (rib width px; 0 off: a few wide ribs, 150 to 300 on 1080, for big panels, 20 to 60 for reeded

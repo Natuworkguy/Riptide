@@ -4,14 +4,17 @@
 // radius (never more than half a side); Grow moves the outline out (or in, below 0) by that many pixels,
 // with round outer corners; Zig-zag puts ridges of that height along it, Ridges of them per 100 px; Roughen pushes it
 // about by up to that much, Bumps of them per 100 px, and with Speed above 0 the bumps keep moving (moves a second).
-// Smooth makes the ridges and bumps curves rather than sharp points. Everything is keyable. The fill, the
-// stroke, a picture's crop to its shape and SVG export all follow the changed outline.
+// Smooth makes the ridges and bumps curves rather than sharp points. Bloat (-100 to 100) bows every side
+// in towards the middle (a star from a box) or out from it (a pillow), its corners staying put; Twist turns the
+// outline round its middle, most at the middle and not at all at its furthest points, so straight sides wind into
+// curves. Everything is keyable. The fill, the stroke, a picture's crop to its shape and SVG export all follow the
+// changed outline.
 const Bend = (() => {
-  const KEYS = ['bendRound', 'bendOffset', 'bendZig', 'bendZigN', 'bendRough', 'bendRoughN', 'bendRoughMove', 'bendSmooth'];
-  const DEFAULTS = { bendRound: 0, bendOffset: 0, bendZig: 0, bendZigN: 8, bendRough: 0, bendRoughN: 6, bendRoughMove: 0, bendSmooth: false };
+  const KEYS = ['bendRound', 'bendOffset', 'bendPucker', 'bendTwist', 'bendZig', 'bendZigN', 'bendRough', 'bendRoughN', 'bendRoughMove', 'bendSmooth'];
+  const DEFAULTS = { bendRound: 0, bendOffset: 0, bendPucker: 0, bendTwist: 0, bendZig: 0, bendZigN: 8, bendRough: 0, bendRoughN: 6, bendRoughMove: 0, bendSmooth: false };
   // short, to fit the inspector: Ridges and Bumps count per 100 px, Speed is moves per second
-  const LABEL = { bendRound: 'Rounding', bendOffset: 'Grow', bendZig: 'Zig-zag', bendZigN: 'Ridges', bendRough: 'Roughen', bendRoughN: 'Bumps', bendRoughMove: 'Speed', bendSmooth: 'Smooth' };
-  const on = o => +o.bendRound > 0 || (+o.bendOffset || 0) !== 0 || +o.bendZig > 0 || +o.bendRough > 0;
+  const LABEL = { bendRound: 'Rounding', bendOffset: 'Grow', bendPucker: 'Bloat', bendTwist: 'Twist°', bendZig: 'Zig-zag', bendZigN: 'Ridges', bendRough: 'Roughen', bendRoughN: 'Bumps', bendRoughMove: 'Speed', bendSmooth: 'Smooth' };
+  const on = o => +o.bendRound > 0 || (+o.bendOffset || 0) !== 0 || (+o.bendPucker || 0) !== 0 || (+o.bendTwist || 0) !== 0 || +o.bendZig > 0 || +o.bendRough > 0;
   // the rows that only matter once their effect is on
   const hidden = (k, o, L) => {
     const keyed = x => !!L.keys?.[x]?.length;
@@ -184,10 +187,38 @@ const Bend = (() => {
     if (!closed) out.push(P[n - 1]);
     return out;
   }
+  // ----- pucker and bloat, and twist: about the middle of all the runs -----
+  const middleOf = runs => { let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity; for (const r of runs) for (const q of r.pts) { if (q[0] < x0) x0 = q[0]; if (q[0] > x1) x1 = q[0]; if (q[1] < y0) y0 = q[1]; if (q[1] > y1) y1 = q[1]; }
+    return isFinite(x0) ? [(x0 + x1) / 2, (y0 + y1) / 2] : [0, 0]; };
+  // each side bowed in (A below 0) or out by A of the way, most at its middle, not at its corners: the corners are the
+  // run's own joints, or four even places on a run with fewer than three (an oval)
+  function pucker(run, A, C) {
+    const p = run.pts, n = p.length, m = run.closed ? n : n - 1; if (n < 2) return run;
+    const cum = [0]; for (let i = 0; i < m; i++) cum.push(cum[i] + len(sub(p[(i + 1) % n], p[i]))); const L = cum[m]; if (L < 1e-6) return run;
+    let anchors = []; for (let i = 0; i < m; i++) if (run.joint[i]) anchors.push(cum[i]);
+    if (!run.closed) anchors.push(L);
+    if (anchors.length < (run.closed ? 3 : 2)) anchors = Array.from({ length: run.closed ? 4 : 2 }, (_, k) => run.closed ? L * k / 4 : L * k);
+    anchors = [...new Set(anchors.map(v => +v.toFixed(6)))].sort((a, b) => a - b);
+    const count = Math.max(24, Math.min(4000, Math.round(L / 2))), Aq = along(run, count), pts = [];
+    Aq.pts.forEach((q, k) => { const sPos = Aq.L * k / count; let a0 = anchors[anchors.length - 1] - (run.closed ? L : 0), a1 = anchors[0];
+      for (let j = 0; j < anchors.length; j++) { if (anchors[j] <= sPos + 1e-9) { a0 = anchors[j]; a1 = j + 1 < anchors.length ? anchors[j + 1] : anchors[0] + (run.closed ? L : 0); } }
+      const u = a1 > a0 ? (sPos - a0) / (a1 - a0) : 0, w = Math.sin(Math.PI * Math.max(0, Math.min(1, u)));
+      pts.push([q.x + (q.x - C[0]) * A * w, q.y + (q.y - C[1]) * A * w]); });
+    return { pts, joint: pts.map(() => false), flat: pts.map(() => true), closed: run.closed };
+  }
+  // the outline turned round C by up to TW degrees: most at the middle, none at the furthest point
+  function twist(runs, TW, C) {
+    let R = 0; for (const r of runs) for (const q of r.pts) R = Math.max(R, Math.hypot(q[0] - C[0], q[1] - C[1])); if (R < 1e-6) return runs;
+    return runs.map(run => { const L = runLen(run), count = Math.max(24, Math.min(4000, Math.round(L / 2))), Aq = along(run, count), pts = Aq.pts.map(q => {
+      const dx = q.x - C[0], dy = q.y - C[1], a = TW * Math.PI / 180 * (1 - Math.hypot(dx, dy) / R), c = Math.cos(a), s = Math.sin(a); return [C[0] + dx * c - dy * s, C[1] + dx * s + dy * c]; });
+      return { pts, joint: pts.map(() => false), flat: pts.map(() => true), closed: run.closed }; });
+  }
   // the runs (in pixels) with every effect on
   function apply(runs, o, seed, t) {
     if (+o.bendRound > 0) runs = runs.map(r => round(r, +o.bendRound));
     if (+o.bendOffset) runs = offset(runs, +o.bendOffset);
+    if (+o.bendPucker) { const C = middleOf(runs), A = Math.max(-1, Math.min(1, +o.bendPucker / 100)); runs = runs.map(r => pucker(r, A, C)); }
+    if (+o.bendTwist) runs = twist(runs, Math.max(-1080, Math.min(1080, +o.bendTwist)), middleOf(runs));
     const s = sideOf(runs);
     if (+o.bendZig > 0) runs = runs.map(r => zigzag(r, +o.bendZig, Math.max(.05, +o.bendZigN || 8), !!o.bendSmooth, s));
     if (+o.bendRough > 0) { const phase = (+o.bendRoughMove || 0) * (t || 0); runs = runs.map((r, i) => roughen(r, +o.bendRough, Math.max(.05, +o.bendRoughN || 6), !!o.bendSmooth, seed, phase, i)); }

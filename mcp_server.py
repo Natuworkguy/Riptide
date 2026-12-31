@@ -4780,6 +4780,27 @@ async def sound_trick(clip: str, trick: Literal["reverse", "swell", "tape_stop",
 
 
 @mcp.tool()
+async def scribble(layer: str, kind: Literal["scribble", "hatch", "cross", "engrave", "none"] | None = None,
+                   ink: str | None = None, paper: str | None = None, width: float | None = None, gap: float | None = None,
+                   angle: float | None = None, wobble: float | None = None, redraw: float | None = None,
+                   drawn: float | None = None, under: float | None = None, variation: int | None = None) -> dict:
+    """Draw a layer (LAYER by id or name; a shape, text, picture, clip or adjustment layer) in lines: scribble fills it
+    with a marker going back and forth from edge to edge (each letter on its own), hatch with even parallel lines,
+    cross with two sets crossing, engrave with lines thicker where a picture is darker (dark ink on paper unless INK
+    or PAPER are given); none takes it off. INK and PAPER are colours such as #1e1b17, or "" for the layer's own
+    colours and nothing behind. WIDTH and GAP are the line and its spacing in px on a 1080 tall frame (5, 12), ANGLE
+    in degrees (45), WOBBLE 0 to 100 how much the hand shakes (40), REDRAW times a second the lines are drawn again
+    for a boiling look (6; 0 holds them), DRAWN 0 to 100 how much is drawn so far (key it for a write-on), UNDER 0 to
+    100 how much the layer shows under the lines (0)."""
+    a: dict = {"layer": layer}
+    for k, v in (("kind", kind), ("ink", ink), ("paper", paper), ("width", width), ("gap", gap), ("angle", angle),
+                 ("wobble", wobble), ("redraw", redraw), ("drawn", drawn), ("under", under), ("variation", variation)):
+        if v is not None:
+            a[k] = v
+    return await acall("scribble", a)
+
+
+@mcp.tool()
 async def stylize(layer: str, kind: Literal["solarize", "edges", "neon", "relief", "none"] | None = None,
                   amount: float | None = None, detail: float | None = None, angle: float | None = None) -> dict:
     """A classic picture filter on a layer (LAYER by id or name; a picture, clip, text, shape or adjustment layer):

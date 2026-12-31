@@ -4674,6 +4674,22 @@ async def remove_background(layer: str | None = None, backdrop: str = "none", sh
 
 
 @mcp.tool()
+async def vocoder(clip: str, kind: str = "robot", note: str | None = None, chord: str | None = None,
+                  mix: float = 1.0, consonants: float = 0.6) -> dict:
+    """Sing a sound clip of speech or singing (CLIP by id) through an instrument, the robot voice of electronic
+    music: KIND robot (one NOTE, like "C3"), chord (CHORD like "Am", "F#m", "G7"; the song's key unless given),
+    notes (the notes of the piano roll clips in the project, sounding as it plays) or whisper. MIX 1 is all vocoder,
+    lower blends the dry voice back; CONSONANTS (0 to 1) is how much of the voice's own hiss above 4 kHz is kept.
+    The result is a new sound in the clip's place, one step to undo."""
+    a: dict = {"clip": clip, "kind": kind, "mix": mix, "consonants": consonants}
+    if note is not None:
+        a["note"] = note
+    if chord is not None:
+        a["chord"] = chord
+    return await acall("vocoder", a)
+
+
+@mcp.tool()
 async def lens_flare(layer: str | None = None, at: list[float] | str | None = None, kind: str | None = None,
                      colour: str | None = None, brightness: float | None = None, size: float | None = None,
                      rays: float | None = None, ghosts: float | None = None, variation: int | None = None) -> dict:

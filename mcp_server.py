@@ -4731,6 +4731,20 @@ async def sound_trick(clip: str, trick: Literal["reverse", "swell", "tape_stop",
 
 
 @mcp.tool()
+async def cells(layer: str, kind: Literal["crystal", "glass", "dots", "none"] | None = None, size: float | None = None,
+                lead: float | None = None, ground: str | None = None, variation: int | None = None) -> dict:
+    """Remake a layer (LAYER by id or name: a picture, clip, text, shape or adjustment layer) from cells: crystal
+    fills each cell of an uneven honeycomb with the colour it covers, glass is stained glass with dark lead LEAD px
+    thick (3) between the panes, dots paints a dot of each cell's colour on a GROUND colour (#f4f0e6); none takes
+    it off. SIZE is the cells' size in pixels on a 1080 tall frame (24); VARIATION another layout."""
+    a: dict = {"layer": layer}
+    for k, v in (("kind", kind), ("size", size), ("lead", lead), ("ground", ground), ("variation", variation)):
+        if v is not None:
+            a[k] = v
+    return await acall("cells", a)
+
+
+@mcp.tool()
 async def glow(layer: str | None = None, amount: float | None = None, threshold: float | None = None,
                size: float | None = None, tint: str | None = None, tint_amount: float | None = None,
                dirt: float | None = None, variation: int | None = None) -> dict:

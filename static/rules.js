@@ -11,13 +11,16 @@
 // you get out of sight for a while and goes back to its round; a chaser roams and comes for you from any side; others
 // run from you, follow you about or wander. It goes round walls, keeps to the ground, and when it catches you you
 // lose, go back to the start, or its own rules say what happens (It sees you and It catches you are two more Whens).
-// Agents use set_rules and set_mind.
+// Health: a prop set to Hurts you (under In Walk) takes some of your health when you touch it, a Health pickup gives
+// some back, and a Checkpoint is where you come back to, full again, when your health runs out (or you lose, if a
+// prop that hurts says so); a guard or chaser can hurt you rather than end the walk. Health shows as hearts.
+// Agents use set_rules and set_mind, and set_behaviour for what hurts, heals and saves.
 const Rules = (() => {
   const M = World.M;
   const WHEN = [['near', 'You come near'], ['leave', 'You walk away'], ['press', 'You press E'], ['start', 'The walk starts'], ['after', 'After a wait'], ['every', 'Every so often'], ['count', 'A count reaches'], ['sees', 'It sees you'], ['caught', 'It catches you']];
-  const DO = [['move', 'Move'], ['turn', 'Turn'], ['hide', 'Hide'], ['show', 'Show'], ['toggle', 'Show or hide'], ['say', 'Say'], ['add', 'Add to a count'], ['set', 'Set a count'], ['teleport', 'Take you to'], ['back', 'Back to the start'], ['win', 'Win'], ['lose', 'Lose']];
+  const DO = [['move', 'Move'], ['turn', 'Turn'], ['hide', 'Hide'], ['show', 'Show'], ['toggle', 'Show or hide'], ['say', 'Say'], ['add', 'Add to a count'], ['set', 'Set a count'], ['teleport', 'Take you to'], ['back', 'Back to the start'], ['hurt', 'Take health'], ['heal', 'Give health'], ['win', 'Win'], ['lose', 'Lose']];
   const MINDS = [['', 'No'], ['guard', 'A guard on a round'], ['chaser', 'A chaser'], ['flee', 'Runs from you'], ['follow', 'Follows you'], ['wander', 'Wanders about']];
-  const CATCH = [['lose', 'You lose'], ['back', 'Back to the start'], ['rules', 'Only its rules']];
+  const CATCH = [['lose', 'You lose'], ['back', 'Back to the start'], ['hurt', 'Takes health'], ['rules', 'Only its rules']];
   const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
 
   // ----- the engine: it uses nothing of the editor's, so an exported game page carries the same one -----
@@ -35,10 +38,13 @@ const Rules = (() => {
       if (it.node?.parent) out.applyMatrix4(it.node.parent.matrixWorld); return out;
     }
     function start(items, hooks) {
-      R = { t: 0, items, hooks: hooks || {}, by: new Map(), st: new Map(), counts: new Map(), queue: [], inside: new Map(), fired: new Set(), last: new Map(), ended: false, home: null };
+      R = { t: 0, items, hooks: hooks || {}, by: new Map(), st: new Map(), counts: new Map(), queue: [], inside: new Map(), fired: new Set(), last: new Map(), ended: false, home: null, maxHealth: 0, hurtAt: -9, taken: new Set(), cp: null };
       for (const it of items) { R.by.set(String(it.id), it); if (it.name) R.by.set('name:' + String(it.name).toLowerCase(), it);
         R.st.set(it, { from: [0, 0, 0], to: [0, 0, 0], mt: 0, md: 0, a0: 0, a1: 0, at: 0, ad: 0, hid: null }); }
       for (const it of items) if (it.mind?.kind) wake(it);
+      // health: once anything can hurt you, you start full
+      const hurts = items.filter(it => ['hazard', 'heal'].includes(it.hp?.kind) || it.mind?.onCatch === 'hurt' || (it.rules || []).some(r => (r.do || []).some(a => a.act === 'hurt' || a.act === 'heal')));
+      if (hurts.length) { R.maxHealth = Math.max(1, ...hurts.map(it => Math.round(+it.hp?.health || 0)).filter(Boolean), 3); R.counts.set('Health', R.maxHealth); R.outLose = hurts.some(it => it.hp?.out === 'lose'); }
       for (const it of items) (it.rules || []).forEach((r, k) => { if (r.when === 'start') fire(it, r, k); });
       drain();
     }
@@ -63,6 +69,8 @@ const Rules = (() => {
         case 'add': { const n = String(a.count || 'Score'); count(n, (R.counts.get(n) || 0) + (a.amount == null || a.amount === '' ? 1 : +a.amount || 0)); break; }
         case 'set': { const n = String(a.count || 'Score'); count(n, +a.amount || 0); break; }
         case 'teleport': if (tg) R.hooks.teleport?.(where(tg)); break;
+        case 'hurt': hurt(a.amount == null || a.amount === '' ? 1 : +a.amount || 0); break;
+        case 'heal': heal(a.amount == null || a.amount === '' ? 1 : +a.amount || 0); break;
         case 'back': if (R.home) { R.hooks.teleport?.(R.home.clone()); for (const x of R.items) { const A = R.st.get(x).ai; if (A && (x.mind.kind === 'guard' || x.mind.kind === 'chaser')) { A.state = 'back'; A.caught = R.t; A.can = false; } } } break;
         case 'win': case 'lose': R.ended = true; R.hooks.end?.(a.act === 'win', String(a.text || (a.act === 'win' ? 'You win' : 'Try again'))); break;
       }
@@ -130,17 +138,33 @@ const Rules = (() => {
       // a guard that can't get to the next point of its round goes on to the one after
       if (kind === 'guard' && A.state === 'calm') { A.stuck = mv.length() < go * .2 ? A.stuck + dt : 0; if (A.stuck > 1.5) { A.stuck = 0; A.wp = (A.wp + 1) % A.route.length; } }
     }
+    // health taken and given; at none, back to the last checkpoint full again (or the walk is lost)
+    function heal(n) { if (!R.maxHealth) R.maxHealth = 3; count('Health', Math.min(R.maxHealth, (R.counts.get('Health') ?? R.maxHealth) + n)); }
+    function hurt(n) {
+      if (!R.maxHealth) { R.maxHealth = 3; R.counts.set('Health', 3); }
+      const h = Math.max(0, (R.counts.get('Health') ?? R.maxHealth) - n); count('Health', h); R.hurtAt = R.t; R.hooks.hurt?.(n, h);
+      if (h <= 0 && !R.ended) { if (R.outLose) R.queue.unshift({ at: R.t, it: R.items[0], a: { act: 'lose', text: 'Out of health' } });
+        else { R.queue.unshift({ at: R.t, it: R.items[0], a: { act: 'back' } }, { at: R.t, it: R.items[0], a: { act: 'say', text: R.cp ? 'Back to the checkpoint' : 'Back to the start', secs: 2 } }); count('Health', R.maxHealth); } }
+    }
     function caught(it) {
       const how = it.mind.onCatch || 'lose', rs = (it.rules || []).map((r, k) => [r, k]).filter(([r]) => r.when === 'caught');
       for (const [r, k] of rs) fire(it, r, k);
       if (how === 'lose' && !R.queue.some(q => q.it === it && (q.a.act === 'lose' || q.a.act === 'win'))) R.queue.unshift({ at: R.t, it, a: { act: 'lose', text: it.mind.text || 'Caught' } });
       else if (how === 'back') R.queue.unshift({ at: R.t, it, a: { act: 'back' } }, { at: R.t, it, a: { act: 'say', text: it.mind.text || 'Caught', secs: 2 } });
+      else if (how === 'hurt') hurt(Math.max(1, Math.round(+it.mind.damage || 1)));
     }
     function drain() { while (R.queue.length && R.queue[0].at <= R.t + 1e-9 && !R.ended) { const q = R.queue.shift(); run(q.it, q.a); } }
     // each step of the walk: who is near what, the clocks, what was pressed
     function step(dt, feet, pressed) {
       if (!R || R.ended) return; R.t += dt; const at = new T.Vector3(); if (!R.home) R.home = feet.clone();
       for (const it of R.items) if (it.mind?.kind) think(it, dt, feet);
+      for (const it of R.items) { const k = it.hp?.kind; if (k !== 'hazard' && k !== 'checkpoint' && k !== 'heal') continue; const s = R.st.get(it); if (s.hid === true) continue;
+        // touching: the feet within its box, widened by Near on each side
+        where(it, at); box.setFromObject(it.node); if (box.isEmpty()) continue; const pad = Math.max(0, num(it.hp.near, k === 'hazard' ? .2 : .5)) * M;
+        if (feet.x < box.min.x - pad || feet.x > box.max.x + pad || feet.z < box.min.z - pad || feet.z > box.max.z + pad || feet.y < box.min.y - .5 * M || feet.y > box.max.y + .6 * M) continue;
+        if (k === 'hazard' && R.t - R.hurtAt >= 1) hurt(Math.max(1, Math.round(+it.hp.damage || 1)));
+        else if (k === 'checkpoint' && R.cp !== it.id) { R.cp = it.id; R.home = new T.Vector3(at.x, feet.y, at.z); if (R.maxHealth) count('Health', R.maxHealth); R.hooks.say?.(it.hp.text || 'Checkpoint', 2); }
+        else if (k === 'heal' && !R.taken.has(it.id) && R.maxHealth && (R.counts.get('Health') ?? 0) < R.maxHealth) { R.taken.add(it.id); s.hid = true; heal(Math.max(1, Math.round(+it.hp.amount || 1))); } }
       for (const it of R.items) (it.rules || []).forEach((r, k) => {
         const key = it.id + '/' + k;
         if (r.when === 'near' || r.when === 'leave' || r.when === 'press') {
@@ -172,7 +196,7 @@ const Rules = (() => {
     }
     const alert = () => { if (!R || R.ended) return null; let out = null; for (const it of R.items) { const A = R.st.get(it).ai; if (A && A.state === 'chase' && (it.mind.kind === 'guard' || it.mind.kind === 'chaser')) { if (A.can) return 'seen'; out = 'search'; } } return out; };
     const minds = () => R ? R.items.filter(it => R.st.get(it).ai).map(it => { const A = R.st.get(it).ai, w = where(it, new T.Vector3()); return { id: it.id, name: it.name, state: A.state, sees: A.can, at: [w.x / M, w.z / M] }; }) : [];
-    return { start, step, place, hint, alert, minds, get counts() { return R ? [...R.counts] : []; }, get time() { return R?.t || 0; }, get ended() { return !!R?.ended; }, get on() { return !!R; }, stop() { R = null; } };
+    return { start, step, place, hint, alert, minds, get maxHealth() { return R?.maxHealth || 0; }, get hurtAt() { return R ? R.t - R.hurtAt : 99; }, get counts() { return R ? [...R.counts] : []; }, get time() { return R?.t || 0; }, get ended() { return !!R?.ended; }, get on() { return !!R; }, stop() { R = null; } };
   }
 
   // ----- in the editor's Walk view -----
@@ -182,13 +206,14 @@ const Rules = (() => {
   const flat = (list = objs(), out = []) => { for (const P of list || []) { if (P && !P.hidden) out.push(P); if (P?.children?.length) flat(P.children, out); } return out; };
   const nodeOf = (B, P) => { let hit = null; B?.props?.traverse(n => { if (!hit && n.userData.partId === P.id && !n.isMesh) hit = n; }); return hit; };
   const baseOf = n => (n.userData.base ||= { p: n.position.clone(), q: n.quaternion.clone(), v: n.visible });
-  const anyRules = () => flat().some(P => P.rules?.length || P.mind?.kind);
+  const HEALTH_ACTS = ['hazard', 'checkpoint', 'heal'];
+  const anyRules = () => flat().some(P => P.rules?.length || P.mind?.kind || HEALTH_ACTS.includes(P.act?.kind));
   // the props the rules speak of: those with rules and every prop a rule names
   function items(B) {
     const ps = flat(), out = [], named = new Set();
     for (const P of ps) for (const r of P.rules || []) for (const a of r.do || []) if (a.target != null && a.target !== '') named.add(String(a.target).toLowerCase());
-    for (const P of ps) { if (!P.rules?.length && !P.mind?.kind && !named.has(String(P.id).toLowerCase()) && !named.has(String(P.name || '').toLowerCase())) continue;
-      const n = nodeOf(B, P); if (!n) continue; out.push({ id: P.id, name: P.name || P.type, node: n, base: baseOf(n), rules: P.rules || [], act: !!P.act?.kind, mind: P.mind?.kind ? P.mind : null }); }
+    for (const P of ps) { if (!P.rules?.length && !P.mind?.kind && !HEALTH_ACTS.includes(P.act?.kind) && !named.has(String(P.id).toLowerCase()) && !named.has(String(P.name || '').toLowerCase())) continue;
+      const n = nodeOf(B, P); if (!n) continue; out.push({ id: P.id, name: P.name || P.type, node: n, base: baseOf(n), rules: P.rules || [], act: !!P.act?.kind && !HEALTH_ACTS.includes(P.act.kind), hp: HEALTH_ACTS.includes(P.act?.kind) ? P.act : null, mind: P.mind?.kind ? P.mind : null }); }
     return out;
   }
   addEventListener('keydown', e => { if (e.code === 'KeyE' && SceneEd.open_ && SceneEd.api?.view === 'walk' && started) pressed = true; }, true);
@@ -223,7 +248,8 @@ const Rules = (() => {
     if (!started) { el.hidden = true; return; }
     const parts = [], cs = E.counts, now = performance.now(), h = feet && E.hint(feet);
     const al = E.alert(); if (al && !endCard) parts.push(`<div class="rh-alert ${al}">${al === 'seen' ? 'Spotted' : 'Searching'}</div>`);
-    if (cs.length) parts.push(`<div class="rh-counts">${cs.map(([n, v]) => `<span>${esc(n)}: ${esc(v)}</span>`).join('')}</div>`);
+    const mh = E.maxHealth, hearts = v => `<span class="rh-hearts${E.hurtAt < .4 ? ' hit' : ''}">${'♥'.repeat(Math.max(0, Math.min(mh, v)))}<i>${'♥'.repeat(Math.max(0, mh - v))}</i></span>`;
+    if (cs.length) parts.push(`<div class="rh-counts">${cs.map(([n, v]) => n === 'Health' && mh ? hearts(v) : `<span>${esc(n)}: ${esc(v)}</span>`).join('')}</div>`);
     if (h && !endCard) parts.push(`<div class="rh-hint"><b>E</b> ${esc(h)}</div>`);
     if (said && said.until > now && !endCard) parts.push(`<div class="rh-say">${esc(said.text)}</div>`);
     if (endCard) parts.push(`<div class="rh-end ${endCard.win ? 'win' : 'lose'}"><b>${esc(endCard.text)}</b><span>${Math.floor(endCard.secs / 60)}:${String(Math.floor(endCard.secs % 60)).padStart(2, '0')}</span></div>`);
@@ -263,7 +289,7 @@ const Rules = (() => {
     if (k !== 'wander') h += num('Runs m/s', m.run ?? (k === 'flee' ? 3.8 : 3.4), A('run'), .1);
     if (k === 'guard' || k === 'chaser' || k === 'flee') h += num(k === 'flee' ? 'Runs from m' : 'Sees m', m.sight ?? (k === 'flee' ? 6 : 12), A('sight'));
     if (k === 'guard' || k === 'chaser') h += num('View °', m.fov ?? (k === 'guard' ? 120 : 360), A('fov'), 10) + num('Hears m', m.hear ?? 2.5, A('hear')) + num('Catches m', m.catch ?? .9, A('catch'), .1) + num('Forgets s', m.forget ?? 4, A('forget'))
-      + `<label class="f wide"><span>On a catch</span>${pick('onCatch', m.onCatch || 'lose', CATCH, A('onCatch'))}</label>` + (m.onCatch === 'rules' ? '' : txt('Says', m.text ?? '', A('text'), 'Caught'));
+      + `<label class="f wide"><span>On a catch</span>${pick('onCatch', m.onCatch || 'lose', CATCH, A('onCatch'))}</label>` + (m.onCatch === 'hurt' ? num('Takes hearts', m.damage ?? 1, A('damage'), 1) : m.onCatch === 'rules' ? '' : txt('Says', m.text ?? '', A('text'), 'Caught'));
     if (k === 'guard') h += num('Waits s', m.pause ?? 1, A('pause'));
     if (k === 'follow') h += num('Keeps near m', m.near ?? 2.5, A('near'));
     h += num('Front °', m.face ?? 0, A('face'), 15) + `</div>`;
@@ -290,6 +316,7 @@ const Rules = (() => {
         if (d.act === 'move' || d.act === 'turn') h += num('Over s', d.secs ?? 1, b('secs'));
         if (d.act === 'say') h += txt('Words', d.text ?? '', b('text'), 'What it says') + num('For s', d.secs ?? 3, b('secs'));
         if (d.act === 'add' || d.act === 'set') h += txt('Count', d.count ?? 'Score', b('count')) + num(d.act === 'add' ? 'Add' : 'To', d.amount ?? (d.act === 'add' ? 1 : 0), b('amount'), 1);
+        if (d.act === 'hurt' || d.act === 'heal') h += num('Hearts', d.amount ?? 1, b('amount'), 1);
         if (d.act === 'win' || d.act === 'lose') h += txt('Says', d.text ?? '', b('text'), d.act === 'win' ? 'You win' : 'Try again');
         h += num('Wait s', d.after ?? 0, b('after')) + `<div class="acts"><button class="tb small" data-rule-dela="${k}:${j}">Take this out</button></div></div>`;
       });
@@ -328,6 +355,7 @@ const Rules = (() => {
 .rulehud{position:absolute;inset:0;pointer-events:none;z-index:4;font-family:Inter,sans-serif}
 .rulehud .rh-counts{position:absolute;top:54px;right:14px;display:flex;flex-direction:column;gap:6px;align-items:flex-end}
 .rulehud .rh-counts span{padding:6px 10px;border-radius:6px;background:rgba(0,0,0,.55);color:#fff;font-size:13px;font-weight:600}
+.rulehud .rh-hearts{color:#ff4d5e!important;font-size:16px!important;letter-spacing:2px}.rulehud .rh-hearts i{font-style:normal;color:rgba(255,255,255,.25)}.rulehud .rh-hearts.hit{background:rgba(190,30,40,.8)!important}
 .rulehud .rh-hint{position:absolute;bottom:110px;left:50%;transform:translateX(-50%);display:flex;gap:8px;align-items:center;padding:8px 12px;border-radius:8px;background:rgba(0,0,0,.6);color:#fff;font-size:14px}
 .rulehud .rh-hint b{display:inline-grid;place-items:center;width:22px;height:22px;border-radius:5px;background:#fff;color:#111;font-size:13px}
 .rulehud .rh-say{position:absolute;bottom:56px;left:50%;transform:translateX(-50%);max-width:70%;padding:10px 16px;border-radius:8px;background:rgba(0,0,0,.65);color:#fff;font-size:15px;line-height:1.4;text-align:center}
@@ -361,7 +389,7 @@ const Rules = (() => {
       if (a.route != null) { if (!Array.isArray(a.route) || a.route.some(q => !Array.isArray(q) || q.length < 2 || !q.every(v => Number.isFinite(+v)))) throw new Error('route is a list of [across, along] points in metres from where the prop stands'); m.route = a.route.map(q => [+q[0], +q[1]]); }
       else if (kind === 'guard') m.route = [[0, 0], [6, 0]];
       if (a.on_catch != null) { if (!CATCH.some(c => c[0] === a.on_catch)) throw new Error(`on_catch is ${CATCH.map(c => c[0]).join(', ')}`); m.onCatch = a.on_catch; }
-      for (const [k, f] of [['walk', 'walk'], ['run', 'run'], ['sight', 'sight'], ['fov', 'fov'], ['hear', 'hear'], ['catch', 'catch'], ['forget', 'forget'], ['roam', 'roam'], ['pause', 'pause'], ['near', 'near'], ['face', 'face']])
+      for (const [k, f] of [['walk', 'walk'], ['run', 'run'], ['sight', 'sight'], ['fov', 'fov'], ['hear', 'hear'], ['catch', 'catch'], ['forget', 'forget'], ['roam', 'roam'], ['pause', 'pause'], ['near', 'near'], ['face', 'face'], ['damage', 'damage']])
         if (a[k] != null) { const v = +a[k]; if (!Number.isFinite(v) || (k !== 'face' && v < 0)) throw new Error(`${k} is a number`); m[f] = v; }
       if (a.text != null) m.text = String(a.text);
       P.mind = m;

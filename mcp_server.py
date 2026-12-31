@@ -4549,17 +4549,24 @@ async def restore_version(version: str) -> dict:
 
 @mcp.tool()
 async def set_behaviour(part: str, kind: str, text: str | None = None, angle: float | None = None,
-                        hinge: str | None = None, near: float | None = None, height: float | None = None) -> dict:
+                        hinge: str | None = None, near: float | None = None, height: float | None = None,
+                        damage: float | None = None, health: float | None = None, amount: float | None = None,
+                        out: Literal["back", "lose"] | None = None) -> dict:
     """What a prop in the open 3D world (PART, by id or name) does when someone walks through it in the Walk view:
     kind "door" (swings open ANGLE degrees, 90 if left out, on its "left" or "right" HINGE edge as you come NEAR, and
     shuts after you), "pickup" (collected when reached; the count shows), "message" (TEXT shows while you are near),
     "goal" (reaching it ends the run with the time and what was collected; TEXT is what it says), "jump" (a pad that
     throws you HEIGHT metres up), "drive" (a car or anything else you get into with E within NEAR metres, 3.5 if left
     out, and drive: W and S speed up, brake and reverse, A and D steer, Space is the handbrake, the camera follows
-    behind, E gets out; it stops against walls and keeps to the ground, also in exported games), or "none". NEAR is in
-    metres. Nothing changes the props themselves."""
+    behind, E gets out; it stops against walls and keeps to the ground, also in exported games), "hazard" (touching it,
+    within NEAR metres of its sides, takes DAMAGE hearts of health once a second; you start with HEALTH hearts, 3 if left
+    out, and at none go back to the last checkpoint with full health, or lose if OUT is "lose"), "heal" (reaching it
+    gives AMOUNT hearts back, once, when you are hurt), "checkpoint" (reaching it is where you come back to, saying
+    TEXT), or "none". NEAR is in metres. Health shows as hearts, also in exported games. Nothing changes the props
+    themselves."""
     a: dict = {"part": part, "kind": kind}
-    for k, v in (("text", text), ("angle", angle), ("hinge", hinge), ("near", near), ("height", height)):
+    for k, v in (("text", text), ("angle", angle), ("hinge", hinge), ("near", near), ("height", height),
+                 ("damage", damage), ("health", health), ("amount", amount), ("out", out)):
         if v is not None:
             a[k] = v
     return await acall("set_behaviour", a)
@@ -4659,7 +4666,8 @@ async def set_rules(prop: str, rules: list[dict], layer: str | None = None) -> d
     "once": true to fire only the first time; "do": a list of {"act": "move" (to "x", "y", "z" metres
     from where it was built, over "secs"), "turn" (to "deg" degrees about up, over "secs"), "hide", "show", "toggle",
     "say" ("text" for "secs"), "add" ("amount", 1 if left out, to the count named "count", "Score" if left out), "set"
-    (the count to "amount"), "teleport" (you to the target), "back" (you to where the walk started), "win" or "lose"
+    (the count to "amount"), "teleport" (you to the target), "back" (you to where the walk started, or the last
+    checkpoint), "hurt" or "heal" (take or give "amount" hearts of health, 1 if left out), "win" or "lose"
     (ends the walk saying "text"); "target":
     another prop by id or name, this one if left out; "after": seconds to wait first}}. The props themselves never
     change; every walk starts afresh."""
@@ -4675,8 +4683,8 @@ async def set_mind(prop: str, kind: Literal["guard", "chaser", "flee", "follow",
                    sight: float | None = None, fov: float | None = None, hear: float | None = None,
                    catch: float | None = None, forget: float | None = None, roam: float | None = None,
                    pause: float | None = None, near: float | None = None, face: float | None = None,
-                   on_catch: Literal["lose", "back", "rules"] | None = None, text: str | None = None,
-                   layer: str | None = None) -> dict:
+                   on_catch: Literal["lose", "back", "hurt", "rules"] | None = None, text: str | None = None,
+                   damage: float | None = None, layer: str | None = None) -> dict:
     """Make a prop of a 3D world (PROP by id or name; LAYER the world) move by itself in the Walk view and exported
     games. "guard" walks ROUTE ([across, along] points in metres from where it stands, looped, waiting PAUSE seconds at
     each) at WALK m/s and chases you at RUN m/s when it sees you: within SIGHT metres, inside its FOV degrees in front
@@ -4684,12 +4692,13 @@ async def set_mind(prop: str, kind: Literal["guard", "chaser", "flee", "follow",
     "chaser" sees all round and roams ROAM metres about its place. "flee" runs from you inside SIGHT metres, "follow"
     keeps within NEAR metres of you, "wander" roams. All go round walls and keep to the ground. When a guard or chaser
     gets within CATCH metres, ON_CATCH "lose" ends the walk saying TEXT ("Caught"), "back" takes you back to the start
-    saying it, "rules" leaves it to the prop's "caught" rules (set_rules). FACE turns which way counts as its front.
+    saying it, "hurt" takes DAMAGE hearts of health (1 if left out; see set_behaviour), "rules" leaves it to the prop's
+    "caught" rules (set_rules). FACE turns which way counts as its front.
     "none" takes it away. The props themselves never change; every walk starts afresh."""
     a: dict = {"prop": prop, "kind": kind}
     for k, v in (("route", route), ("walk", walk), ("run", run), ("sight", sight), ("fov", fov), ("hear", hear),
                  ("catch", catch), ("forget", forget), ("roam", roam), ("pause", pause), ("near", near), ("face", face),
-                 ("on_catch", on_catch), ("text", text), ("layer", layer)):
+                 ("on_catch", on_catch), ("text", text), ("damage", damage), ("layer", layer)):
         if v is not None:
             a[k] = v
     return await acall("set_mind", a)

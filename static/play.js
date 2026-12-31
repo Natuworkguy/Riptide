@@ -7,8 +7,8 @@
 // Agents use set_behaviour.
 const Play = (() => {
   const T = window.RiptideThree, M = World.M;
-  const KINDS = [['', 'Nothing'], ['door', 'Door'], ['pickup', 'Pickup'], ['message', 'Message'], ['goal', 'Goal'], ['jump', 'Jump pad'], ['drive', 'You can drive it']];
-  const NEAR = { door: 2.5, pickup: 1, message: 3, goal: 1.5, jump: .8, drive: 3.5 };
+  const KINDS = [['', 'Nothing'], ['door', 'Door'], ['pickup', 'Pickup'], ['message', 'Message'], ['goal', 'Goal'], ['jump', 'Jump pad'], ['drive', 'You can drive it'], ['hazard', 'Hurts you'], ['heal', 'Gives health'], ['checkpoint', 'Checkpoint']];
+  const NEAR = { door: 2.5, pickup: 1, message: 3, goal: 1.5, jump: .8, drive: 3.5, hazard: .2, heal: .5, checkpoint: .5 };
   const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[c]);
   // the run: doors' openness, what is collected, the clock, what the screen says
   let run = null, lastB = null;
@@ -106,15 +106,18 @@ const Play = (() => {
     if (k === 'door') h += num('angle', a.angle ?? 90, 5, 'Opens °') + `<label class="f"><span>Hinge</span><select data-play="hinge"><option value="left"${a.hinge !== 'right' ? ' selected' : ''}>Left edge</option><option value="right"${a.hinge === 'right' ? ' selected' : ''}>Right edge</option></select></label>`;
     if (k === 'message' || k === 'goal') h += `<label class="f wide"><span>${k === 'goal' ? 'Says' : 'Text'}</span><textarea data-play="text" rows="2" placeholder="${k === 'goal' ? 'You made it' : 'What it says while you are near'}">${esc(a.text || '')}</textarea></label>`;
     if (k === 'jump') h += num('height', a.height ?? 3, .5, 'Height m');
+    if (k === 'hazard') h += num('damage', a.damage ?? 1, 1, 'Takes hearts') + num('health', a.health ?? 3, 1, 'Full hearts') + `<label class="f"><span>At none</span><select data-play="out"><option value="back"${a.out !== 'lose' ? ' selected' : ''}>Checkpoint</option><option value="lose"${a.out === 'lose' ? ' selected' : ''}>You lose</option></select></label>`;
+    if (k === 'heal') h += num('amount', a.amount ?? 1, 1, 'Gives hearts');
+    if (k === 'checkpoint') h += `<label class="f wide"><span>Says</span><input data-play="text" value="${esc(a.text || '')}" placeholder="Checkpoint"></label>`;
     if (k) h += num('near', a.near ?? NEAR[k], .5, 'Near m');
-    if (k) h += `<p class="note">${{ door: 'It swings open on its edge as you come near, away from you, and shuts after you.', pickup: 'Collected when you reach it; the count shows in a corner.', message: 'Its words show while you are near.', goal: 'Reaching it ends the run, with the time and what you collected.', jump: 'Stepping on it throws you up this high.', drive: 'Press E by it to get in: W and S drive, A and D steer, Space brakes, E gets out.' }[k]} Walk (Shift V) to try it.</p>`;
+    if (k) h += `<p class="note">${{ door: 'It swings open on its edge as you come near, away from you, and shuts after you.', pickup: 'Collected when you reach it; the count shows in a corner.', message: 'Its words show while you are near.', goal: 'Reaching it ends the run, with the time and what you collected.', jump: 'Stepping on it throws you up this high.', drive: 'Press E by it to get in: W and S drive, A and D steer, Space brakes, E gets out.', hazard: 'Touching it takes hearts, once a second; at none you go back to the last checkpoint.', heal: 'Reaching it gives hearts back when you are hurt, once.', checkpoint: 'Reaching it is where you come back to, with full hearts.' }[k]} Walk (Shift V) to try it.</p>`;
     return h;
   }
   function input(i, P) {
     const k = i.dataset.play; if (!k) return false;
     if (k === 'kind') { if (!i.value) delete P.act; else P.act = { kind: i.value }; SceneEd.refreshUI(); return true; }
     P.act ||= { kind: 'message' };
-    if (k === 'text' || k === 'hinge') P.act[k] = i.value; else { const v = +i.value; if (Number.isFinite(v)) P.act[k] = v; }
+    if (k === 'text' || k === 'hinge' || k === 'out') P.act[k] = i.value; else { const v = +i.value; if (Number.isFinite(v)) P.act[k] = v; }
     return true;
   }
   SceneEd.extras.push({ staged, walked, view, inspector, input });
@@ -127,7 +130,7 @@ const Play = (() => {
     const kind = a?.kind ?? '';
     if (!['', 'none', ...KINDS.map(k => k[0])].includes(kind)) throw new Error(`kind: one of ${KINDS.slice(1).map(k => k[0]).join(', ')}, or none`);
     if (!kind || kind === 'none') delete P.act;
-    else { P.act = { kind }; for (const k of ['angle', 'near', 'height']) if (a[k] != null) P.act[k] = +a[k]; if (a.text != null) P.act.text = String(a.text); if (a.hinge != null) P.act.hinge = a.hinge === 'right' ? 'right' : 'left'; }
+    else { P.act = { kind }; for (const k of ['angle', 'near', 'height', 'damage', 'health', 'amount']) if (a[k] != null) { const v = +a[k]; if (!Number.isFinite(v)) throw new Error(`${k}: a number`); P.act[k] = v; } if (a.text != null) P.act.text = String(a.text); if (a.hinge != null) P.act.hinge = a.hinge === 'right' ? 'right' : 'left'; if (a.out != null) P.act.out = a.out === 'lose' ? 'lose' : 'back'; }
     SceneEd.record(); return { ok: true, message: P.act ? `${P.name || P.type} is a ${KINDS.find(k => k[0] === kind)[1].toLowerCase()} in the Walk view` : `${P.name || P.type} does nothing in the Walk view`, behaviour: P.act || null };
   };
   return { get run() { return run; }, kinds: KINDS };

@@ -29,7 +29,7 @@ const Game = (() => {
   async function write(opt = {}) {
     const L = worldLayer(opt.layer); if (!L) throw new Error('there is no 3D world to make a game of: add a world first');
     const t = opt.time ?? time, out = await exportWorld(L, t, 'glb'), light = lightOf(L, t), title = String(opt.title || L.name || projectName || 'A world').trim();
-    const acts = []; let rules = 0; (function walk(xs) { for (const P of Array.isArray(xs) ? xs : []) { if (P?.act?.kind) acts.push(P.act.kind); rules += (P?.rules?.length || 0) + (P?.mind?.kind ? 1 : 0); walk(P?.children); } })(L.p.objects);
+    const acts = []; let rules = 0; (function walk(xs) { for (const P of Array.isArray(xs) ? xs : []) { if (P?.act?.kind) acts.push(P.act.kind); rules += (P?.rules?.length || 0) + (P?.mind?.kind ? 1 : 0) + (['hazard', 'checkpoint', 'heal'].includes(P?.act?.kind) ? 1 : 0); walk(P?.children); } })(L.p.objects);
     const data = { title, camera: out.scene.camera, ground: out.scene.world.ground, light, gravity: +out.scene.world.gravity || 9.81 };
     const html = `<!DOCTYPE html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
@@ -43,6 +43,7 @@ canvas{display:block}
 #hud{position:fixed;left:16px;top:16px;display:flex;flex-direction:column;gap:8px;z-index:3;pointer-events:none}
 #hud div{background:rgba(0,0,0,.5);padding:6px 12px;border-radius:8px}
 #hud div.alert.seen{background:rgba(190,30,40,.85);font-weight:700}
+#hud div.hearts{color:#ff4d5e;font-size:17px;letter-spacing:2px}#hud div.hearts i{font-style:normal;color:rgba(255,255,255,.25)}#hud div.hearts.hit{background:rgba(190,30,40,.8)}
 #say{position:fixed;left:50%;bottom:48px;transform:translateX(-50%);max-width:70vw;background:rgba(0,0,0,.6);padding:10px 16px;border-radius:10px;z-index:3;display:none;text-align:center}
 #done{position:fixed;inset:0;display:none;place-items:center;background:rgba(0,0,0,.5);z-index:4}
 #done .card{padding:24px 28px;background:rgba(20,22,26,.92);border-radius:14px;text-align:center}#done b{display:block;font-size:22px;margin-bottom:8px}
@@ -89,8 +90,8 @@ canvas{display:block}
     });
     if (RE) { const props = [], named = new Set(); gl.scene.traverse(n => { const pr = n.userData?.prop; if (pr && pr.id != null) props.push({ n, pr }); });
       for (const { pr } of props) for (const r of pr.rules || []) for (const x of r.do || []) if (x.target != null && x.target !== '') named.add(String(x.target).toLowerCase());
-      for (const { n, pr } of props) if (pr.rules?.length || pr.mind?.kind || named.has(String(pr.id).toLowerCase()) || named.has(String(pr.name || '').toLowerCase()))
-        ruleItems.push({ id: pr.id, name: pr.name, node: n, base: { p: n.position.clone(), q: n.quaternion.clone(), v: n.visible }, rules: pr.rules || [], act: !!pr.act?.kind, mind: pr.mind?.kind ? pr.mind : null }); }
+      for (const { n, pr } of props) if (pr.rules?.length || pr.mind?.kind || ['hazard', 'checkpoint', 'heal'].includes(pr.act?.kind) || named.has(String(pr.id).toLowerCase()) || named.has(String(pr.name || '').toLowerCase()))
+        ruleItems.push({ id: pr.id, name: pr.name, node: n, base: { p: n.position.clone(), q: n.quaternion.clone(), v: n.visible }, rules: pr.rules || [], act: !!pr.act?.kind && !['hazard', 'checkpoint', 'heal'].includes(pr.act.kind), hp: ['hazard', 'checkpoint', 'heal'].includes(pr.act?.kind) ? pr.act : null, mind: pr.mind?.kind ? pr.mind : null }); }
     document.getElementById('loading').remove(); start();
   }, e => { document.getElementById('loading').textContent = 'This world could not be opened: ' + (e?.message || e); });
   // the walker: eyes 1.7 m up, steps up onto anything knee high, stopped by walls, falling, jumping
@@ -154,7 +155,7 @@ canvas{display:block}
     const parts = []; if (total()) parts.push('<div>' + got.size + ' of ' + total() + '</div>'); if (flash && flash.until > performance.now()) parts.push('<div>' + flash.text.replace(/</g, '&lt;') + '</div>');
     if (DR?.driving) parts.push('<div>' + drKmh + ' km/h</div>');
     const al = RE && !finished ? RE.alert() : null; if (al) parts.push('<div class="alert ' + al + '">' + (al === 'seen' ? 'Spotted' : 'Searching') + '</div>');
-    if (RE) for (const [k, v] of RE.counts) parts.push('<div>' + String(k).replace(/</g, '&lt;') + ': ' + String(v).replace(/</g, '&lt;') + '</div>');
+    if (RE) for (const [k, v] of RE.counts) parts.push(k === 'Health' && RE.maxHealth ? '<div class="hearts' + (RE.hurtAt < .4 ? ' hit' : '') + '">' + '♥'.repeat(Math.max(0, Math.min(RE.maxHealth, v))) + '<i>' + '♥'.repeat(Math.max(0, RE.maxHealth - v)) + '</i></div>' : '<div>' + String(k).replace(/</g, '&lt;') + ': ' + String(v).replace(/</g, '&lt;') + '</div>');
     hud.innerHTML = parts.join(''); say.style.display = said && !finished ? 'block' : 'none'; if (said) say.textContent = said;
     const hn = document.getElementById('hint'); hn.style.display = near && !finished ? 'flex' : 'none'; if (near) hn.querySelector('span').textContent = near;
   }

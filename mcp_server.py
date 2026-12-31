@@ -3660,6 +3660,26 @@ async def halftone(layer: str | int, screen: str | None = None, cell: float | No
 
 
 @mcp.tool()
+async def keyframe_helpers(do: Literal["easy_ease", "ease_in", "ease_out", "reverse", "smooth", "wiggle", "even_speed", "sequence"],
+               layer: str | int | None = None, property: str | list[str] | None = None, from_: float | None = None,
+               to: float | None = None, tolerance: float | None = None, per_second: float | None = None,
+               amount: float | None = None, seed: int | None = None, layers: list[str | int] | None = None,
+               overlap: float | None = None, crossfade: bool | None = None) -> dict:
+    """Keyframe helpers on LAYER's keyframes (PROPERTY, one or a list, or all; FROM_ and TO seconds, or all).
+    easy_ease: the move slows into and out of each key, as a gentle curve (ease_in: slows as it arrives at each;
+    ease_out: starts slowly as it leaves each). reverse: the keys play backwards over the same stretch, curves turned
+    round. smooth: a run of many keys thinned to the fewest whose smooth curve stays within TOLERANCE % of the
+    property's range (2 if left out). wiggle: shaking on PROPERTY ("position" for both x and y, or rotation, scale,
+    opacity...) from FROM_ to TO, PER_SECOND keys a second, up to AMOUNT either way, the same for the same SEED.
+    even_speed: the position keys between the first and last spread out in time so the layer moves at one speed.
+    sequence: LAYERS one after another in that order, each starting as the one before ends, OVERLAP seconds sooner
+    (CROSSFADE true fades each in over it). Each is one step of undo."""
+    a = {"do": do, "layer": layer, "property": property, "from": from_, "to": to, "tolerance": tolerance, "per_second": per_second,
+         "amount": amount, "seed": seed, "layers": layers, "overlap": overlap, "crossfade": crossfade}
+    return await acall("keyframe_helpers", {k: v for k, v in a.items() if v is not None})
+
+
+@mcp.tool()
 async def compare(layer: str | int | None = None, with_: str | None = None, split: float | None = None,
                   direction: Literal["across", "down"] | None = None, swap: bool | None = None, grab: bool = False,
                   name: str | None = None, forget: str | None = None, stop: bool = False) -> dict:

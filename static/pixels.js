@@ -825,6 +825,7 @@ const Pixels = (() => {
       <div class="grp" data-show="brush erase"><span class="lab">Tip</span><button class="tb small pmenu" data-pmenu="tip"><span></span><em>▾</em></button><span class="lab">Mirror</span><button class="tb small pmenu" data-pmenu="sym"><span></span><em>▾</em></button><span class="lab">Perspective</span><button class="tb small pmenu" data-pmenu="persp"><span></span><em>▾</em></button></div>
       <div class="grp" data-show="brush erase" data-symn><span class="lab">Sides</span><input type="range" min="2" max="16" step="1" data-set="symN"><span class="val" data-val="symN"></span></div>
       <div class="grp" data-show="liquify" data-pic><div class="seg">${LIQ.map(([k, l]) => `<button class="tb small" data-liq="${k}">${l}</button>`).join('')}</div></div>
+      <div class="grp" data-show="lasso" data-pic><div class="seg"><button class="tb small" data-lasso="free" title="The line goes where you drag">Freehand</button><button class="tb small" data-lasso="magnetic" title="The line clings to the nearest edge in the picture as you drag along it (L again)">Magnetic</button></div></div>
       <div class="grp" data-show="tone" data-pic><div class="seg">${TONE.map(([k, l]) => `<button class="tb small" data-tone="${k}">${l}</button>`).join('')}</div></div>
       <div class="grp" data-show="focus" data-pic><div class="seg">${FOCUS.map(([k, l]) => `<button class="tb small" data-focus="${k}">${l}</button>`).join('')}</div></div>
       <div class="grp" data-show="clone heal" data-pic><span class="lab" data-src></span></div>
@@ -855,6 +856,7 @@ const Pixels = (() => {
     bar.querySelectorAll('[data-gradto]').forEach(b => b.classList.toggle('on', b.dataset.gradto === tool.gradTo));
     const c2 = bar.querySelector('[data-color2]'); if (c2) { c2.hidden = tool.gradTo !== 'color'; if (document.activeElement !== c2) c2.value = tool.color2; }
     bar.querySelectorAll('[data-tone]').forEach(b => b.classList.toggle('on', b.dataset.tone === tool.tone));
+    bar.querySelectorAll('[data-lasso]').forEach(b => b.classList.toggle('on', b.dataset.lasso === (tool.lassoKind || 'free')));
     bar.querySelectorAll('[data-focus]').forEach(b => b.classList.toggle('on', b.dataset.focus === tool.focus));
     bar.querySelectorAll('[data-band]').forEach(b => b.classList.toggle('on', b.dataset.band === (tool.band || 'whole')));
     for (const [k, list] of [['tip', allTips()], ['sym', SYM], ['persp', PERSP], ['crange', CRANGES]]) { const b = bar.querySelector(`[data-pmenu="${k}"] span`); if (b) b.textContent = (list.find(([v]) => v === (tool[k] || list[0][0])) || list[0])[1]; }
@@ -883,6 +885,7 @@ const Pixels = (() => {
     if (b.dataset.grad) { tool.grad = keep.grad = b.dataset.grad; sync(); return paintOver(); }
     if (b.dataset.gradto) { tool.gradTo = keep.gradTo = b.dataset.gradto; sync(); return paintOver(); }
     if (b.dataset.tone) { tool.tone = keep.tone = b.dataset.tone; sync(); return paintOver(); }
+    if (b.dataset.lasso) { tool.lassoKind = keep.lassoKind = b.dataset.lasso; sync(); return paintOver(); }
     if (b.dataset.band) { tool.band = keep.band = b.dataset.band; sync(); return paintOver(); }
     if (b.dataset.focus) { tool.focus = keep.focus = b.dataset.focus; sync(); return paintOver(); }
     // Tip and Mirror: a short menu each, so the bar stays small over the picture
@@ -1123,7 +1126,7 @@ const Pixels = (() => {
     if (tool) end(true);
     tool = { id: L.id, target: 'picture', ...keep, drag: null, hover: null };
     barHTML(); bar.hidden = false; over.hidden = false; place(); paintOver();
-    status('Paint: B brush, E eraser, G bucket, M rectangle or ellipse, L lasso, W wand, K subject, Y colour range, Q liquify, S clone, J heal, O light and dark, R soften, sharpen and smudge; ⇧ adds to a selection, ⌥ takes away; [ and ] size. Esc when done');
+    status('Paint: B brush, E eraser, G bucket, M rectangle or ellipse, L lasso (twice: magnetic), W wand, K subject, Y colour range, Q liquify, S clone, J heal, O light and dark, R soften, sharpen and smudge; ⇧ adds to a selection, ⌥ takes away; [ and ] size. Esc when done');
   }
   function end(quiet) { if (!tool) return; tool = null; over.hidden = true; bar.hidden = true; paintOver(); if (!quiet) status('Done painting'); }
 
@@ -1173,6 +1176,10 @@ const Pixels = (() => {
       drawLive(L); return;
     }
     tool.drag = { mode: m, from: p, to: p, points: [[r1(p[0]), r1(p[1])]], sm };
+    // the magnetic lasso: the line clings to the picture's edges (livewire.js)
+    if (m === 'lasso' && tool.lassoKind === 'magnetic' && !onMask() && typeof Livewire !== 'undefined') {
+      const pic = imageFor(L.p.asset); if (ready(pic)) { tool.drag.mag = Livewire.start(pic, p); tool.drag.points = Livewire.points(tool.drag.mag); }
+    }
     try { cv.setPointerCapture(e.pointerId); } catch {}
   }, true);
   // the perspective guides: on for the brush and eraser while one is chosen; its points on a W by H picture
@@ -1229,6 +1236,7 @@ const Pixels = (() => {
       cur0[d.i] = [Math.round(p[0] / d.w * 1000) / 1000, Math.round(p[1] / d.h * 1000) / 1000]; tool.vps = keep.vps = { ...tool.vps, [k]: cur0 }; } paintOver(); return; }
     if (d) { const p = srcAt(L, e); if (p) {
       if (STROKING.has(d.mode) || d.mask) { const f = snapTo(d, follow(d, p, e)), q = d.points[d.points.length - 1]; if (f && Math.hypot(f[0] - q[0], f[1] - q[1]) >= Math.max(1, tool.size * .1)) { d.points.push(f); drawLive(L); } }
+      else if (d.mode === 'lasso' && d.mag) { Livewire.move(d.mag, p); d.points = Livewire.points(d.mag); }
       else if (d.mode === 'lasso') d.points.push([r1(p[0]), r1(p[1])]);
       else d.to = p; } }
     ants = (ants + 1) % 64; paintOver();
@@ -1255,6 +1263,7 @@ const Pixels = (() => {
       addTo(L, { do: 'gradient', kind: tool.grad, a: [r1(d.from[0]), r1(d.from[1])], b: [r1(d.to[0]), r1(d.to[1])], color: tool.color, ...(two ? { color2: two } : {}), opacity: Math.round(tool.opacity) });
       refresh(); sync(); return paintOver();
     }
+    if (d.mag) { const p = srcAt(L, e); if (p) Livewire.move(d.mag, p); d.points = Livewire.points(d.mag, true); }
     const box = [r1(d.from[0]), r1(d.from[1]), r1(d.to[0]), r1(d.to[1])];
     if (d.mode === 'lasso' ? d.points.length < 3 : Math.abs(box[2] - box[0]) < 1 || Math.abs(box[3] - box[1]) < 1) {
       // a click with a selecting tool: nothing selected
@@ -1294,6 +1303,7 @@ const Pixels = (() => {
     if (k === 'Backspace' || k === 'Delete') { stop(); return act('clear'); }
     if (k === '[' || k === ']') { stop(); tool.size = keep.size = clamp(tool.size * (k === ']' ? 1.2 : 1 / 1.2), 1, 400); sync(); return paintOver(); }
     if (k.toLowerCase() === 'g') { stop(); tool.mode = keep.mode = tool.mode === 'bucket' ? 'gradient' : 'bucket'; sync(); return paintOver(); }
+    if (k.toLowerCase() === 'l' && tool.mode === 'lasso' && !onMask()) { stop(); tool.lassoKind = keep.lassoKind = tool.lassoKind === 'magnetic' ? 'free' : 'magnetic'; sync(); return paintOver(); }
     const pick = { b: tool.mode === 'brush' ? 'mixer' : 'brush', e: 'erase', l: 'lasso', w: 'wand', k: 'subject', y: 'range', q: 'liquify', s: 'clone', j: tool.mode === 'heal' ? 'redeye' : 'heal', o: 'tone', r: 'focus' }[k.toLowerCase()];
     if (pick && (!onMask() || MASK_TOOLS.has(pick))) { stop(); tool.mode = keep.mode = pick; sync(); return paintOver(); }
     if (k.toLowerCase() === 'm') { stop(); tool.mode = keep.mode = tool.mode === 'rect' ? 'ellipse' : 'rect'; sync(); return paintOver(); }
@@ -1380,7 +1390,12 @@ const Pixels = (() => {
         if (op.tip != null && !allTips().some(([k]) => k === op.tip)) throw new Error(`tip is ${allTips().map(([k]) => k).join(', ')}`);
         if ((op.do === 'clone' || op.do === 'heal') && !(Array.isArray(op.from) && op.from.length === 2 && op.from.every(Number.isFinite)))
           throw new Error(`A ${op.do} step needs from: [dx, dy], how far the spot to copy from is from where the stroke goes`);
-        if (op.do === 'select' && !['rect', 'ellipse', 'lasso', 'wand', 'subject', 'range'].includes(op.kind)) throw new Error('A select step needs kind: rect, ellipse, lasso, wand, subject or range');
+        if (op.do === 'select' && !['rect', 'ellipse', 'lasso', 'magnetic', 'wand', 'subject', 'range'].includes(op.kind)) throw new Error('A select step needs kind: rect, ellipse, lasso, magnetic, wand, subject or range');
+        if (op.do === 'select' && op.kind === 'magnetic') {
+          // a rough outline laid onto the picture's edges, kept as the lasso it makes
+          const pic = imageFor(L.p.asset); if (!ready(pic)) throw new Error(`${L.name}'s picture is still loading`);
+          op.points = Livewire.trace(pic, op.points, { reach: Math.max(1, Math.min(30, +op.reach || 6)) }); op.kind = 'lasso'; delete op.reach;
+        }
         if (op.do === 'select' && op.kind === 'subject') {
           if (!(Array.isArray(op.box) && op.box.length === 4 && op.box.every(Number.isFinite))) throw new Error('A subject step needs box: [x0, y0, x1, y1], a box round the subject');
           imageFor(L.p.asset); Object.assign(op, subjectOp(L, op.box, op.mode));

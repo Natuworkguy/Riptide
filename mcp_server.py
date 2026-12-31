@@ -3224,7 +3224,9 @@ async def paint_pixels(layer: str, steps: list[dict]) -> dict:
       {"do": "bucket", "at": [x, y], "color", "tolerance": 0-100, "all": false (true: every pixel of that colour)};
       {"do": "gradient", "a": [x, y], "b": [x, y], "color", "color2" (leave out to fade to clear), "kind": "linear" |
         "radial" (round, from a out to b), "opacity"} (inside the selection when there is one);
-      {"do": "select", "kind": "rect" | "ellipse" (with "box": [x0, y0, x1, y1]) | "lasso" (with "points") | "wand"
+      {"do": "select", "kind": "rect" | "ellipse" (with "box": [x0, y0, x1, y1]) | "lasso" (with "points") | "magnetic"
+        (with "points": a rough outline near the thing's edge, laid onto the picture's edges; "reach" how far in pixels
+        each point may move to an edge, 6 unless given) | "wand"
         (with "at" and "tolerance") | "subject" (with "box": a loose box round a person or thing; its outline is
         found) | "range" (every pixel of chosen colours anywhere, softly: "range": "sampled" (with "at": [[x, y], ...]
         points to take colours from, or "colors": ["#rrggbb", ...]) | "reds" | "yellows" | "greens" | "cyans" | "blues"

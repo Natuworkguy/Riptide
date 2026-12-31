@@ -6,11 +6,11 @@
 // the same thing, and nothing has to be simulated first. Kind sets how a bit looks and moves: confetti flutters,
 // sparks streak along their way, snow and bubbles drift from side to side, dust hangs, stars twinkle, rain falls in
 // streaks slanted by the wind, nearer drops longer, quicker and fainter, already falling when the layer starts;
-// fireworks are shells that rise and burst into trailing sparks. Stop after
+// fireworks are shells that rise and burst into trailing sparks; warp speed rushes stars out of the middle at you. Stop after
 // ends the stream after that many seconds while what is out flies on. Its three
 // colours are Fill, Fill 2 and Mid 1; each bit takes one of them. Loaded before app.js, which keeps the props.
 const Particles = (() => {
-  const KINDS = [['confetti', 'Confetti'], ['sparks', 'Sparks'], ['snow', 'Snow'], ['rain', 'Rain'], ['bubbles', 'Bubbles'], ['dust', 'Dust'], ['stars', 'Stars'], ['fireworks', 'Fireworks']];
+  const KINDS = [['confetti', 'Confetti'], ['sparks', 'Sparks'], ['snow', 'Snow'], ['rain', 'Rain'], ['bubbles', 'Bubbles'], ['dust', 'Dust'], ['stars', 'Stars'], ['fireworks', 'Fireworks'], ['warp', 'Warp speed']];
   const KEYS = ['ptKind', 'ptRate', 'ptBurst', 'ptStop', 'ptLife', 'ptSpeed', 'ptDir', 'ptSpread', 'ptGravity', 'ptDrag', 'ptWind', 'ptSize', 'ptSizeVar', 'ptSpin', 'ptSeed'];
   const LABEL = { ptKind: 'Kind', ptRate: 'Rate /s', ptBurst: 'Burst', ptStop: 'Stop after s', ptLife: 'Life s', ptSpeed: 'Speed', ptDir: 'Direction°', ptSpread: 'Spread°', ptGravity: 'Gravity',
     ptDrag: 'Drag %', ptWind: 'Wind', ptSize: 'Size', ptSizeVar: 'Size vary %', ptSpin: 'Spin°/s', ptSeed: 'Seed' };
@@ -25,11 +25,15 @@ const Particles = (() => {
     bubbles: { ptRate: 8, ptBurst: 0, ptLife: 5, ptSpeed: 90, ptDir: -90, ptSpread: 20, ptGravity: -20, ptDrag: 0, ptWind: 0, ptSize: 26, ptSizeVar: 60, ptSpin: 0, fill: '#bfe9ff', fill2: '#ffffff', mid1: '#9fd8ff' },
     dust: { ptRate: 25, ptBurst: 0, ptLife: 6, ptSpeed: 15, ptDir: -90, ptSpread: 180, ptGravity: 0, ptDrag: 0, ptWind: 6, ptSize: 3, ptSizeVar: 70, ptSpin: 0, fill: '#ffffff', fill2: '#ffe9c7', mid1: '#ffffff' },
     fireworks: { ptRate: 1.2, ptBurst: 2, ptLife: 1.8, ptSpeed: 680, ptDir: -90, ptSpread: 18, ptGravity: 420, ptDrag: 55, ptWind: 0, ptSize: 3.5, ptSizeVar: 30, ptSpin: 0, fill: '#ff4f6d', fill2: '#4fc3ff', mid1: '#ffd36b' },
+    warp: { ptRate: 260, ptBurst: 0, ptLife: 3, ptSpeed: 600, ptDir: 0, ptSpread: 0, ptGravity: 0, ptDrag: 0, ptWind: 0, ptSize: 2.2, ptSizeVar: 60, ptSpin: 0, fill: '#ffffff', fill2: '#bcd7ff', mid1: '#ffe2bd' },
     stars: { ptRate: 18, ptBurst: 0, ptLife: 2.2, ptSpeed: 60, ptDir: -90, ptSpread: 180, ptGravity: 0, ptDrag: 20, ptWind: 0, ptSize: 16, ptSizeVar: 60, ptSpin: 90, fill: '#fff3a3', fill2: '#ffffff', mid1: '#ffd84c' },
   };
   // fireworks go up from a line along the bottom of the frame, across the middle two thirds of it
   for (const [k, f] of [['x', () => Math.round(S.w / 2)], ['y', () => S.h + 10], ['w', () => Math.round(S.w * .66)], ['h', () => 10]])
     Object.defineProperty(PRESETS.fireworks, k, { get: () => typeof S !== 'undefined' ? f() : undefined, enumerable: true });
+  // warp speed rushes out of the middle of the frame
+  for (const [k, f] of [['x', () => Math.round(S.w / 2)], ['y', () => Math.round(S.h / 2)], ['w', () => 2], ['h', () => 2]])
+    Object.defineProperty(PRESETS.warp, k, { get: () => typeof S !== 'undefined' ? f() : undefined, enumerable: true });
   // rain comes from a line just above the frame, as wide as the frame and a bit more for the wind's slant, and lives
   // long enough for its slowest drops to reach the bottom (the frame's size known only when it is picked)
   for (const [k, f] of [['x', () => Math.round(S.w / 2 - S.w * .1)], ['y', () => -40], ['w', () => Math.round(S.w * 1.4)], ['h', () => 10], ['ptLife', () => +((S.h + 100) / 620).toFixed(2)]])
@@ -76,6 +80,7 @@ const Particles = (() => {
   // the layer, round its middle: each bit as its kind looks
   function draw(c, o, age, colors) {
     if (o.ptKind === 'fireworks') return fireworks(c, o, age, colors);
+    if (o.ptKind === 'warp') return warp(c, o, age, colors);
     const kind = o.ptKind || 'confetti', ps = alive(o, age), a0 = c.globalAlpha;
     for (const [x, y, ang, s, a, ci, ux, uy, rr] of ps) {
       if (a <= .003) continue;
@@ -154,6 +159,27 @@ const Particles = (() => {
         if (sig < .12) { c.fillStyle = '#ffffff'; c.globalAlpha = a0 * (1 - sig / .12); c.beginPath(); c.arc(P[0], P[1], sz * .8, 0, 6.283); c.fill(); }
         n++;
       }
+    }
+    c.globalAlpha = a0; c.globalCompositeOperation = op; return n;
+  }
+  // ----- warp speed: stars rushing out of the layer's middle towards you, as a ship going to light speed sees them:
+  // each starts far off, near the middle and faint, and comes on faster and brighter, drawn as a streak as long as
+  // its last moment's travel, until it passes the frame's edge. Rate is how many a second, Speed how fast, Size how
+  // thick the nearest are, Spin turns the whole field round as it rushes (a tunnel). Already rushing at the start.
+  function warp(c, o, age, colors) {
+    const s = Math.round(+o.ptSeed || 1), rate = Math.max(0, +o.ptRate || 0), sp = Math.max(1, +o.ptSpeed || 600) / 1000, a0 = c.globalAlpha, op = c.globalCompositeOperation;
+    const far = typeof S !== 'undefined' ? Math.hypot(S.w, S.h) * .62 : 1200, travel = .98 / sp, spin = (+o.ptSpin || 0) * Math.PI / 180, size = Math.max(.3, +o.ptSize || 2.2), vary = Math.max(0, Math.min(100, +o.ptSizeVar || 0)) / 100;
+    const stop = +o.ptStop > 0 ? +o.ptStop : Infinity; let n = 0;
+    if (!rate) return 0; c.globalCompositeOperation = 'lighter'; c.lineCap = 'round';
+    const first = Math.ceil((age - travel) * rate), last = Math.floor(Math.min(age, stop - 1e-9) * rate);
+    for (let i = Math.max(first, last - 6000); i <= last; i++) {
+      const r = q => rnd(s, i < 0 ? 1e7 - i : i, q), tau = age - i / rate; if (tau < 0) continue;
+      const z = 1 - tau * sp, z1 = 1 - Math.max(0, tau - .05) * sp; if (z <= .012) continue;
+      // where across: a little way out from the middle, at its own angle, so the middle stays clear
+      const d0 = far * .045 * (.4 + .6 * Math.sqrt(r(1))), ang = r(2) * 6.283 + spin * tau, d = d0 / z, d1 = d0 / z1; if (d1 > far * 1.15) continue;
+      const ux = Math.cos(ang), uy = Math.sin(ang), near = 1 - z, w = size * (1 + (r(3) - .5) * 2 * vary * .5) * (.25 + 1.6 * near * near);
+      c.globalAlpha = a0 * Math.min(1, 2.2 * near ** 1.5) * (.55 + .45 * r(4)); c.strokeStyle = colors[Math.floor(r(5) * 3)] || colors[0]; c.lineWidth = Math.max(.4, w);
+      c.beginPath(); c.moveTo(ux * d1, uy * d1); c.lineTo(ux * d, uy * d); c.stroke(); n++;
     }
     c.globalAlpha = a0; c.globalCompositeOperation = op; return n;
   }

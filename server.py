@@ -42,6 +42,7 @@ import chapters
 import spherical
 import cutout
 import footage
+import links
 import music
 import ruffle
 import rooms
@@ -802,6 +803,26 @@ def footage_file():
 MEDIA_NAME = re.compile(r"^[0-9a-f]{32}\.[a-z0-9]{1,5}$")
 
 
+@app.get("/api/link")
+def link_state():
+    # whether a linked model's file changed (links.py)
+    try:
+        return jsonify(links.state(request.args.get("path", "")))
+    except (ValueError, OSError) as e:
+        return jsonify(ok=False, error=str(e)), 404
+
+
+@app.get("/api/link/file")
+def link_file():
+    try:
+        path = links.resolve(request.args.get("path", ""))
+    except (ValueError, OSError) as e:
+        return jsonify(ok=False, error=str(e)), 404
+    r = send_file(path, mimetype=links.KINDS[path.suffix.lower()], max_age=0)
+    r.headers["X-Content-Type-Options"] = "nosniff"
+    return r
+
+
 @app.post("/api/live/media")
 def live_media_in():
     # a video file sent by the MCP server, from the computer it runs on; the editor then fetches it from here
@@ -1027,6 +1048,8 @@ if __name__ == "__main__":
     render_host.url = f"http://{opt.host if opt.host not in ('0.0.0.0', '::', '') else '127.0.0.1'}:{PORT}"
     MCP_PORT = PORT + 1
     start_mcp()
+    if local:
+        links.announce(PORT)
     from version import __version__
     print(f" * Riptide {__version__}")
     print(f" * MCP endpoint: http://127.0.0.1:{PORT}/mcp")

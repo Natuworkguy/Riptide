@@ -1899,3 +1899,7 @@ label.pt-p{grid-template-columns:110px 1fr}
 .slideshow .ssh-u,.slideshow .ssh-note{color:var(--dim)}
 .slideshow .ff > label.ssh-check{width:auto;display:flex;align-items:center;gap:6px;color:var(--dim);white-space:nowrap}
 .slideshow .seg{display:flex;gap:4px}
+.linkways{display:flex;flex-direction:column;gap:8px}
+.linkways .btn{display:block;text-align:left;height:auto;padding:10px 12px}
+.linkways b{display:block;font-weight:600}.linkways small{display:block;margin-top:3px;color:var(--dim)}
+.sced .insp .bandnote:not(:empty){margin-top:12px}

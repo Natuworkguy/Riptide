@@ -4583,7 +4583,8 @@ async def export_midi(path: str, clip: str | None = None) -> dict:
 async def write_notes(notes: list[dict] | None = None, instrument: str = "keys", bpm: float | None = None,
                       key: str | None = None, scale: str | None = None, bars: Literal[1, 2, 4, 8, 16] | None = None,
                       repeat_bars: int | None = None, volume: float | None = None, at: float | None = None,
-                      clip: str | None = None, chords: dict | str | None = None, arpeggiate: dict | bool | None = None) -> dict:
+                      clip: str | None = None, chords: dict | str | None = None, arpeggiate: dict | bool | None = None,
+                      sound: str | None = None, root: str | int | None = None) -> dict:
     """Notes played as a sound clip, as written in a piano roll. NOTES is a list of {"note": "C4" (or a MIDI number,
     or a list of them for a chord), "at": the beat it starts on (0 is the first, quarters of a beat allowed),
     "length": beats, "velocity": 0 to 1}. INSTRUMENT is one of Riptide's own, made as it plays (keys, bass, lead,
@@ -4595,10 +4596,12 @@ async def write_notes(notes: list[dict] | None = None, instrument: str = "keys",
     added to any NOTES: a progression's name (pop, sad, fifties, jazz, twelve-bar blues, epic (minor), dark (minor),
     lift, canon) or steps such as "I V vi IV" (lower case minor), or {"progression": ..., "style": held, beats,
     pushes, broken or updown}. ARPEGGIATE plays each chord's notes one after another: true, or {"every": beats,
-    "direction": up, down or updown}. One step to undo."""
-    a: dict = {"instrument": instrument}
+    "direction": up, down or updown}. SOUND (a sound of the project, by name or id) plays the notes on that sound,
+    up and down from ROOT, the note it was recorded at (found from the sound when not given); INSTRUMENT is then
+    "sample". One step to undo."""
+    a: dict = {"instrument": "sample" if sound else instrument}
     for k, v in {"notes": notes, "bpm": bpm, "key": key, "scale": scale, "bars": bars, "repeat_bars": repeat_bars,
-                 "volume": volume, "at": at, "clip": clip, "chords": chords, "arpeggiate": arpeggiate}.items():
+                 "volume": volume, "at": at, "clip": clip, "chords": chords, "arpeggiate": arpeggiate, "sound": sound, "root": root}.items():
         if v is not None:
             a[k] = v
     return await acall("write_notes", a)
@@ -4607,8 +4610,10 @@ async def write_notes(notes: list[dict] | None = None, instrument: str = "keys",
 @mcp.tool()
 async def make_beat(pattern: dict[str, str] | None = None, preset: str | None = None, bpm: float | None = None,
                     bars: Literal[1, 2, 4] | None = None, repeat_bars: int | None = None, swing: float | None = None,
-                    volume: float | None = None, at: float | None = None, clip: str | None = None) -> dict:
-    """A drum beat as a sound clip on a Beat track, made from Riptide's own drum sounds. PATTERN gives a row of
+                    volume: float | None = None, at: float | None = None, clip: str | None = None,
+                    sounds: dict[str, str] | None = None) -> dict:
+    """A drum beat as a sound clip on a Beat track, made from Riptide's own drum sounds (or SOUNDS of the project in
+    their place, {"kick": "my thump"} by name or id). PATTERN gives a row of
     sixteenth notes for each drum it uses (kick, snare, clap, hat, open, ltom, htom, rim, shaker, bell): x a hit, X an
     accent, - a rest, e.g. {"kick": "x---x---x---x---", "snare": "----x-------x---"}; a row shorter than the pattern
     repeats. PRESET starts from four on the floor, boom bap, trap, rock or shuffle (PATTERN rows then replace its
@@ -4618,7 +4623,7 @@ async def make_beat(pattern: dict[str, str] | None = None, preset: str | None = 
     change instead of adding one. One step to undo."""
     a: dict = {}
     for k, v in {"pattern": pattern, "preset": preset, "bpm": bpm, "bars": bars, "repeat_bars": repeat_bars, "swing": swing,
-                 "volume": volume, "at": at, "clip": clip}.items():
+                 "volume": volume, "at": at, "clip": clip, "sounds": sounds}.items():
         if v is not None:
             a[k] = v
     return await acall("make_beat", a)

@@ -276,7 +276,7 @@ to the part both share, then type the rest of the new one (reveal 0-1 types, 1-2
     sides (8 by default), pushed out of true by "wobble" (0 to 100), its outline changing smoothly as "morph" moves
     (key it 0 to 100 over a scene for a shape that breathes) and different for each "seed". Any layer takes "boil"
     (pixels, 1 to 4 is hand-drawn): its edges tremble ten times a second, the way a frame redrawn by hand does.
-    "particles" sends out confetti, sparks, snow, rain, bubbles, dust or stars (ptKind) from its box (w and h: a point, a
+    "particles" sends out confetti, sparks, snow, rain, bubbles, dust, stars or fireworks (ptKind) from its box (w and h: a point, a
     line or an area): ptRate a second and ptBurst all at once at its start (ptStop seconds then no new ones), each
     living ptLife seconds, flying at ptSpeed px a second towards ptDir degrees (-90 up) spread over ptSpread degrees,
     pulled by ptGravity (px/s², negative rises), slowed by ptDrag %, pushed by ptWind, spinning ptSpin degrees a

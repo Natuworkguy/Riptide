@@ -1,15 +1,16 @@
-// ---------- Particles: confetti, sparks, snow, rain, bubbles, dust and stars from an emitter ----------
+// ---------- Particles: confetti, sparks, snow, rain, bubbles, dust, stars and fireworks from an emitter ----------
 // A particles layer sends out bits from its box (the emitter: a point, a line or an area), Rate a second and Burst all
 // at once at its start, each flying at Speed px a second towards Direction°, spread over Spread°, pulled by Gravity,
 // slowed by Drag, pushed by Wind, turning at Spin° a second, for Life seconds, fading out at the end. Each bit's path
 // is worked out from the time alone (from its number and the seed), so scrubbing, looping and exports show exactly
 // the same thing, and nothing has to be simulated first. Kind sets how a bit looks and moves: confetti flutters,
 // sparks streak along their way, snow and bubbles drift from side to side, dust hangs, stars twinkle, rain falls in
-// streaks slanted by the wind, nearer drops longer, quicker and fainter, already falling when the layer starts. Stop after
+// streaks slanted by the wind, nearer drops longer, quicker and fainter, already falling when the layer starts;
+// fireworks are shells that rise and burst into trailing sparks. Stop after
 // ends the stream after that many seconds while what is out flies on. Its three
 // colours are Fill, Fill 2 and Mid 1; each bit takes one of them. Loaded before app.js, which keeps the props.
 const Particles = (() => {
-  const KINDS = [['confetti', 'Confetti'], ['sparks', 'Sparks'], ['snow', 'Snow'], ['rain', 'Rain'], ['bubbles', 'Bubbles'], ['dust', 'Dust'], ['stars', 'Stars']];
+  const KINDS = [['confetti', 'Confetti'], ['sparks', 'Sparks'], ['snow', 'Snow'], ['rain', 'Rain'], ['bubbles', 'Bubbles'], ['dust', 'Dust'], ['stars', 'Stars'], ['fireworks', 'Fireworks']];
   const KEYS = ['ptKind', 'ptRate', 'ptBurst', 'ptStop', 'ptLife', 'ptSpeed', 'ptDir', 'ptSpread', 'ptGravity', 'ptDrag', 'ptWind', 'ptSize', 'ptSizeVar', 'ptSpin', 'ptSeed'];
   const LABEL = { ptKind: 'Kind', ptRate: 'Rate /s', ptBurst: 'Burst', ptStop: 'Stop after s', ptLife: 'Life s', ptSpeed: 'Speed', ptDir: 'Direction°', ptSpread: 'Spread°', ptGravity: 'Gravity',
     ptDrag: 'Drag %', ptWind: 'Wind', ptSize: 'Size', ptSizeVar: 'Size vary %', ptSpin: 'Spin°/s', ptSeed: 'Seed' };
@@ -23,8 +24,12 @@ const Particles = (() => {
     rain: { ptRate: 700, ptBurst: 0, ptSpeed: 1500, ptDir: 90, ptSpread: 4, ptGravity: 0, ptDrag: 0, ptWind: 160, ptSize: 2, ptSizeVar: 50, ptSpin: 0, fill: '#d6e6ff', fill2: '#ffffff', mid1: '#a9c4e6' },
     bubbles: { ptRate: 8, ptBurst: 0, ptLife: 5, ptSpeed: 90, ptDir: -90, ptSpread: 20, ptGravity: -20, ptDrag: 0, ptWind: 0, ptSize: 26, ptSizeVar: 60, ptSpin: 0, fill: '#bfe9ff', fill2: '#ffffff', mid1: '#9fd8ff' },
     dust: { ptRate: 25, ptBurst: 0, ptLife: 6, ptSpeed: 15, ptDir: -90, ptSpread: 180, ptGravity: 0, ptDrag: 0, ptWind: 6, ptSize: 3, ptSizeVar: 70, ptSpin: 0, fill: '#ffffff', fill2: '#ffe9c7', mid1: '#ffffff' },
+    fireworks: { ptRate: 1.2, ptBurst: 2, ptLife: 1.8, ptSpeed: 680, ptDir: -90, ptSpread: 18, ptGravity: 420, ptDrag: 55, ptWind: 0, ptSize: 3.5, ptSizeVar: 30, ptSpin: 0, fill: '#ff4f6d', fill2: '#4fc3ff', mid1: '#ffd36b' },
     stars: { ptRate: 18, ptBurst: 0, ptLife: 2.2, ptSpeed: 60, ptDir: -90, ptSpread: 180, ptGravity: 0, ptDrag: 20, ptWind: 0, ptSize: 16, ptSizeVar: 60, ptSpin: 90, fill: '#fff3a3', fill2: '#ffffff', mid1: '#ffd84c' },
   };
+  // fireworks go up from a line along the bottom of the frame, across the middle two thirds of it
+  for (const [k, f] of [['x', () => Math.round(S.w / 2)], ['y', () => S.h + 10], ['w', () => Math.round(S.w * .66)], ['h', () => 10]])
+    Object.defineProperty(PRESETS.fireworks, k, { get: () => typeof S !== 'undefined' ? f() : undefined, enumerable: true });
   // rain comes from a line just above the frame, as wide as the frame and a bit more for the wind's slant, and lives
   // long enough for its slowest drops to reach the bottom (the frame's size known only when it is picked)
   for (const [k, f] of [['x', () => Math.round(S.w / 2 - S.w * .1)], ['y', () => -40], ['w', () => Math.round(S.w * 1.4)], ['h', () => 10], ['ptLife', () => +((S.h + 100) / 620).toFixed(2)]])
@@ -70,6 +75,7 @@ const Particles = (() => {
   }
   // the layer, round its middle: each bit as its kind looks
   function draw(c, o, age, colors) {
+    if (o.ptKind === 'fireworks') return fireworks(c, o, age, colors);
     const kind = o.ptKind || 'confetti', ps = alive(o, age), a0 = c.globalAlpha;
     for (const [x, y, ang, s, a, ci, ux, uy, rr] of ps) {
       if (a <= .003) continue;
@@ -103,6 +109,53 @@ const Particles = (() => {
     }
     c.globalAlpha = a0;
     return ps.length;
+  }
+  // ----- fireworks: shells rise from the emitter Rate a second (Burst of them at the start), slowing as they climb, and
+  // burst a little before the top of their climb into sparks that spread round, slow in the air, droop and fade, each
+  // trailing a streak. Shells are of four kinds, picked by the seed: a peony (a full ball), a ring, a willow (gold,
+  // long and drooping) and a two-colour one. Speed is how fast they go up, Size how wide they burst, Life how long the
+  // sparks last, Drag how soon they slow. As the rest, worked out from the time alone, so it plays back the same.
+  function fireworks(c, o, age, colors) {
+    const s = Math.round(+o.ptSeed || 1), w = Math.abs(o.w || 0), h = Math.abs(o.h || 0), rate = Math.max(0, +o.ptRate || 0), burst = Math.max(0, Math.min(40, Math.round(+o.ptBurst || 0)));
+    const g = +o.ptGravity || 0, wind = +o.ptWind || 0, k0 = Math.max(.05, Math.max(0, +o.ptDrag || 0) / 100 * 4), lifeS = Math.max(.2, +o.ptLife || 1.8), R = Math.max(.5, +o.ptSize || 3.5) * 70;
+    const stop = +o.ptStop > 0 ? +o.ptStop : Infinity, a0 = c.globalAlpha, op = c.globalCompositeOperation; let n = 0;
+    const shells = []; for (let i = 0; i < burst; i++) shells.push([-1 - i, rnd(s, -1 - i, 40) * .35]);
+    if (rate > 0) { const span = 6 + lifeS * 2, last = Math.floor(Math.min(age, stop - 1e-9) * rate), first = Math.max(0, Math.floor((age - span) * rate)); for (let i = first; i <= last; i++) shells.push([i, i / rate + (rnd(s, i, 40) - .5) * .6 / rate]); }
+    c.globalCompositeOperation = 'lighter'; c.lineCap = 'round';
+    const spark = (E, vx, vy, k, gg, t) => { const e = Math.exp(-k * t), f = (1 - e) / k; return [E[0] + vx * f + wind * (t - f), E[1] + vy * f + gg / k * (t - f)]; };
+    for (const [i, born] of shells) {
+      const tau = age - born; if (tau < 0) continue; const r = q => rnd(s, i, q);
+      const dir = ((+o.ptDir || -90) + (r(1) - .5) * (+o.ptSpread || 0)) * Math.PI / 180, sp = Math.max(0, +o.ptSpeed || 0) * (.82 + r(2) * .36), vx = Math.cos(dir) * sp, vy = Math.sin(dir) * sp;
+      const x0 = (r(3) - .5) * w, y0 = (r(4) - .5) * h, top = g > 0 && vy < 0 ? -vy / g : 1.4, te = top * (.7 + r(5) * .22);
+      const kind = r(6) < .5 ? 'peony' : r(6) < .65 ? 'ring' : r(6) < .85 ? 'willow' : 'two', life = lifeS * (kind === 'willow' ? 1.9 : 1) * (.85 + r(7) * .3);
+      if (tau > te + life) continue;
+      const up = t => [x0 + vx * t + wind * t * .3, y0 + vy * t + .5 * g * t * t];
+      if (tau < te) {
+        // the shell going up: a bright point with a short fading tail
+        const p = up(tau), q = up(Math.max(0, tau - .14)); c.globalAlpha = a0 * .45; c.strokeStyle = '#ffd9a0'; c.lineWidth = 2.2; c.beginPath(); c.moveTo(q[0], q[1]); c.lineTo(p[0], p[1]); c.stroke();
+        c.globalAlpha = a0; c.fillStyle = '#fff3d6'; c.beginPath(); c.arc(p[0], p[1], 2.4, 0, 6.283); c.fill(); n++; continue;
+      }
+      const E = up(te), sig = tau - te, ci = Math.floor(r(8) * 3), col = kind === 'willow' ? (colors[2] || '#ffd36b') : colors[ci] || colors[0], col2 = colors[(ci + 1) % 3] || col;
+      // the flash of the burst
+      if (sig < .2) { const q = sig / .2, gr = c.createRadialGradient(E[0], E[1], 0, E[0], E[1], R * .55 * (.4 + q)); gr.addColorStop(0, `rgba(255,245,225,${.55 * (1 - q)})`); gr.addColorStop(1, 'rgba(255,245,225,0)');
+        c.globalAlpha = a0; c.fillStyle = gr; c.beginPath(); c.arc(E[0], E[1], R * .55 * (.4 + q), 0, 6.283); c.fill(); }
+      const m = kind === 'ring' ? 54 : Math.round(80 + r(9) * 50), k = kind === 'willow' ? k0 * 1.7 : k0, gg = kind === 'willow' ? g * .55 : g * .4, fade = Math.max(0, 1 - sig / life);
+      const sz = Math.max(.5, (+o.ptSize || 3.5) * .7);
+      for (let j = 0; j < m; j++) {
+        const rj = q => rnd(s * 31 + 7, i * 977 + j, q), ang = kind === 'ring' ? j / m * 6.283 + r(10) * 6.283 : rj(1) * 6.283;
+        // a ball seen from the side: most sparks nearer its middle, a few at its edge
+        const v = R * k * (kind === 'ring' ? .96 + rj(2) * .08 : .3 + .7 * Math.sqrt(rj(2))) * (.9 + r(11) * .2), svx = Math.cos(ang) * v, svy = Math.sin(ang) * v;
+        const own = life * (.75 + rj(3) * .25); if (sig > own) continue; const a = Math.pow(Math.max(0, 1 - sig / own), 1.4) * (sig > own * .7 && rj(4) < .4 ? .4 + .6 * (Math.sin(sig * 70 + j) > 0) : 1);
+        const tail = kind === 'willow' ? .34 : .16, P = spark(E, svx, svy, k, gg, sig), Q = spark(E, svx, svy, k, gg, Math.max(0, sig - tail)), M = spark(E, svx, svy, k, gg, Math.max(0, sig - tail / 2));
+        const cc = kind === 'two' && j % 2 ? col2 : col;
+        c.globalAlpha = a0 * a * .35 * fade + a0 * a * .15; c.strokeStyle = cc; c.lineWidth = sz * .7; c.beginPath(); c.moveTo(Q[0], Q[1]); c.lineTo(M[0], M[1]); c.lineTo(P[0], P[1]); c.stroke();
+        c.globalAlpha = a0 * a; c.lineWidth = sz; c.beginPath(); c.moveTo(M[0] * .4 + P[0] * .6, M[1] * .4 + P[1] * .6); c.lineTo(P[0], P[1]); c.stroke();
+        // white hot for its first moment
+        if (sig < .12) { c.fillStyle = '#ffffff'; c.globalAlpha = a0 * (1 - sig / .12); c.beginPath(); c.arc(P[0], P[1], sz * .8, 0, 6.283); c.fill(); }
+        n++;
+      }
+    }
+    c.globalAlpha = a0; c.globalCompositeOperation = op; return n;
   }
   const shade = h => { const v = /^#[0-9a-f]{6}$/i.test(h) ? [1, 3, 5].map(i => Math.round(parseInt(h.slice(i, i + 2), 16) * .72)) : [80, 80, 80];
     return '#' + v.map(x => x.toString(16).padStart(2, '0')).join(''); };

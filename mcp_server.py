@@ -1753,9 +1753,24 @@ async def beat_time(times: list[str]) -> dict:
 
 
 @mcp.tool()
-async def new_project(width: int = 1080, height: int = 1080, background: str = "#ffffff", duration: float = 5, name: str = "Untitled") -> dict:
-    """Replace the open project with an empty one. Undo brings the old one back, but confirm with the user first."""
-    return await acall("new_project", {"width": width, "height": height, "background": background, "duration": duration, "name": name})
+async def new_project(width: int = 1080, height: int = 1080, background: str = "#ffffff", duration: float = 5, name: str = "Untitled",
+                      fps: float | None = None) -> dict:
+    """Replace the open project with an empty one, at FPS frames a second (30 if left out; see set_frame_rate). Undo
+    brings the old one back, but confirm with the user first."""
+    a: dict = {"width": width, "height": height, "background": background, "duration": duration, "name": name}
+    if fps is not None:
+        a["fps"] = fps
+    return await acall("new_project", a)
+
+
+@mcp.tool()
+async def set_frame_rate(fps: float = 30) -> dict:
+    """The project's frame rate (FPS one of 23.976, 24, 25, 29.97, 30, 50, 59.94 or 60), as an editor's sequence has:
+    it plays, steps a frame, snaps and exports at it.
+    23.976, 29.97 and 59.94 are the exact NTSC rates (24000/1001 and so on), with drop frame timecode at 29.97 and
+    59.94. Nothing's timing changes: starts, ends, sound clips, markers and the length move to the nearest frame of the
+    new rate, keys keep their times. Exports then default to it, and EDL, FCPXML, XML and OTIO timelines carry it."""
+    return await acall("set_frame_rate", {"fps": fps})
 
 
 @mcp.tool()

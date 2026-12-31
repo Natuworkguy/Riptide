@@ -46,7 +46,7 @@ const Leader = (() => {
     const d = new Date(), date = d.toLocaleDateString(undefined, { year: 'numeric', month: 'long', day: 'numeric' }), len = o.length ?? S.dur;
     const surround = typeof Surround !== 'undefined' && Surround.on?.() ? '5.1 surround' : 'Stereo';
     const rows = [['Title', o.title || (typeof projectName !== 'undefined' && projectName) || 'Untitled'], ['Version', o.version || '1'], ...(o.client ? [['Client', o.client]] : []), ['Date', date],
-      ['Length', fmtTime(len)], ['Picture', `${S.w} × ${S.h}, ${FPS} fps`], ['Sound', `${surround}, 48 kHz, -23 LUFS`]];
+      ['Length', fmtTime(len)], ['Picture', `${S.w} × ${S.h}, ${typeof Rates !== 'undefined' ? Rates.name() : FPS} fps`], ['Sound', `${surround}, 48 kHz, -23 LUFS`]];
     // two columns, the names set right and the values left, the block in the middle of the card
     const size = Math.round(m * .045), lead = Math.round(size * 1.65), LW = Math.round(S.w * .16), gap = Math.round(m * .045), VW = Math.round(S.w * .46);
     const x0 = Math.round((S.w - LW - gap - VW) / 2), y0 = Math.round(S.h / 2 - (rows.length - 1) * lead / 2), made = [back];

@@ -29,7 +29,7 @@ const Fields = (() => {
   }
   const fps = () => Math.max(1, Math.round(typeof RFPS !== 'undefined' && +RFPS > 0 ? +RFPS : 30));
   const two = n => String(n).padStart(2, '0');
-  function timecode(t) { const r = fps(), f = Math.max(0, Math.round(t * r)), s = Math.floor(f / r); return `${two(Math.floor(s / 3600))}:${two(Math.floor(s / 60) % 60)}:${two(s % 60)}:${two(f % r)}`; }
+  function timecode(t) { if (typeof Rates !== 'undefined') return Rates.tc(t, typeof RFPS !== 'undefined' && +RFPS > 0 ? +RFPS : FPS); const r = fps(), f = Math.max(0, Math.round(t * r)), s = Math.floor(f / r); return `${two(Math.floor(s / 3600))}:${two(Math.floor(s / 60) % 60)}:${two(s % 60)}:${two(f % r)}`; }
   const dateText = () => new Date().toLocaleDateString(navigator.language || 'en-US', { year: 'numeric', month: 'long', day: 'numeric' });
   function value(kind, L, t, ctx, arg = null, nth = {}) {
     if (kind === 'count') { const k = String(arg || 'Figure').toLowerCase(), i = nth[k] = (nth[k] || 0) + 1; return String((counts().before.get(L.id)?.get(k) || 0) + i); }

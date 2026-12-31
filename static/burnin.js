@@ -5,7 +5,7 @@
 // (and its saved presets). Agents give burn_in to render_video.
 const BurnIn = (() => {
   const PLACES = [['tl', 'Top left'], ['tc', 'Top middle'], ['tr', 'Top right'], ['bl', 'Bottom left'], ['bc', 'Bottom middle'], ['br', 'Bottom right'], ['c', 'Middle']];
-  const tc = (t, fps) => { const F = Math.round(t * fps), f = F % Math.round(fps), s = Math.floor(F / Math.round(fps)), p = n => String(n).padStart(2, '0'); return `${p(Math.floor(s / 3600))}:${p(Math.floor(s / 60) % 60)}:${p(s % 60)}:${p(f)}`; };
+  const tc = (t, fps) => { if (typeof Rates !== 'undefined') return Rates.tc(t, fps); const F = Math.round(t * fps), f = F % Math.round(fps), s = Math.floor(F / Math.round(fps)), p = n => String(n).padStart(2, '0'); return `${p(Math.floor(s / 3600))}:${p(Math.floor(s / 60) % 60)}:${p(s % 60)}:${p(f)}`; };
   const on = b => !!b && !!(b.text?.on || b.picture?.on || b.timecode?.on || b.frame?.on || b.name?.on);
   // a box of words at a place, light on a dark band so it reads over any picture
   function label(g, text, place, W, H, size, alpha) {

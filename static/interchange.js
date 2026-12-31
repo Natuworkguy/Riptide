@@ -83,7 +83,8 @@ const Exchange = (() => {
     return { text: JSON.stringify(doc, null, 2), clips, tracks: children.length, stand_ins: stand };
   }
   // ---- the edit list: one picture track, the clip seen on top at each moment ----
-  const tc = (s, rate = FPS) => { const f = Math.max(0, Math.round(s * rate)), F = f % rate, x = Math.floor(f / rate);
+  // timecode at the project's rate (rates.js: drop frame at 29.97 and 59.94)
+  const tc = (s, rate = FPS) => { if (typeof Rates !== 'undefined') return Rates.tc(s, rate); const f = Math.max(0, Math.round(s * rate)), F = f % rate, x = Math.floor(f / rate);
     return [Math.floor(x / 3600), Math.floor(x / 60) % 60, x % 60, F].map(n => String(n).padStart(2, '0')).join(':'); };
   const reelOf = name => (String(name).replace(/\.[^.]+$/, '').toUpperCase().replace(/[^A-Z0-9]/g, '') || 'AX').slice(0, 8);
   function edl() {
@@ -96,7 +97,7 @@ const Exchange = (() => {
       const L = top((a + b) / 2); if (!L) continue;
       const last = runs[runs.length - 1]; if (last && last.L === L && Math.abs(last.b - a) < 1e-6) last.b = b; else runs.push({ L, a, b });
     }
-    const H = 3600, lines = [`TITLE: ${String(projectName || 'Riptide').replace(/[\r\n]/g, ' ').slice(0, 70)}`, 'FCM: NON-DROP FRAME', ''];
+    const H = 3600, lines = [`TITLE: ${String(projectName || 'Riptide').replace(/[\r\n]/g, ' ').slice(0, 70)}`, typeof Rates !== 'undefined' && Rates.drop() ? 'FCM: DROP FRAME' : 'FCM: NON-DROP FRAME', ''];
     runs.forEach((R, i) => {
       const L = R.L, name = fileOf(L), reel = reelOf(name), n = String(i + 1).padStart(3, '0');
       let x = 0, y = R.b - R.a; if (L.type === 'video') { x = srcTime(L, R.a); y = srcTime(L, R.b); if (x > y) [x, y] = [y, x]; }
@@ -106,7 +107,7 @@ const Exchange = (() => {
       if (L.type === 'video' && k != null && (Math.abs(k - 1) > 1e-3 || L.p.reverse))
         lines.push(`M2   ${reel.padEnd(8)}       ${((L.p.reverse ? -1 : 1) * k * FPS).toFixed(1).padStart(6, '0')}                ${tc(x)}`);
       // the frame rate is not part of an edit list: a note under the first edit says it, for readers that look
-      lines.push(`* FROM CLIP NAME: ${name}`, ...(i === 0 ? [`* FRAME RATE: ${FPS}`] : []), '');
+      lines.push(`* FROM CLIP NAME: ${name}`, ...(i === 0 ? [`* FRAME RATE: ${typeof Rates !== 'undefined' ? Rates.name() : FPS}`] : []), '');
     });
     const left = S.layers.filter(L => inCut(L) && !fileOf(L)).length;
     return { text: lines.join('\r\n'), events: runs.length, left_out: left };
@@ -114,7 +115,9 @@ const Exchange = (() => {
 
   // ---- the two XML timelines ----
   const xe = v => String(v ?? '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
-  const fr = v => `${Math.max(0, Math.round(v * FPS))}/${FPS}s`, frames = v => Math.max(0, Math.round(v * FPS));
+  // times as frames of the project's rate, as a fraction of a second (1001/30000s a frame at 29.97)
+  const FR = () => typeof Rates !== 'undefined' ? Rates.fraction() : [FPS, 1], frames = v => Math.max(0, Math.round(v * FPS));
+  const fr = v => { const [n, d] = FR(); return `${frames(v) * d}/${n}s`; }, one = () => { const [n, d] = FR(); return `${d}/${n}s`; };
   const srcOf = name => 'file:./' + encodeURIComponent(name);
   // what each picture lane and sound track holds, as plain clips: [{ kind, name, file, at, len, from, off, lane }]
   function plainCut() {
@@ -135,7 +138,7 @@ const Exchange = (() => {
   const NL = '\n';
   function fcpxml() {
     const { pics, sounds, left, speed } = plainCut(), ids = new Map(); let n = 1;
-    const res = [`    <format id="r1" name="Riptide ${S.w}x${S.h} ${FPS}" frameDuration="1/${FPS}s" width="${S.w}" height="${S.h}"/>`];
+    const res = [`    <format id="r1" name="Riptide ${S.w}x${S.h} ${typeof Rates !== 'undefined' ? Rates.name() : FPS}" frameDuration="${one()}" width="${S.w}" height="${S.h}"/>`];
     const assetId = c => { const key = c.file; if (ids.has(key)) return ids.get(key); const id = `r${++n}`; ids.set(key, id);
       const vid = c.kind !== 'sound', aud = c.kind !== 'image';
       res.push(`    <asset id="${id}" name="${xe(c.file)}" start="0s" duration="${c.kind === 'image' ? '0s' : fr(c.dur || c.len)}" hasVideo="${vid ? 1 : 0}" hasAudio="${aud ? 1 : 0}"${vid ? ' format="r1"' : ''}>` + NL
@@ -146,7 +149,7 @@ const Exchange = (() => {
         : `<asset-clip ref="${id}" name="${xe(c.name)}" lane="${c.lane}" offset="${fr(c.at)}" start="${fr(c.from)}" duration="${fr(c.len)}"${off}/>`); }
     for (const c of sounds) { const id = assetId(c);
       items.push(`<asset-clip ref="${id}" name="${xe(c.name)}" lane="-${c.lane}" offset="${fr(c.at)}" start="${fr(c.from)}" duration="${fr(c.len)}" audioRole="dialogue"${c.off ? ' enabled="0"' : ''}/>`); }
-    for (const m of S.markers || []) items.push(`<marker start="${fr(m.t)}" duration="1/${FPS}s" value="${xe(m.label || 'Marker')}"/>`);
+    for (const m of S.markers || []) items.push(`<marker start="${fr(m.t)}" duration="${one()}" value="${xe(m.label || 'Marker')}"/>`);
     const name = xe(projectName || 'Riptide'), dur = fr(S.dur);
     const lines = ['<?xml version="1.0" encoding="UTF-8"?>', '<!DOCTYPE fcpxml>', '<fcpxml version="1.10">', '  <resources>', ...res, '  </resources>', '  <library>',
       `    <event name="${name}">`, `      <project name="${name}">`, `        <sequence format="r1" duration="${dur}" tcStart="0s" tcFormat="NDF" audioLayout="stereo" audioRate="48k">`,
@@ -156,7 +159,7 @@ const Exchange = (() => {
   }
   function xmeml() {
     const { pics, sounds, left, speed } = plainCut(), files = new Map(); let n = 0, k = 0;
-    const rate = `<rate><timebase>${FPS}</timebase><ntsc>FALSE</ntsc></rate>`;
+    const rate = `<rate><timebase>${Math.round(FPS)}</timebase><ntsc>${typeof Rates !== 'undefined' && Rates.ntsc() ? 'TRUE' : 'FALSE'}</ntsc></rate>`;
     const vidChars = c => `<video><samplecharacteristics><width>${c.w || S.w}</width><height>${c.h || S.h}</height></samplecharacteristics></video>`, aud = '<audio><channelcount>2</channelcount></audio>';
     const fileEl = c => { if (files.has(c.file)) return `<file id="${files.get(c.file)}"/>`; const id = `file-${++n}`; files.set(c.file, id);
       const media = c.kind === 'sound' ? aud : c.kind === 'image' ? vidChars(c) : vidChars(c) + aud;
@@ -673,7 +676,7 @@ const Exchange = (() => {
     export_timeline: a => {
       const f = a?.format || 'otio'; if (!['otio', 'edl', 'fcpxml', 'xml'].includes(f)) throw new Error('format is otio, edl, fcpxml or xml');
       const r = f === 'edl' ? edl() : f === 'fcpxml' ? fcpxml() : f === 'xml' ? xmeml() : otio();
-      return { ok: true, ...r, format: f, fps: FPS };
+      return { ok: true, ...r, format: f, fps: typeof Rates !== 'undefined' ? +Rates.name() : FPS };
     },
     // a timeline's text, and the files it names (fetched from the Riptide server, where the MCP server put them)
     import_timeline: async a => {

@@ -962,6 +962,23 @@ async def export_document(path: str, at_time: float | str | None = None) -> dict
 
 
 @mcp.tool()
+async def world_projection(projection: Literal["sphere", "dome", "planet", "flat"] = "sphere", world: str | int | None = None,
+                           size: int | None = None) -> dict:
+    """Film a 3D world (WORLD by id or name; the first if not given) all round instead of through its lens: sphere is
+    360 video (an equirectangular frame twice as wide as tall; an MP4 export of it is marked as 360 video for players,
+    headsets and video sites), dome a 180 degree fisheye looking up for a planetarium dome (front at the bottom), planet
+    a little planet (the world as a small globe; a longer lens makes it bigger); flat goes back to the lens. The world is
+    made to fill the frame. SIZE (256 to 8192) also sets the frame: SIZE wide and half as tall for sphere, SIZE square
+    for dome and planet. The camera stays level; Look around (heading) turns the view."""
+    a: dict = {"projection": projection}
+    if world is not None:
+        a["world"] = world
+    if size is not None:
+        a["size"] = size
+    return await acall("world_projection", a)
+
+
+@mcp.tool()
 async def add_world(scene: Literal["wave", "bigsun", "afterglow", "goldfield", "alpine", "rig", "studio", "desert", "night", "mountain", "neon", "golden", "oculus", "blocks", "blockisle", "blockgrave", "blocklava", "blockdungeon", "orbits", "livingroom", "presenter", "mist", "cavern", "wintersun", "firesky", "drowned", "aboveclouds", "cartoon", "sketch", "packshot", "luxury", "colorpop", "skincare", "hero_float", ""] = "", name: str | None = None,
                     props: dict | None = None) -> dict:
     """Add a 3D world at the bottom of the layers: a whole place to film, with a sky, a sun that casts shadows,

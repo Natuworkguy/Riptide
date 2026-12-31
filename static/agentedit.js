@@ -401,7 +401,7 @@ const AgentEdit = (() => {
       if (typeof Reactive !== 'undefined') await Reactive.ready();
       await Fonts.ready(S.layers);
       const { id } = await (await api('/api/export', { method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ fps: o.fps, format: fmt, quality: o.quality, alpha }) })).json();
+        body: JSON.stringify({ fps: o.fps, format: fmt, quality: o.quality, alpha, ...(typeof Pano !== 'undefined' ? Pano.exportMeta() : {}) }) })).json();
       for (let f = 0; f < frames; f++) {
         time = start + f / o.fps; await seekVideos(time); renderScene(octx, time, F.k, { ...F.opt, transparent: alpha }); overExport(octx, f, o, F.W, F.H);
         await api(`/api/export/${id}/frame/${f}`, { method: 'POST', body: await new Promise(r => oc.toBlob(r, 'image/png')) });

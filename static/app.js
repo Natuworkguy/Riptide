@@ -1699,7 +1699,8 @@ function finishLayer(c, L, t, i, depth = 0) {
   if (!rg) return;
   if (+o.lensBend) lensBend(a, rg, o, L.type === 'adjust' ? rg : pixelRegion(L, t, { ...o, lensBend: 0 }, M, W, H) || rg);
   // red and blue fringes put in or taken out (fringe.js)
-  if (typeof Fringe !== 'undefined' && (+o.fringe || +o.caR || +o.caB)) Fringe.apply(a, rg, o, L.type === 'adjust' ? rg : pixelRegion(L, t, { ...o, lensBend: 0 }, M, W, H) || rg, k);
+  // (a world filmed all round has no lens to fringe it: pano.js)
+  if (typeof Fringe !== 'undefined' && (+o.fringe || +o.caR || +o.caB) && !(L.type === 'world' && typeof Pano !== 'undefined' && Pano.on(o))) Fringe.apply(a, rg, o, L.type === 'adjust' ? rg : pixelRegion(L, t, { ...o, lensBend: 0 }, M, W, H) || rg, k);
   // each colour made again from a mix of red, green and blue (chanmix.js)
   if (typeof ChanMix !== 'undefined' && ChanMix.on(o)) ChanMix.apply(a, rg, o);
   // a range of colours moved by its inks, and a coloured glass over it all (selcolour.js)
@@ -4762,7 +4763,7 @@ const SIZES = [
   ['Social', 'TikTok', 1080, 1920], ['Social', 'YouTube Shorts', 1080, 1920], ['Social', 'X / Twitter post', 1600, 900],
   ['Social', 'LinkedIn post', 1200, 1200], ['Social', 'Facebook cover', 1640, 624], ['Social', 'YouTube thumbnail', 1280, 720],
   ['Video', '720p HD', 1280, 720], ['Video', '1080p Full HD', 1920, 1080], ['Video', '1440p QHD', 2560, 1440],
-  ['Video', '4K UHD', 3840, 2160], ['Video', 'Vertical 1080p', 1080, 1920], ['Video', 'Cinema 2.39:1', 2048, 858],
+  ['Video', '4K UHD', 3840, 2160], ['Video', 'Vertical 1080p', 1080, 1920], ['Video', 'Cinema 2.39:1', 2048, 858], ['Video', '360 video 4K', 3840, 1920], ['Video', '360 video 5.7K', 5760, 2880], ['Other', 'Dome master 4K', 4096, 4096],
   ['Web', 'Banner 3:1', 1500, 500], ['Web', 'Leaderboard ad', 728, 90], ['Web', 'Open Graph image', 1200, 630],
   ['Web', 'Presentation 16:9', 1920, 1080], ['Web', 'Presentation 4:3', 1600, 1200],
   ['Other', 'Square', 1080, 1080], ['Other', 'Portrait 4:5', 1080, 1350], ['Other', 'Landscape 16:9', 1920, 1080],
@@ -5253,7 +5254,7 @@ async function runExport(o, say = () => {}, progress = () => {}) {
     if (typeof Reactive !== 'undefined') { say('Listening to the music…'); await Reactive.ready(); }
     say('Loading fonts…'); await Fonts.ready(S.layers);
     const { id } = await (await api('/api/export', { method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ fps: o.fps, format: o.format, quality: o.quality, alpha, ...(o.chapters !== false && typeof Chapters !== 'undefined' ? { chapters: Chapters.list(o.first != null ? o.first / o.fps : o.start, o.duration) } : {}) }) })).json();
+      body: JSON.stringify({ fps: o.fps, format: o.format, quality: o.quality, alpha, ...(typeof Pano !== 'undefined' ? Pano.exportMeta() : {}), ...(o.chapters !== false && typeof Chapters !== 'undefined' ? { chapters: Chapters.list(o.first != null ? o.first / o.fps : o.start, o.duration) } : {}) }) })).json();
     for (let f = 0; f < frames; f++) {
       time = o.first == null ? o.start + f / o.fps : (o.first + f) / o.fps; await seekVideos(time); renderScene(octx, time, F.k, { ...F.opt, transparent: alpha, fps: o.fps }); overExport(octx, f, o, W, H);
       const blob = await new Promise(r => oc.toBlob(r, 'image/png'));

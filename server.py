@@ -39,6 +39,7 @@ from flask import Flask, Response, abort, jsonify, request, send_file, send_from
 
 import calls
 import chapters
+import spherical
 import cutout
 import footage
 import music
@@ -876,7 +877,9 @@ def start_export():
     sessions[sid] = {"dir": folder, "fps": max(1, min(int(cfg.get("fps", 30)), 60)), "format": fmt, "quality": quality, "audio": None,
                      "alpha": bool(cfg.get("alpha")) and fmt in ALPHA,
                      # the markers as the video's own chapters (chapters.py)
-                     "chapters": cfg.get("chapters") if isinstance(cfg.get("chapters"), list) else None}
+                     "chapters": cfg.get("chapters") if isinstance(cfg.get("chapters"), list) else None,
+                     # a world filmed all round fills the frame: the MP4 is marked as 360 video (spherical.py)
+                     "spherical": cfg.get("spherical") == "equirect"}
     return jsonify(id=sid)
 
 
@@ -973,6 +976,11 @@ def finish_export(sid):
     if r.returncode != 0:
         fail(s, "ffmpeg failed: " + r.stderr[-600:])
     data = out.read_bytes()
+    if s.get("spherical") and fmt == "mp4":
+        try:
+            data = spherical.inject(data)
+        except ValueError:
+            pass  # left as a flat video: still plays, only not turned into a view you look about in
     shutil.rmtree(folder, ignore_errors=True)
     if request.args.get("keep"):
         return _kept(data, fmt)

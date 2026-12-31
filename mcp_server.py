@@ -4483,6 +4483,26 @@ async def export_pdf(path: str, scale: float = 2, frames: list[str] | None = Non
 
 
 @mcp.tool()
+async def exposure_check(at_time: float | None = None, show: Literal["zebras", "false_colour", "focus_peaking", "off"] | None = None,
+                         level: float | None = None, sensitivity: float | None = None) -> dict:
+    """Read the frame at AT_TIME (the playhead unless given) for exposure: how much of it is clipped (97% and up) and
+    crushed (under 3%), its average and middle brightness, the share in each false colour band (crushed black, near
+    black, deep shadow, shadow, middle grey, lower mids, skin, upper mids, bright, near white, clipped) and a one-line
+    verdict. SHOW also puts an aid over the editor's canvas for the person to see (zebras above LEVEL %, false colour,
+    or focus peaking at SENSITIVITY 0 to 100), or takes it off; exports never show it."""
+    a: dict = {}
+    if at_time is not None:
+        a["time"] = at_time
+    if show is not None:
+        a["show"] = "off" if show == "off" else show if show != "zebras" else "zebra"
+    if level is not None:
+        a["level"] = level
+    if sensitivity is not None:
+        a["sensitivity"] = sensitivity
+    return await acall("exposure_check", a)
+
+
+@mcp.tool()
 async def font_features(layer: str | int | None = None, features: list[str] | str | None = None) -> dict:
     """A text layer's OpenType features: the other letter and number forms its font carries. With no FEATURES, lists
     what the layer's font offers (tag and name: stylistic sets under the names the font gives them, character

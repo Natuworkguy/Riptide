@@ -1831,6 +1831,9 @@ function box(L, t) {
 function render(showUI = true) {
   if (cv.width !== S.w || cv.height !== S.h) { cv.width = S.w; cv.height = S.h; }
   soloNow = soloView(); try { renderScene(ctx, time); } finally { soloNow = null; }
+  // a module's way of looking at the picture itself, before any marks go over it (window.VIEW_AIDS: each is given the
+  // editor's canvas with the frame on it, and may change what it shows)
+  if (showUI) for (const f of window.VIEW_AIDS || []) { try { f(ctx); } catch (e) { console.warn('view aid', e); } }
   const pill = document.getElementById('solopill'); if (pill) { const n = S.layers.filter(L => L.solo).length + tracks().filter(T => T.solo).length; pill.hidden = !n; pill.textContent = n ? `Solo ${n}` : ''; }
   const L = cur(), k = S.w / cv.getBoundingClientRect().width || 1;
   if (showUI && guidesOn) {

@@ -1850,3 +1850,17 @@ label.pt-p{grid-template-columns:110px 1fr}
 .stems .st-row span{width:80px;flex:none}
 .stems .st-row em{color:var(--dim);font-style:normal;font-size:12px}
 .stems .mbtns{margin-top:16px}
+
+/* the metronome (metronome.js) */
+.metro-bar{flex-wrap:wrap;row-gap:10px}
+.metro-bar .mt-f{display:flex;align-items:center;gap:6px;color:var(--dim)}
+.metro-bar .mfield{margin:0;height:28px}
+.metro-bar input.mfield{width:64px}
+.metro-bar select.mfield{width:auto}
+.metro-bar input[type=range]{width:90px;accent-color:var(--accent)}
+.metro-bar input[type=checkbox]{accent-color:var(--accent)}
+.mt-dots{display:flex;gap:6px;margin-right:4px}
+.mt-dot{width:8px;height:8px;border-radius:50%;background:var(--line-2);transition:background 60ms}
+.mt-dot.one{box-shadow:0 0 0 1.5px var(--dim)}
+.mt-dot.lit{background:var(--accent)}
+#metroBtn.beat{background:var(--accent);color:#fff}

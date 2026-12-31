@@ -4504,6 +4504,25 @@ async def connect(from_layer: str, to_layer: str, route: Literal["straight", "el
 
 
 @mcp.tool()
+async def metronome(on: bool | None = None, bpm: float | None = None, beats_per_bar: int | None = None,
+                    subdivision: Literal[1, 2, 3, 4] | None = None, count_in: bool | None = None, volume: float | None = None,
+                    add_click_track: bool = False, from_time: float | None = None, to_time: float | None = None) -> dict:
+    """The metronome: ON makes playback click every beat at the project's tempo (BPM, 20 to 400; 120 if none is
+    set), the first of each bar of BEATS_PER_BAR higher, with SUBDIVISION steps between beats (1 beats, 2 eighths,
+    3 triplets, 4 sixteenths), at VOLUME 0 to 1. COUNT_IN plays a bar of clicks before playback starts. The click is
+    never exported; ADD_CLICK_TRACK puts the same clicks as a sound clip on a Click track, over the whole timeline
+    or FROM_TIME to TO_TIME seconds (20 minutes at most). Called with nothing, says how it is set."""
+    a: dict = {}
+    for k, v in {"on": on, "bpm": bpm, "beats_per_bar": beats_per_bar, "subdivision": subdivision, "count_in": count_in,
+                 "volume": volume, "from": from_time, "to": to_time}.items():
+        if v is not None:
+            a[k] = v
+    if add_click_track:
+        a["add_click_track"] = True
+    return await acall("metronome", a)
+
+
+@mcp.tool()
 async def vote(action: Literal["start", "cast", "take", "results", "top", "end", "clear"] = "results", each: int | None = None,
                layer: str | None = None, who: str | None = None, count: int | None = None) -> dict:
     """A vote on notes, frames or any layers, as after a brainstorm: start gives everyone EACH votes (3 unless set);

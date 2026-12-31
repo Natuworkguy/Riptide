@@ -3807,12 +3807,14 @@ async def record_move(layer: str | int, points: list, smoothing: int = 1) -> dic
 
 @mcp.tool()
 async def focus_blur(layer: str | int, kind: str | None = None, blur: float | None = None, x: float | None = None,
-                     y: float | None = None, sharp: float | None = None, fade: float | None = None, angle: float | None = None) -> dict:
+                     y: float | None = None, sharp: float | None = None, fade: float | None = None, angle: float | None = None,
+                     pins: list[list[float]] | None = None) -> dict:
     """Keep part of a layer sharp and blur the rest (LAYER, an id or name; an adjustment layer blurs what is under
-    it). KIND "tilt" keeps a band sharp (the miniature look), "iris" an oval, "off" removes it. BLUR px at its most;
-    X and Y the centre as % across and down the layer; SHARP % the band's half height or the oval's size; FADE % how
-    far the blur takes to build; ANGLE the band's tilt in degrees."""
-    args: dict = {k: v for k, v in {"layer": layer, "kind": kind, "blur": blur, "x": x, "y": y, "sharp": sharp, "fade": fade, "angle": angle}.items() if v is not None}
+    it). KIND "tilt" keeps a band sharp (the miniature look), "iris" an oval, "field" blurs by PINS, "off" removes it.
+    BLUR px at its most; X and Y the centre as % across and down the layer; SHARP % the band's half height or the
+    oval's size; FADE % how far the blur takes to build; ANGLE the band's tilt in degrees. PINS for a field blur:
+    [[x %, y %, blur px], ...], each spot's own blur (0 sharp), blended smoothly between them."""
+    args: dict = {k: v for k, v in {"layer": layer, "kind": kind, "blur": blur, "x": x, "y": y, "sharp": sharp, "fade": fade, "angle": angle, "pins": pins}.items() if v is not None}
     return await acall("focus_blur", args)
 
 

@@ -173,5 +173,5 @@ const RotoClip = (() => {
     const at = a.at != null ? +a.at : time, r = await cutThrough(V, a.box.map(Number), at, Math.max(4, Math.min(30, +a.fps || 12)), () => {}); refresh();
     return { ok: true, message: `${V.name} shows only the subject: ${V.p.roto.say}`, frames: r.frames, followed_by_move_alone: r.lost, outlines: r.asset };
   };
-  return { cutThrough, frame, grab };
+  return { cutThrough, frame, grab, pickBox, toClip };
 })();

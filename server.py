@@ -164,6 +164,19 @@ def cors(r):
 app.config["MAX_CONTENT_LENGTH"] = 400 * 1024 * 1024  # an 8K PNG frame can be tens of MB
 sessions: dict[str, dict] = {}
 # quality -> (x264 crf, x264 preset, vp9 crf); lower crf = better quality, bigger file
+
+def frame_rate(v) -> str:
+    """The frame rate for ffmpeg: the NTSC rates exact (30000/1001 for 29.97), others whole, 1 to 60."""
+    try:
+        r = float(v)
+    except (TypeError, ValueError):
+        r = 30.0
+    r = max(1.0, min(r, 60.0))
+    for whole in (24, 30, 60):
+        if abs(r - whole * 1000 / 1001) < 0.006:
+            return f"{whole * 1000}/1001"
+    return str(int(round(r)))
+
 QUALITY = {"draft": (28, "veryfast", 42), "standard": (22, "medium", 33), "high": (17, "slow", 26), "max": (12, "slow", 18)}
 FORMATS = {
     "mp4": ("video/mp4", ["-c:v", "libx264", "-pix_fmt", "yuv420p", "-movflags", "+faststart"], ["-c:a", "aac", "-b:a", "192k"]),
@@ -874,7 +887,7 @@ def start_export():
     quality = cfg.get("quality", "high")
     if quality not in QUALITY:
         abort(400, f"Unknown quality {quality!r}")
-    sessions[sid] = {"dir": folder, "fps": max(1, min(int(cfg.get("fps", 30)), 60)), "format": fmt, "quality": quality, "audio": None,
+    sessions[sid] = {"dir": folder, "fps": frame_rate(cfg.get("fps", 30)), "format": fmt, "quality": quality, "audio": None,
                      "alpha": bool(cfg.get("alpha")) and fmt in ALPHA,
                      # the markers as the video's own chapters (chapters.py)
                      "chapters": cfg.get("chapters") if isinstance(cfg.get("chapters"), list) else None,

@@ -3649,7 +3649,8 @@ const laneW = () => Math.max(160, (tlEl().clientWidth - nmW() - PAD - PADR) * zo
 const span = () => laneW() - PAD - PADR;
 const t2x = t => PAD + t / S.dur * span();
 const x2t = x => Math.max(0, Math.min(S.dur, (x - PAD) / span() * S.dur));
-const FPS = 30, frame = t => Math.round(t * FPS) / FPS;
+// the project's frame rate (rates.js sets it from S.fps: 23.976 to 60)
+let FPS = 30; const frame = t => Math.round(t * FPS) / FPS;
 const lin = L => L.in ?? 0, lout = L => Math.min(S.dur, L.out ?? S.dur);
 // Solo: while any layer is soloed, the editor's canvas shows only the soloed layers (with the groups round them,
 // what is in them and the cameras); while any sound track or clip with sound is soloed, the preview plays only
@@ -4003,8 +4004,9 @@ function placeHead() {
   const r = $('#tlc .ruler .tnm'); if (r) r.textContent = fmtTime(time);
   if (playing) { const tl = tlEl(), x = nmW() + t2x(time); if (x > tl.scrollLeft + tl.clientWidth - 40 || x < tl.scrollLeft + nmW()) tl.scrollLeft = x - nmW() - 40; }
 }
-const fmtTime = t => { const f = Math.round(t * FPS), s = Math.floor(f / FPS);
-  return `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}:${String(f % FPS).padStart(2, '0')}`; };
+// minutes, seconds and the frame within that second, on the clock (at 29.97 a second holds 29 or 30 frames)
+const fmtTime = t => { const f = Math.round(t * FPS), s = Math.floor(f / FPS + 1e-9), ff = Math.max(0, f - Math.ceil(s * FPS - 1e-9));
+  return `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}:${String(ff).padStart(2, '0')}`; };
 function seek(t) { time = Math.max(0, Math.min(S.dur, t)); syncAudio(); refresh(); }
 function scrubFrom(e, el) {
   if (playing) togglePlay();
@@ -4792,6 +4794,7 @@ function renderBoard() {
   const m = SIZES.find(s => s[2] == S.w && s[3] == S.h);
   $('#asize').innerHTML = `<span>${m ? m[1] : `Custom ${ratio(S.w, S.h)}`}</span>${ICON.chev}`;
   $('#aresize').querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.v === resizeMode));
+  if (typeof Rates !== 'undefined') Rates.board();
 }
 const ratio = (w, h) => { const g = (a, b) => b ? g(b, a % b) : a, d = g(w, h), a = w / d, b = h / d; return a <= 32 && b <= 32 ? `${a}:${b}` : (w / h).toFixed(2) + ':1'; };
 const board = (k, v) => { S[k] = v; time = Math.min(time, S.dur); refresh(); };
@@ -4938,6 +4941,7 @@ function applyWorld(L, name, announce = true) {
 }
 
 function refresh(full = true, record = true) {
+  if (typeof Rates !== 'undefined') Rates.sync();           // the project's frame rate (rates.js)
   if (typeof Split !== 'undefined') Split.follow();         // sounds split off a clip move with it (split.js)
   if (typeof Blend !== 'undefined') Blend.sync();           // a blend's steps kept to its count (blend.js)
   render(); placeHead();
@@ -5134,7 +5138,7 @@ function exportDialog() {
     const fields = () => [S.mode === 'image' ? null : ['format', 'Format', [['mp4', 'MP4'], ['webm', 'WebM'], ['mov', 'MOV'], ['gif', 'GIF'], ['png', 'PNG seq.'], ...QW.map(([k, W]) => [k, W.label]), ...AW.map(([k, W]) => [k, W.label]), ['still', 'Still']]],
       still() ? ['img', 'Image type', [['png', 'PNG'], ['jpeg', 'JPEG'], ['webp', 'WebP'], ...SW.map(([k, W]) => [k, W.label])]] : null,
       still() && !['png', ...SW.map(([k]) => k)].includes(o.img) ? ['q', 'Quality', [[.7, 'Low'], [.85, 'Medium'], [.95, 'High'], [1, 'Max']]] : null,
-      still() ? null : ['fps', 'Frame rate', [[24, '24'], [25, '25'], [30, '30'], [60, '60']]],
+      still() ? null : ['fps', 'Frame rate', typeof Rates !== 'undefined' ? Rates.CHOICES : [[24, '24'], [25, '25'], [30, '30'], [60, '60']]],
       ['res', 'Resolution', RES],
       ['aspect', 'Frame', ASPECTS],
       o.aspect !== 'canvas' ? ['fit', 'Fit', [['fill', 'Fill (crop)'], ['fit', 'Fit (bars)']]] : null,
@@ -6897,7 +6901,7 @@ const LIVE = (() => {
     hand_over: async () => { await Keep.save(); setTimeout(() => { window.close();
       setTimeout(() => { location.href = `${location.pathname}?window=${crypto.randomUUID().slice(0, 8)}`; }, 300); }, 50);
       return { ok: true, handed: true }; },
-    new_project: a => { S = { w: +a.width || defaultSize().w, h: +a.height || defaultSize().h, bg: a.background || '#ffffff', dur: +a.duration || 5, layers: [], assets: {}, markers: [] };
+    new_project: a => { S = { w: +a.width || defaultSize().w, h: +a.height || defaultSize().h, bg: a.background || '#ffffff', dur: +a.duration || 5, layers: [], assets: {}, markers: [], ...(a.fps != null && typeof Rates !== 'undefined' ? { fps: Rates.name(Rates.exact(a.fps)) } : {}) };
       projectName = a.name || 'Untitled'; fileHandle = null; sel = null; selKey = null; selKeys = []; time = 0; return done('started a new project'); },
   };
 

@@ -204,7 +204,7 @@ const LottieIn = (() => {
     const empty = !S.layers.length, dur = (op0 - ip0) / fr;
     if (empty) { resizeComp(+d.w, +d.h, 'keep'); S.dur = Math.max(1, r3(dur)); }
     else S.dur = Math.max(S.dur, r3(at + dur));
-    if (Math.abs(fr - FPS) > .01) notes.add(`its ${r3(fr)} frames a second (Riptide plays at ${FPS}; every key keeps its time)`);
+    if (Math.abs(fr - FPS) > .01) notes.add(`its ${r3(fr)} frames a second (this project plays at ${typeof Rates !== 'undefined' ? Rates.name() : FPS}; every key keeps its time)`);
     // into a project with layers already: everything follows one leader in the middle of the canvas, sized to fit
     let root = null;
     if (!empty) {

@@ -1844,6 +1844,12 @@ label.pt-p{grid-template-columns:110px 1fr}
 /* weave (weave.js): the bar while clicking crossings */
 .weave-bar{position:fixed;display:flex;align-items:center;gap:10px;padding:10px 12px 10px 16px;background:var(--panel);border:1px solid var(--line-2);border-radius:10px;box-shadow:0 8px 28px rgba(0,0,0,.4);z-index:60}
 .weave-bar span{color:var(--dim);margin-right:6px}
+/* field blur pins (focusblur.js) */
+.fbpin-bar .fbpin-lab{display:flex;align-items:center;gap:8px;color:var(--dim)}
+.fbpin-bar .fbpin-lab input{width:120px}
+.fbpin-bar .fbpin-lab em{font-style:normal;min-width:44px;color:var(--text)}
+.fbpins{justify-content:flex-start;gap:10px;align-items:center}
+.fbpins .tb{flex:none;width:auto;padding:0 12px}
 /* split into parts (stems.js) */
 .modal.stems{width:min(520px,calc(100vw - 32px))}
 .stems .st-row{display:flex;align-items:center;gap:10px;margin:10px 0}

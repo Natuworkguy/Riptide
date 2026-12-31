@@ -163,7 +163,8 @@ const Melody = (() => {
   const CW = 18, RH = 13, KW = 46;
   function open(clipId = null) {
     const [, c0] = clipId ? findClip(clipId) : [null, null];
-    let M = norm(c0?.melody || { bars: 2, inst: 'keys', key: 'C', scale: 'major', repeat: 4 }), dlen = 2, keep = true, chords = false, playAt = -1;
+    const sk = S.songKey, skName = sk ? ({ Eb: 'D#', Ab: 'G#', Bb: 'A#' }[sk.tonic] || sk.tonic) : 'C';
+    let M = norm(c0?.melody || { bars: 2, inst: 'keys', key: skName, scale: sk?.mode === 'minor' ? 'minor' : 'major', repeat: 4 }), dlen = 2, keep = true, chords = false, playAt = -1;
     const w = document.createElement('div'); w.className = 'modal-wrap';
     const opt = (list, cur) => list.map(([k, v]) => `<option value="${k}"${k === cur ? ' selected' : ''}>${v}</option>`).join('');
     w.innerHTML = `<div class="modal melody"><h3>${c0 ? 'Edit the notes' : 'Write notes'}</h3>

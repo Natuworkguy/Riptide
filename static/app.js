@@ -6237,6 +6237,8 @@ function soundClipItems(T, c) {
     ...(typeof Derev !== 'undefined' ? Derev.clipItems(T, c) : []),
     ...(typeof Tune !== 'undefined' ? Tune.clipItems(T, c) : []),
     ...(typeof Split !== 'undefined' ? Split.clipItems(T, c) : []),
+    // a module's own items for a sound clip (window.CLIP_MENU: each is given the track and the clip)
+    ...(window.CLIP_MENU || []).flatMap(f => { try { return f(T, c) || []; } catch (e) { console.warn('clip menu', e); return []; } }),
     { label: 'Split at the playhead', kbd: 'S', disabled: time <= c.start || time >= c.start + c.len, act: () => splitAudio(c.id) },
     ...(c.vk?.length ? [{ label: 'Remove level points', act: () => { delete c.vk; syncAudio(true); refresh(); } }] : []),
     ...(typeof Crossfade !== 'undefined' ? Crossfade.clipItems(T, c) : []),

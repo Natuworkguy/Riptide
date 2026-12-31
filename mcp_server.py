@@ -1784,7 +1784,7 @@ async def ungroup_layers(layer: str) -> dict:
 @mcp.tool()
 async def make_captions(text: str = "", start: float | None = None, end: float | None = None, rate: float | None = None,
                         lines: list[dict] | None = None, source: Literal["text", "world", "speech"] = "text",
-                        style: Literal["pop", "punch", "clean", "subtitle"] = "pop", words: int | None = None,
+                        style: Literal["pop", "punch", "clean", "subtitle", "karaoke"] = "pop", words: int | None = None,
                         place: Literal["top", "middle", "low", "bottom"] | float = "low", size: float | None = None,
                         font: str | None = None, color: str | None = None, outline: str | None = None,
                         accent: str | None = None, upper: bool | None = None) -> dict:
@@ -1795,7 +1795,8 @@ async def make_captions(text: str = "", start: float | None = None, end: float |
     from what every character in the 3D worlds says, each word landing as its mouth says it (with `lines` too, those are
     said over the picture as a voice-over, between what they say on screen). A word in *stars* is
     drawn in the accent colour (yellow by default). style "pop" is one word at a time, white with a thick black
-    outline, upper case; "punch" two or three words; "clean" a short line with a soft shadow; "subtitle" plain white lines low in the frame. `words` sets how many
+    outline, upper case; "punch" two or three words; "clean" a short line with a soft shadow; "subtitle" plain white lines low in the frame; "karaoke" a line at a time,
+    each word lighting up in the accent colour as it is said or sung. `words` sets how many
     at most to a caption, `place` where they sit (or a y in pixels), `size` their size in pixels. source "speech"
     captions what is said in the video and audio clips, word for word as it is heard, from their transcripts
     (transcribe or set_transcript first); start and end then caption only that stretch."""
@@ -1839,6 +1840,37 @@ async def import_subtitles(path: str, offset: float = 0, style: str | None = Non
         if v:
             a[k] = v
     return await acall("import_subtitles", a)
+
+
+@mcp.tool()
+async def import_lyrics(path: str, offset: float = 0, style: str | None = None, place: str | None = None) -> dict:
+    """Bring timed lyrics (.lrc: [mm:ss.xx] before each line, and in the enhanced form <mm:ss.xx> before each word)
+    in as karaoke captions: a line at a time, each word lighting up as it is sung (a line without word times has its
+    words spread over it). OFFSET seconds moves them all; style is karaoke (the default) or another caption style;
+    place is top, middle, low or bottom."""
+    p = os.path.abspath(os.path.expanduser(path))
+    if not os.path.isfile(p):
+        raise RiptideError(f"No such file: {p}")
+    with open(p, encoding="utf-8-sig", errors="replace") as f:
+        text = f.read()
+    a = {"text": text, "name": os.path.basename(p), "offset": offset}
+    for k, v in (("style", style), ("place", place)):
+        if v:
+            a[k] = v
+    return await acall("import_lyrics", a)
+
+
+@mcp.tool()
+async def karaoke_text(layer: str, mode: Literal["wipe", "word", "box", "none"] | None = None,
+                       times: list[float] | None = None, color: str | None = None, box: str | None = None) -> dict:
+    """Light a text layer's words up one after another (LAYER by id or name): mode wipe sweeps COLOR through each word
+    as it is sung, word changes each word's colour as it starts, box puts a BOX colour behind the word being said;
+    none takes it off. TIMES are each word's start in seconds from the layer's start ([] spreads them over its length)."""
+    a: dict = {"layer": layer}
+    for k, v in (("mode", mode), ("times", times), ("color", color), ("box", box)):
+        if v is not None:
+            a[k] = v
+    return await acall("karaoke_text", a)
 
 
 @mcp.tool()

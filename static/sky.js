@@ -152,8 +152,9 @@ const SkyReplace = (() => {
   }
   const meanOf = (cv) => { const g = cv.getContext('2d', { willReadFrequently: true }), w = cv.width, h = cv.height, d = g.getImageData(0, 0, w, h).data; let r = 0, gg = 0, b = 0, n = 0; for (let i = 0; i < d.length; i += 16) { r += d[i]; gg += d[i + 1]; b += d[i + 2]; n++; } return [r / n, gg / n, b / n]; };
 
-  async function replace(L, { sky = 'blue', lighting = 50, feather = 1 } = {}, say = status) {
-    if (!L || L.type !== 'image') throw new Error('pick a photo (a picture layer) to give a new sky');
+  async function replace(L, { sky = 'blue', lighting = 50, feather = 1, follow = true } = {}, say = status) {
+    if (L?.type === 'video' && typeof SkyClip !== 'undefined') return SkyClip.replace(L, { sky, lighting, feather, follow }, say);
+    if (!L || L.type !== 'image') throw new Error('pick a photo or a clip to give a new sky');
     const img = imageFor(L.p.asset); if (!img?.naturalWidth) throw new Error('that picture is not loaded yet');
     say('Finding the sky…'); await tick();
     const S0 = findSky(img), iw = img.naturalWidth, ih = img.naturalHeight, k = Math.min(1, MASKMAX / Math.max(iw, ih)), MW = Math.round(iw * k), MH = Math.round(ih * k);
@@ -189,16 +190,16 @@ const SkyReplace = (() => {
     try { const r = await replace(L, opts); status(`New sky in: ${Math.round(r.share * 100)}% of the picture was sky; move or scale New sky to frame it`); return r; }
     catch (e) { status(e.message); throw e; }
   }
-  const items = L => L?.type === 'image' ? [{ label: 'Replace the sky', sub: SKIES.map(([v, l]) => ({ label: l, act: () => run(L, { sky: v }).catch(() => {}) })) }] : [];
+  const items = L => L?.type === 'image' || L?.type === 'video' ? [{ label: 'Replace the sky', sub: SKIES.map(([v, l]) => ({ label: l, act: () => run(L, { sky: v }).catch(() => {}) })) }] : [];
   const addCmd = (group, label, keys, run_) => { const c = { group, label, keys: keys ? keys.split('|') : [], run: run_ }; COMMANDS.push(c); for (const k of c.keys) BINDINGS.set(k, c); };
-  addCmd('Colour', 'Replace the sky of the selected photo', '', () => { const L = cur(); if (L?.type !== 'image') return status('Select a photo (a picture layer) first');
+  addCmd('Colour', 'Replace the sky of the selected photo or clip', '', () => { const L = cur(); if (L?.type !== 'image' && L?.type !== 'video') return status('Select a photo or a clip first');
     UI.menu(document.getElementById('cv') || document.body, SKIES.map(([value, label]) => ({ value, label })), null, v => run(L, { sky: v }).catch(() => {})); });
   Object.assign(LIVE.ops, {
     replace_sky: async a => {
       const L = S.layers.find(l => l.id === +a.layer) || S.layers.find(l => l.name === a.layer); if (!L) throw new Error(`No layer ${JSON.stringify(a.layer)}`);
-      const r = await run(L, { sky: a.sky ?? 'blue', lighting: a.lighting ?? 50, feather: a.feather ?? 1 });
+      const r = await run(L, { sky: a.sky ?? 'blue', lighting: a.lighting ?? 50, feather: a.feather ?? 1, follow: a.follow_camera ?? true });
       return { ok: true, message: `${L.name} has a new sky (${Math.round(r.share * 100)}% of it was sky)`, ...r };
     },
   });
-  return { replace, run, items, findSky, makeSky, SKIES };
+  return { replace, run, items, findSky, makeSky, softMask, meanOf, SKIES, PALETTES };
 })();

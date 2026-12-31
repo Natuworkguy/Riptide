@@ -4548,6 +4548,22 @@ async def set_behaviour(part: str, kind: str, text: str | None = None, angle: fl
 
 
 @mcp.tool()
+async def replace_media(with_: str, layer: str | int | None = None, media: str | None = None, everywhere: bool = False,
+                        keep: Literal["width", "height", "box"] = "width") -> dict:
+    """Put another picture or clip from Media (WITH_, by name or id) in place of what a picture layer or clip shows
+    (LAYER by id or name), keeping its place, turn, keys, crop, grade, effects and, for a clip, its place on the
+    timeline and trims as far as the new footage reaches. KEEP "width" (its height follows the new shape), "height",
+    or "box" (both kept). EVERYWHERE true with MEDIA (a picture or clip in Media) changes every layer that shows it.
+    Painting on a picture goes over when both are the same size. One step to undo."""
+    a: dict = {"with": with_, "keep": keep, "everywhere": everywhere}
+    if layer is not None:
+        a["layer"] = layer
+    if media is not None:
+        a["media"] = media
+    return await acall("replace_media", a)
+
+
+@mcp.tool()
 async def add_decal(mark: Literal["picture", "words", "stain", "cracks", "arrow", "stripes"] | None = None,
                     picture: str | None = None, text: str | None = None, color: str | None = None,
                     at: list[float] | None = None, facing: Literal["down", "floor", "forward", "wall", "back", "left", "right"] | None = None,

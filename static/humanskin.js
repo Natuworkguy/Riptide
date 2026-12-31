@@ -371,21 +371,22 @@ void RE_Direct_Skin(const in IncidentLight light,const in vec3 pos,const in vec3
     const t = new T.DataTexture(out, n, n); t.magFilter = T.LinearFilter; t.minFilter = T.LinearMipmapLinearFilter; t.generateMipmaps = true; t.anisotropy = 8; t.needsUpdate = true; return t;
   });
   // the ball, 1.4737 cm across its middle in the scans, with the clear dome's bulge; made in centimetres about its centre
-  const BALL = 1.482, BULGE = .232, IRIS = .625;
+  const BALL = 1.482, BULGE = .232, IRIS = .59;
   const eyeGeo = () => keep('eyeGeo', () => {
     const rings = [], N = 96, M = 72, pos = [], nor = [], idx = [];
-    const at = th => { const r = BALL * Math.sin(th), z = BALL * Math.cos(th); return [r, z + (th < 1.5 ? BULGE * Math.exp(-((r / .76) ** 4)) : 0)]; };
+    // (past what the lids ever show it draws in, so the skin at the outer corners need not bulge over it)
+    const at = th => { const t = clamp((th - 1.02) / .55, 0, 1), B = BALL * (1 - .17 * t * t * (3 - 2 * t)), r = B * Math.sin(th), z = B * Math.cos(th); return [r, z + (th < 1.5 ? BULGE * Math.exp(-((r / .76) ** 4)) : 0)]; };
     for (let j = 0; j <= M; j++) { const f = j / M, th = f < .62 ? f / .62 * .95 : .95 + (f - .62) / .38 * (2.2 - .95); const [r, z] = at(th), a = at(Math.max(0, th - .002)), b = at(th + .002); let nr = -(b[1] - a[1]), nz = b[0] - a[0]; const l = Math.hypot(nr, nz) || 1; nr /= l; nz /= l; if (!j) { nr = 0; nz = 1; }
       for (let i = 0; i <= N; i++) { const p = i / N * Math.PI * 2, c = Math.cos(p), s = Math.sin(p); pos.push(r * c, r * s, z); nor.push(nr * c, nr * s, nz); } }
     for (let j = 0; j < M; j++) for (let i = 0; i < N; i++) { const a = j * (N + 1) + i, b = a + N + 1; idx.push(a, b, a + 1, b, b + 1, a + 1); }
     const g = new T.BufferGeometry(); g.setAttribute('position', new T.Float32BufferAttribute(pos, 3)); g.setAttribute('normal', new T.Float32BufferAttribute(nor, 3)); g.setAttribute('uv', new T.Float32BufferAttribute(pos.flatMap((v, i) => i % 3 === 2 ? [] : [.5 + v / 2.6]), 2)); g.setIndex(idx); return g;
   });
-  function eyeMaterial(W, side) {
+  function eyeMaterial(W, side, big = 1) { // (balls differ in size far more than irises do)
     const e = W.eyes || {}, d = Human.dice((+W.seed || 0) * 17 + 9), L = lookOf(W), dark = L.tone > 45;
     const names = dark ? ['black', 'brown', 'brown', 'brown'] : ['brown', 'hazel', 'blue', 'green', 'grey', 'brown', 'blue', 'amber'], pick = names[Math.floor(d.u() * names.length)];
     const pair = EYES[e.color] || (e.color ? [e.inner || e.color, e.color] : EYES[pick]), pat = Math.floor(d.u() * PATTERNS.length);
     const m = new T.MeshPhysicalMaterial({ color: 0xffffff, roughness: .07, ior: 1.38 }); m.name = 'Eye';
-    const U = { irisMap: { value: irisMap(((+e.pattern || pat) % PATTERNS.length + PATTERNS.length) % PATTERNS.length) }, veinMap: { value: veins() }, inner: { value: colour(pair[0]) }, outer: { value: colour(pair[1]) }, eyeSet: { value: new T.Vector4(IRIS * (1 + num(e.size, 0) * .06), clamp(num(e.pupil, 34) / 100, .12, .8), num(e.red, 30) / 100, side) } };
+    const U = { irisMap: { value: irisMap(((+e.pattern || pat) % PATTERNS.length + PATTERNS.length) % PATTERNS.length) }, veinMap: { value: veins() }, inner: { value: colour(pair[0]) }, outer: { value: colour(pair[1]) }, eyeSet: { value: new T.Vector4(IRIS / clamp(mix(1, big, .8), .8, 1.25) * (1 + num(e.size, 0) * .06), clamp(num(e.pupil, 34) / 100, .12, .8), num(e.red, 30) / 100, side) } };
     Object.defineProperty(m.userData, 'eye', { enumerable: false, value: U });
     m.onBeforeCompile = sh => {
       Object.assign(sh.uniforms, U);
@@ -463,10 +464,10 @@ void RE_Direct_Eye(const in IncidentLight light,const in vec3 pos,const in vec3 
     by.teeth.castShadow = by.mouth.castShadow = false;
     // the soft shade the lids and lashes throw on the ball (the scans' own film of tears isn't drawn: the ball is wet)
     by.tear.visible = false;
-    const shade = keep('shadeC', () => { const c = new Float32Array(H.drawn * 4); for (let i = 0; i < H.drawn; i++) { const a = 1 - A.ao[A.of[i]] / 255; c[i * 4 + 3] = Math.pow(a, 1.35) * .86; } return new T.BufferAttribute(c, 4); });
+    const shade = keep('shadeC', () => { const c = new Float32Array(H.drawn * 4); for (let i = 0; i < H.drawn; i++) { const o = A.of[i], a = 1 - A.ao[o] / 255, x = Math.abs(A.pos[o * 3]), y = A.pos[o * 3 + 1]; c[i * 4 + 3] = Math.pow(a, 1.35) * .86 * mix(.30, 1, sm(1.95, 2.35, x)) * mix(.42, 1, sm(162.15, 162.6, y)); } return new T.BufferAttribute(c, 4); });
     by.lidshade.geometry.setAttribute('color', shade); by.lidshade.material = keep('shadeM', () => new T.MeshBasicMaterial({ name: 'Lid shade', color: 0x0a0302, vertexColors: true, transparent: true, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -1 })); by.lidshade.renderOrder = 2; by.lidshade.castShadow = by.lidshade.receiveShadow = false;
     // the eyes, each on its own bone, so looking about turns them
-    ['Left', 'Right'].forEach((s, j) => { const bone = kit.B.list[H.boneAt[s + 'Eye']], m = new T.Mesh(eyeGeo(), eyeMaterial(W, j ? -1 : 1)), k = kit.S.eyes[j][3] / H.eyes[j][3]; m.name = s + 'EyeBall'; m.scale.setScalar(Human.CM * k); m.position.set((j ? -.007 : .007) * .01, -.0115 * .01, -.122 * .01 * k); m.castShadow = false; m.receiveShadow = false; m.frustumCulled = false; bone.add(m); });
+    ['Left', 'Right'].forEach((s, j) => { const bone = kit.B.list[H.boneAt[s + 'Eye']], k = kit.S.eyes[j][3] / H.eyes[j][3], m = new T.Mesh(eyeGeo(), eyeMaterial(W, j ? -1 : 1, k)); m.name = s + 'EyeBall'; m.scale.setScalar(Human.CM * k); m.position.set((j ? -.007 : .007) * .01, -.0115 * .01, -.122 * .01 * k); m.castShadow = false; m.receiveShadow = false; m.frustumCulled = false; bone.add(m); });
   });
   // ----- fingernails: a thin curved plate laid on the end of each finger, with a pale moon and a white edge -----
   Human.PARTS_OF.push((g, kit) => {

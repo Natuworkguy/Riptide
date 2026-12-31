@@ -4483,6 +4483,28 @@ async def export_pdf(path: str, scale: float = 2, frames: list[str] | None = Non
 
 
 @mcp.tool()
+async def export_booklet(path: str, kind: Literal["saddle", "spreads"] = "saddle", dpi: float = 300, creep_mm: float = 0,
+                         crop_marks: bool = True, cmyk: bool | None = None) -> dict:
+    """Write the frames as a booklet PDF at PATH. KIND saddle lays the pages two to a side of a sheet in printing order,
+    so the sheets printed on both sides, stacked, folded and stapled read in order (eight pages go 8 and 1, 2 and 7,
+    6 and 3, 4 and 5), with blank pages added at the end to make a multiple of four, crop marks and a fold mark;
+    spreads lays them side by side in reading order (the first page alone on the right). DPI 72 to 600. CREEP_MM (0 to
+    5) pulls the innermost sheet's pages in towards the fold by that much, and the others less, for a thick booklet.
+    CMYK false keeps it in screen colours even when print colours are set up. Words stay searchable."""
+    a: dict = {"kind": kind, "dpi": dpi, "creep_mm": creep_mm, "crop_marks": crop_marks}
+    if cmyk is not None:
+        a["cmyk"] = cmyk
+    out = await acall("export_booklet", a, timeout=300)
+    target = os.path.abspath(os.path.expanduser(path))
+    if not target.lower().endswith(".pdf"):
+        target += ".pdf"
+    os.makedirs(os.path.dirname(target), exist_ok=True)
+    with open(target, "wb") as f:
+        f.write(base64.b64decode(out["pdf"]))
+    return {"file": target, "bytes": out["bytes"], "pages": out["pages"], "blank_pages_added": out["blanks"], "sides": out["sides"]}
+
+
+@mcp.tool()
 async def export_lottie(path: str, transparent: bool = False) -> dict:
     """Write the composition as a Lottie file (.json) at PATH: the animation format apps and web pages play with the
     standard players. Shapes stay shapes with their fills and strokes, a line drawing itself on stays a trim,

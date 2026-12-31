@@ -7,7 +7,10 @@
 // colour every other row; Lines draws all the cell lines, the rows only, the outside or none; Columns gives their
 // widths as shares ("2 1 1"), or each fits its words; numbers sit to the right when Numbers right is on. Words wrap in
 // their cells and rows grow to fit them, and the table is at least as tall as its box. Grow in shows the rows one
-// after another from where the layer starts. Agents use table and table_cell.
+// after another from where the layer starts. A cell that starts with = works itself out (calc.js): =SUM(B2:B4),
+// =B2*C2, =AVERAGE(ABOVE); the cell shows the result, and the formula is what you type and edit. Save as a
+// spreadsheet… writes the table as a .xlsx with its formulas kept, and a .xlsx's own formulas come in with it. Agents
+// use table, table_cell and table_sheet.
 const Table = (() => {
   const KEYS = ['tcells', 'thead', 'tfill', 'theadFill', 'tband', 'ttext', 'theadText', 'tline', 'tlineW', 'tgrid', 'tcols', 'tpad', 'tsize', 'font', 'talign', 'tnum', 'tradius', 'tgrow'];
   Object.assign(DEFAULTS, { tcells: 'Plan | Price | Seats\nStarter | 9 | 1\nTeam | 29 | 10\nStudio | 79 | 50', thead: 1, tfill: '#ffffff', theadFill: '#1f2430', tband: '#f3f5f8',
@@ -43,9 +46,19 @@ const Table = (() => {
       const v = R[r][c].trim();
       if (v === '<' && c > 0 && owner[r][c - 1]) { const o = owner[r][c - 1]; if (o.r === r) { o.cs = Math.max(o.cs, c - o.c + 1); owner[r][c] = o; continue; } }
       if (v === '^' && r > 0 && owner[r - 1][c]) { const o = owner[r - 1][c]; if (o.c === c) { o.rs = Math.max(o.rs, r - o.r + 1); owner[r][c] = o; continue; } }
-      const S0 = { r, c, rs: 1, cs: 1, text: R[r][c] }; owner[r][c] = S0; out.push(S0);
+      const S0 = { r, c, rs: 1, cs: 1, text: R[r][c], raw: R[r][c] }; owner[r][c] = S0; out.push(S0);
     }
+    // formulas show what they work out to
+    const sh = sheetOf(R); if (sh) for (const x of out) x.text = sh.shown(x.r, x.c);
     return out;
+  }
+  // the worked-out cells of a table with formulas in it (or a cell typed as words with a ' in front), kept for its cells
+  const SHEETS = new Map();
+  function sheetOf(R) {
+    if (typeof Calc === 'undefined' || !R.some(r => r.some(v => /^\s*[=']/.test(v)))) return null;
+    const k = R.map(r => r.join('\u0001')).join('\u0002'); let sh = SHEETS.get(k);
+    if (!sh) { sh = Calc.sheet(R); SHEETS.set(k, sh); if (SHEETS.size > 40) SHEETS.delete(SHEETS.keys().next().value); }
+    return sh;
   }
   const NUM = /^[-+−]?\s*[$€£¥]?\s*[\d.,\s]*\d[\d.,]*\s*(%|[kKmMbB])?$/;
   const fontOf = (o, head) => ({ font: o.font || 'Inter', weight: head ? 700 : 400, italic: false, size: Math.max(4, +o.tsize || 28), spacing: 0 });
@@ -176,12 +189,57 @@ const Table = (() => {
   }
   async function fromFile(f) {
     const name = String(f.name || 'Table').replace(/\.[^.]+$/, '');
-    if (typeof Sheets !== 'undefined' && Sheets.isSheet(f)) { const sh = Sheets.pick(await Sheets.read(new Uint8Array(await f.arrayBuffer()))); return fromRows(sh.rows, name); }
+    // a spreadsheet's formulas come in as formulas where Riptide can work them out, else as their last result
+    if (typeof Sheets !== 'undefined' && Sheets.isSheet(f)) { const sh = Sheets.pick(await Sheets.read(new Uint8Array(await f.arrayBuffer()))); return fromRows(sh.rows.map((r, i) => r.map((v, j) => sh.formulas?.[i]?.[j] || v)), name); }
     return fromRows(csvRows(await f.text()), name);
   }
   const addCmd = (label, run_) => COMMANDS.push({ group: 'Add', label, keys: [], run: run_ });
   addCmd('Table (rows and columns of words)', () => newLayer('table'));
   addCmd('Table from a spreadsheet…', () => { const inp = Object.assign(document.createElement('input'), { type: 'file', accept: '.csv,.tsv,.txt,.xlsx,text/csv' }); inp.onchange = async () => { if (!inp.files[0]) return; try { const L = await fromFile(inp.files[0]); status(`${L.name}: ${rows(L.p).length} rows`); } catch (e) { UI.alert('Table', e.message); } }; inp.click(); });
+
+  // ----- as a spreadsheet -----
+  // the table as a .xlsx: numbers as numbers in the look they were typed in, formulas as formulas with their last
+  // result, words as words, the header rows bold, joined cells joined, and columns about as wide as they are here
+  function toSheet(L) {
+    const o = state(L, time), R = rows(o), Y = layout(o), n = Y.n, head = Y.head, Sh = typeof Calc !== 'undefined' ? Calc.sheet(R) : null;
+    const X = v => String(v).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+    const at = (r, c) => `${Calc.colName(c)}${r + 1}`, BUILT = { '0': 1, '0.00': 2, '#,##0': 3, '#,##0.00': 4, '0%': 9, '0.00%': 10 }, own = [], xfs = [[0, 0]];
+    const fmt = code => !code ? 0 : BUILT[code] || 164 + (own.includes(code) ? own.indexOf(code) : own.push(code) - 1);
+    const xf = (bold, code) => { const id = fmt(code), k = xfs.findIndex(([b, f]) => b === bold && f === id); return k >= 0 ? k : xfs.push([bold, id]) - 1; };
+    const covered = new Set(); for (const q of Y.cells) for (let r = q.r; r < q.r + q.rs; r++) for (let c = q.c; c < q.c + q.cs; c++) if (r !== q.r || c !== q.c) covered.add(`${r},${c}`);
+    const sheetRows = R.map((row, r) => { let cells = '';
+      for (let c = 0; c < n; c++) { if (covered.has(`${r},${c}`)) continue; const raw = row[c] ?? '', b = r < head ? 1 : 0, ref = at(r, c);
+        if (Calc.isFormula(raw)) { const f = X(Calc.forSheet(raw, R, r, c)), v = Sh.cell(r, c), s = ` s="${xf(b, typeof v === 'number' ? Calc.sheetPicture(Sh.lookFor(r, c)) : null)}"`;
+          cells += typeof v === 'number' ? `<c r="${ref}"${s}><f>${f}</f><v>${v}</v></c>` : typeof v === 'boolean' ? `<c r="${ref}"${s} t="b"><f>${f}</f><v>${v ? 1 : 0}</v></c>`
+            : typeof v === 'string' ? `<c r="${ref}"${s} t="str"><f>${f}</f><v>${X(v)}</v></c>` : v && /^#(DIV\/0!|VALUE!|REF!|NAME\?|NUM!|N\/A)$/.test(v.e) ? `<c r="${ref}"${s} t="e"><f>${f}</f><v>${X(v.e)}</v></c>` : `<c r="${ref}"${s}><f>${f}</f></c>`;
+          continue; }
+        const l = Calc.literal(raw); if (l.v == null) { if (b) cells += `<c r="${ref}" s="${xf(1, null)}"/>`; continue; }
+        if (typeof l.v === 'number') cells += `<c r="${ref}" s="${xf(b, Calc.sheetPicture(l.look))}"><v>${l.v}</v></c>`;
+        else if (typeof l.v === 'boolean') cells += `<c r="${ref}" s="${xf(b, null)}" t="b"><v>${l.v ? 1 : 0}</v></c>`;
+        else cells += `<c r="${ref}" s="${xf(b, null)}" t="inlineStr"><is><t xml:space="preserve">${X(l.v)}</t></is></c>`; }
+      return `<row r="${r + 1}">${cells}</row>`; }).join('');
+    const merges = Y.cells.filter(q => q.rs > 1 || q.cs > 1).map(q => `<mergeCell ref="${at(q.r, q.c)}:${at(q.r + q.rs - 1, q.c + q.cs - 1)}"/>`);
+    const cols = Array.from({ length: n }, (_, c) => `<col min="${c + 1}" max="${c + 1}" width="${Math.max(4, Math.min(80, (Y.xs[c + 1] - Y.xs[c]) / (Y.sz * .55))).toFixed(1)}" customWidth="1"/>`).join('');
+    const ws = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">${head ? `<sheetViews><sheetView workbookViewId="0"><pane ySplit="${head}" topLeftCell="A${head + 1}" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews>` : ''}<cols>${cols}</cols><sheetData>${sheetRows}</sheetData>${merges.length ? `<mergeCells count="${merges.length}">${merges.join('')}</mergeCells>` : ''}</worksheet>`;
+    const font = X(o.font || 'Inter'), styles = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">${own.length ? `<numFmts count="${own.length}">${own.map((c, i) => `<numFmt numFmtId="${164 + i}" formatCode="${X(c)}"/>`).join('')}</numFmts>` : ''}<fonts count="2"><font><sz val="11"/><name val="${font}"/></font><font><b/><sz val="11"/><name val="${font}"/></font></fonts><fills count="2"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill></fills><borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="${xfs.length}">${xfs.map(([b, f]) => `<xf numFmtId="${f}" fontId="${b}" fillId="0" borderId="0" xfId="0"${f ? ' applyNumberFormat="1"' : ''}${b ? ' applyFont="1"' : ''}/>`).join('')}</cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>`;
+    const name = X(String(L.name || 'Table').replace(/[\[\]:*?/\\]/g, ' ').trim().slice(0, 31) || 'Table');
+    const wb = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><sheets><sheet name="${name}" sheetId="1" r:id="rId1"/></sheets><calcPr calcId="191029" fullCalcOnLoad="1"/></workbook>`;
+    const MAIN = 'application/vnd.openxmlformats-officedocument.spreadsheetml';
+    const files = [['[Content_Types].xml', `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="${MAIN}.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="${MAIN}.worksheet+xml"/><Override PartName="/xl/styles.xml" ContentType="${MAIN}.styles+xml"/></Types>`],
+      ['_rels/.rels', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>'],
+      ['xl/workbook.xml', wb],
+      ['xl/_rels/workbook.xml.rels', '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/><Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>'],
+      ['xl/worksheets/sheet1.xml', ws], ['xl/styles.xml', styles]];
+    const formulas = R.reduce((k, row) => k + row.filter(Calc.isFormula).length, 0);
+    return { bytes: Cad.zip(files), name: String(L.name || 'Table'), rows: R.length, columns: n, formulas };
+  }
+  function saveSheet(L) {
+    try { const r = toSheet(L), a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(new Blob([r.bytes], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' })), download: `${r.name}.xlsx` });
+      a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 60000); status(`Saved ${r.name}.xlsx: ${r.rows} rows${r.formulas ? `, ${r.formulas} formula${r.formulas === 1 ? '' : 's'} kept` : ''}`); }
+    catch (e) { UI.alert('Save as a spreadsheet', e.message); }
+  }
+  (window.LAYER_MENU ||= []).push(L => L?.type === 'table' ? [{ label: 'Save as a spreadsheet (.xlsx)…', act: () => saveSheet(L) }] : []);
+  COMMANDS.push({ group: 'File', label: 'Save the table as a spreadsheet (.xlsx)…', keys: [], run: () => { const L = selLayers().find(l => l.type === 'table') || S.layers.find(l => l.type === 'table'); if (!L) return status('Pick a table first'); saveSheet(L); } });
 
   // ----- for agents -----
   const find = v => S.layers.find(l => String(l.id) === String(v) || l.name === v);
@@ -194,7 +252,7 @@ const Table = (() => {
       if (set.tgrid != null && !FRAME_CHOICES.tgrid.some(k => k[0] === set.tgrid)) throw new Error(`lines is ${FRAME_CHOICES.tgrid.map(k => k[0]).join(', ')}`);
       if (!L) { L = makeLayer('table', { ...BASE(), x: S.w / 2, y: S.h / 2 }, a.name || 'Table'); L.in = 0; L.out = S.dur; }
       for (const [k, v] of Object.entries(set)) if (v != null) L.p[k] = v;
-      commit(); refresh(); const R = rows(L.p); return { ok: true, message: `${L.name}: ${R.length} rows of ${R[0].length}`, layer: L.id, rows: R };
+      commit(); refresh(); const R = rows(L.p); return { ok: true, message: `${L.name}: ${R.length} rows of ${R[0].length}`, layer: L.id, rows: R, ...(shownRows(R) ? { shows: shownRows(R) } : {}) };
     },
     table_cell: a => {
       const L = find(a?.layer); if (!L || L.type !== 'table') throw new Error(`No table ${a?.layer}`);
@@ -202,8 +260,16 @@ const Table = (() => {
       if (a.delete_row != null) { delRow(L, +a.delete_row); return { ok: true, rows: rows(L.p) }; } if (a.delete_column != null) { delCol(L, +a.delete_column); return { ok: true, rows: rows(L.p) }; }
       const R = rows(L.p), r = +a.row, c = +a.column; if (!(r >= 0) || !(c >= 0)) throw new Error('Give row and column, from 0');
       while (R.length <= r) R.push(Array(R[0].length).fill('')); if (c >= R[0].length) R.forEach(x => { while (x.length <= c) x.push(''); });
-      if (a.text == null) return { ok: true, text: R[r][c] }; R[r][c] = String(a.text); L.p.tcells = write(R); commit(); refresh(); return { ok: true, message: `${L.name} row ${r + 1}, column ${c + 1}: ${a.text}`, rows: rows(L.p) };
+      const shows = () => { const sh = sheetOf(rows(L.p)); return sh ? { shows: sh.shown(r, c), ...(sh.why(r, c) ? { why: sh.why(r, c) } : {}) } : {}; };
+      if (a.text == null) return { ok: true, text: R[r][c], ...shows() }; R[r][c] = String(a.text); L.p.tcells = write(R); commit(); refresh(); return { ok: true, message: `${L.name} row ${r + 1}, column ${c + 1}: ${a.text}`, rows: rows(L.p), ...shows() };
+    },
+    table_sheet: a => {
+      const L = find(a?.layer) || S.layers.find(l => l.type === 'table'); if (!L || L.type !== 'table') throw new Error(a?.layer != null ? `No table ${a.layer}` : 'There is no table');
+      const r = toSheet(L); let bin = ''; for (let i = 0; i < r.bytes.length; i += 4096) bin += String.fromCharCode.apply(null, r.bytes.subarray(i, i + 4096));
+      return { ok: true, xlsx: btoa(bin), name: r.name, rows: r.rows, columns: r.columns, formulas: r.formulas };
     },
   });
-  return { KEYS, NUM, rows, write, spans, layout, draw, fromRows, fromFile, csvRows, edit, addRow, addCol, delRow, delCol, fontOf };
+  // what each cell shows, when any works itself out
+  const shownRows = R => { const sh = sheetOf(R); return sh ? R.map((row, r) => row.map((_, c) => sh.shown(r, c))) : null; };
+  return { KEYS, NUM, rows, write, spans, layout, draw, fromRows, fromFile, csvRows, edit, addRow, addCol, delRow, delCol, fontOf, toSheet, saveSheet, shownRows, sheetOf };
 })();

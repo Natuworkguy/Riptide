@@ -119,7 +119,16 @@ Think of Riptide as one app: a free, open source replacement for Figma, Blender,
   as one table can (one fill for the header, one or two for the rows in turn, one line, one look of words; in Word,
   on one page) comes in as a table layer, with its alignment and right-hand numbers; other tables come in cell by
   cell as before.
-  Agents use table and table_cell
+  Tables calculate: a cell that starts with = is a formula, worked out as a spreadsheet would (=SUM(B2:B4), =B2*C2,
+  =AVERAGE(ABOVE), =IF(D5>100,"yes","no"), =SUMIF, =COUNTIF, =ROUND, =TEXT and more; A1 is the top left cell and
+  header rows count). The cell shows the result in the look of the numbers it uses ($9.50 and $29 add up to $38.50,
+  12% and 8% to 20%, 1.2M and 800k to 2M), and you type and edit the formula. '=5 shows =5 as words. A change to
+  any cell flows through every formula that uses it. Save as a spreadsheet (.xlsx), on the table's right-click menu
+  or in File, keeps the formulas, the numbers' looks, bold frozen header rows and joined cells; a spreadsheet's own
+  formulas come in with Table from a spreadsheet when Riptide can work them out (else their last result), and Word
+  gets them as its own table formulas, read back too. Checked against a standard spreadsheet engine: 76 of 76
+  formulas give its answers.
+  Agents use table, table_cell and table_sheet
 - Spelling (Edit: Check spelling…): words in text layers checked against an American English dictionary and the
   project's own words. Words it does not know get a wavy red line under them on the canvas while working, never in
   an export (View: Show spelling mistakes turns it off). Check spelling goes through them one by one, in context,

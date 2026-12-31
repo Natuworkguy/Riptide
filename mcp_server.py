@@ -5409,6 +5409,45 @@ async def set_time_of_day(hour: float | None = None, latitude: float | None = No
 
 
 @mcp.tool()
+async def export_musicxml(clip: str | None = None, title: str | None = None, path: str | None = None) -> dict:
+    """Write the notes clips on the timeline (or one CLIP) as sheet music, a MusicXML score that notation programs
+    open: each track a part at the project's tempo in 4/4, in its piano-roll key, on a treble or bass staff (both
+    when it spans them), notes tied across beats and bar lines, chords stacked, eighths and sixteenths beamed by the
+    beat. Beat clips are left out (export_midi keeps them). PATH saves it to a file on this computer; the text comes
+    back either way."""
+    a: dict = {}
+    if clip is not None:
+        a["clip"] = clip
+    if title is not None:
+        a["title"] = title
+    r = await acall("export_musicxml", a)
+    if path and isinstance(r, dict) and r.get("musicxml"):
+        target = os.path.expanduser(path)
+        if os.path.isdir(target) or not target.lower().endswith((".musicxml", ".xml")):
+            os.makedirs(target, exist_ok=True)
+            target = os.path.join(target, "score.musicxml")
+        else:
+            os.makedirs(os.path.dirname(os.path.abspath(target)), exist_ok=True)
+        with open(target, "w", encoding="utf-8") as f:
+            f.write(r["musicxml"])
+        r = {**r, "file": os.path.abspath(target)}
+    return r
+
+
+@mcp.tool()
+async def import_musicxml(path: str, at: float | None = None) -> dict:
+    """Bring a score in from a MusicXML file (.musicxml, .mxl or a MusicXML .xml) at PATH: each part becomes notes
+    clips on a track of its own from AT seconds (the playhead if left out), on the nearest sixteenth, at the score's
+    tempo, playing on the nearest of Riptide's own instruments. Drum parts are left out."""
+    with open(os.path.expanduser(path), "rb") as f:
+        data = f.read()
+    a: dict = {"base64": base64.b64encode(data).decode()} if data[:2] == b"PK" else {"musicxml": data.decode("utf-8", "replace")}
+    if at is not None:
+        a["at"] = at
+    return await acall("import_musicxml", a)
+
+
+@mcp.tool()
 async def make_synth(name: str | None = None, preset: str | None = None, synth: str | None = None,
                      o1: dict | None = None, o2: dict | None = None, filter: dict | None = None, fenv: dict | None = None,
                      amp: dict | None = None, lfo: dict | None = None, sub: float | None = None, noise: float | None = None,

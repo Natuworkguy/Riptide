@@ -5393,6 +5393,28 @@ async def export_midi(path: str, clip: str | None = None) -> dict:
 
 
 @mcp.tool()
+async def make_synth(name: str | None = None, preset: str | None = None, synth: str | None = None,
+                     o1: dict | None = None, o2: dict | None = None, filter: dict | None = None, fenv: dict | None = None,
+                     amp: dict | None = None, lfo: dict | None = None, sub: float | None = None, noise: float | None = None,
+                     drive: float | None = None, wet: float | None = None, vol: float | None = None) -> dict:
+    """Make a synth sound for the project (or change SYNTH, one of its synths by name or id: every clip that uses it is
+    made again), then play it with write_notes(instrument=NAME). Start from PRESET ("Supersaw lead", "Wobble bass",
+    "Acid bass", "Sub bass", "Pluck", "Brass", "Strings", "Warm pad", "Sweep pad", "Chiptune", "Organ", "Soft keys",
+    "Wind") and change any part: O1 and O2, the oscillators, {"wave": "sine" | "triangle" | "sawtooth" | "square" |
+    "noise", "oct": -3 to 3, "semi": -12 to 12, "fine": cents, "uni": 1 to 7 voices, "spread": cents 0 to 100, "level":
+    0 to 1}; FILTER {"type": "lowpass" | "highpass" | "bandpass", "cut": Hz, "res": 0.1 to 20, "env": octaves the
+    filter envelope opens it, -4 to 6, "track": 0 to 1, how far it follows the keys}; FENV and AMP, the filter's and the
+    loudness's envelopes {"a", "d", "r": seconds, "s": 0 to 1}; LFO {"to": "none" | "pitch" | "filter" | "volume",
+    "rate": Hz, "depth": 0 to 1, "wave"}; SUB (an octave down), NOISE, DRIVE, WET (room) and VOL, 0 to 1."""
+    a: dict = {}
+    for k, v in (("name", name), ("preset", preset), ("synth", synth), ("o1", o1), ("o2", o2), ("filter", filter), ("fenv", fenv),
+                 ("amp", amp), ("lfo", lfo), ("sub", sub), ("noise", noise), ("drive", drive), ("wet", wet), ("vol", vol)):
+        if v is not None:
+            a[k] = v
+    return await acall("make_synth", a)
+
+
+@mcp.tool()
 async def write_notes(notes: list[dict] | None = None, instrument: str = "keys", bpm: float | None = None,
                       key: str | None = None, scale: str | None = None, bars: Literal[1, 2, 4, 8, 16] | None = None,
                       repeat_bars: int | None = None, volume: float | None = None, at: float | None = None,
@@ -5400,7 +5422,8 @@ async def write_notes(notes: list[dict] | None = None, instrument: str = "keys",
                       sound: str | None = None, root: str | int | None = None) -> dict:
     """Notes played as a sound clip, as written in a piano roll. NOTES is a list of {"note": "C4" (or a MIDI number,
     or a list of them for a chord), "at": the beat it starts on (0 is the first, quarters of a beat allowed),
-    "length": beats, "velocity": 0 to 1}. INSTRUMENT is one of Riptide's own, made as it plays (keys, bass, lead,
+    "length": beats, "velocity": 0 to 1}. INSTRUMENT is the name of one of the project's synths (make_synth), or one
+    of Riptide's own, made as it plays (keys, bass, lead,
     pad, pluck, bell), or the server's real recorded ones (piano, violins, cellos, harp, horn, trumpet,
     glockenspiel). BPM sets the project's tempo; KEY (C, C#, ... B) and SCALE (major, minor, pentatonic, minor
     pentatonic, blues, dorian, chromatic) are kept for editing by hand; BARS is the written length (from the notes

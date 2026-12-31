@@ -4525,6 +4525,22 @@ async def colour_blind_view(see_as: Literal["none", "protan", "deutan", "tritan"
 
 
 @mcp.tool()
+async def layout_photos(layers: list[str] | None = None, layout: Literal["rows", "collage", "grid", "columns"] = "collage",
+                        gap: float = 12, corners: float = 0, margin: float | None = None) -> dict:
+    """Lay pictures or clips (LAYERS by id or name; every picture on the page when not given) out on the page as a
+    photo book or collage maker does, each in a frame of its own: rows of equal height, each photo in its own shape;
+    collage, fitted together so the whole is the page's shape with almost nothing cut off; grid, the same cell each,
+    cropped to fill; columns, stacked down columns. GAP between them, CORNERS rounding, MARGIN round the page (the
+    gap unless given). Says how much of the photos the cells cut off on average. One step to undo."""
+    a: dict = {"layout": layout, "gap": gap, "corners": corners}
+    if layers is not None:
+        a["layers"] = layers
+    if margin is not None:
+        a["margin"] = margin
+    return await acall("layout_photos", a)
+
+
+@mcp.tool()
 async def recolour(layers: list[str] | None = None, hue: float | None = None, saturation: float | None = None,
                    lightness: float | None = None, reduce_to: int | None = None, shuffle: int | None = None,
                    greys: bool = False, flip: bool = False, use_project_colours: bool = False,

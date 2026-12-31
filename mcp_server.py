@@ -4545,6 +4545,41 @@ async def recolour(layers: list[str] | None = None, hue: float | None = None, sa
 
 
 @mcp.tool()
+async def import_midi(path: str, at: float | None = None) -> dict:
+    """Bring a MIDI file (.mid) into the project: each part becomes a notes clip on a track of its own (named as the
+    file names it), playing on the nearest of Riptide's own instruments to its General MIDI program, with its key
+    worked out; drums (channel 10) become beat clips. The file's tempo becomes the project's; notes land on the
+    nearest sixteenth; long parts come in as clips one after another. AT is where it starts, in seconds (the
+    playhead unless given). One step to undo."""
+    p = os.path.abspath(os.path.expanduser(path))
+    if not os.path.isfile(p):
+        raise RiptideError(f"No such file: {p}")
+    with open(p, "rb") as f:
+        data = base64.b64encode(f.read()).decode()
+    a: dict = {"midi": data}
+    if at is not None:
+        a["at"] = at
+    return await acall("import_midi", a, timeout=300)
+
+
+@mcp.tool()
+async def export_midi(path: str, clip: str | None = None) -> dict:
+    """Write the project's notes and beat clips as a MIDI file (.mid) that any music program opens: a track for each
+    clip at its place in the timeline, at the project's tempo, with a matching General MIDI instrument (beats on the
+    drum channel). CLIP saves one clip only. PATH is the file, or a folder to write music.mid into."""
+    out = await acall("export_midi", {"clip": clip} if clip else {})
+    target = os.path.expanduser(path)
+    if os.path.isdir(target) or not target.lower().endswith((".mid", ".midi")):
+        os.makedirs(target, exist_ok=True)
+        target = os.path.join(target, "music.mid")
+    else:
+        os.makedirs(os.path.dirname(os.path.abspath(target)), exist_ok=True)
+    with open(target, "wb") as f:
+        f.write(base64.b64decode(out["midi"]))
+    return {"file": os.path.abspath(target), "bytes": out["bytes"], "parts": out["parts"], "bpm": out["bpm"]}
+
+
+@mcp.tool()
 async def write_notes(notes: list[dict] | None = None, instrument: str = "keys", bpm: float | None = None,
                       key: str | None = None, scale: str | None = None, bars: Literal[1, 2, 4, 8, 16] | None = None,
                       repeat_bars: int | None = None, volume: float | None = None, at: float | None = None,

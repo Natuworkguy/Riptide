@@ -3657,6 +3657,21 @@ async def halftone(layer: str | int, screen: str | None = None, cell: float | No
 
 
 @mcp.tool()
+async def paint_look(layer: str | int, look: Literal["oil", "watercolour", "pencil", "ink", "cartoon", "off"] | None = None,
+                     brush: float | None = None, detail: float | None = None, paper: float | None = None,
+                     amount: float | None = None, ink: str | None = None, paper_colour: str | None = None) -> dict:
+    """Make a picture, clip, any layer or an adjustment layer (LAYER, an id or name) look painted or drawn: oil paint
+    (simplified colours smeared along the shapes and lit as thick paint), watercolour (light washes with darker, wet
+    edges and grainy paper), pencil (outlines and straight hatching that builds up in the shadows), ink (lines and
+    solid black shadows) or cartoon (a few flat tones with outlines), or off. BRUSH: stroke size in px (1 to 60);
+    DETAIL 0 to 100 (how thick the oil stands, how dark watercolour pools, how much pencil shading, how many ink and
+    cartoon lines and tones); PAPER 0 to 100 (the canvas or paper showing through); AMOUNT 0 to 100 (mixed over the
+    picture as it was); INK and PAPER_COLOUR hex colours for pencil and ink. Leave any out to keep it."""
+    return await acall("paint_look", {k: v for k, v in {"layer": layer, "look": look, "brush": brush, "detail": detail, "paper": paper,
+                                                         "amount": amount, "ink": ink, "paper_colour": paper_colour}.items() if v is not None})
+
+
+@mcp.tool()
 async def shape_keys(part: str | None = None, add: str | None = None, move: dict | None = None,
                      amounts: dict | None = None, key: dict | None = None, remove: str | None = None) -> dict:
     """Shape keys on a shape in the 3D view (PART, an id or name; the picked one if left out): other shapes of the

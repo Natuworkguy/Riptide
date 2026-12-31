@@ -5162,6 +5162,19 @@ async def level_picture(layer: str | None = None, find_only: bool = False, fill_
 
 
 @mcp.tool()
+async def fix_lens(layer: str | int, bend: bool = True, fringe: bool = True, corners: float | None = None) -> dict:
+    """Correct a picture or clip's lens by itself (LAYER by id or name): BEND finds the lens bend from its long
+    straight lines (a building's sides, a horizon, a door) and sets Lens bend % so they come out straight; FRINGE finds
+    the red/cyan and blue/yellow colour fringes toward its sides and takes them out. CORNERS (0 to 100) lightens the
+    dark corners a lens leaves. A picture with no long lines keeps its bend. Returns what was set and how much
+    straighter the lines came out, in percent. One step to undo."""
+    a: dict = {"layer": layer, "bend": bend, "fringe": fringe}
+    if corners is not None:
+        a["corners"] = corners
+    return await acall("fix_lens", a)
+
+
+@mcp.tool()
 async def layout_photos(layers: list[str] | None = None, layout: Literal["rows", "collage", "grid", "columns"] = "collage",
                         gap: float = 12, corners: float = 0, margin: float | None = None) -> dict:
     """Lay pictures or clips (LAYERS by id or name; every picture on the page when not given) out on the page as a

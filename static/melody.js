@@ -4,7 +4,9 @@
 // key and scale and the notes outside it are shaded, and Keep to the key puts every new note on the nearest one in
 // it; Chords puts in the chord of the scale on the note you click. Play loops it at the project's tempo. Notes can
 // be played in too, on a MIDI keyboard or the computer's keys: Record counts in a bar, then keeps what is played as
-// it goes round, on the nearest sixteenth, over what is there. It plays on
+// it goes round, on the nearest sixteenth, over what is there. Fill with chords writes a progression in the key
+// (pop, sad, fifties, jazz, twelve-bar blues, epic and more), held, on the beat, pushed or broken, each chord moving
+// as little as it can from the last; Break up the chords plays every chord's notes one after another. It plays on
 // Riptide's own instruments, made as it plays (electric piano, bass, lead, pad, plucked string, bell), or on the
 // real recorded instruments of the Riptide server (piano, strings, cellos, harp, horn, trumpet, glockenspiel), which
 // are heard once the notes are on the timeline. Put it on the timeline makes it a sound clip; right-click the clip,
@@ -111,6 +113,40 @@ const Melody = (() => {
     T.clips.push(c); selClip = c.id; if (!opts.quiet) { commit(); syncAudio(true); refresh(true); } return c;
   }
 
+  // ----- chords for the key, and broken chords -----
+  // progressions by scale step (1 is the key's home chord); a lower-case step is a minor chord, as written in music
+  const PROGS = { 'Pop': 'I V vi IV', 'Sad': 'vi IV I V', 'Fifties': 'I vi IV V', 'Jazz': 'ii V I I', 'Twelve-bar blues': 'I I I I IV IV I I V IV I V',
+    'Epic (minor)': 'i VI III VII', 'Dark (minor)': 'i iv v i', 'Lift': 'IV V iii vi', 'Canon': 'I V vi iii IV I IV V' };
+  const STEP = { i: 0, ii: 2, iii: 4, iv: 5, v: 7, vi: 9, vii: 11 }, STEP_MIN = { i: 0, ii: 2, iii: 3, iv: 5, v: 7, vi: 8, vii: 10 };
+  const STYLES = [['held', 'Held'], ['beats', 'On each beat'], ['pushes', 'Off-beat pushes'], ['broken', 'Broken, going up'], ['updown', 'Broken, up and down']];
+  function chordsFor(M, prog, style = 'held') {
+    const steps = (PROGS[prog] || prog).trim().split(/\s+/), home = NAMES.indexOf(M.key), minorKey = /min|dorian/.test(M.scale) || /^(i|iv|v)$/.test(steps[0]);
+    let prev = null; const out = [];
+    for (let bar = 0; bar < M.bars; bar++) {
+      const sym = steps[bar % steps.length], low = sym === sym.toLowerCase(), deg = (minorKey ? STEP_MIN : STEP)[sym.toLowerCase()]; if (deg == null) throw new Error(`"${sym}" is not a chord step: use I to VII, lower case for minor`);
+      const root = home + deg, tri = [0, low ? 3 : 4, 7].map(x => (root + x) % 12);
+      // each chord as near as it can sit to the one before, so the hand hardly moves; the first round middle C
+      let best = null, bd = Infinity;
+      for (let base = 52; base <= 64; base++) { const v = tri.map(pc => base + ((pc - base) % 12 + 12) % 12).sort((x, y) => x - y); if (new Set(v).size < 3) continue;
+        const d = prev ? v.reduce((sm, n, i) => sm + Math.abs(n - prev[i]), 0) : Math.abs(v[0] - 60); if (d < bd) { bd = d; best = v; } }
+      prev = best; const t0 = bar * 16, bass = root % 12 + 36 + (root % 12 < 4 ? 12 : 0);
+      if (style === 'held') for (const n of best) out.push({ n, t: t0, d: 16, v: .7 });
+      else if (style === 'beats') for (let b2 = 0; b2 < 4; b2++) for (const n of best) out.push({ n, t: t0 + b2 * 4, d: 3, v: b2 ? .62 : .75 });
+      else if (style === 'pushes') { for (const n of best) out.push({ n, t: t0, d: 3, v: .75 }); for (const at of [6, 10, 14]) for (const n of best) out.push({ n, t: t0 + at, d: 2, v: .6 }); }
+      else { const seq = style === 'updown' ? [0, 1, 2, 1] : [0, 1, 2]; out.push({ n: bass, t: t0, d: 16, v: .65 });
+        for (let k = 0; k < 8; k++) out.push({ n: best[seq[k % seq.length]] + (style === 'broken' && k % 6 >= 3 ? 12 : 0), t: t0 + k * 2, d: 2, v: k % 4 ? .55 : .68 }); }
+    }
+    return out.filter(n => n.n >= LO && n.n <= HI);
+  }
+  // notes that start together (a chord) played one after another over its length, at RATE steps each
+  function arpeggiate(notes, rate = 2, dir = 'up') {
+    const by = new Map(); for (const n of notes) (by.get(n.t) || by.set(n.t, []).get(n.t)).push(n); const out = [];
+    for (const [t, g] of by) { if (g.length < 2) { out.push(...g); continue; }
+      const up = g.slice().sort((a2, b2) => a2.n - b2.n), seq = dir === 'down' ? up.slice().reverse() : dir === 'updown' ? up.concat(up.slice(1, -1).reverse()) : up, len = Math.max(...g.map(n => n.d));
+      for (let k = 0; k * rate < len; k++) { const n = seq[k % seq.length]; out.push({ n: n.n, t: t + k * rate, d: Math.min(rate, len - k * rate), v: n.v }); } }
+    return out.sort((a2, b2) => a2.t - b2.t || a2.n - b2.n);
+  }
+
   // ----- the piano roll -----
   let live = null;
   function stopLive() { if (!live) return; clearInterval(live.timer); live.ac.close(); live = null; }
@@ -133,7 +169,11 @@ const Melody = (() => {
         <label class="mm-f">New notes <select class="mfield" data-k="len">${[[1, 'a sixteenth'], [2, 'an eighth'], [4, 'a beat'], [8, 'two beats'], [16, 'a bar']].map(([k, v]) => `<option value="${k}"${k === dlen ? ' selected' : ''}>${v}</option>`).join('')}</select></label>
         <label class="mm-f"><input type="checkbox" data-k="keep" checked> Keep to the key</label><label class="mm-f"><input type="checkbox" data-k="chords"> Chords</label>
         <select class="mfield" data-k="bars">${[1, 2, 4, 8, 16].map(n => `<option value="${n}"${n === M.bars ? ' selected' : ''}>${n} bar${n > 1 ? 's' : ''}</option>`).join('')}</select>
-        <label class="mm-f">For <input class="mfield" type="number" min="1" max="256" value="${M.repeat}" data-k="repeat"> bars</label><button class="btn" data-a="clear">Clear</button></div>
+        <label class="mm-f">For <input class="mfield" type="number" min="1" max="256" value="${M.repeat}" data-k="repeat"> bars</label><button class="btn" data-a="clear">Clear</button>
+        <i class="findbreak"></i>
+        <select class="mfield" data-k="prog">${Object.entries(PROGS).map(([k, v]) => `<option value="${k}">${k}: ${v}</option>`).join('')}</select>
+        <select class="mfield" data-k="style">${opt(STYLES, 'held')}</select><button class="btn" data-a="fill">Fill with chords</button>
+        <button class="btn" data-a="arp">Break up the chords</button></div>
       <p class="mm-tip">Play notes on a MIDI keyboard, or on your computer's keys: A W S E D F T G Y H U J K for an octave from C, Z and X to go down or up.</p>
       <div class="mm-wrap"><canvas class="mm-keys"></canvas><div class="mm-h"><canvas class="mm-roll"></canvas></div></div>
       <p class="mm-note"></p>
@@ -234,6 +274,8 @@ const Melody = (() => {
     w.addEventListener('click', e => { const a = e.target.closest('button')?.dataset.a; if (!a && e.target === w) return close(false); if (!a) return;
       if (a === 'x') return close(false);
       if (a === 'clear') { M.notes = []; draw(); return; }
+      if (a === 'fill') { try { M.notes = chordsFor(M, w.querySelector('[data-k=prog]').value, w.querySelector('[data-k=style]').value); } catch (err) { note.textContent = err.message; return; } draw(); return; }
+      if (a === 'arp') { M.notes = arpeggiate(M.notes, Math.max(1, dlen), 'up'); draw(); return; }
       if (a === 'play' || a === 'rec') { if (live) { stopAll(); return; }
         loop(a === 'rec'); e.target.textContent = 'Stop'; return; }
       if (a === 'ok') { stopAll(); e.target.disabled = true; note.textContent = real(M) ? 'Playing the notes on real instruments (the first time fetches the recordings)…' : 'Making the sound…';
@@ -253,12 +295,16 @@ const Melody = (() => {
     a ||= {}; if (a.bpm != null) { const v = +a.bpm; if (!(v >= 40 && v <= 300)) throw new Error('bpm is 40 to 300'); S.bpm = v; }
     if (a.instrument && ![...OWN, ...REAL].some(([k]) => k === a.instrument)) throw new Error(`instrument is one of ${[...OWN, ...REAL].map(([k]) => k).join(', ')}`);
     if (a.key && !NAMES.includes(a.key)) throw new Error(`key is one of ${NAMES.join(' ')}`); if (a.scale && !SCALES[a.scale]) throw new Error(`scale is one of ${Object.keys(SCALES).join(', ')}`);
-    const notes = (a.notes || []).flatMap(n => (Array.isArray(n.note) ? n.note : [n.note]).map(p => ({ n: midiOf(p), t: Math.round((+n.at || 0) * 4), d: Math.max(1, Math.round((+n.length || 1) * 4)), v: n.velocity ?? .8 })));
-    if (!notes.length) throw new Error('notes is a list of {note: "C4" (or a list for a chord), at: beat, length: beats, velocity: 0 to 1}');
+    let notes = (a.notes || []).flatMap(n => (Array.isArray(n.note) ? n.note : [n.note]).map(p => ({ n: midiOf(p), t: Math.round((+n.at || 0) * 4), d: Math.max(1, Math.round((+n.length || 1) * 4)), v: n.velocity ?? .8 })));
+    if (a.chords) { const ch = typeof a.chords === 'string' ? { progression: a.chords } : a.chords, prog = Object.keys(PROGS).find(k => k.toLowerCase() === String(ch.progression || '').toLowerCase()) || ch.progression;
+      if (ch.style && !STYLES.some(([k]) => k === ch.style)) throw new Error(`chord style is one of ${STYLES.map(([k]) => k).join(', ')}`);
+      const steps = (PROGS[prog] || String(prog || '')).trim().split(/\s+/).length; notes = notes.concat(chordsFor(norm({ key: a.key || 'C', scale: a.scale || 'major', bars: a.bars || [1, 2, 4, 8, 16].find(b2 => b2 >= steps) || 16 }), prog, ch.style || 'held')); }
+    if (a.arpeggiate) { const ar = typeof a.arpeggiate === 'object' ? a.arpeggiate : {}; notes = arpeggiate(notes, Math.max(1, Math.round((+ar.every || .5) * 4)), ar.direction || 'up'); }
+    if (!notes.length) throw new Error('notes is a list of {note: "C4" (or a list for a chord), at: beat, length: beats, velocity: 0 to 1}, or give chords');
     const last = Math.max(...notes.map(n => n.t + n.d)), bars = a.bars || [1, 2, 4, 8, 16].find(b => b * 16 >= last) || 16;
     const M = { bars, inst: a.instrument || 'keys', key: a.key || 'C', scale: a.scale || 'major', notes, repeat: a.repeat_bars || bars, vol: a.volume };
     const c = await put(M, a.clip || null, a.at ?? time);
     return { ok: true, clip: c.id, track: tracks().find(T => T.clips.includes(c))?.name, start: c.start, seconds: +c.len.toFixed(3), notes: c.melody.notes.length, bars: c.melody.repeat, bpm: S.bpm || 120 };
   };
-  return { open, put, norm, score, midiOf, nameOf, snap, chordOn };
+  return { open, put, norm, score, midiOf, nameOf, snap, chordOn, chordsFor, arpeggiate, PROGS };
 })();

@@ -4545,6 +4545,26 @@ async def recolour(layers: list[str] | None = None, hue: float | None = None, sa
 
 
 @mcp.tool()
+async def make_beat(pattern: dict[str, str] | None = None, preset: str | None = None, bpm: float | None = None,
+                    bars: Literal[1, 2, 4] | None = None, repeat_bars: int | None = None, swing: float | None = None,
+                    volume: float | None = None, at: float | None = None, clip: str | None = None) -> dict:
+    """A drum beat as a sound clip on a Beat track, made from Riptide's own drum sounds. PATTERN gives a row of
+    sixteenth notes for each drum it uses (kick, snare, clap, hat, open, ltom, htom, rim, shaker, bell): x a hit, X an
+    accent, - a rest, e.g. {"kick": "x---x---x---x---", "snare": "----x-------x---"}; a row shorter than the pattern
+    repeats. PRESET starts from four on the floor, boom bap, trap, rock or shuffle (PATTERN rows then replace its
+    rows). BPM sets the project's tempo; BARS is the pattern's length (1, 2 or 4; from the longest row when not
+    given); REPEAT_BARS how many bars the clip plays in all (the pattern four times unless set); SWING 0 to 60 pushes every
+    second sixteenth late. AT is where it starts, in seconds (the playhead unless given); CLIP is a beat clip's id to
+    change instead of adding one. One step to undo."""
+    a: dict = {}
+    for k, v in {"pattern": pattern, "preset": preset, "bpm": bpm, "bars": bars, "repeat_bars": repeat_bars, "swing": swing,
+                 "volume": volume, "at": at, "clip": clip}.items():
+        if v is not None:
+            a[k] = v
+    return await acall("make_beat", a)
+
+
+@mcp.tool()
 async def metronome(on: bool | None = None, bpm: float | None = None, beats_per_bar: int | None = None,
                     subdivision: Literal[1, 2, 3, 4] | None = None, count_in: bool | None = None, volume: float | None = None,
                     add_click_track: bool = False, from_time: float | None = None, to_time: float | None = None) -> dict:

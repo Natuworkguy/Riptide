@@ -36,4 +36,14 @@ with sync_playwright() as p:
     page.locator('[data-capture="apply"]').evaluate("(b)=>b.click()")
     page.wait_for_function("SceneEd.selected.poseKeys?.length===25")
     print("Retargeted preview, explicit apply and 25 stored keys passed",flush=True)
+    first=page.evaluate("JSON.stringify(SceneEd.selected.poseKeys)")
+    # Existing pose animation never changes until the replacement is approved.
+    page.locator('[data-capture="example"]').evaluate("(b)=>b.click()")
+    page.locator('[data-capture="apply"]').evaluate("(b)=>b.click()")
+    page.wait_for_selector('.modal-wrap [data-c]')
+    page.locator('.modal-wrap [data-c]').last.evaluate("(b)=>b.click()")
+    assert page.evaluate("JSON.stringify(SceneEd.selected.poseKeys)")==first
+    page.evaluate("undoRedo(-1)")
+    assert page.evaluate("!S.layers.flatMap(l=>l.p.objects||[]).find(x=>x.name==='Test rig').poseKeys")
+    print("Replacement confirmation/cancel and project undo passed",flush=True)
     browser.close()

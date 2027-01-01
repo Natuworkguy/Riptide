@@ -4883,11 +4883,12 @@ async def uv_layout(action: Literal["inspect", "mark", "unmark", "unwrap", "pack
 
 
 @mcp.tool()
-async def armature(action: Literal["inspect", "create", "add_joint", "edit_joint", "remove_joint", "bind", "set_weight", "select_vertices", "pose", "key_pose", "unbind", "remove"] = "inspect",
+async def armature(action: Literal["inspect", "create", "add_joint", "edit_joint", "remove_joint", "bind", "set_weight", "select_vertices", "pose", "key_pose", "reach", "unbind", "remove"] = "inspect",
                    part: str | int | None = None, revision: str | None = None, joint: str | None = None,
                    parent: str | None = None, name: str | None = None, at: list[float] | None = None,
                    turn: list[float] | None = None, vertices: list[int] | None = None,
                    weight: float | None = None, time: float | None = None, confirm: bool = False,
+                   target: list[float] | None = None, pole: list[float] | None = None, key: bool = False,
                    offset: int = 0, limit: int = 50) -> dict:
     """Edit custom armatures on editable meshes in Model or Edit scene, not imported/humanoid rigs. Inspect returns
     exact revision, joint IDs, parent-local rest offsets in metres and turns in degrees, and paginated point/weight IDs.
@@ -4895,16 +4896,19 @@ async def armature(action: Literal["inspect", "create", "add_joint", "edit_joint
     parent (an earlier joint) or rest offsets/turns; remove_joint removes an unbound leaf. Bind creates up to four
     normalized proximity weights per point. Set_weight assigns one joint 0–1 to exact vertex IDs and proportionally
     normalizes others. Select_vertices opens the rest cage. Pose rotates a joint relative to rest; time keys the pose.
-    Key_pose captures it at the given timeline time. Unbind/remove needs confirm when bound, clears weights and poses,
+    Key_pose captures it at the given timeline time. Reach requires a tip joint with two parent joints, target XYZ
+    in mesh-local metres, optional pole XYZ bend guide, and optional key/time. It bakes both rotations and reports
+    reached coordinates, error and reachability; no live constraint. Unbind/remove needs confirm when bound, clears weights and poses,
     and Undo restores them. 64 joints, 5000 mesh points, 10000 faces, 2000 selected points, 512 pose keys. Shape keys
     and live topology modifiers are unsupported concurrently. UVs stay intact."""
     if not 1 <= limit <= 100 or offset < 0:
         raise RiptideError("limit: 1 to 100; offset: zero or greater")
     if vertices is not None and len(vertices) > 2000:
         raise RiptideError("Give at most 2000 vertex IDs")
-    a = {"action": action, "confirm": confirm, "offset": offset, "limit": limit}
+    a = {"action": action, "confirm": confirm, "offset": offset, "limit": limit, "key": key}
     for k, v in (("part", part), ("revision", revision), ("joint", joint), ("parent", parent), ("name", name),
-                 ("at", at), ("turn", turn), ("vertices", vertices), ("weight", weight), ("time", time)):
+                 ("at", at), ("turn", turn), ("vertices", vertices), ("weight", weight), ("time", time),
+                 ("target", target), ("pole", pole)):
         if v is not None:
             a[k] = v
     return await acall("armature", a)

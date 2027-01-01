@@ -1,0 +1,123 @@
+"""The glacier ground as in static/glacier.js: metre-scale geometry for Cycles.
+
+No downloaded imagery or baked film. The same terrain equation drives both
+renderers, with near detail and a wide non-uniform grid for distant ridges.
+"""
+import numpy as np
+from .terrain import fbm, noise, smooth
+
+N = 384
+
+
+def number(value, default):
+    try:
+        n = float(value)
+        return n if np.isfinite(n) else default
+    except (TypeError, ValueError):
+        return default
+
+
+def fracture(x, z):
+    f = z * .69 + x * .21 + (fbm(x * .28 + 8, z * .24, 4) - .5) * 4.4 + np.sin(x * .34) * .45
+    return 1 - smooth(.018, .16, np.abs(np.sin(f * np.pi)))
+
+
+def height(x, z, o):
+    x, z = np.asarray(x, float), np.asarray(z, float)
+    d, across = -z, np.abs(x - 9 * np.sin(z * .008))
+    broad = 36 * np.tanh(d / 90) + .09 * d
+    wing, far = smooth(18, 220, across), smooth(45, 310, np.hypot(x, z))
+    mass = .25 + .75 * smooth(.26, .78, fbm(x * .0019 + 11, z * .0016 - 3, 4))
+    ar = 1 - np.abs(noise(x * .0044 + (fbm(x * .0018, z * .0018) - .5) * 2, z * .0052 + 7) * 2 - 1)
+    peaks = np.clip(number(o.get("peaks"), 900), 0, 2500)
+    strata = 1 - np.abs(noise(x * .018 + 9, z * .023 - 4) * 2 - 1)
+    ribs = 1 - np.abs(noise(x * .059, z * .061 + 13) * 2 - 1)
+    rock_height = peaks * wing * far * mass * (.16 + .57 * ar ** 1.5 + .15 * strata ** 2 + .06 * ribs ** 2 + .06 * fbm(x * .025, z * .023))
+    chipped = 1 - np.abs(noise(x * 1.8 + fbm(x * .9, z * .9) * 1.3, z * 1.6 + 8) * 2 - 1)
+    ice = ((fbm(x * .31, z * .28, 5) - .5) * 1.2
+           + (fbm(x * 1.55 + 5, z * 1.35, 5) - .5) * .7
+           + (chipped ** 4 - .35) * .30 + (fbm(x * 5.4 + 7, z * 5.1, 3) - .5) * .10
+           - fracture(x, z) * (.16 + .65 * fbm(x * .16, z * .2)))
+    return broad + rock_height + ice * (1 - smooth(40, 105, across)) + (fbm(x * .045, z * .045, 4) - .5) * 5 * wing
+
+
+def colours(x, y, z, up, o, srgb):
+    across = np.abs(x - 9 * np.sin(z * .008))
+    patch = fbm(x * .85 + 5, z * .72 + 11, 5)
+    ridge_snow = smooth(.46, .69, up) * smooth(0, 1, patch * 1.8)
+    snow = smooth(.36, .73, patch) * (1 - smooth(.52, .82, 1 - up))
+    high = smooth(120, 550, y + (50 - number(o.get("snow"), 60)) * 5)
+    rock = smooth(18, 85, across)
+
+    def c(v):
+        return np.array(srgb(v)[:3])
+
+    def mix(a, b, t):
+        return a + (b - a) * np.asarray(t)[..., None]
+
+    f = fracture(x, z)
+    col = mix(c("#28536d"), c(o.get("groundColor") or "#87b1c5"), smooth(.19, .6, patch))
+    col = mix(col, c("#d3e3ed"), np.clip(snow * (1 - f) * .9 + high * .22, 0, 1))
+    col = mix(col, mix(mix(c("#565e67"), c("#89919a"), patch), c("#d3e3ed"), high * ridge_snow), rock)
+    dirt = smooth(.35, .50, 1 - up) * smooth(.4, .67, fbm(x * 1.6 + 18, z * 1.8, 4))
+    col = mix(col, c('#43565f'), dirt * .65 * (1 - smooth(18, 90, across)))
+    return col * ((1 - f * .46 * (1 - smooth(18, 90, across))) * (.83 + .34 * fbm(x * 5.6, z * 5.2, 3)))[..., None]
+
+
+def grid(o):
+    u = np.linspace(-1, 1, N + 1)
+    def spread(span, near):
+        a = np.abs(u)
+        q = np.maximum(0, (a - .6) / .4)
+        return np.sign(u) * np.where(a <= .6, near * a / .6, near + (span - near) * (.02 * q + .98 * q * q))
+    xs, zs = spread(820, 12), 1 + spread(1200, 18)
+    x, z = np.meshgrid(xs, zs)
+    y = height(x, z, o)
+    dz, dx = np.gradient(y, zs, xs)
+    up = 1 / np.sqrt(1 + dx * dx + dz * dz)
+    return x, y, z, up
+
+
+def build(world, o):
+    from .world import Nodes, srgb
+
+    if not world.changed("glacier", [o.get("peaks"), o.get("snow"), o.get("groundColor")]):
+        return
+    bpy = world.bpy
+    world.clear("glacier-ground")
+    old = bpy.data.materials.get("glacier-ice")
+    if old:
+        bpy.data.materials.remove(old)
+    x, y, z, up = grid(o)
+    verts = np.stack((x, -z, y), axis=-1).reshape(-1, 3)
+    ids = np.arange((N + 1) ** 2).reshape(N + 1, N + 1)
+    faces = np.stack((ids[:-1, :-1], ids[1:, :-1], ids[1:, 1:], ids[:-1, 1:]), -1).reshape(-1, 4)
+    mesh = bpy.data.meshes.new("glacier-ground")
+    mesh.from_pydata(verts.tolist(), [], faces.tolist())
+    mesh.update()
+    mesh.polygons.foreach_set("use_smooth", np.ones(len(faces), dtype=bool))
+    ob = bpy.data.objects.new("glacier-ground", mesh)
+    world.col.objects.link(ob)
+    # Vertex ice/snow/rock colour; fine surface relief is actual BSDF bump and roughness variation.
+    rgba = np.concatenate([colours(x, y, z, up, o, srgb), np.ones((*x.shape, 1))], -1)
+    attr = mesh.color_attributes.new(name="IceColor", type="FLOAT_COLOR", domain="POINT")
+    attr.data.foreach_set("color", np.float32(rgba).ravel())
+    mat = bpy.data.materials.new("glacier-ice")
+    mat.use_nodes = True
+    k = Nodes(mat.node_tree)
+    vcol = k.n("ShaderNodeVertexColor", layer_name="IceColor")
+    tex = k.n("ShaderNodeTexCoord").outputs["Object"]
+    fine = k.noise(tex, 35, 5, .7)
+    grains = k.noise(tex, 130, 2, .6)
+    rough = k.math("ADD", .39, k.math("MULTIPLY", fine, .29))
+    bsdf = k.n("ShaderNodeBsdfPrincipled", inputs={"Roughness": rough, "IOR": 1.31, "Specular IOR Level": .48})
+    mottle = k.ramp(k.noise(tex, 3.7, 5, .72), .22, .8)
+    dark = k.n("ShaderNodeMixRGB", blend_type="MULTIPLY", inputs={0: .37, 2: (.35, .46, .51, 1)})
+    k.l(vcol.outputs["Color"], dark.inputs[1])
+    k.l(k.mix(mottle, dark.outputs[0], vcol.outputs["Color"]), bsdf.inputs["Base Color"])
+    bump = k.n("ShaderNodeBump", inputs={"Strength": .72, "Distance": .08})
+    k.l(k.math("ADD", fine, k.math("MULTIPLY", grains, .3)), bump.inputs["Height"])
+    k.l(bump.outputs["Normal"], bsdf.inputs["Normal"])
+    out = k.n("ShaderNodeOutputMaterial")
+    k.l(bsdf.outputs[0], out.inputs["Surface"])
+    mesh.materials.append(mat)

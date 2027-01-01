@@ -1,0 +1,16 @@
+const assert=require('node:assert/strict'), fs=require('node:fs'), vm=require('node:vm');
+const context={window:{RiptideThree:{}},World:{M:100,heights:{},stageHooks:[],PRESETS:{}}};
+vm.createContext(context);
+vm.runInContext(fs.readFileSync(require('node:path').join(__dirname,'../static/glacier.js'),'utf8'),context);
+const W=context.World,G=W.glacier,o=W.PRESETS.glacier.p;
+assert.equal(W.heights.glacier,G.height);
+const points=[[0,7],[.2,4],[-1,-10],[30,-40],[160,-300],[-500,100]];
+const values=points.map(([x,z])=>G.height(x,z,o));
+assert(values.every(Number.isFinite)); assert.deepEqual(points.map(([x,z])=>G.height(x,z,o)),values);
+assert(G.height(300,-200,{...o,peaks:1000})>G.height(300,-200,{...o,peaks:0}));
+assert(G.fracture(0,0)>=0&&G.fracture(0,0)<=1);
+const [camera,aim]=W.PRESETS.glacier.objects(6);
+assert.equal(camera.lookAt,aim.id);assert.equal(camera.keys.at.length,4);
+for(const {v:[x,y,z]} of camera.keys.at)assert(Math.abs(y-G.height(x,z,o)-1.75)<1e-9);
+assert(camera.keys.at.at(-1).v[2]<camera.keys.at[0].v[2]);
+console.log('PASS deterministic glacier relief and camera clearance',JSON.stringify(values));

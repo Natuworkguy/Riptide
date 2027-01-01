@@ -28,6 +28,8 @@ jobs:
         run: node tests/cad_test.js && node tests/parts_test.js && node tests/band_test.js && node tests/subject_test.js && node tests/icc_test.js && node tests/calc_test.js && node tests/physics_test.js
       - name: Body motion retargeting
         run: node tests/motion_capture_test.js
+      - name: Glacial landscape and camera
+        run: node tests/glacier_test.js
       - name: Working together
         run: python tests/rooms_test.py
       - name: Linked models

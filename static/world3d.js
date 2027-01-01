@@ -21,7 +21,7 @@ const World = (() => {
     ['violet', 'Violet night (a pink glow low down)'], ['ember', 'Ember (a red glow, as underground fire)'], ['torch', 'Torchlit dark (warm, almost black)'], ['sulfur', 'Sulfur haze (yellow-green)'], ['space', 'Space (stars all round, no horizon)']];
   // first person: what the eye's own hands are doing
   const HANDS = [['none', 'Out of sight'], ['relaxed', 'Relaxed, low'], ['reach', 'Reaching forward'], ['spread', 'Arms out (falling, flying)'], ['palms', 'Looking at the palms']];
-  const GROUNDS = [['ocean', 'Ocean'], ['field', 'Wheat field'], ['desert', 'Desert'], ['mountains', 'Mountain road'], ['floor', 'Studio floor'], ['none', 'None']];
+  const GROUNDS = [['ocean', 'Ocean'], ['field', 'Wheat field'], ['desert', 'Desert'], ['mountains', 'Mountain road'], ['glacier', 'Glacier'], ['floor', 'Studio floor'], ['none', 'None']];
   // sky palettes: the zenith, the horizon, the sun, clouds where the sun reaches them and where it does not
   const PALETTE = {
     sunset: { zen: '#8c5228', hor: '#ffae55', sun: '#ffc47a', lit: '#ffd497', shade: '#5c2f18', disk: 1, power: 1.4 },
@@ -84,7 +84,8 @@ const World = (() => {
     if (['water', 'waves', 'chop', 'swell'].includes(k)) return o.ground === 'ocean';
     if (['curl', 'waveDist', 'waveAngle'].includes(k)) return o.ground === 'ocean' && (o.swell > 0 || keyed);
     if (['plants', 'grass', 'grassH', 'sway', 'swayLoop'].includes(k)) return o.ground === 'field';
-    if (['peaks', 'snow', 'trees', 'road'].includes(k)) return o.ground === 'mountains';
+    if (['peaks', 'snow'].includes(k)) return ['mountains', 'glacier'].includes(o.ground);
+    if (['trees', 'road'].includes(k)) return o.ground === 'mountains';
     // rain gathering into puddles: on land, once it rains
     if (k === 'rainPools') return (+o.rain > 0 || keyed || !!o.rainPools) && o.ground !== 'ocean' && o.ground !== 'none';
     if (k === 'groundColor') return o.ground !== 'ocean' && o.ground !== 'none';

@@ -1144,8 +1144,18 @@ class World:
         self.sky(o)
         lap("sky")
         ground = o.get("ground")
+        # A worker may render successive worlds with different ground types.
+        if self.changed("ground-kind", ground):
+            for name in ("floor", "land", "road", "forest", "rocks", "glacier-ground", "grass"):
+                self.clear(name)
+            for name in ("plain", "mountains", "land-mesh", "glacier"):
+                self.keys.pop(name, None)
+            self.grass_at = None
         if ground == "mountains":
             self.build_mountains(o)
+        elif ground == "glacier":
+            from . import glacier
+            glacier.build(self, o)
         else:
             self.plain_ground(o)
         lap("ground")

@@ -749,7 +749,7 @@ const SceneEd = (() => {
   // Model mode: the editor pinned under the main bar, its own bar in place of the header
   function pin(on) { if (!wrap) build(); pinned = !!on; wrap.classList.toggle('pinned', pinned); wrap.querySelector('.outl .hd').textContent = pinned ? 'Parts' : 'Scene'; if (L) hint(); }
 
-  return { open, close, get layer() { return L; }, get open_() { return !!L; }, get playing() { return playing && !!L; }, redraw() { requestDraw(); }, extras, refreshUI() { if (L) { renderTree(); renderInsp(); requestDraw(); } },
+  return { open, close, get layer() { return L; }, get open_() { return !!L; }, get playing() { return playing && !!L; }, get holding() { return holding; }, redraw() { requestDraw(); }, extras, refreshUI() { if (L) { renderTree(); renderInsp(); requestDraw(); } },
     select, get selected() { return sel(); }, get selectedId() { return selId; },
     // for tools that work in the viewport
     get api() { return { cam: view === 'film' ? null : cam, canvas, gizmo, orbit, B, findNode, view }; },

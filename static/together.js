@@ -2,13 +2,14 @@
 // (this computer's, or the office's in Settings, Server). File: Work together… shares the open project and gives a
 // link; whoever opens the link joins and gets the project as it stands, then every change anyone makes, as it is
 // made: layers changed, added or taken out on any page, the page's and the project's settings, new pictures, clips
-// and sounds, and the pages themselves. The last change to a layer is the one that stands. Each person's pointer and
+// and sounds, and the pages themselves. Edits use a revision; stale edits stay in a separate local draft. Each person's pointer and
 // what they have picked show on the canvas in their colour, with their name, and the dots by the project's name show
 // who is in. Undo takes back your own changes and leaves the others' as they are. The project stays in each window
 // when you leave, to save as usual. (The server side is rooms.py.)
 const Together = (() => {
   const BAGS = ['assets', 'sounds'], NOSYNC = new Set(['page', 'pages', 'mode']), BLOCK = 1e6;
   let room = null; // {id, key, client, colour, version, seen, people, name, link}
+  let agentGrant = null, agentHash = null, agentBusy = false;
   let synced = null, owner = new Map(), mineAt = new Map(), sending = Promise.resolve(), applying = false, later = [];
   const J = v => JSON.stringify(v ?? null);
   const shared = () => typeof Pages !== 'undefined' ? Pages.SHARED : new Set(['assets', 'sounds', 'fonts', 'vars', 'pages', 'page', 'mode']);
@@ -59,6 +60,31 @@ const Together = (() => {
   const mine = (k, v) => { owner.set(k, room.client); if (v) mineAt.set(k, v); };
 
   // ----- sending: after each step of undo -----
+  // An outstanding remote revision must not overwrite an in-progress manipulation.
+  addEventListener('keydown', e => { if (agentBusy) { e.preventDefault(); e.stopImmediatePropagation(); } }, true);
+  const interacting = () => (typeof drag !== 'undefined' && !!drag) ||
+    (typeof editingId !== 'undefined' && editingId != null) ||
+    (typeof SceneEd !== 'undefined' && SceneEd.holding) || agentBusy;
+  const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
+  function hasLocalChanges() {
+    const a = look(), b = synced;
+    const same = (x,y) => Object.keys(x).length === Object.keys(y).length && Object.keys(x).every(k => x[k] === y[k]);
+    if (!b || !same(a.shared,b.shared) || a.pagelist !== b.pagelist) return true;
+    for (const bag of BAGS) if (J(Object.fromEntries(Object.entries(a.bags[bag]).map(([id,e]) => [id,e.sig]))) !== J(Object.fromEntries(Object.entries(b.bags[bag] || {}).map(([id,e]) => [id,e.sig])))) return true;
+    return Object.entries(a.pages).some(([id,p]) => {
+      const q = b.pages[id];
+      const dirty = !q || !same(p.own,q.own) || p.order !== q.order || p.layers.size !== q.layers.size || [...p.layers].some(([k,v]) => q.layers.get(k) !== v);
+      return dirty;
+    });
+  }
+  function separateDraft(me, reason) {
+    if (room !== me) return;
+    stopHere(); post('leave', {}, me).catch(() => {}); // no network reload, no discard; the user's current editor remains intact
+    projectName += ' - local draft'; fileHandle = null; setDirty(true);
+    close();
+    UI.alert('Your edits are kept in a local draft', reason + ' Save this copy as a separate project before rejoining the shared original from your invite link. No edits were silently overwritten.');
+    status('Shared editing paused; local draft preserved.');
+  }
   function send() {
     if (!room || applying) return;
     const me = room;
@@ -66,10 +92,11 @@ const Together = (() => {
       if (room !== me) return; const ch = await changeNow(); if (!ch) return;
       const keys = []; for (const [pid, pc] of Object.entries(ch.pages || {})) { for (const id of Object.keys(pc.layers || {})) keys.push(`L:${pid}:${id}`); for (const k of Object.keys(pc.own || {})) keys.push(`O:${pid}:${k}`); }
       for (const k of Object.keys(ch.shared || {})) keys.push(`S:${k}`); for (const [b, es] of Object.entries(ch.bags || {})) for (const id of Object.keys(es)) keys.push(`B:${b}:${id}`);
-      keys.forEach(k => mine(k));
-      // the room's number for it: a change of someone else's that comes in with a lower number is older than this
-      const r = await post('push', { change: ch }); if (r.ok === false) problem(r.error); else keys.forEach(k => mine(k, r.version));
-    }).catch(e => problem(e.message));
+      const r = await post('push', { change: ch, base: me.version }, me);
+      if (room !== me) return;
+      if (r.ok === false) { separateDraft(me, r.error || 'The server refused the edit.'); return; }
+      me.version = r.version; keys.forEach(k => mine(k, r.version));
+    }).catch(e => separateDraft(me, 'The server could not confirm the edit: ' + e.message));
   }
   const base = commit;
   commit = function (...a) { const r = base.apply(this, a); if (room) { keepIds(); send(); } return r; };
@@ -139,7 +166,7 @@ const Together = (() => {
 
   // ----- the room -----
   const api = (path, o) => fetch(path, o).then(r => r.json().catch(() => ({ ok: false, error: `The server said ${r.status}` })));
-  const post = (what, body) => api(`/api/room/${encodeURIComponent(room.id)}/${what}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ key: room.key, client: room.client, ...body }) });
+  const post = (what, body, me = room) => api(`/api/room/${encodeURIComponent(me.id)}/${what}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ key: me.key, client: me.client, member: me.member, ...body }) });
   function problem(msg) { status(`Working together: ${msg}`); }
   // the project, page by page, as a room keeps it
   function whole() {
@@ -162,7 +189,7 @@ const Together = (() => {
     const d = JSON.parse(JSON.stringify(at.data || {}));
     S = { dur: 5, bg: '#ffffff', w: 1920, h: 1080, markers: [], audioTracks: [], ...sh, ...d, layers: (d.layers || []).map(fresh), page: at.id, pages: pages.map(p => ({ id: p.id, name: p.name, data: p.id === at.id ? null : JSON.parse(JSON.stringify(p.data || { layers: [] })) })) };
     if (typeof Fonts !== 'undefined') Fonts.adopt(S.fonts);
-    sel = null; selKey = null; selKeys = []; time = 0; keepIds(); synced = look(); resetHistory(); refresh(true, false);
+    sel = null; selKey = null; selKeys = []; time = 0; keepIds(); resetHistory(); refresh(true, false); synced = look();
   }
   async function start(name) {
     if (room) return room;
@@ -175,23 +202,37 @@ const Together = (() => {
     const r = await api(`/api/room/${encodeURIComponent(id)}/join`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ key, name }) });
     if (r.ok === false) throw new Error(r.error || 'Could not join');
     const at = (typeof Server !== 'undefined' && Server.url) || location.origin;
-    room = { id, key, client: r.client, colour: r.colour, version: r.version, seen: -1, people: [], name: r.name, link: `${at}/?room=${encodeURIComponent(id)}&k=${encodeURIComponent(key)}` };
-    owner = new Map(); mineAt = new Map();
+    room = { id, key, member: r.member, client: r.client, colour: r.colour, version: r.version, seen: -1, people: [], name: r.name, link: `${at}/?room=${encodeURIComponent(id)}&k=${encodeURIComponent(key)}` };
+    agentGrant = agentHash = null; owner = new Map(); mineAt = new Map();
     try { sessionStorage.setItem('riptide.room', JSON.stringify({ id, key })); } catch (_) {}
-    if (mineAlready) { keepIds(); synced = look(); } else open(r.project, S.page);
+    if (mineAlready) { keepIds(); synced = look(); } else { projectName = r.name; fileHandle = null; open(r.project, S.page); setDirty(true); }
     loop(room); here(true); badge(); return room;
   }
   async function loop(me) {
     let wait = 0;
     while (room === me) {
       try {
-        const q = `/api/room/${encodeURIComponent(me.id)}/pull?k=${encodeURIComponent(me.key)}&client=${me.client}&after=${me.version}&seen=${me.seen}&wait=20`;
-        const r = await api(q); if (room !== me) return;
-        if (r.ok === false) { problem(r.error); stopHere(); return; }
-        wait = 0; await sending;
-        if (r.project) { const keepPage = S.page; open(r.project, keepPage); }
-        else for (const c of r.changes || []) if (c.client !== me.client) take(c.change, c.client, c.v);
-        me.version = r.version; me.seen = r.seen; me.people = r.people || []; badge(); render(); win?.draw();
+        const q = `/api/room/${encodeURIComponent(me.id)}/pull?client=${me.client}&after=${me.version}&seen=${me.seen}&wait=20`;
+        const r = await api(q, { headers: {'X-Riptide-Room-Key': me.key, 'X-Riptide-Room-Member': me.member} }); if (room !== me) return;
+        if (r.ok === false) { separateDraft(me, r.error); return; }
+        wait = 0;
+        while (room === me && (r.version > me.version) && interacting()) await delay(100);
+        await sending;
+        if (room !== me) return;
+        if (r.version > me.version) {
+          if (hasLocalChanges()) { separateDraft(me, 'Another participant updated the project while you had local edits.'); return; }
+          const layerId = typeof SceneEd !== 'undefined' ? SceneEd.layer?.id : null;
+          if (r.project) { const keepPage = S.page; open(r.project, keepPage); }
+          else for (const c of r.changes || []) if (c.v > me.version && c.client !== me.client) take(c.change, c.client, c.v);
+          // Scene orbit state is local; relink the changed world without resetting its viewing camera.
+          if (layerId != null) {
+            const cur = S.layers.find(L => L.id === layerId);
+            if (cur) SceneEd.relink(cur); else SceneEd.close(true);
+          }
+          synced = look();
+          me.version = r.version;
+        }
+        me.seen = Math.max(me.seen, r.seen); me.people = r.people || []; badge(); render(); win?.draw();
       } catch (e) { wait = Math.min(10000, (wait || 500) * 2); problem(`the server is not answering, trying again (${e.message})`); await new Promise(res => setTimeout(res, wait)); }
     }
   }
@@ -206,9 +247,9 @@ const Together = (() => {
   let tick = 0;
   cv.addEventListener('pointermove', e => { if (!room) return; const [x, y] = toCanvas(e); point = [Math.round(x), Math.round(y)]; const t = Date.now(); if (t - tick > 120) { tick = t; here(); } });
   cv.addEventListener('pointerleave', () => { if (room) { point = null; here(); } });
-  function stopHere() { const me = room; room = null; try { sessionStorage.removeItem('riptide.room'); } catch (_) {} synced = null; later = []; badge(); render(); win?.draw(); return me; }
-  async function leave() { const me = room; if (!me) return; stopHere(); try { await api(`/api/room/${encodeURIComponent(me.id)}/leave`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ key: me.key, client: me.client }), keepalive: true }); } catch (_) {} status('You left the shared project; it stays open here'); }
-  addEventListener('pagehide', () => { if (room) fetch(`/api/room/${encodeURIComponent(room.id)}/leave`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ key: room.key, client: room.client }), keepalive: true }).catch(() => {}); });
+  function stopHere() { const me = room; room = null; agentGrant = agentHash = null; try { sessionStorage.removeItem('riptide.room'); } catch (_) {} synced = null; later = []; badge(); render(); win?.draw(); return me; }
+  async function leave() { const me = room; if (!me) return; await sending; if (room !== me) return; stopHere(); try { await api(`/api/room/${encodeURIComponent(me.id)}/leave`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ key: me.key, client: me.client, member: me.member }), keepalive: true }); } catch (_) {} status('You left the shared project; it stays open here'); }
+  addEventListener('pagehide', () => { if (room) fetch(`/api/room/${encodeURIComponent(room.id)}/leave`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ key: room.key, client: room.client, member: room.member }), keepalive: true }).catch(() => {}); });
 
   // ----- the others on the canvas -----
   (window.UI_MARKS ||= []).push((c, k) => {
@@ -248,16 +289,30 @@ const Together = (() => {
         wrap.innerHTML = `<div class="modal together"><h3>Working together</h3><p>Anyone with this link and access to ${esc(typeof Server !== 'undefined' ? Server.name : 'this server')} can join and edit.</p>
           <div class="tg-link"><input class="mfield" readonly value="${esc(room.link)}"><button class="btn" data-a="copy">Copy</button></div>
           <ul class="tg-people">${(room.people.length ? room.people : [{ client: room.client, colour: room.colour, name: 'You' }]).map(P => `<li><i style="background:${esc(P.colour)}"></i><span>${esc(P.name)}${P.client === room.client ? ' (you)' : ''}</span></li>`).join('')}</ul>
+          <p>Revision ${room.version}. Edits use the same synchronized project. The viewing camera and selection are independent.</p>
+          <div class="tg-line"><span>MCP editing</span><button class="btn" data-a="agent">${agentGrant ? 'Disable' : 'Enable for this window'}</button></div>
+          ${agentGrant ? `<p>Give the agent this private code and the current window and room IDs. Keep it private; disabling revokes it immediately.</p><div class="tg-link"><input class="mfield" readonly value="${esc(agentGrant)}"><button class="btn" data-a="copy-agent">Copy code</button></div><p>Window: ${esc(new URLSearchParams(location.search).get("window") || "")} · Room: ${esc(room.id)} · Sequence: ${esc(openId())}</p>` : ''}
           <div class="mbtns"><button class="btn" data-a="leave">Leave</button><button class="btn primary" data-a="close">Done</button></div></div>`;
       }
     };
-    win = { wrap, draw }; draw(); document.body.appendChild(wrap);
+    win = { wrap, draw }; document.body.appendChild(wrap); draw();
     wrap.addEventListener('pointerdown', e => { if (e.target === wrap) close(); });
     wrap.addEventListener('keydown', e => { if (e.key === 'Escape') close(); });
     wrap.addEventListener('click', async e => {
       const b = e.target.closest('[data-a]'); if (!b) return; const a = b.dataset.a;
       if (a === 'close') return close();
       if (a === 'copy') { const t = wrap.querySelector('.tg-link input'); t.select(); try { await navigator.clipboard.writeText(t.value); status('Link copied'); } catch (_) { document.execCommand?.('copy'); } }
+      if (a === 'agent') {
+        if (!room) return;
+        if (agentGrant) { agentGrant = agentHash = null; draw(); return; }
+        if (!crypto.subtle) { problem('MCP sharing requires HTTPS or localhost.'); return; }
+        const me = room, grant = Array.from(crypto.getRandomValues(new Uint8Array(24)), x => x.toString(16).padStart(2,'0')).join('');
+        const digest = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(grant));
+        if (room !== me) return;
+        agentGrant = grant; agentHash = Array.from(new Uint8Array(digest), x => x.toString(16).padStart(2,'0')).join('');
+        draw(); return;
+      }
+      if (a === 'copy-agent') { if (agentGrant) { try { await navigator.clipboard.writeText(agentGrant); status('MCP code copied'); } catch (_) { status('Select the code to copy'); } } return; }
       if (a === 'leave') { await leave(); draw(); }
       if (a === 'start') { b.disabled = true; try { await start(wrap.querySelector('.tg-name').value); draw(); } catch (err) { b.disabled = false; problem(err.message); } }
     });
@@ -279,14 +334,43 @@ const Together = (() => {
   }, 600);
 
   // ----- for agents -----
+  const agentOps = new Set(['get_project', 'get_layer', 'add_layer', 'update_layer', 'set_keyframes', 'delete_keyframes', 'delete_layer', 'add_world']);
+  function agentInfo() { return room ? { room: room.id, revision: room.version, enabled: !!agentGrant, page: openId() } : null; }
+  async function agentEdit({ room: id, grantHash, revision, page, op, args }, invoke) {
+    const me = room;
+    if (!me || me.id !== id || !agentHash || grantHash !== agentHash)
+      throw new Error('Shared MCP access is not enabled for this window or the code is wrong.');
+    if (!agentOps.has(op)) throw new Error('This operation is not available in a shared MCP editing session.');
+    if (agentBusy || interacting()) throw new Error('This participant is editing. Wait and inspect the project again.');
+    agentBusy = true;
+    const app = document.getElementById('app'), wasInert = app.inert; app.inert = true;
+    try {
+      await sending;
+      if (room !== me || agentHash !== grantHash || page !== openId() || revision !== me.version || hasLocalChanges())
+        throw new Error('The shared revision or sequence changed. Inspect the current revision before editing.');
+      // Read server revision without waiting so a stale browser cannot approve an edit.
+      const check = await api(`/api/room/${encodeURIComponent(me.id)}/pull?client=${me.client}&after=${me.version}&seen=${me.seen}&wait=0`, {headers:{'X-Riptide-Room-Key':me.key,'X-Riptide-Room-Member':me.member}});
+      if (check.ok === false || check.version !== me.version || room !== me || agentHash !== grantHash || page !== openId() || hasLocalChanges())
+        throw new Error('The shared revision changed. Inspect the project again.');
+      // Stateful editor operations can throw after a partial property update. Preserve the local copy rather
+      // than claim a successful shared transaction or send any partial edit.
+      let result;
+      try { result = invoke(op, args || {}); }
+      catch (e) { if (hasLocalChanges()) separateDraft(me, 'The agent edit failed before it could be confirmed: ' + e.message); throw e; }
+      if (result?.then) throw new Error('Only synchronous project edits are supported.');
+      await sending;
+      if (room !== me) throw new Error('The edit was not confirmed in the shared project; local draft preserved.');
+      return { ...result, shared: agentInfo() };
+    } finally { agentBusy = false; app.inert = wasInert; }
+  }
+
   Object.assign(LIVE.ops, {
     work_together: async a => {
       a ||= {};
+      if (a.start || a.room) throw new Error('Open Work together in the editor to explicitly share or join.');
       if (a.leave) { await leave(); return { ok: true, message: 'left the shared project' }; }
-      if (a.room && a.key) { await join(a.room, a.key, a.name); return { ok: true, message: `joined ${room.name}`, link: room.link, you: room.client }; }
-      if (a.start) { await start(a.name); return { ok: true, message: 'sharing this project', link: room.link, you: room.client }; }
-      return { ok: true, sharing: !!room, link: room?.link || null, people: room ? room.people.map(P => ({ name: P.name, you: P.client === room.client, page: P.page, picked: P.sel })) : [] };
+      return { ok: true, sharing: !!room, people: room ? room.people.map(P => ({ name: P.name, you: P.client === room.client, page: P.page, picked: P.sel })) : [] };
     },
   });
-  return { start, join, leave, look, changeNow, take, whole, open: openWindow, room: () => room, send, sent: () => sending };
+  return { start, join, leave, look, changeNow, take, whole, open: openWindow, room: () => room, agentInfo, agentEdit, agentHash: () => agentHash, send, sent: () => sending };
 })();

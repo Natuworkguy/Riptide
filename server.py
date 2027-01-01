@@ -17,6 +17,7 @@ Riptide's own editor on any computer (http://127.0.0.1:5173) always may.
 """
 import argparse
 import base64
+import hashlib
 import hmac
 import json
 import mimetypes
@@ -140,6 +141,8 @@ def _call_guest() -> bool:
 def gate():
     if request.method == "OPTIONS":
         return Response(status=204)     # the browser asks first whether another page may call this; it carries no password
+    if request.path.startswith("/api/room") and LISTEN_HOST not in ("127.0.0.1", "localhost", "::1") and not (PASSWORD or TOKEN):
+        return jsonify(ok=False, error="Set a server password or token before sharing a project over the network."), 403
     if _let_in() or _call_guest():
         return None
     # user: whether it has a user name, so the editor can say what it wants
@@ -306,6 +309,11 @@ def live_hello():
                 tab["used"] = time.time()
             if isinstance(body.get("layers"), int):
                 tab["layers"] = body["layers"]
+            shared = body.get("shared")
+            # Public routing metadata only; never room keys or MCP codes.
+            tab["shared"] = {k: shared.get(k) for k in ("room", "revision", "enabled", "page")} if isinstance(shared, dict) else None
+            grant_hash = body.get("agentHash")
+            tab["agent_hash"] = grant_hash if tab["shared"] and isinstance(grant_hash, str) and len(grant_hash) == 64 else None
     return jsonify(ok=bool(tab))
 
 
@@ -313,9 +321,15 @@ def live_hello():
 def live_op():
     body = request.get_json(silent=True) or {}
     op, args = body.get("op"), body.get("args") or {}
-    if not isinstance(op, str):
-        abort(400, "op is required")
-    wid = _window_named(body.get("window"))
+    if not isinstance(op, str) or not isinstance(args, dict):
+        abort(400, "op and an arguments object are required")
+    # A shared operation must target an exact id, never a display name or last-used window.
+    if op == "shared_project":
+        wid = body.get("window")
+        if not isinstance(wid, str) or not any(w["id"] == wid for w in _windows()):
+            return jsonify(ok=False, error="Select an exact open shared window id using list_windows."), 404
+    else:
+        wid = _window_named(body.get("window"))
     if wid is None:
         return jsonify(ok=False, error="Riptide is not open in a browser. Open http://127.0.0.1:5173 and try again."), 503
     if not wid:
@@ -331,10 +345,20 @@ def live_op():
         tab = live_tabs.get(wid)
     if tab is None:
         return jsonify(ok=False, error="That Riptide window has just closed."), 404
+    if op == "shared_project":
+        # Do not forward the private code over the event stream or expose it in window metadata.
+        grant = args.get("grant") if isinstance(args, dict) else None
+        digest = hashlib.sha256(grant.encode()).hexdigest() if isinstance(grant, str) and len(grant) == 48 else ""
+        if not tab.get("shared") or args.get("room") != tab["shared"].get("room") or not tab.get("agent_hash") or not _same(tab["agent_hash"], digest):
+            return jsonify(ok=False, error="Shared MCP access is not enabled for this window or the code is wrong."), 403
+        args = {k: v for k, v in args.items() if k != "grant"}
+        args["grantHash"] = digest
+    if op != "shared_project" and tab.get("shared"):
+        return jsonify(ok=False, error="Shared project: use shared_project with its exact window id, room, revision, sequence and private MCP code."), 403
     oid = uuid.uuid4().hex
     slot = {"event": threading.Event(), "result": None}
     live_waiting[oid] = slot
-    tab["q"].put({"id": oid, "op": op, "args": args})
+    tab["q"].put({"id": oid, "op": op, "args": args, "explicitWindow": body.get("window")})
     try:
         if not slot["event"].wait(timeout=float(body.get("timeout", 60))):
             return jsonify(ok=False, error="The editor did not answer in time (is the tab in the background or busy exporting?)"), 504
@@ -384,8 +408,9 @@ def live_status():
     found = _windows()
     with live_lock:
         layers = {k: t.get("layers") for k, t in live_tabs.items()}
+        shared = {k: t.get("shared") for k, t in live_tabs.items()}
     return jsonify(tabs=len(found), windows=[{"id": w["id"], "name": w["name"], "last_used": i == 0, "layers": layers.get(w["id"]),
-                                              "empty": layers.get(w["id"]) == 0} for i, w in enumerate(found)])
+                                              "empty": layers.get(w["id"]) == 0, "shared": shared.get(w["id"])} for i, w in enumerate(found)])
 
 
 @app.post("/api/live/open")
@@ -486,6 +511,8 @@ def call_page_file(name):
 def _room_answer(fn, *a, **k):
     try:
         return jsonify(ok=True, **fn(*a, **k))
+    except rooms.RoomConflict as exc:
+        return jsonify(ok=False, conflict=True, version=exc.version, error=str(exc)), 409
     except rooms.RoomError as exc:
         return jsonify(ok=False, error=str(exc)), 404
     except (TypeError, ValueError):
@@ -503,14 +530,15 @@ def room_new():
 def room_post(rid, what):
     body = request.get_json(silent=True) or {}
     key, client = str(body.get("key") or ""), body.get("client")
+    member = str(body.get("member") or "")
     if what == "join":
         return _room_answer(rooms.join, rid, key, str(body.get("name") or ""))
     if what == "push":
-        return _room_answer(rooms.push, rid, key, int(client or 0), body.get("change"))
+        return _room_answer(rooms.push, rid, key, int(client or 0), body.get("change"), body.get("base"), member)
     if what == "here":
-        return _room_answer(rooms.here, rid, key, int(client or 0), body.get("cursor"), body.get("sel"), body.get("page"))
+        return _room_answer(rooms.here, rid, key, int(client or 0), body.get("cursor"), body.get("sel"), body.get("page"), member)
     if what == "leave":
-        return _room_answer(rooms.leave, rid, key, int(client or 0))
+        return _room_answer(rooms.leave, rid, key, int(client or 0), member)
     abort(404)
 
 
@@ -522,7 +550,7 @@ def room_pull(rid):
         wait = float(q.get("wait", rooms.WAIT_MOST))
     except ValueError:
         abort(400, "client, after, seen and wait are numbers")
-    return _room_answer(rooms.pull, rid, str(q.get("k") or ""), client, after, seen, wait)
+    return _room_answer(rooms.pull, rid, str(request.headers.get("X-Riptide-Room-Key") or q.get("k") or ""), client, after, seen, wait, str(request.headers.get("X-Riptide-Room-Member") or ""))
 
 
 @app.get("/api/room/<rid>")

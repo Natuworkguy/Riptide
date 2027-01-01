@@ -6922,10 +6922,10 @@ const LIVE = (() => {
       // started: from now on this window's address is just its session, so a reload or a swap back keeps its work
       history.replaceState(null, '', `${location.pathname}?window=${encodeURIComponent(windowId)}${location.hash}`); });
   } else history.replaceState(null, '', `${location.pathname}?window=${windowId}${keepQ}${location.hash}`);
-  let saidName = null, saidLayers = -1;
+  let saidName = null, saidLayers = -1, saidShared = '';
   // its name, whether it is the one in use, and how many layers it has (none: an empty window, free for new work)
-  const hello = used => { const layers = S.layers.length; if (!used && saidName === projectName && saidLayers === layers) return; saidName = projectName; saidLayers = layers;
-    fetch('/api/live/hello', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ window: windowId, name: projectName, used, layers }) }).catch(() => {}); };
+  const hello = used => { const layers = S.layers.length, shared = typeof Together !== 'undefined' ? Together.agentInfo() : null, agentHash = typeof Together !== 'undefined' ? Together.agentHash() : null, sig = JSON.stringify([shared,agentHash]); if (!used && saidName === projectName && saidLayers === layers && saidShared === sig) return; saidName = projectName; saidLayers = layers; saidShared = sig;
+    fetch('/api/live/hello', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ window: windowId, name: projectName, used, layers, shared, agentHash }) }).catch(() => {}); };
   addEventListener('focus', () => hello(true));
   let lastUsed = 0;
   addEventListener('pointerdown', () => { if (Date.now() - lastUsed > 2000) { lastUsed = Date.now(); hello(true); } }, true);
@@ -6948,7 +6948,14 @@ const LIVE = (() => {
       if (msg.notice === 'wants') { Sessions.wants(msg.window, msg.name, msg.by); return; }
       const { id, op, args } = msg; let result;
       $('#live').classList.add('busy');
-      try { if (!ops[op]) throw new Error(`Unknown operation "${op}"`); if (playing && op !== 'get_project' && !op.startsWith('call_')) togglePlay(); result = await ops[op](args || {}); }
+      try {
+        // Shared projects are never the implicit/last-used target of a regular MCP tool.
+        if (typeof Together !== 'undefined' && Together.room()) {
+          if (op !== 'shared_project' || msg.explicitWindow !== windowId) throw new Error('This is a shared project. Use shared_project with its exact window, room, revision, sequence and private MCP code.');
+          result = await Together.agentEdit(args || {}, (name, a) => { if (!ops[name]) throw new Error('Unknown shared operation'); return ops[name](a); });
+        } else {
+          if (op === 'shared_project') throw new Error('This window is not in the requested shared project.');
+          if (!ops[op]) throw new Error(`Unknown operation "${op}"`); if (playing && op !== 'get_project' && !op.startsWith('call_')) togglePlay(); result = await ops[op](args || {}); } }
       catch (e) { result = { ok: false, error: e.message }; }
       $('#live').classList.remove('busy');
       fetch(`/api/live/result/${id}`, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(result ?? { ok: true }) });

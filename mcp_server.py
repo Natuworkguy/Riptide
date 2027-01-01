@@ -61,7 +61,8 @@ mcp = MCPServer(
         "open, each a project of its own: list_windows shows them, use_window picks one and open_window opens another; "
         "with only one window open, tools work in it. With more than one open, call list_windows and then use_window with "
         "the one the user means (ask them when it is unclear) before anything else: until a window is picked, the other "
-        "tools refuse to act. Use see_frames to look at "
+        "tools refuse to act. A shared project requires shared_project with exact window, room, revision, page and the "
+        "private code the user enabled in Work together. Ordinary tools cannot edit shared projects. Use see_frames to look at "
         "the animation (a contact sheet over time) and see_frame for one moment. Coordinates are canvas pixels with "
         "x,y at the layer's centre; times are seconds. Colours are hex strings. list_capabilities gives every layer "
         "type's properties, the easing names, presets and blend modes. All edits appear live and can be undone. "
@@ -191,6 +192,22 @@ async def open_window(name: str = "Untitled", width: int | None = None, height: 
     WINDOW = found["window"]["id"]
     PICKED = True
     return {"ok": True, "working_in": found["window"]}
+
+
+@mcp.tool()
+async def shared_project(window: str, room: str, revision: int, page: str, grant: str,
+                         operation: Literal["get_project", "get_layer", "add_layer", "update_layer", "set_keyframes",
+                                            "delete_keyframes", "delete_layer", "add_world"],
+                         args: dict | None = None) -> dict:
+    """Inspect or edit an explicitly authorized shared project. Use list_windows for the exact window id and its
+    shared room, revision and sequence (page) id. The user enables MCP editing and gives you a private code in
+    Work together. Never reuse a stale revision: inspect again after any conflict. Each call is independently
+    scoped; it never changes the default MCP window. Operations use the same arguments as their editor tools
+    (get_layer/update_layer: id or name, add_layer: type/name/props, add_world: scene/name/props).
+    Changes are confirmed by the room before success; stale edits are refused. No file or network operations."""
+    body = {"window": window, "op": "shared_project", "args": {"room": room, "revision": revision, "page": page,
+            "grant": grant, "op": operation, "args": args or {}}, "timeout": 45}
+    return await anyio.to_thread.run_sync(lambda: post("/api/live/op", body, 45))
 
 
 # ---------- seeing ----------
@@ -6483,10 +6500,9 @@ async def table_sheet(path: str, layer: str | int | None = None) -> dict:
 async def work_together(start: bool = False, name: str | None = None, room: str | None = None, key: str | None = None,
                         leave: bool = False) -> dict:
     """Working together: several people editing this project at once, each in their own window, through this Riptide
-    server. START shares the open project and gives the link to send to the others (NAME is how they see you); ROOM and
-    KEY join a shared project (they are in its link, ?room=...&k=...), which then opens in this window; LEAVE stops
-    sharing here, keeping the project open. With none of these, says whether it is shared, the link, and who is in
-    (their names, pages and picked layers)."""
+    server. To share or join, the user explicitly chooses Work together in the editor. Shared MCP calls require
+    the shared_project tool and a private code. Ordinary tools refuse shared windows. This tool can report
+    whether an ordinary local window is shared; it never grants access or returns an invite link."""
     a = {"start": start or None, "name": name, "room": room, "key": key, "leave": leave or None}
     return await acall("work_together", {k: v for k, v in a.items() if v is not None})
 

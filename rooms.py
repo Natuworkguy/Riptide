@@ -4,13 +4,13 @@ Someone shares the project they have open: it becomes a room here, with an id an
 link to the room (the editor's own address with ?room=<id>&k=<key>). Whoever opens the link with access to this
 Riptide joins it: they get the project as it stands, then each change anyone makes. A change is what one step of undo
 did, layer by layer: the layers it changed, added or took out on a page, the page's own settings, the project's
-(colours, styles and the rest), new pictures, clips and sounds, and the list of pages. The last change to a layer is
-the one that stands. Where each person is pointing and what they have picked is passed on too, so the others see it.
+(colours, styles and the rest), new pictures, clips and sounds, and the list of pages. Every change states its base revision; a stale edit is refused and the client preserves a local draft. Where each person is pointing and what they have picked is passed on too, so the others see it.
 
 A room lives in this server's memory, and ends a while after the last person leaves (the project itself stays in
 each person's editor, to save as usual). Standard library only.
 """
 
+import copy
 import hmac
 import json
 import secrets
@@ -33,6 +33,19 @@ _rooms: dict[str, dict] = {}
 
 class RoomError(Exception):
     """Said to whoever asked, as it is."""
+
+
+class RoomConflict(RoomError):
+    def __init__(self, version: int):
+        super().__init__(f"Shared project changed to revision {version}. Your edit was not applied.")
+        self.version = version
+
+
+def _member(R: dict, client: int, member: str | None) -> dict:
+    p = R["people"].get(int(client))
+    if not p or (member is not None and not _same(p["member"], member)):
+        raise RoomError("Join the room first")
+    return p
 
 
 def _same(a: str, b: str) -> bool:
@@ -154,14 +167,14 @@ def join(rid: str, key: str, name: str = "") -> dict:
         c = R["next"]
         R["next"] += 1
         R["people"][c] = {"client": c, "name": (str(name or "").strip() or f"Person {c}")[:40], "colour": COLOURS[(c - 1) % len(COLOURS)],
-                          "at": now, "cursor": None, "sel": [], "page": None}
+                          "at": now, "cursor": None, "sel": [], "page": None, "member": secrets.token_urlsafe(24)}
         R["pv"] += 1
         R["at"] = now
         _lock.notify_all()
-        return {"client": c, "colour": R["people"][c]["colour"], "version": R["v"], "project": R["project"], "name": R["name"]}
+        return {"client": c, "member": R["people"][c]["member"], "colour": R["people"][c]["colour"], "version": R["v"], "project": copy.deepcopy(R["project"]), "name": R["name"]}
 
 
-def push(rid: str, key: str, client: int, change: dict) -> dict:
+def push(rid: str, key: str, client: int, change: dict, base: int, member: str | None = None) -> dict:
     """A change someone made: applied, numbered, and passed to the others."""
     if not isinstance(change, dict):
         raise RoomError("A change is an object")
@@ -170,10 +183,15 @@ def push(rid: str, key: str, client: int, change: dict) -> dict:
         raise RoomError(f"That change is too big to share ({n // 1_000_000} MB; the most is {MOST_BYTES // 1_000_000} MB)")
     with _lock:
         R = _room(rid, key)
-        p = R["people"].get(int(client))
-        if not p:
-            raise RoomError("Join the room first")
-        _apply(R["project"], change)
+        p = _member(R, client, member)
+        if type(base) is not int or base < 0:
+            raise RoomError("A non-negative base revision is required")
+        if base != R["v"]:
+            raise RoomConflict(R["v"])
+        # Apply to a separate structure so an invalid edit cannot partly mutate the room.
+        project = copy.deepcopy(R["project"])
+        _apply(project, change)
+        R["project"] = project
         R["v"] += 1
         R["log"].append({"v": R["v"], "client": int(client), "change": change, "n": n})
         R["bytes"] += n
@@ -184,13 +202,11 @@ def push(rid: str, key: str, client: int, change: dict) -> dict:
         return {"version": R["v"]}
 
 
-def here(rid: str, key: str, client: int, cursor=None, sel=None, page=None) -> dict:
+def here(rid: str, key: str, client: int, cursor=None, sel=None, page=None, member: str | None = None) -> dict:
     """Where someone is pointing (on the canvas, or None), what they have picked, and on which page."""
     with _lock:
         R = _room(rid, key)
-        p = R["people"].get(int(client))
-        if not p:
-            raise RoomError("Join the room first")
+        p = _member(R, client, member)
         if cursor is None or (isinstance(cursor, list) and len(cursor) == 2 and all(isinstance(v, (int, float)) for v in cursor)):
             p["cursor"] = cursor
         if isinstance(sel, list):
@@ -203,9 +219,10 @@ def here(rid: str, key: str, client: int, cursor=None, sel=None, page=None) -> d
         return {}
 
 
-def leave(rid: str, key: str, client: int) -> dict:
+def leave(rid: str, key: str, client: int, member: str | None = None) -> dict:
     with _lock:
         R = _room(rid, key)
+        _member(R, client, member)
         R["people"].pop(int(client), None)
         R["pv"] += 1
         _lock.notify_all()
@@ -216,28 +233,27 @@ def _people(R: dict, now: float) -> list:
     return [{k: p[k] for k in ("client", "name", "colour", "cursor", "sel", "page")} for p in R["people"].values() if now - p["at"] < AWAY]
 
 
-def pull(rid: str, key: str, client: int, after: int, seen: int = -1, wait: float = WAIT_MOST) -> dict:
+def pull(rid: str, key: str, client: int, after: int, seen: int = -1, wait: float = WAIT_MOST, member: str | None = None) -> dict:
     """The changes after version AFTER (waiting up to WAIT seconds for one), and who is here if that changed since
     SEEN. When the room no longer holds every change since AFTER, the whole project comes instead."""
     wait = max(0.0, min(float(wait), WAIT_MOST))
     end = time.time() + wait
     with _lock:
         R = _room(rid, key)
-        p = R["people"].get(int(client))
-        if not p:
-            raise RoomError("Join the room first")
+        p = _member(R, client, member)
         while R["v"] <= after and R["pv"] <= seen:
             left = end - time.time()
             if left <= 0:
                 break
             _lock.wait(left)
             R = _room(rid, key)
+            p = _member(R, client, member)
         now = time.time()
         p["at"] = now
         out = {"version": R["v"], "seen": R["pv"], "people": _people(R, now)}
         first = R["log"][0]["v"] if R["log"] else R["v"] + 1
         if after < R["v"] and after + 1 < first:
-            out["project"] = R["project"]
+            out["project"] = copy.deepcopy(R["project"])
         else:
             out["changes"] = [{"v": e["v"], "client": e["client"], "change": e["change"]} for e in R["log"] if e["v"] > after]
         return out

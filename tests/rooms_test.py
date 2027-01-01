@@ -1,5 +1,5 @@
 """Working together (rooms.py), on its own: a room made from a project, two people in it, changes to layers on the
-open page and on another, a new page, pictures, the last change standing, waiting for a change, who is here, someone
+open page and on another, a new page, pictures, revision conflicts, waiting for a change, who is here, someone
 away for long enough that the room sends the whole project, limits and wrong keys."""
 import sys
 import threading
@@ -31,31 +31,41 @@ b = rooms.join(rid, key, "Ben")
 ok(a["client"] == 1 and b["client"] == 2 and a["colour"] != b["colour"], "two people, each with a number and a colour")
 ok(b["project"]["pages"][0]["data"]["layers"][1]["p"]["text"] == "Hi" and b["version"] == 0, "the joiner gets the project as it stands")
 
-v = rooms.push(rid, key, 1, {"pages": {"p1": {"layers": {"1": {"id": 1, "type": "rect", "p": {"x": 99}}}}}})["version"]
+def push(rid, key, client, change):
+    base = rooms.info(rid, key)["version"]
+    return rooms.push(rid, key, client, change, base)
+
+
+v = push(rid, key, 1, {"pages": {"p1": {"layers": {"1": {"id": 1, "type": "rect", "p": {"x": 99}}}}}})["version"]
 got = rooms.pull(rid, key, 2, 0, wait=0)
 ok(v == 1 and [c["v"] for c in got["changes"]] == [1] and got["changes"][0]["client"] == 1, "a change is numbered and passed on")
 ok(rooms._rooms[rid]["project"]["pages"][0]["data"]["layers"][0]["p"]["x"] == 99, "the room's project has it")
 
-rooms.push(rid, key, 2, {"pages": {"p1": {"layers": {"3": {"id": 3, "type": "ellipse", "p": {}}, "2": None}, "order": [3, 1]}}})
+push(rid, key, 2, {"pages": {"p1": {"layers": {"3": {"id": 3, "type": "ellipse", "p": {}}, "2": None}, "order": [3, 1]}}})
 L = rooms._rooms[rid]["project"]["pages"][0]["data"]["layers"]
 ok([x["id"] for x in L] == [3, 1], "a layer added, one taken out, the order kept")
 
-rooms.push(rid, key, 1, {"pages": {"p2": {"own": {"bg": "#000000"}, "layers": {"7": {"id": 7, "type": "rect", "p": {}}}}}})
+push(rid, key, 1, {"pages": {"p2": {"own": {"bg": "#000000"}, "layers": {"7": {"id": 7, "type": "rect", "p": {}}}}}})
 p2 = rooms._rooms[rid]["project"]["pages"][1]["data"]
 ok(p2["bg"] == "#000000" and p2["layers"][0]["id"] == 7, "a change on another page goes to that page")
 
-rooms.push(rid, key, 2, {"pagelist": [{"id": "p2", "name": "Back"}, {"id": "p1", "name": "Front"}, {"id": "p3", "name": "New"}]})
+push(rid, key, 2, {"pagelist": [{"id": "p2", "name": "Back"}, {"id": "p1", "name": "Front"}, {"id": "p3", "name": "New"}]})
 pages = rooms._rooms[rid]["project"]["pages"]
 ok([(p["id"], p["name"]) for p in pages] == [("p2", "Back"), ("p1", "Front"), ("p3", "New")] and pages[2]["data"]["layers"] == [], "pages renamed, moved and added")
 
-rooms.push(rid, key, 1, {"bags": {"assets": {"a1": {"name": "logo.png", "src": "data:image/png;base64,AAAA"}}}, "shared": {"vars": {"brand": "#ff0000"}}})
+push(rid, key, 1, {"bags": {"assets": {"a1": {"name": "logo.png", "src": "data:image/png;base64,AAAA"}}}, "shared": {"vars": {"brand": "#ff0000"}}})
 sh = rooms._rooms[rid]["project"]["shared"]
 ok(sh["assets"]["a1"]["name"] == "logo.png" and sh["vars"]["brand"] == "#ff0000", "a new picture and the project's colours")
 
-rooms.push(rid, key, 1, {"pages": {"p1": {"layers": {"1": {"id": 1, "type": "rect", "p": {"x": 1}}}}}})
-rooms.push(rid, key, 2, {"pages": {"p1": {"layers": {"1": {"id": 1, "type": "rect", "p": {"x": 2}}}}}})
+base = rooms.info(rid, key)["version"]
+push(rid, key, 1, {"pages": {"p1": {"layers": {"1": {"id": 1, "type": "rect", "p": {"x": 1}}}}}})
+try:
+    rooms.push(rid, key, 2, {"pages": {"p1": {"layers": {"1": {"id": 1, "type": "rect", "p": {"x": 2}}}}}}, base)
+    ok(False, "a stale edit is refused")
+except rooms.RoomConflict as exc:
+    ok(exc.version == base + 1, "a stale edit is refused with current revision")
 x = [L for L in rooms._rooms[rid]["project"]["pages"][1]["data"]["layers"] if L["id"] == 1][0]["p"]["x"]
-ok(x == 2, "the last change to a layer stands")
+ok(x == 1, "stale edit cannot overwrite the accepted change")
 
 # waiting: a pull that has seen everything waits until someone changes something
 seen = rooms.pull(rid, key, 2, 0, wait=0)
@@ -72,7 +82,7 @@ def wait():
 th = threading.Thread(target=wait)
 th.start()
 time.sleep(0.4)
-rooms.push(rid, key, 1, {"shared": {"tstyles": {}}})
+push(rid, key, 1, {"shared": {"tstyles": {}}})
 th.join()
 ok(0.3 < out["t"] < 2 and [c["v"] for c in out["r"]["changes"]] == [after + 1], "a waiting pull wakes on a change")
 
@@ -89,12 +99,12 @@ ok(ana["cursor"] == [100, 200] and ana["sel"] == [1] and ana["name"] == "Ana", "
 old = rooms.MOST_CHANGES
 rooms.MOST_CHANGES = 3
 for i in range(6):
-    rooms.push(rid, key, 1, {"shared": {"n": i}})
+    push(rid, key, 1, {"shared": {"n": i}})
 r2 = rooms.pull(rid, key, 2, 2, wait=0)
 ok("project" in r2 and "changes" not in r2 and r2["project"]["shared"]["n"] == 5, "someone far behind gets the whole project")
 rooms.MOST_CHANGES = old
 
-for bad, why in [(lambda: rooms.join(rid, "wrong", "X"), "a wrong key"), (lambda: rooms.push(rid, key, 99, {}), "someone not in the room"),
+for bad, why in [(lambda: rooms.join(rid, "wrong", "X"), "a wrong key"), (lambda: push(rid, key, 99, {}), "someone not in the room"),
                  (lambda: rooms.create({"pages": "x"}), "not a project"), (lambda: rooms.pull("nope", key, 1, 0, wait=0), "no such room")]:
     try:
         bad()
@@ -102,10 +112,34 @@ for bad, why in [(lambda: rooms.join(rid, "wrong", "X"), "a wrong key"), (lambda
     except rooms.RoomError:
         ok(True, why + " is turned down")
 
+# Room membership credentials cannot impersonate other participants.
+try:
+    rooms.push(rid, key, 1, {}, rooms.info(rid, key)["version"], b["member"])
+    ok(False, "a mismatched member credential is refused")
+except rooms.RoomError:
+    ok(True, "a mismatched member credential is refused")
+
+# Two independent writers at exactly the same revision: only one is accepted.
+base = rooms.info(rid, key)["version"]
+gate = threading.Barrier(2)
+results = []
+def race(client, member):
+    gate.wait()
+    try:
+        rooms.push(rid, key, client, {"shared": {"winner": client}}, base, member)
+        results.append("accepted")
+    except rooms.RoomConflict:
+        results.append("conflict")
+
+ts = [threading.Thread(target=race, args=(client, member)) for client, member in [(1, a["member"]), (2, b["member"])]]
+for t in ts: t.start()
+for t in ts: t.join()
+ok(sorted(results) == ["accepted", "conflict"] and rooms.info(rid, key)["version"] == base + 1, "concurrent writers cannot silently overwrite each other")
+
 big = rooms.MOST_BYTES
 rooms.MOST_BYTES = 100
 try:
-    rooms.push(rid, key, 1, {"shared": {"x": "y" * 200}})
+    push(rid, key, 1, {"shared": {"x": "y" * 200}})
     ok(False, "a change over the limit is turned down")
 except rooms.RoomError:
     ok(True, "a change over the limit is turned down")

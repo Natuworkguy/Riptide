@@ -100,16 +100,20 @@ Think of Riptide as one app: a free, open source replacement for Figma, Blender,
   Next picks each text layer that has the words in turn, Replace changes the picked one and goes on, and Replace all
   changes every one at once, one step of undo. It looks in a layer's Text, its keyed texts, its Changing words and
   its Retype, and styled words keep their looks; agents use find_replace. Pattern (.*) finds by a pattern instead (\d+ any number, ^ and $ a line's start and end), and Replace with puts back what each pair of brackets caught as $1, $2, so (\d+)-(\d+) to $1 to $2 rewrites every range; Ready patterns has the common fixes (double spaces, a space before punctuation, a word typed twice, spaces at a line's end, a dash between numbers).
-- Working together (File: Work together…): several people edit one project at once, each in their own window,
-  through one Riptide server (this computer's for people on its network, or the office's in Settings, Server).
-  Share the open project and send the link; whoever opens it, with access to that server, joins and gets the
-  project as it stands, then every change anyone makes, as it is made: layers changed, added or taken out on any
-  page, the page's and the project's settings, new pictures, clips and sounds, and the pages themselves. The last
-  change to a layer is the one that stands. Each person's pointer and what they have picked show on the canvas in
-  their colour with their name, and dots by the project's name show who is in. Undo takes back your own changes and
-  leaves the others' as they are, and a reload goes back into the room. When you leave, the project stays open in
-  your window to save as usual. A shared project lives in the server's memory until a while after the last person
-  leaves (rooms.py). Agents use work_together
+- **Working together:** Open the command palette and choose **Work together…**, then **Share this project**.
+  Send the private invite link to people who already have authorized access to the same Riptide server. Each
+  participant has their own selection, visible pointer and local 3D viewing camera. Edits to the shared layers,
+  scenes and sequences use revision checks: if two participants edit from the same revision, only the first
+  server-confirmed edit is accepted. The other editor keeps its local work as a separate draft instead of silently
+  overwriting the shared project. Save that draft separately before opening the invite again. The project stays open
+  when you leave; save it as usual. Shared rooms live in server memory, not permanent cloud storage.
+  For an agent, open the participant dots → **Enable for this window** under MCP editing. Give the agent the private
+  code (not the invite key). It uses `list_windows` then `shared_project` with the exact window, room, sequence/page
+  and revision, plus the code. Each accepted change reports the new revision; stale edits fail. Disable access at any
+  time. Ordinary MCP tools cannot implicitly target a shared project. The initial shared MCP operation set supports
+  project/layer inspection, adding/updating text and shapes, keyframe edits, deleting layers and adding/editing world
+  layers; no file import, external network actions or arbitrary commands. Keep the Riptide server authenticated on
+  trusted networks, and use HTTPS or localhost for the MCP permission.
 - Tables (Add: Table, or Table from a spreadsheet… for a .csv or .xlsx file): rows and columns of words as one
   layer. Its Cells are typed in its panel a row to a line, the cells split by a tab (as pasted from a spreadsheet)
   or by |; a cell that is only < joins the one on its left, and one that is only ^ joins the one above. Double-click

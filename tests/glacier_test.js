@@ -1,13 +1,16 @@
 const assert=require('node:assert/strict'), fs=require('node:fs'), vm=require('node:vm');
-const context={window:{RiptideThree:{}},World:{M:100,heights:{},stageHooks:[],PRESETS:{}}};
+const context={atob:s=>Buffer.from(s,'base64').toString('binary'),window:{RiptideThree:{}},World:{M:100,heights:{},stageHooks:[],PRESETS:{}}};
 vm.createContext(context);
+vm.runInContext(fs.readFileSync(require('node:path').join(__dirname,'../static/glacier-relief.js'),'utf8'),context);
 vm.runInContext(fs.readFileSync(require('node:path').join(__dirname,'../static/glacier.js'),'utf8'),context);
 const W=context.World,G=W.glacier,o=W.PRESETS.glacier.p;
 assert.equal(W.heights.glacier,G.height);
 const points=[[0,7],[.2,4],[-1,-10],[30,-40],[160,-300],[-500,100]];
 const values=points.map(([x,z])=>G.height(x,z,o));
 assert(values.every(Number.isFinite)); assert.deepEqual(points.map(([x,z])=>G.height(x,z,o)),values);
-assert(G.height(300,-200,{...o,peaks:1000})>G.height(300,-200,{...o,peaks:0}));
+assert(G.height(0,-3000,{...o,peaks:1000})>G.height(0,-3000,{...o,peaks:0}));
+assert.equal(G.surveyedHeight(0,0),0);assert(G.surveyedHeight(0,-3000)>1300);
+assert.notEqual(G.height(0,-1000,o),G.height(0,-1000,{...o,glacierRelief:'procedural'}));
 assert(G.fracture(0,0)>=0&&G.fracture(0,0)<=1);
 const [camera,aim]=W.PRESETS.glacier.objects(6);
 assert.equal(camera.lookAt,aim.id);assert.equal(camera.keys.at.length,4);

@@ -3,10 +3,58 @@
 No downloaded imagery or baked film. The same terrain equation drives both
 renderers, with near detail and a wide non-uniform grid for distant ridges.
 """
+import base64
+import json
+from pathlib import Path
 import numpy as np
 from .terrain import fbm, noise, smooth
 
 N = 384
+_MAP_PATH = Path(__file__).resolve().parents[1] / 'static' / 'glacier-relief.js'
+try:
+    _raw = json.loads(_MAP_PATH.read_text().split('window.RiptideGlacierRelief = ', 1)[1].strip().rstrip(';'))
+    _survey = np.frombuffer(base64.b64decode(_raw['base64']), dtype='<i2').reshape((_raw['n'], _raw['n']))
+    if _survey.shape != (257, 257) or _raw['span'] != 6000:
+        _survey = None
+except (OSError, ValueError, KeyError, IndexError):
+    _survey = None
+
+
+def photo_tile(bpy):
+    name = "glacier-photo-grain"
+    old = bpy.data.images.get(name)
+    if old:
+        return old
+    try:
+        raw = json.loads((_MAP_PATH.parent / 'glacier-texture.js').read_text().split('window.RiptideGlacierTexture = ',1)[1].strip().rstrip(';'))
+        if raw['n'] != 256:
+            return None
+        rgb=np.frombuffer(base64.b64decode(raw['base64']), dtype=np.uint8).reshape((256,256,3)).astype(np.float32)/255
+    except (OSError, ValueError, KeyError, IndexError):
+        return None
+    rgba=np.concatenate([rgb, np.ones((256,256,1),np.float32)],-1)
+    im=bpy.data.images.new(name,width=256,height=256,alpha=True,float_buffer=True)
+    im.colorspace_settings.name='Non-Color'
+    im.pixels.foreach_set(np.ascontiguousarray(rgba[::-1]).ravel())
+    im.update()
+    return im
+
+
+def surveyed(o):
+    return o.get('glacierRelief') == 'surveyed' and _survey is not None
+
+
+def surveyed_height(x, z):
+    if _survey is None:
+        return np.zeros_like(np.asarray(x, float))
+    n, span = _raw['n'], _raw['span']
+    u = np.clip((np.asarray(x) / span + 1) * (n - 1) / 2, 0, n - 1)
+    v = np.clip((np.asarray(z) / span + 1) * (n - 1) / 2, 0, n - 1)
+    i = np.minimum(n - 2, np.floor(u).astype(int))
+    j = np.minimum(n - 2, np.floor(v).astype(int))
+    f, g = u - i, v - j
+    return ((_survey[j,i]*(1-f)+_survey[j,i+1]*f)*(1-g)+(_survey[j+1,i]*(1-f)+_survey[j+1,i+1]*f)*g)*_raw['unit']
+
 
 
 def number(value, default):
@@ -38,7 +86,14 @@ def height(x, z, o):
            + (fbm(x * 1.55 + 5, z * 1.35, 5) - .5) * .7
            + (chipped ** 4 - .35) * .30 + (fbm(x * 5.4 + 7, z * 5.1, 3) - .5) * .10
            - fracture(x, z) * (.16 + .65 * fbm(x * .16, z * .2)))
-    return broad + rock_height + ice * (1 - smooth(40, 105, across)) + (fbm(x * .045, z * .045, 4) - .5) * 5 * wing
+    old = broad + rock_height + ice * (1 - smooth(40, 105, across)) + (fbm(x * .045, z * .045, 4) - .5) * 5 * wing
+    if not surveyed(o):
+        return old
+    r = np.hypot(x, z)
+    real = surveyed_height(x,z) * peaks / 930
+    blend = smooth(20,145,r)
+    fine = (fbm(x*.017,z*.018,5)-.5)*6 + ((1-np.abs(noise(x*.053,z*.047)*2-1))**3-.3)*3
+    return old*(1-blend) + (real+fine*smooth(60,220,r))*blend
 
 
 def colours(x, y, z, up, o, srgb):
@@ -47,7 +102,8 @@ def colours(x, y, z, up, o, srgb):
     ridge_snow = smooth(.46, .69, up) * smooth(0, 1, patch * 1.8)
     snow = smooth(.36, .73, patch) * (1 - smooth(.52, .82, 1 - up))
     high = smooth(120, 550, y + (50 - number(o.get("snow"), 60)) * 5)
-    rock = smooth(18, 85, across)
+    r = np.hypot(x,z)
+    rock = smooth(25,140,r)*smooth(.69,.25,up) if surveyed(o) else smooth(18, 85, across)
 
     def c(v):
         return np.array(srgb(v)[:3])
@@ -59,6 +115,8 @@ def colours(x, y, z, up, o, srgb):
     col = mix(c("#28536d"), c(o.get("groundColor") or "#87b1c5"), smooth(.19, .6, patch))
     col = mix(col, c("#d3e3ed"), np.clip(snow * (1 - f) * .9 + high * .22, 0, 1))
     col = mix(col, mix(mix(c("#565e67"), c("#89919a"), patch), c("#d3e3ed"), high * ridge_snow), rock)
+    if surveyed(o):
+        col = mix(col, c("#d3e3ed"), smooth(25,130,r)*smooth(.48,.86,up)*(.65+.35*high))
     dirt = smooth(.35, .50, 1 - up) * smooth(.4, .67, fbm(x * 1.6 + 18, z * 1.8, 4))
     col = mix(col, c('#43565f'), dirt * .65 * (1 - smooth(18, 90, across)))
     return col * ((1 - f * .46 * (1 - smooth(18, 90, across))) * (.83 + .34 * fbm(x * 5.6, z * 5.2, 3)))[..., None]
@@ -70,7 +128,7 @@ def grid(o):
         a = np.abs(u)
         q = np.maximum(0, (a - .6) / .4)
         return np.sign(u) * np.where(a <= .6, near * a / .6, near + (span - near) * (.02 * q + .98 * q * q))
-    xs, zs = spread(820, 12), 1 + spread(1200, 18)
+    xs, zs = spread(5950 if surveyed(o) else 820, 12), 1 + spread(5950 if surveyed(o) else 1200, 18)
     x, z = np.meshgrid(xs, zs)
     y = height(x, z, o)
     dz, dx = np.gradient(y, zs, xs)
@@ -81,7 +139,7 @@ def grid(o):
 def build(world, o):
     from .world import Nodes, srgb
 
-    if not world.changed("glacier", [o.get("peaks"), o.get("snow"), o.get("groundColor")]):
+    if not world.changed("glacier", [o.get("peaks"), o.get("snow"), o.get("groundColor"),o.get("glacierRelief")]):
         return
     bpy = world.bpy
     world.clear("glacier-ground")
@@ -109,14 +167,30 @@ def build(world, o):
     tex = k.n("ShaderNodeTexCoord").outputs["Object"]
     fine = k.noise(tex, 35, 5, .7)
     grains = k.noise(tex, 130, 2, .6)
-    rough = k.math("ADD", .39, k.math("MULTIPLY", fine, .29))
-    bsdf = k.n("ShaderNodeBsdfPrincipled", inputs={"Roughness": rough, "IOR": 1.31, "Specular IOR Level": .48})
+    rough = k.math("ADD", .44, k.math("MULTIPLY", fine, .40))
+    bsdf = k.n("ShaderNodeBsdfPrincipled", inputs={"Roughness": rough, "IOR": 1.31, "Specular IOR Level": .47})
     mottle = k.ramp(k.noise(tex, 3.7, 5, .72), .22, .8)
     dark = k.n("ShaderNodeMixRGB", blend_type="MULTIPLY", inputs={0: .37, 2: (.35, .46, .51, 1)})
     k.l(vcol.outputs["Color"], dark.inputs[1])
-    k.l(k.mix(mottle, dark.outputs[0], vcol.outputs["Color"]), bsdf.inputs["Base Color"])
+    base_colour = k.mix(mottle, dark.outputs[0], vcol.outputs["Color"])
+    photo = photo_tile(bpy) if surveyed(o) else None
+    if photo:
+        coords = k.n("ShaderNodeVectorMath", operation="SCALE", inputs={"Scale": 2.0})
+        k.l(tex, coords.inputs[0])
+        image = k.n("ShaderNodeTexImage", image=photo, projection="BOX", projection_blend=.28)
+        k.l(coords.outputs[0], image.inputs["Vector"])
+        multiply = k.n("ShaderNodeMixRGB", blend_type="MULTIPLY", inputs={0: .75})
+        k.l(base_colour, multiply.inputs[1])
+        k.l(image.outputs["Color"], multiply.inputs[2])
+        base_colour = multiply.outputs[0]
+    k.l(base_colour, bsdf.inputs["Base Color"])
     bump = k.n("ShaderNodeBump", inputs={"Strength": .72, "Distance": .08})
-    k.l(k.math("ADD", fine, k.math("MULTIPLY", grains, .3)), bump.inputs["Height"])
+    relief = k.math("ADD", fine, k.math("MULTIPLY", grains, .3))
+    if photo:
+        lum = k.n("ShaderNodeRGBToBW")
+        k.l(image.outputs["Color"], lum.inputs[0])
+        relief = k.math("ADD", relief, k.math("MULTIPLY", lum.outputs[0], .65))
+    k.l(relief, bump.inputs["Height"])
     k.l(bump.outputs["Normal"], bsdf.inputs["Normal"])
     out = k.n("ShaderNodeOutputMaterial")
     k.l(bsdf.outputs[0], out.inputs["Surface"])

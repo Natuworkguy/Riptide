@@ -43,24 +43,24 @@ const World = (() => {
   };
   const FIELDS = ['todOn', 'tod', 'todLat', 'todMonth', 'todNorth', 'sky', 'hdri', 'hdriTurn', 'hdriPower', 'sunEl', 'sunAz', 'sunPower', 'clouds', 'wind', 'gravity',
     'ground', 'groundColor', 'floorFinish', 'water', 'waves', 'chop', 'swell', 'curl', 'waveDist', 'waveAngle', 'plants', 'grass', 'grassH', 'sway', 'swayLoop',
-    'peaks', 'snow', 'trees', 'road',
+    'peaks', 'snow', 'trees', 'road', 'glacierRelief',
     'pass', 'passProp', 'passNear', 'passFar',
     'fog', 'haze', 'hazeFall', 'hazeGlow', 'volume', 'volumeReach', 'volumeAnisotropy', 'dust', 'eye', 'pov', 'hands', 'bob', 'sleeve', 'heading', 'pitch', 'travel', 'lens', 'focus', 'dof', 'exposure', 'filmResponse', 'bloom', 'grain', 'fringe', 'ao', 'render', 'proj', 'stereo', 'eyes', 'conv', 'style', 'ink', 'rim', 'samples', 'pace', 'clock', 'shutter', 'letterbox', 'boxed', 'godrays', 'flare', 'star', 'streaks', 'rain', 'rainPools', 'wet', 'snowfall', 'flake', 'aurora', 'auroraHue', 'objects', 'shots'];
   const DEFAULTS = { todOn: false, tod: 15, todLat: 40, todMonth: 6, todNorth: 0, pass: '', passProp: '', passNear: 0, passFar: 0, hdri: '', hdriTurn: 0, hdriPower: 100, floorFinish: '', sky: 'sunset', sunEl: 8, sunAz: 10, sunPower: 100, clouds: 45, wind: 4, gravity: 9.81, ground: 'ocean', groundColor: '#8a6a45',
     water: '#0b4a46', waves: .6, chop: 50, swell: 0, curl: .5, waveDist: 45, waveAngle: -20, plants: '#c09a48', grass: 60, grassH: .9, sway: 3, swayLoop: false,
-    peaks: 900, snow: 62, trees: 70, road: 7,
+    peaks: 900, snow: 62, trees: 70, road: 7, glacierRelief: 'procedural',
     fog: 8, haze: 0, hazeFall: 250, hazeGlow: 60, volume: 0, volumeReach: 20, volumeAnisotropy: 40, dust: 0, eye: 1.7, pov: false, hands: 'reach', bob: 0, sleeve: '#1f2833', heading: 0, pitch: 0, travel: 0, lens: 35, focus: 0, dof: 0, exposure: 0, filmResponse: 'legacy', bloom: 30, grain: 15, fringe: 10, ao: 0, render: 'preview', proj: 'flat', stereo: 'none', eyes: 6.4, conv: 0, style: 'natural', ink: 100, rim: 60, samples: 128, pace: 100, clock: '', shutter: 0, letterbox: 'none', boxed: false, godrays: 0, flare: 0, star: 0, streaks: 0, rain: 0, rainPools: false, wet: 0, snowfall: 0, flake: 100, aurora: 0, auroraHue: 0 };
   const LABELS = { todOn: 'Time of day', tod: 'Hour', todLat: 'Latitude°', todMonth: 'Month', todNorth: 'North at°', pass: 'Pass', passProp: 'Matte of', passNear: 'Nearest m', passFar: 'Farthest m', hdri: 'Sky photo', hdriTurn: 'Photo turn°', hdriPower: 'Photo light %', floorFinish: 'Ground finish', sky: 'Sky', sunEl: 'Sun height°', sunAz: 'Sun around°', sunPower: 'Sun %', clouds: 'Clouds %', wind: 'Wind m/s', gravity: 'Gravity m/s²',
     ground: 'Ground', groundColor: 'Ground colour', water: 'Water', waves: 'Waves m', chop: 'Chop %', swell: 'Breaker m', curl: 'Curl',
     waveDist: 'Breaker at m', waveAngle: 'Breaker turn°', plants: 'Plants', grass: 'Plants %', grassH: 'Plant height m', sway: 'Sway m/s', swayLoop: 'Loop sway',
-    peaks: 'Peaks m', snow: 'Snow line %', trees: 'Pines %', road: 'Road width m',
+    peaks: 'Peaks m', snow: 'Snow line %', trees: 'Pines %', road: 'Road width m', glacierRelief: 'Mountain shape',
     pov: 'First person', hands: 'Hands', bob: 'Head bob %', sleeve: 'Sleeves',
     fog: 'Fog', haze: 'Height fog', hazeFall: 'Fog thins over m', hazeGlow: 'Sun in fog %', volume: 'Volumetric mist %', volumeReach: 'Mist reach m', volumeAnisotropy: 'Forward scatter %', dust: 'Dust', eye: 'Eye height m', heading: 'Look around°', pitch: 'Look up°', travel: 'Travel m', lens: 'Lens mm',
     focus: 'Focus m', dof: 'Depth of field', exposure: 'Exposure', filmResponse: 'Film response', bloom: 'Bloom', grain: 'Grain', fringe: 'Fringe', ao: 'Contact shade', render: 'Render', proj: 'Projection', stereo: 'Stereo 3D', eyes: 'Eyes cm apart', conv: 'Screen at m', style: 'Look', ink: 'Ink lines %', rim: 'Rim light %', samples: 'Samples', pace: 'World speed %', clock: 'Clock starts at s', boxed: 'In its box', shutter: 'Motion blur°', letterbox: 'Letterbox', godrays: 'Light shafts', flare: 'Lens flare', star: 'Sunstar', streaks: 'Light streaks', rain: 'Rain', rainPools: 'Rain pools', wet: 'Wet ground', snowfall: 'Snowfall', flake: 'Flake size %', aurora: 'Northern lights %', auroraHue: 'Lights hue°' };
   const COLORS = ['groundColor', 'water', 'plants', 'sleeve'];
-  const NUMBERS = FIELDS.filter(k => !['todOn', 'pass', 'passProp', 'sky', 'ground', 'objects', 'shots', 'swayLoop', 'rainPools', 'hdri', 'floorFinish', 'render', 'proj', 'stereo', 'style', 'filmResponse', 'letterbox', 'boxed', 'pov', 'hands', ...COLORS].includes(k));
+  const NUMBERS = FIELDS.filter(k => !['todOn', 'pass', 'passProp', 'sky', 'ground', 'glacierRelief', 'objects', 'shots', 'swayLoop', 'rainPools', 'hdri', 'floorFinish', 'render', 'proj', 'stereo', 'style', 'filmResponse', 'letterbox', 'boxed', 'pov', 'hands', ...COLORS].includes(k));
   const GROUPS = [['World', ['todOn', 'tod', 'todLat', 'todMonth', 'todNorth', 'hdri', 'hdriTurn', 'hdriPower', 'sky', 'sunEl', 'sunAz', 'sunPower', 'clouds', 'wind', 'gravity', 'fog', 'haze', 'hazeFall', 'hazeGlow', 'volume', 'volumeReach', 'volumeAnisotropy', 'dust', 'rain', 'rainPools', 'wet', 'snowfall', 'flake', 'aurora', 'auroraHue']],
-    ['Ground', ['ground', 'groundColor', 'floorFinish', 'water', 'waves', 'chop', 'swell', 'curl', 'waveDist', 'waveAngle', 'plants', 'grass', 'grassH', 'sway', 'swayLoop', 'peaks', 'snow', 'trees', 'road']],
+    ['Ground', ['ground', 'groundColor', 'floorFinish', 'water', 'waves', 'chop', 'swell', 'curl', 'waveDist', 'waveAngle', 'plants', 'grass', 'grassH', 'sway', 'swayLoop', 'peaks', 'snow', 'trees', 'road', 'glacierRelief']],
     ['Lens', ['render', 'proj', 'stereo', 'eyes', 'conv', 'pass', 'passProp', 'passNear', 'passFar', 'style', 'ink', 'rim', 'samples', 'pace', 'clock', 'shutter', 'letterbox', 'boxed', 'godrays', 'flare', 'star', 'streaks', 'eye', 'pov', 'hands', 'bob', 'sleeve', 'heading', 'pitch', 'travel', 'lens', 'focus', 'dof', 'exposure', 'filmResponse', 'bloom', 'grain', 'fringe', 'ao']]];
   const STEP = { tod: .25, todMonth: 1, gravity: .1, waves: .05, curl: .01, grassH: .05, eye: .05, exposure: .05 };
   const deg = v => (+v || 0) * Math.PI / 180;
@@ -84,6 +84,7 @@ const World = (() => {
     if (['water', 'waves', 'chop', 'swell'].includes(k)) return o.ground === 'ocean';
     if (['curl', 'waveDist', 'waveAngle'].includes(k)) return o.ground === 'ocean' && (o.swell > 0 || keyed);
     if (['plants', 'grass', 'grassH', 'sway', 'swayLoop'].includes(k)) return o.ground === 'field';
+    if (k === 'glacierRelief') return o.ground === 'glacier';
     if (['peaks', 'snow'].includes(k)) return ['mountains', 'glacier'].includes(o.ground);
     if (['trees', 'road'].includes(k)) return o.ground === 'mountains';
     // rain gathering into puddles: on land, once it rains
@@ -1474,7 +1475,7 @@ const World = (() => {
   };
 
   const World = { LETTERBOXES, RENDERS, SKIES, GROUNDS, tex, stateKey, applyFilmResponse,
-    CHOICES: { sky: SKIES, ground: GROUNDS, render: RENDERS, filmResponse: [['legacy', 'Original look'], ['agx', 'Neutral film (AgX)']], proj: PROJS, stereo: [['none', 'Off'], ['anaglyph', 'Red and cyan glasses'], ['sbs', 'Side by side'], ['tb', 'Top and bottom']], style: LOOKS, letterbox: LETTERBOXES, hands: HANDS, pov: [['false', 'Off'], ['true', 'On']], boxed: [['false', 'Cropped to it'], ['true', 'Fitted in it']] }, FIELDS, DEFAULTS, LABELS, COLORS, NUMBERS, GROUPS, STEP, PRESETS, PARTS, FINISHES: Object.keys(FINISHES), FINISH_LOOKS: FINISHES,
+    CHOICES: { sky: SKIES, ground: GROUNDS, glacierRelief: [['surveyed','Surveyed mountain relief'],['procedural','Procedural valley']], render: RENDERS, filmResponse: [['legacy', 'Original look'], ['agx', 'Neutral film (AgX)']], proj: PROJS, stereo: [['none', 'Off'], ['anaglyph', 'Red and cyan glasses'], ['sbs', 'Side by side'], ['tb', 'Top and bottom']], style: LOOKS, letterbox: LETTERBOXES, hands: HANDS, pov: [['false', 'Off'], ['true', 'On']], boxed: [['false', 'Cropped to it'], ['true', 'Fitted in it']] }, FIELDS, DEFAULTS, LABELS, COLORS, NUMBERS, GROUPS, STEP, PRESETS, PARTS, FINISHES: Object.keys(FINISHES), FINISH_LOOKS: FINISHES,
     GLSL: { NOISE, SKY }, airFor, look, sunDir,
     shows, draw, stage, shoot, worldOf, camera, gl, ensureIds, findPart, finish, custom, M, lin, deg, partGeometry, materialProps, materialValue, MATERIAL_FIELDS, keyed, heading, placeOf, standing, rng, rebuild,
     get renderer() { return renderer; }, get available() { return !!T; }, prepareFrame, loaded, bars, worldTime, propCamera, shotAt, partMatrix,

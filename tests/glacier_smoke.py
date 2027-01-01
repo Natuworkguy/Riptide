@@ -38,9 +38,9 @@ with sync_playwright() as pw:
     assert ImageChops.difference(im0,im1).getbbox()
     rows=page.evaluate("""()=>{let p=World.PRESETS.glacier.p;return [[0,7],[.2,4],[-1,-10],[30,-40],[160,-300],[-500,100]].map(([x,z])=>[x,z,World.glacier.height(x,z,p)]);}""")
     for x,z,h in rows:
-        assert abs(float(height(x,z,{"peaks":930,"snow":55}))-h)<1e-7,(x,z,h)
+        assert abs(float(height(x,z,{"peaks":930,"snow":55,"glacierRelief":"surveyed"}))-h)<1e-7,(x,z,h)
     job=page.evaluate("Native.describe(glacierLayer,state(glacierLayer,5.8),5.8,320,180,'draft')")
-    assert job["world"]["ground"]=="glacier" and job["camera"]["pos"][1]>0
+    assert job["world"]["ground"]=="glacier" and job["world"]["glacierRelief"]=="surveyed" and job["camera"]["pos"][1]>0
     (OUT/"native-job.json").write_text(json.dumps(job))
     saved=page.evaluate("serialize()")
     (OUT/"Glacier ascent.rip").write_text(saved)

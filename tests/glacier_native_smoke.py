@@ -30,10 +30,11 @@ sun=bpy.data.objects.new('Sun',bpy.data.lights.new('Sun','SUN'));sc.collection.o
 sun.rotation_euler=(math.radians(40),math.radians(-28),math.radians(15));sun.data.energy=1.6;sun.data.angle=.18
 w.cam=bpy.data.objects.new('Camera',bpy.data.cameras.new('Camera'))
 sc.collection.objects.link(w.cam);sc.camera=w.cam
-settings={'peaks':930,'snow':55,'groundColor':'#87b1c5','filmResponse':'agx','exposure':.18}
+settings={'glacierRelief':'surveyed','peaks':930,'snow':55,'groundColor':'#87b1c5','filmResponse':'agx','exposure':.18}
 glacier.build(w,settings)
 obj=bpy.data.objects['glacier-ground']
 assert len(obj.data.vertices)==(glacier.N+1)**2
+assert bpy.data.images.get("glacier-photo-grain") is not None
 assert len(obj.data.color_attributes['IceColor'].data)==len(obj.data.vertices)
 glacier.build(w,settings);assert bpy.data.objects['glacier-ground']==obj
 w.film_response(settings)
@@ -49,7 +50,7 @@ def render(name,pos,target):
     assert np.std(pix[::4])>.025,'render missing terrain contrast'
     return pix
 near=render('native-ice-close',[0,float(glacier.height(0,7,settings))+1.75,7],[0,float(glacier.height(0,5.8,settings)),5.8])
-far=render('native-mountain-reveal',[.15,float(glacier.height(.15,-4,settings))+1.75,-4],[-35,155,-340])
+far=render('native-mountain-reveal',[.15,float(glacier.height(.15,-4,settings))+1.75,-4],[0,750,-1800])
 assert np.mean(np.abs(near-far))>.02
 glacier.build(w,{**settings,'peaks':600})
 assert len([o for o in bpy.data.objects if o.name.startswith('glacier-ground')])==1

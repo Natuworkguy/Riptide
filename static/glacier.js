@@ -9,6 +9,21 @@
   function hash(x,y) { let h=Math.imul(x|0,374761393)+Math.imul(y|0,668265263);h=Math.imul(h^(h>>>13),1274126177);return ((h^(h>>>16))>>>0)/4294967296; }
   function noise(x,y) { const i=Math.floor(x),j=Math.floor(y),u=sm(0,1,x-i),v=sm(0,1,y-j);return mix(mix(hash(i,j),hash(i+1,j),u),mix(hash(i,j+1),hash(i+1,j+1),u),v); }
   function fbm(x,y,n=5) {let s=0,w=0,a=.5;for(let i=0;i<n;i++){s+=a*noise(x,y);w+=a;a*=.5;x*=2.03;y*=2.03;}return s/w;}
+  // Surveyed mountains: a local 12 km elevation sample from the public-domain
+  // USGS 3DEP tile. Keep it separate from the editable, fictional close ice.
+  let survey=null;const relief=window.RiptideGlacierRelief;
+  if(relief?.n===257&&relief?.span===6000&&typeof relief.base64==='string'){
+    const raw=atob(relief.base64);if(raw.length===relief.n**2*2){
+      survey=new Int16Array(relief.n**2);for(let i=0;i<survey.length;i++){const v=raw.charCodeAt(i*2)|raw.charCodeAt(i*2+1)<<8;survey[i]=(v<<16)>>16;}
+    }
+  }
+  function surveyedHeight(x,z){
+    if(!survey)return 0;
+    const n=relief.n,s=relief.span,u=clamp((x/s+1)*(n-1)/2,0,n-1),v=clamp((z/s+1)*(n-1)/2,0,n-1);
+    const i=Math.min(n-2,Math.floor(u)),j=Math.min(n-2,Math.floor(v)),f=u-i,g=v-j;
+    return mix(mix(survey[j*n+i],survey[j*n+i+1],f),mix(survey[(j+1)*n+i],survey[(j+1)*n+i+1],f),g)*relief.unit;
+  }
+  const surveyed=o=>o.glacierRelief==='surveyed'&&!!survey;
   const ridge=(x,z)=>1-Math.abs(noise(x,z)*2-1);
   // Warped transverse fractures: softened narrow troughs separated by uneven blocks of blue ice.
   function fracture(x,z) {
@@ -28,17 +43,24 @@
     const ice=(fbm(x*.31,z*.28,5)-.5)*1.2+(fbm(x*1.55+5,z*1.35,5)-.5)*.7
       + (chipped**4-.35)*.30+(fbm(x*5.4+7,z*5.1,3)-.5)*.10
       - fracture(x,z)*(.16+.65*fbm(x*.16,z*.2));
-    return broad+rockHeight+ice*(1-sm(40,105,across))+(fbm(x*.045,z*.045,4)-.5)*5*wing;
+    const old=broad+rockHeight+ice*(1-sm(40,105,across))+(fbm(x*.045,z*.045,4)-.5)*5*wing;
+    if(!surveyed(o))return old;
+    const r=Math.hypot(x,z), real=surveyedHeight(x,z)*peaks/930;
+    // Preserve contact with the close camera keys, taper into surveyed terrain;
+    // detail finer than the DEM is explicitly synthetic geological relief.
+    const blend=sm(20,145,r),fine=(fbm(x*.017,z*.018,5)-.5)*6+ (ridge(x*.053,z*.047)**3-.3)*3;
+    return mix(old,real+fine*sm(60,220,r),blend);
   }
   function tint(x,y,z,up,o,palette,c,rk) {
-    const across=Math.abs(x-9*Math.sin(z*.008)), patch=fbm(x*.85+5,z*.72+11,5);
+    const across=Math.abs(x-9*Math.sin(z*.008)), patch=fbm(x*.85+5,z*.72+11,5), r=Math.hypot(x,z);
     const ridgeSnow=sm(.46,.69,up)*sm(0,1,patch*1.8);
     const snow=sm(.36,.73,patch)*(1-sm(.52,.82,1-up));
     const high=sm(120,550,y+(50-number(o.snow,60))*5);
-    const rock=sm(18,85,across);
+    const rock=surveyed(o)?sm(25,140,r)*sm(.69,.25,up):sm(18,85,across);
     c.copy(palette.deep).lerp(palette.ice,sm(.19,.6,patch));
     c.lerp(palette.white,clamp(snow*(1-fracture(x,z))*.9+high*.22,0,1));
     c.lerp(rk.copy(palette.stone).lerp(palette.lightStone,patch).lerp(palette.white,high*ridgeSnow),rock);
+    if(surveyed(o))c.lerp(palette.white,sm(25,130,r)*sm(.48,.86,up)*(.65+.35*high));
     const dirt=sm(.35,.50,1-up)*sm(.4,.67,fbm(x*1.6+18,z*1.8,4));
     c.lerp(palette.dirt,dirt*.65*(1-sm(18,90,across)));
     c.multiplyScalar((1-fracture(x,z)*.46*(1-sm(18,90,across)))*(.83+.34*fbm(x*5.6,z*5.2,3)));
@@ -63,11 +85,24 @@
     }
     bump=new T.DataTexture(data,n,n);bump.wrapS=bump.wrapT=T.RepeatWrapping;bump.minFilter=T.LinearMipmapLinearFilter;bump.magFilter=T.LinearFilter;bump.generateMipmaps=true;bump.needsUpdate=true;return bump;
   }
+  let photoTile;
+  function photoTexture(){
+    const p=window.RiptideGlacierTexture;
+    if(photoTile)return photoTile;
+    if(!p||p.n!==256||typeof p.base64!=='string')return null;
+    const raw=atob(p.base64);if(raw.length!==p.n*p.n*3)return null;
+    const data=new Uint8Array(p.n*p.n*4);
+    for(let j=0;j<p.n*p.n;j++){data[j*4]=raw.charCodeAt(j*3);data[j*4+1]=raw.charCodeAt(j*3+1);data[j*4+2]=raw.charCodeAt(j*3+2);data[j*4+3]=255;}
+    photoTile=new T.DataTexture(data,p.n,p.n);photoTile.wrapS=photoTile.wrapT=T.RepeatWrapping;
+    photoTile.minFilter=T.LinearMipmapLinearFilter;photoTile.magFilter=T.LinearFilter;photoTile.generateMipmaps=true;
+    photoTile.anisotropy=8;photoTile.needsUpdate=true;return photoTile;
+  }
   function build(o) {
     const g=new T.PlaneGeometry(1,1,N,N);g.rotateX(-Math.PI/2);
     const p=g.attributes.position, uv=g.attributes.uv, col=new Float32Array(p.count*3);
     for(let i=0;i<p.count;i++){
-      const x=spread(p.getX(i)*2,820,12),z=1+spread(p.getZ(i)*2,1200,18);
+      const span=surveyed(o)?5950:820,depth=surveyed(o)?5950:1200;
+      const x=spread(p.getX(i)*2,span,12),z=1+spread(p.getZ(i)*2,depth,18);
       p.setXYZ(i,x*M,height(x,z,o)*M,z*M); uv.setXY(i,x*2,z*2);
     }
     g.computeVertexNormals();
@@ -76,17 +111,18 @@
       tint(p.getX(i)/M,p.getY(i)/M,p.getZ(i)/M,n.getY(i),o,palette,c,rk);col[i*3]=c.r;col[i*3+1]=c.g;col[i*3+2]=c.b;
     }
     g.setAttribute('color',new T.BufferAttribute(col,3));
-    const mesh=new T.Mesh(g,new T.MeshStandardMaterial({vertexColors:true,roughness:.59,metalness:0,bumpMap:bumpMap(),bumpScale:1.7}));
+    const photo=surveyed(o)?photoTexture():null;
+    const mesh=new T.Mesh(g,new T.MeshStandardMaterial({vertexColors:true,roughness:photo ? .7 : .59,metalness:0,map:photo,roughnessMap:photo,bumpMap:photo||bumpMap(),bumpScale:photo?2.5:1.7}));
     mesh.name='Glacier and mountain valley';mesh.castShadow=mesh.receiveShadow=true;mesh.frustumCulled=false;return mesh;
   }
   World.heights=World.heights||{};World.heights.glacier=height;
   World.stageHooks.push(({B,o,ground})=>{
-    const key=o.ground==='glacier'?[o.peaks,o.snow,o.groundColor].join('|'):null;
+    const key=o.ground==='glacier'?[o.peaks,o.snow,o.groundColor,o.glacierRelief].join('|'):null;
     const ice=World.rebuild(B,'glacierGround',key,()=>build(o));if(ice)ice.position.y=ground;
   });
   // The camera is a real editable scene camera: all position and aim keys are on the timeline.
-  const p={ground:'glacier',groundColor:'#87b1c5',peaks:930,snow:55,sky:'overcast',sunEl:19,sunAz:65,sunPower:115,
-    clouds:60,fog:1.0,haze:9,hazeFall:230,hazeGlow:45,eye:1.7,filmResponse:'agx',exposure:.18,bloom:4,grain:12,fringe:1,
+  const p={ground:'glacier',glacierRelief:'surveyed',groundColor:'#8aa6b8',peaks:930,snow:55,sky:'day',sunEl:24,sunAz:65,sunPower:95,
+    clouds:70,fog:.6,haze:5,hazeFall:600,hazeGlow:55,eye:1.7,filmResponse:'agx',exposure:.18,bloom:4,grain:12,fringe:1,
     lens:20,dof:0,ao:25,render:'preview',samples:64,letterbox:'none',shutter:90,pov:false};
   const at=(x,z)=>[x,height(x,z,p)+1.75,z];
   World.PRESETS.glacier={label:'Glacier ascent',hint:'Blue ice fractures, a glacial valley and a handheld climb from close ice to distant peaks',p,
@@ -94,7 +130,7 @@
       {id:'glacier-camera',name:'Climb camera',type:'camera',at:at(0,7),lens:20,shake:18,lookAt:'glacier-aim',
         keys:{at:[{t:0,v:at(0,7),ease:'linear'},{t:d*.28,v:at(.22,4),ease:'linear'},{t:d*.58,v:at(-.1,1),ease:'linear'},{t:d,v:at(.15,-4)}]}},
       {id:'glacier-aim',name:'Camera aim',type:'group',hidden:true,at:[0,height(0,5.8,p),5.8],
-        keys:{at:[{t:0,v:[0,height(0,5.8,p),5.8],ease:'sineInOut'},{t:d*.30,v:[0,height(0,-2,p),-2],ease:'sineInOut'},{t:d*.65,v:[-4,22,-60],ease:'sineInOut'},{t:d,v:[-35,155,-340]}]}}
+        keys:{at:[{t:0,v:[0,height(0,5.8,p),5.8],ease:'sineInOut'},{t:d*.30,v:[0,height(0,-2,p),-2],ease:'sineInOut'},{t:d*.65,v:[-4,22,-60],ease:'sineInOut'},{t:d,v:[0,750,-1800]}]}}
     ]};
-  World.glacier={height,build,fracture};
+  World.glacier={height,build,fracture,surveyedHeight};
 })();

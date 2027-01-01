@@ -26,6 +26,8 @@ jobs:
         run: for f in static/*.js; do node --check "$f"; done
       - name: Precise parts, drop test and print files
         run: node tests/cad_test.js && node tests/parts_test.js && node tests/band_test.js && node tests/subject_test.js && node tests/icc_test.js && node tests/calc_test.js && node tests/physics_test.js
+      - name: Body motion retargeting
+        run: node tests/motion_capture_test.js
       - name: Working together
         run: python tests/rooms_test.py
       - name: Linked models
@@ -45,3 +47,5 @@ jobs:
           mkdir -p build
           xcrun swiftc -O -target "$(uname -m)-apple-macos12.0" -o build/Riptide macos/Riptide.swift -framework Cocoa -framework WebKit
           file build/Riptide
+      - name: Compile local body capture
+        run: xcrun swiftc -O -target "$(uname -m)-apple-macos14.0" -o build/body-capture macos/BodyCapture.swift -framework Vision -framework AVFoundation

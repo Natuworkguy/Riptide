@@ -947,6 +947,20 @@ const GUIDEBOOK = (() => {
     G('people3d', 'people', 'People and crowds', 'Real-looking people who walk, run, dance or sit.', 2, 2, 'people crowd person human extras walk',
       [['In the scene editor, + Add, Person or Crowd.', '#stage'],
        ['Key a person\'s place and they walk it, their steps keeping pace.', '#stage']]),
+    G('phone-motion', 'people', 'Animate a character from phone motion', 'Transfer a body performance onto an editable humanoid skeleton.', 5, 2, 'motion capture mocap phone camera body landmarks rig contour animation video movement retarget',
+      [['Film one person head to feet, in good light, with a stationary level phone. Keep joints visible and trim to 30 seconds. No special suit is needed.', '#stage'],
+       ['On a Mac with macOS 14+, run the local BodyCapture tool described in docs/BODY_CAPTURE.md. It converts a MOV or MP4 into a small landmark JSON. No video leaves the machine.', '#stage'],
+       ['In the scene editor select a humanoid model with conventional named bones. Disable any existing imported animation clip. Move the playhead to the desired start and ensure the scene is long enough.', '#stage'],
+       ['In the character inspector under <b>Motion capture</b>, choose the JSON file or press <b>Try sample</b>. Inspect the three skeleton snapshots and the number of matched chains and missing frames.', '.sced [data-capture="example"]'],
+       ['Click <b>Apply motion</b>. Existing pose keys require confirmation before replacement; Undo restores them. Scrub or play the scene to see the captured performance.', '.sced [data-capture="apply"]'],
+       ['Use <b>Pose joints</b> to refine the editable keys. One camera estimates body directions, not exact fingers, facial expressions, body twist or root travel. Correct feet and hands where necessary.', '.sced [data-pose="bones"]']],
+      { hl: true, demo: () => { S.dur=3; const id=world('studio'), L=lay(id);
+        const actor={type:'toon',name:'Motion study',at:[0,0,0],height:1.7};
+        const camera={type:'camera',name:'Full-body study',at:[0,1.05,4.6],aim:.9,lens:44};
+        L.p.objects=[actor,camera];World.ensureIds(L.p.objects);
+        const node=World.custom.toon(actor,0);node.updateMatrixWorld(true);
+        actor.poseKeys=MotionCapture.plan(node,MotionCapture.example(),0).keys;
+        L.p.shots=[{t:0,cam:camera.id}]; L.out=S.dur;refresh(); } }),
     G('directions', 'people', 'Direct a person', 'Walk here, stop, wave, run there: no keyframes.', 3, 1, 'walk cycle run cycle animate person character walking speed pace path route blocking direct actor keyframe gait jog sprint stroll',
       [['In the scene editor, + Add, Person, and select them.', '#stage'],
        ['In <b>Directions</b>, press <b>+ Walk to</b> and click the ground where they should go. Each click adds a stop; drag a dot to move it.', '#props'],

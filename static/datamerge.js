@@ -85,6 +85,7 @@ const DataMerge = (() => {
   const stage = document.getElementById('stage');
   document.head.append(Object.assign(document.createElement('style'), { textContent: `
 #mergebar{position:absolute;left:16px;top:52px;z-index:6;display:flex;align-items:center;flex-wrap:wrap;gap:12px;padding:10px 14px;background:var(--panel);border:1px solid var(--line-2);border-radius:8px;box-shadow:0 8px 30px rgba(0,0,0,.45);max-width:calc(100% - 32px)}
+#mergebar[hidden]{display:none}
 #mergebar .lab{color:var(--dim);font-size:11px;white-space:nowrap}#mergebar .mrow{font-size:12px;white-space:nowrap;min-width:80px}#mergebar .grp{display:flex;align-items:center;gap:8px}` }));
   const el = Object.assign(document.createElement('div'), { id: 'mergebar', hidden: true }); stage?.append(el);
   function bar() {

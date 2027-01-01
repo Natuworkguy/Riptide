@@ -80,25 +80,34 @@ const Pages = (() => {
   const head = document.querySelector('#layers .ph');
   const btn = document.createElement('button'); btn.className = 'selectbtn pagebtn'; btn.id = 'pagebtn'; btn.title = 'Pages: other timelines or designs in this project';
   if (head) head.appendChild(btn);
-  function paint() { btn.innerHTML = `<span>${esc(current().name)}</span>${ICON.chev}`; }
+  // Video editors call separate timelines sequences; keep saved page names,
+  // IDs and agent commands unchanged for existing projects.
+  const inVideo = () => (S.mode || 'video') === 'video';
+  const noun = () => inVideo() ? 'sequence' : 'page';
+  const displayName = p => inVideo() ? p.name.replace(/^Page (\d+)$/, 'Sequence $1') : p.name;
+  function paint() {
+    btn.title = inVideo() ? 'Switch or create a sequence (a separate timeline in this project)' : 'Pages: other designs in this project';
+    btn.setAttribute('aria-label', `Current ${noun()}: ${displayName(current())}`);
+    btn.innerHTML = `<span>${esc(displayName(current()))}</span>${ICON.chev}`;
+  }
   const render0 = renderLayers; renderLayers = function (...a) { const r = render0.apply(this, a); paint(); return r; };
   const ask = (q, d, ok) => UI.prompt(q, d, ok);
   btn.addEventListener('click', e => {
     e.stopPropagation(); const cur = current(), others = list().filter(p => p.id !== cur.id), chosen = selLayers();
     UI.menu(btn, [
-      ...list().map(p => ({ value: 'open:' + p.id, label: p.name, group: 'Pages', hint: `${(p.data?.w ?? S.w)}×${(p.data?.h ?? S.h)}` })),
-      { value: 'new', label: 'New page', group: 'This project' },
-      { value: 'dup', label: `Duplicate ${cur.name}`, group: 'This project' },
-      { value: 'rename', label: `Rename ${cur.name}…`, group: 'This project' },
-      ...(others.length ? [{ value: 'delete', label: `Delete ${cur.name}`, group: 'This project' }] : []),
-      ...(chosen.length && others.length ? others.map(p => ({ value: 'copy:' + p.id, label: `Copy the selected layers to ${p.name}`, group: 'Selected layers' })) : []),
-      ...(typeof Nest !== 'undefined' ? others.map(p => ({ value: 'place:' + p.id, label: `Place ${p.name} here`, group: 'Into this page', hint: 'as a layer' })) : []),
+      ...list().map(p => ({ value: 'open:' + p.id, label: esc(displayName(p)), group: inVideo() ? 'Sequences' : 'Pages', hint: `${(p.data?.w ?? S.w)}×${(p.data?.h ?? S.h)}` })),
+      { value: 'new', label: `New ${noun()}`, group: 'This project' },
+      { value: 'dup', label: `Duplicate ${esc(displayName(cur))}`, group: 'This project' },
+      { value: 'rename', label: `Rename ${esc(displayName(cur))}…`, group: 'This project' },
+      ...(others.length ? [{ value: 'delete', label: `Delete ${esc(displayName(cur))}`, group: 'This project' }] : []),
+      ...(chosen.length && others.length ? others.map(p => ({ value: 'copy:' + p.id, label: `Copy the selected layers to ${esc(displayName(p))}`, group: 'Selected layers' })) : []),
+      ...(typeof Nest !== 'undefined' ? others.map(p => ({ value: 'place:' + p.id, label: `Place ${esc(displayName(p))} here`, group: `Into this ${noun()}`, hint: 'as a layer' })) : []),
     ], 'open:' + cur.id, async v => {
       try {
         if (v.startsWith('open:')) { const p = open(v.slice(5)); status(`${p.name} is open`); }
-        else if (v === 'new') { const p = add(); status(`${p.name}: a new page the same size as the last`); }
+        else if (v === 'new') { const p = add(inVideo() ? { name: freshName('Sequence') } : {}); status(`${displayName(p)}: a new ${noun()} the same size as the last`); }
         else if (v === 'dup') { const p = add({ copy: true }); status(`${p.name}: a copy of ${cur.name}`); }
-        else if (v === 'rename') { const n = await ask('Rename the page', cur.name, 'Rename'); if (n) { rename(cur.id, n); status(`Renamed to ${n.trim()}`); } }
+        else if (v === 'rename') { const n = await ask(`Rename the ${noun()}`, displayName(cur), 'Rename'); if (n) { rename(cur.id, n); status(`Renamed to ${n.trim()}`); } }
         else if (v === 'delete') { remove(cur.id); status(`Deleted ${cur.name} (undo brings it back)`); }
         else if (v.startsWith('place:')) { const L = Nest.place(v.slice(6)); status(`${L.name} is placed at the playhead`); }
         else if (v.startsWith('copy:')) { const r = copyTo(chosen.map(L => L.id), v.slice(5)); status(`Copied ${r.copied.length} layer${r.copied.length > 1 ? 's' : ''} to ${r.page.name}`); }

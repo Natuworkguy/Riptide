@@ -1,0 +1,12 @@
+/* A compact, quiet editing rail; advanced tools are still in More and Search. */
+.compact-workspace #top .tools .workspace-secondary{display:none}
+.compact-workspace #top .tools{gap:3px;padding:3px;border-radius:6px;background:transparent;border-color:var(--line)}
+.compact-workspace #top .tools .workspace-text,.compact-workspace #top .tools .workspace-more{display:flex;align-items:center;justify-content:center;gap:5px;width:auto;padding:0 8px;white-space:nowrap;font-weight:550}
+.compact-workspace #top .tools .workspace-text{color:var(--text)}
+.compact-workspace #top .tools .workspace-more{border-left:1px solid var(--line-2);border-radius:0 3px 3px 0}
+.compact-workspace #top #guideBtn{display:none} /* Help already opens the guide library. */
+.compact-workspace.workspace-film #present,.compact-workspace.workspace-film #props .sec.proto{display:none}
+.compact-workspace #stage .stagebar{background:var(--bg);border-bottom-color:var(--line)}
+@media(max-width:820px){
+  .compact-workspace #top .tools .workspace-text,.compact-workspace #top .tools .workspace-more{flex:1;padding:0 5px}
+}

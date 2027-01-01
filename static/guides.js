@@ -126,13 +126,15 @@ const Guides = (() => {
   }
   function pathView(id) {
     const P = PATHS.find(x => x.id === id), n = pathProgress(P), next = nextIn(P);
+    const rows=(ids,offset=0)=>`<ol class="gsteps path" start="${offset+1}">${ids.map((gid,i)=>{const g=byId[gid];return `<li class="${did.has(gid)?'on':''}" style="--h:${HUE[g.cat]}"><em>${did.has(gid)?svg(I.check):offset+i+1}</em><button class="glink" data-g="${gid}" data-in="${P.id}"><b>${g.t}</b><span>${g.d}</span></button><span class="gfoot">${tags(g)}${starsOf(gid)}</span></li>`;}).join('')}</ol>`;
+    let offset=0;const curriculum=P.chapters?.map(([title,description,count])=>{const start=offset;offset+=count;return `<h3 class="gh">${esc(title)}</h3><p class="gnote">${esc(description)}</p>${rows(P.g.slice(start,offset),start)}`;}).join('')||rows(P.g);
     return `<button class="gback" data-v="paths">${svg(I.back)}Paths</button>
       <div class="ghead"><span class="gcat big">${svg(I.path)}</span><div><h2>${P.t}</h2><p>${P.d}</p></div></div>
       <div class="gprog wide">${bar(n, P.g.length)}<em>${n} of ${P.g.length} done</em></div>
       <div class="gacts">${next ? `<button class="tb primary" data-coach="${next}" data-in="${P.id}">${svg(I.show)}${n ? 'Continue' : 'Start'}: ${byId[next].t}</button>` : '<span class="gall">All done. Nice work.</span>'}</div>
-      <ol class="gsteps path">${P.g.map((gid, i) => { const g = byId[gid]; return `<li class="${did.has(gid) ? 'on' : ''}" style="--h:${HUE[g.cat]}"><em>${did.has(gid) ? svg(I.check) : i + 1}</em>
-        <button class="glink" data-g="${gid}" data-in="${P.id}"><b>${g.t}</b><span>${g.d}</span></button><span class="gfoot">${tags(g)}${starsOf(gid)}</span></li>`; }).join('')}</ol>`;
+      ${curriculum}`;
   }
+
   function guideView(id, inPath) {
     const g = byId[id], c = catOf[g.cat], P = inPath && PATHS.find(x => x.id === inPath);
     const at = P ? P.g.indexOf(id) : -1, nextG = P && at >= 0 && P.g[at + 1] ? byId[P.g[at + 1]] : null;
@@ -150,10 +152,10 @@ const Guides = (() => {
       ${related.length ? `<h3 class="gh">Related</h3><div class="ggrid">${related.map(card).join('')}</div>` : ''}`;
   }
   function resultsView(q) {
-    const rs = search(q);
-    return `<div class="ghead"><div><h2>${rs.length ? `${rs.length} guide${rs.length > 1 ? 's' : ''} for “${esc(q)}”` : `Nothing for “${esc(q)}” yet`}</h2>
-      <p>${rs.length ? 'Best match first.' : 'Try another word, or the name of the tool you used before.'}</p></div></div>
-      <div class="ggrid">${rs.slice(0, 40).map(card).join('')}</div>`;
+    const rs = search(q),words=q.toLowerCase().split(/[^a-z0-9]+/).filter(Boolean),paths=words.length?PATHS.filter(P=>words.every(w=>P.t.toLowerCase().includes(w))):[];
+    return `<div class="ghead"><div><h2>${rs.length||paths.length?`${rs.length} guide${rs.length===1?'':'s'}${paths.length?` · ${paths.length} path${paths.length===1?'':'s'}`:''} for “${esc(q)}”`:`Nothing for “${esc(q)}” yet`}</h2>
+      <p>${rs.length||paths.length?'Best match first.':'Try another word, or the name of the tool you used before.'}</p></div></div>
+      ${paths.length?`<h3 class="gh">Paths</h3><div class="ggrid paths">${paths.map(pathCard).join('')}</div>`:''}<div class="ggrid">${rs.slice(0,40).map(card).join('')}</div>`;
   }
 
   function go(v, inPath = null) {
@@ -174,7 +176,7 @@ const Guides = (() => {
     document.body.appendChild(wrap);
     const inp = wrap.querySelector('.gsearch input');
     inp.oninput = () => { const q = inp.value.trim(); q ? go('q:' + q) : go('home'); };
-    inp.onkeydown = e => { if (e.key === 'Enter') { const b = wrap.querySelector('.gbody [data-g]'); if (b) open(b.dataset.g); } };
+    inp.onkeydown = e => { if (e.key === 'Enter') { const exact=PATHS.find(P=>P.t.toLowerCase()===inp.value.trim().toLowerCase()); if(exact){inp.value='';go('path:'+exact.id);return;}const b = wrap.querySelector('.gbody [data-g]'); if (b) open(b.dataset.g); } };
     wrap.addEventListener('click', e => {
       if (e.target === wrap || e.target.closest('.gx')) return close();
       const t = e.target.closest('[data-v],[data-g],[data-p],[data-coach],[data-demo],[data-mark]'); if (!t) return;

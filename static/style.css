@@ -937,6 +937,7 @@ body.drawing .checker{inset:36px 24px calc(var(--padb, 92px) + 24px) 104px}
 .gsteps.path li{align-items:center}
 .gsteps.path li>em{background:color-mix(in srgb,var(--h) 18%,transparent);color:var(--h)}
 .gsteps.path .gfoot{margin:0;flex:none}
+.gbody .gnote{color:var(--dim);font-size:13px;margin:2px 0 10px;line-height:1.5}
 .glink{flex:1;min-width:0;display:flex;flex-direction:column;gap:3px;text-align:left;color:var(--text)}
 .glink b{font-size:13px;font-weight:600}.glink span{font-size:12px;color:var(--dim)}
 .glink:hover b{color:var(--accent)}

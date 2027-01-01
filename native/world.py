@@ -54,9 +54,9 @@ def srgb(hex_or_rgb):
 class Nodes:
     """Builds a node tree tersely: n('ShaderNodeMath', operation='MULTIPLY', inputs={...}) and l(a, b)."""
 
-    def __init__(self, tree):
+    def __init__(self, tree, keep=False):
         self.t = tree
-        for x in list(tree.nodes):
+        for x in [] if keep else list(tree.nodes):
             tree.nodes.remove(x)
 
     def n(self, kind, inputs=None, **props):
@@ -839,13 +839,18 @@ class World:
         el, az = max(-10.0, min(90.0, float(o.get("sunEl") or 0))), float(o.get("sunAz") or 0)
         kind = o.get("sky") or "day"
         power = float(o.get("sunPower") if o.get("sunPower") is not None else 100) / 100
-        if not self.changed("sky", [el, az, kind, power, o.get("dust"), o.get("clouds")]):
+        if not self.changed("sky", [el, az, kind, power, o.get("dust"), o.get("clouds"), o.get("backdrop")]):
             return
         k = Nodes(self.world.node_tree)
         out = k.n("ShaderNodeOutputWorld")
         if kind == "city":
             # a city's night sky: no sun or stars, low cloud glowing dull orange-brown from the streets
             bg = k.n("ShaderNodeBackground", inputs={"Color": srgb("#2c221d"), "Strength": 0.12})
+            k.l(bg.outputs[0], out.inputs["Surface"])
+            return
+        if o.get("backdrop") and kind in ("studio", "space"):
+            # a seamless backdrop goes on all round, out of the picture: its colour comes back as a soft fill
+            bg = k.n("ShaderNodeBackground", inputs={"Color": srgb(o["backdrop"]), "Strength": .68})
             k.l(bg.outputs[0], out.inputs["Surface"])
             return
         if kind == "studio":
@@ -932,19 +937,29 @@ class World:
         cd.dof.use_dof = dof > 0
         if dof > 0:
             cd.dof.focus_distance = float(c.get("focus") or 10)
-            cd.dof.aperture_fstop = max(.7, 16 / (1 + dof / 6))
+            stop = max(.7, 16 / (1 + dof / 6))
+            if c.get("near"):
+                # someone's face: the lens is closed until the hair behind the eyes is as sharp as the eyes, near enough
+                s, behind, f = cd.dof.focus_distance, .11, cd.lens / 1000
+                soft = cd.sensor_height / 1000 * (.0009 + .00002 * dof)
+                if s > f + .05:
+                    stop = max(stop, f * f * behind / (soft * (s - f) * (s + behind)))
+            cd.dof.aperture_fstop = stop
         sc = self.sc
         sc.render.resolution_x, sc.render.resolution_y = W, H
         sc.render.resolution_percentage = 100
         return pos, fwd
 
     # ----- props and 3D layers, as the editor built them -----
-    def import_props(self, glb_path, place):
+    def import_props(self, glb_path, place, job=None):
         bpy = self.bpy
+        from . import people
+        job = job or {}
+        self.tiles = job.get("tiles") or {}
         # the same props as last frame stay as they are (most shots: a car that moves with the camera, or none),
         # so the renderer keeps what it built of them
         same = hashlib.sha1(Path(glb_path).read_bytes()).hexdigest() if glb_path else ""
-        same = json.dumps([same, place], sort_keys=True, default=str)
+        same = json.dumps([same, place, job.get("hair"), sorted(job.get("tiles") or {})], sort_keys=True, default=str)
         if same == getattr(self, "props_key", None):
             return
         self.props_key = same
@@ -954,6 +969,7 @@ class World:
             except ReferenceError:
                 pass
         self.props = []
+        people.strands(self, None, None)
         if not glb_path:
             self.rebuild_natively()
             return
@@ -971,6 +987,9 @@ class World:
             if ob.parent is None:
                 ob.parent = root
         self.props.append(root)
+        people.strands(self, job.get("hair"), root)
+        bpy.context.view_layer.update()
+        people.one_skin(self)
         for ob in self.props:
             for slot in getattr(ob, "material_slots", []):
                 if slot.material and slot.material.node_tree:
@@ -1033,10 +1052,59 @@ class World:
         b = next((n for n in mat.node_tree.nodes if n.type == "BSDF_PRINCIPLED"), None)
         if not b:
             return
+        from . import people
+        if people.dress(self, mat, b, self.tiles):
+            return
         name = mat.name.lower()
         if "paint" in name or b.inputs["Coat Weight"].default_value > .5:
             b.inputs["Coat Weight"].default_value = 1
             b.inputs["Coat Roughness"].default_value = .03
+
+    @staticmethod
+    def nodes_of(mat):
+        return Nodes(mat.node_tree, keep=True)
+
+    def participating_air(self, o, pos):
+        """Bounded, true Cycles scattering/absorption: light is blocked by the actual scene.
+        The preview uses the same density, view reach and anisotropy settings. Native
+        rays additionally sample indirect light and all real lights."""
+        import bmesh
+        bpy = self.bpy
+        density = .16 * min(100., max(0., float(o.get("volume") or 0))) / 100.
+        reach = min(60., max(2., float(o.get("volumeReach") or 20)))
+        anisotropy = min(.8, max(0., float(o.get("volumeAnisotropy", 40) or 0) / 100.))
+        ob = getattr(self, "_participating_air", None)
+        if density <= 0:
+            if ob is not None:
+                ob.hide_render = True
+            return False
+        if ob is None:
+            mesh = bpy.data.meshes.new("cinematic-air")
+            bm = bmesh.new()
+            try:
+                bmesh.ops.create_uvsphere(bm, u_segments=48, v_segments=24, radius=1.)
+                bm.to_mesh(mesh)
+            finally:
+                bm.free()
+            ob = bpy.data.objects.new("cinematic-air", mesh)
+            self.col.objects.link(ob)
+            mat = bpy.data.materials.new("cinematic participating air")
+            mat.use_nodes = True
+            k = Nodes(mat.node_tree)
+            out = k.n("ShaderNodeOutputMaterial")
+            scatter = k.n("ShaderNodeVolumeScatter", inputs={"Color": (1., 1., 1., 1.)})
+            absorb = k.n("ShaderNodeVolumeAbsorption", inputs={"Color": (0., 0., 0., 1.)})
+            add = k.n("ShaderNodeAddShader")
+            k.l(scatter.outputs[0], add.inputs[0])
+            k.l(absorb.outputs[0], add.inputs[1])
+            k.l(add.outputs[0], out.inputs["Volume"])
+            mesh.materials.append(mat)
+            self._participating_air, self._air_scatter, self._air_absorb = ob, scatter, absorb
+        ob.location, ob.scale, ob.hide_render = tuple(pos), (reach,) * 3, False
+        self._air_scatter.inputs["Density"].default_value = density * .9
+        self._air_scatter.inputs["Anisotropy"].default_value = anisotropy
+        self._air_absorb.inputs["Density"].default_value = density * .1
+        return True
 
     # ----- one frame -----
     def frame(self, job, out_png):
@@ -1045,6 +1113,13 @@ class World:
         W, H = int(job["width"]), int(job["height"])
         q = QUALITY.get(job.get("quality") or "good", QUALITY["good"])
         sc.cycles.samples = int(job.get("samples") or q["samples"])
+        # someone's face close to: hair and skin need the light sampled more finely than a room does
+        self.close = bool(job["camera"].get("near")) and job.get("quality") != "draft"
+        if self.close and not job.get("samples"):
+            sc.cycles.samples = int(q["samples"] * 1.5)
+        sc.cycles.adaptive_threshold = .008 if self.close else .02
+        vl = sc.view_layers[0]
+        vl.cycles.denoising_store_passes = vl.use_pass_object_index = self.close
         b = q["bounces"]
         sc.cycles.max_bounces, sc.cycles.diffuse_bounces, sc.cycles.glossy_bounces = b, max(2, b // 2), max(2, b // 2)
         sc.cycles.transmission_bounces, sc.cycles.transparent_max_bounces, sc.cycles.volume_bounces = b, 8, 0
@@ -1064,13 +1139,17 @@ class World:
             self.plain_ground(o)
         lap("ground")
         pos, fwd = self.camera(job["camera"], W, H)
+        if self.participating_air(o, pos):
+            sc.cycles.volume_bounces = 2
         if ground == "mountains":
             rp = (pos[0], pos[2], -pos[1])
             self.land_mesh(o, (pos[0], pos[2], -pos[1]), math.atan2(-fwd[1], fwd[0]), job.get("quality") or "good")
             lap("land")
             self.grass(o, rp, (fwd[0], fwd[2], -fwd[1]))
             lap("grass")
-        self.import_props(job.get("glb"), job.get("props") or {})
+        self.import_props(job.get("glb"), job.get("props") or {}, job)
+        from . import people
+        people.lamps(self, job.get("lights"), 2 ** 1.75)
         lap("props")
         exr = Path(out_png).with_suffix(".exr")
         sc.render.image_settings.media_type = "MULTI_LAYER_IMAGE"
@@ -1128,10 +1207,14 @@ class World:
                         return np.asarray(ch[n], np.float32)
             raise KeyError(cands)
         rgb = np.stack([get("Combined.R"), get("Combined.G"), get("Combined.B")], -1)
+        if self.close:
+            # cleaning the grain away takes the finest strands and pores with it: part of their light and shade goes back
+            from . import people
+            rgb = people.fine(rgb, np.stack([get("Noisy Image.R"), get("Noisy Image.G"), get("Noisy Image.B")], -1), get("Object Index.X", "IndexOB.X", "Object Index.V"))
         P = np.stack([get("Position.X"), get("Position.Y"), get("Position.Z")], -1)
         Z = get("Depth.Z", ".Z")
         sky = Z > 1e8
-        haze = float(o.get("haze") or 0)
+        haze = 0. if float(o.get("volume") or 0) > 0 else float(o.get("haze") or 0)
         fog = float(o.get("fog") or 0)
         if haze <= 0 and fog <= 0:
             return rgb

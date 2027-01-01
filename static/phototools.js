@@ -274,7 +274,7 @@ ${[...Photo.DEV.map(k => `#props .row:has(> input[data-p="${k}"]) input`), '#pro
   function cropBar() {
     bar.innerHTML = `<div class="grp"><span class="lab">Aspect</span><div class="seg">${ASPECTS.map(([v, l]) => `<button data-aspect="${v}">${l}</button>`).join('')}</div></div>
       <div class="grp"><span class="lab">Straighten</span><input type="range" min="-45" max="45" step=".1" data-straight><span class="val" data-straightv></span>
-      <button class="tb small" data-bar="turn" title="Turn the picture a quarter to the right">Turn 90°</button></div>
+      <button class="tb small" data-bar="turn" title="Turn the picture a quarter to the right">Turn 90°</button>${typeof LevelIt !== 'undefined' ? '<button class="tb small" data-bar="level" title="Find the long straight lines and turn the picture so they run level">Auto</button>' : ''}</div>
       <div class="grp"><button class="tb small" data-bar="reset">Reset</button><button class="tb small" data-bar="cancel">Cancel</button><button class="tb small on" data-bar="done">Done</button></div>`;
     bar.hidden = false; syncBar();
   }
@@ -312,6 +312,9 @@ ${[...Photo.DEV.map(k => `#props .row:has(> input[data-p="${k}"]) input`), '#pro
     if (act === 'cancel') return cancelCrop();
     if (act === 'reset') { L.p.straighten = 0; layoutEdit(L); tool.aspect = null; tool.rect = maxRect(L, frame(L).iw / frame(L).ih); tool.max = true; render(); return syncBar(); }
     if (act === 'turn') return setStraighten(L, num(L.p.straighten) + 90);
+    // Auto: the tilt of the picture's straight lines (levelit.js), taken off whatever turn it has now
+    if (act === 'level') { try { const img = imageFor(L.p.asset); const r = img && LevelIt.tilt(img); if (!r) return status('No long straight lines to level it by');
+      const q = Math.round(num(L.p.straighten) / 90); setStraighten(L, q * 90 - r.tilt); syncBar(); status(`Straightened by ${Math.abs(r.tilt).toFixed(1)}°: Done keeps it`); } catch (e) { status(e.message); } return; }
     if (act === 'clear') { delete L.p.heal; tool.at = null; refresh(); return syncBar(); }
     if (act === 'mask') { tool.showMask = !tool.showMask; paint(); return syncBar(); }
   });
@@ -597,7 +600,7 @@ ${[...Photo.DEV.map(k => `#props .row:has(> input[data-p="${k}"]) input`), '#pro
     if (k === 'heal') {
       const n = spotsOf(L).length;
       return `<p class="pnote">${n ? `${n} spot${n > 1 ? 's' : ''} healed` : 'Click spots, dust, blemishes or wires on the picture to heal them from nearby'}</p>
-        <div class="btnrow wide"><button class="tb small${on('heal') ? ' on' : ''}" data-photo="heal" title="Healing brush (⇧J)">${on('heal') ? 'Done healing' : 'Heal spots'}</button>${n ? '<button class="tb small" data-photo="healclear">Clear all</button>' : ''}</div>`;
+        <div class="btnrow wide"><button class="tb small${on('heal') ? ' on' : ''}" data-photo="heal" title="Healing brush (⇧J)">${on('heal') ? 'Done healing' : 'Heal spots'}</button>${n ? '<button class="tb small" data-photo="healclear">Clear all</button>' : ''}${typeof Pixels !== 'undefined' ? '<button class="tb small" data-pixels title="Brush, eraser, bucket and selections on the picture\'s own pixels (⇧I)">Paint and select</button>' : ''}</div>`;
     }
     if (k === 'local') {
       const list = Array.isArray(L.p.local) ? L.p.local : [], si = clamp(localSel.get(L.id) ?? list.length - 1, -1, list.length - 1);

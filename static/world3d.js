@@ -9,6 +9,9 @@
 const World = (() => {
   const T = window.RiptideThree, M = 100;
   const R = () => R3D._;
+  // how a world is laid out on the frame: through a lens, or all round for 360 video and VR, on a planetarium's dome, or
+  // as a little planet (pano.js)
+  const PROJS = [['flat', 'Through the lens'], ['sphere', '360 all round'], ['dome', 'Dome, 180° up'], ['planet', 'Little planet'], ['vr180', 'VR180, 3D in front']];
   const LETTERBOXES = [['none', 'None'], ['2.39', '2.39 : 1 (scope)'], ['2', '2 : 1'], ['1.85', '1.85 : 1']];
   // how the world is drawn, for animated films (filmlook.js)
   const LOOKS = [['natural', 'Natural'], ['feature', 'Animated feature: soft light, rim light, rich colour'], ['toon', 'Cel shaded: flat shades, ink lines'], ['painted', 'Painted: brush strokes on paper'], ['outline', 'Outlined: lit as it is, ink lines round the shapes']];
@@ -38,32 +41,38 @@ const World = (() => {
     // space: black all round, lit by a far sun that shows no disk
     space: { zen: '#010103', hor: '#04050b', sun: '#ffffff', lit: '#000000', shade: '#000000', disk: 0, power: 1.2 },
   };
-  const FIELDS = ['sky', 'hdri', 'hdriTurn', 'hdriPower', 'sunEl', 'sunAz', 'sunPower', 'clouds', 'wind', 'gravity',
+  const FIELDS = ['todOn', 'tod', 'todLat', 'todMonth', 'todNorth', 'sky', 'hdri', 'hdriTurn', 'hdriPower', 'sunEl', 'sunAz', 'sunPower', 'clouds', 'wind', 'gravity',
     'ground', 'groundColor', 'floorFinish', 'water', 'waves', 'chop', 'swell', 'curl', 'waveDist', 'waveAngle', 'plants', 'grass', 'grassH', 'sway', 'swayLoop',
     'peaks', 'snow', 'trees', 'road',
-    'fog', 'haze', 'hazeFall', 'hazeGlow', 'dust', 'eye', 'pov', 'hands', 'bob', 'sleeve', 'heading', 'pitch', 'travel', 'lens', 'focus', 'dof', 'exposure', 'bloom', 'grain', 'fringe', 'ao', 'render', 'style', 'ink', 'rim', 'samples', 'pace', 'clock', 'shutter', 'letterbox', 'boxed', 'godrays', 'flare', 'star', 'streaks', 'rain', 'rainPools', 'wet', 'objects', 'shots'];
-  const DEFAULTS = { hdri: '', hdriTurn: 0, hdriPower: 100, floorFinish: '', sky: 'sunset', sunEl: 8, sunAz: 10, sunPower: 100, clouds: 45, wind: 4, gravity: 9.81, ground: 'ocean', groundColor: '#8a6a45',
+    'pass', 'passProp', 'passNear', 'passFar',
+    'fog', 'haze', 'hazeFall', 'hazeGlow', 'volume', 'volumeReach', 'volumeAnisotropy', 'dust', 'eye', 'pov', 'hands', 'bob', 'sleeve', 'heading', 'pitch', 'travel', 'lens', 'focus', 'dof', 'exposure', 'bloom', 'grain', 'fringe', 'ao', 'render', 'proj', 'stereo', 'eyes', 'conv', 'style', 'ink', 'rim', 'samples', 'pace', 'clock', 'shutter', 'letterbox', 'boxed', 'godrays', 'flare', 'star', 'streaks', 'rain', 'rainPools', 'wet', 'snowfall', 'flake', 'aurora', 'auroraHue', 'objects', 'shots'];
+  const DEFAULTS = { todOn: false, tod: 15, todLat: 40, todMonth: 6, todNorth: 0, pass: '', passProp: '', passNear: 0, passFar: 0, hdri: '', hdriTurn: 0, hdriPower: 100, floorFinish: '', sky: 'sunset', sunEl: 8, sunAz: 10, sunPower: 100, clouds: 45, wind: 4, gravity: 9.81, ground: 'ocean', groundColor: '#8a6a45',
     water: '#0b4a46', waves: .6, chop: 50, swell: 0, curl: .5, waveDist: 45, waveAngle: -20, plants: '#c09a48', grass: 60, grassH: .9, sway: 3, swayLoop: false,
     peaks: 900, snow: 62, trees: 70, road: 7,
-    fog: 8, haze: 0, hazeFall: 250, hazeGlow: 60, dust: 0, eye: 1.7, pov: false, hands: 'reach', bob: 0, sleeve: '#1f2833', heading: 0, pitch: 0, travel: 0, lens: 35, focus: 0, dof: 0, exposure: 0, bloom: 30, grain: 15, fringe: 10, ao: 0, render: 'preview', style: 'natural', ink: 100, rim: 60, samples: 128, pace: 100, clock: '', shutter: 0, letterbox: 'none', boxed: false, godrays: 0, flare: 0, star: 0, streaks: 0, rain: 0, rainPools: false, wet: 0 };
-  const LABELS = { hdri: 'Sky photo', hdriTurn: 'Photo turn°', hdriPower: 'Photo light %', floorFinish: 'Ground finish', sky: 'Sky', sunEl: 'Sun height°', sunAz: 'Sun around°', sunPower: 'Sun %', clouds: 'Clouds %', wind: 'Wind m/s', gravity: 'Gravity m/s²',
+    fog: 8, haze: 0, hazeFall: 250, hazeGlow: 60, volume: 0, volumeReach: 20, volumeAnisotropy: 40, dust: 0, eye: 1.7, pov: false, hands: 'reach', bob: 0, sleeve: '#1f2833', heading: 0, pitch: 0, travel: 0, lens: 35, focus: 0, dof: 0, exposure: 0, bloom: 30, grain: 15, fringe: 10, ao: 0, render: 'preview', proj: 'flat', stereo: 'none', eyes: 6.4, conv: 0, style: 'natural', ink: 100, rim: 60, samples: 128, pace: 100, clock: '', shutter: 0, letterbox: 'none', boxed: false, godrays: 0, flare: 0, star: 0, streaks: 0, rain: 0, rainPools: false, wet: 0, snowfall: 0, flake: 100, aurora: 0, auroraHue: 0 };
+  const LABELS = { todOn: 'Time of day', tod: 'Hour', todLat: 'Latitude°', todMonth: 'Month', todNorth: 'North at°', pass: 'Pass', passProp: 'Matte of', passNear: 'Nearest m', passFar: 'Farthest m', hdri: 'Sky photo', hdriTurn: 'Photo turn°', hdriPower: 'Photo light %', floorFinish: 'Ground finish', sky: 'Sky', sunEl: 'Sun height°', sunAz: 'Sun around°', sunPower: 'Sun %', clouds: 'Clouds %', wind: 'Wind m/s', gravity: 'Gravity m/s²',
     ground: 'Ground', groundColor: 'Ground colour', water: 'Water', waves: 'Waves m', chop: 'Chop %', swell: 'Breaker m', curl: 'Curl',
     waveDist: 'Breaker at m', waveAngle: 'Breaker turn°', plants: 'Plants', grass: 'Plants %', grassH: 'Plant height m', sway: 'Sway m/s', swayLoop: 'Loop sway',
     peaks: 'Peaks m', snow: 'Snow line %', trees: 'Pines %', road: 'Road width m',
     pov: 'First person', hands: 'Hands', bob: 'Head bob %', sleeve: 'Sleeves',
-    fog: 'Fog', haze: 'Height fog', hazeFall: 'Fog thins over m', hazeGlow: 'Sun in fog %', dust: 'Dust', eye: 'Eye height m', heading: 'Look around°', pitch: 'Look up°', travel: 'Travel m', lens: 'Lens mm',
-    focus: 'Focus m', dof: 'Depth of field', exposure: 'Exposure', bloom: 'Bloom', grain: 'Grain', fringe: 'Fringe', ao: 'Contact shade', render: 'Render', style: 'Look', ink: 'Ink lines %', rim: 'Rim light %', samples: 'Samples', pace: 'World speed %', clock: 'Clock starts at s', boxed: 'In its box', shutter: 'Motion blur°', letterbox: 'Letterbox', godrays: 'Light shafts', flare: 'Lens flare', star: 'Sunstar', streaks: 'Light streaks', rain: 'Rain', rainPools: 'Rain pools', wet: 'Wet ground' };
+    fog: 'Fog', haze: 'Height fog', hazeFall: 'Fog thins over m', hazeGlow: 'Sun in fog %', volume: 'Volumetric mist %', volumeReach: 'Mist reach m', volumeAnisotropy: 'Forward scatter %', dust: 'Dust', eye: 'Eye height m', heading: 'Look around°', pitch: 'Look up°', travel: 'Travel m', lens: 'Lens mm',
+    focus: 'Focus m', dof: 'Depth of field', exposure: 'Exposure', bloom: 'Bloom', grain: 'Grain', fringe: 'Fringe', ao: 'Contact shade', render: 'Render', proj: 'Projection', stereo: 'Stereo 3D', eyes: 'Eyes cm apart', conv: 'Screen at m', style: 'Look', ink: 'Ink lines %', rim: 'Rim light %', samples: 'Samples', pace: 'World speed %', clock: 'Clock starts at s', boxed: 'In its box', shutter: 'Motion blur°', letterbox: 'Letterbox', godrays: 'Light shafts', flare: 'Lens flare', star: 'Sunstar', streaks: 'Light streaks', rain: 'Rain', rainPools: 'Rain pools', wet: 'Wet ground', snowfall: 'Snowfall', flake: 'Flake size %', aurora: 'Northern lights %', auroraHue: 'Lights hue°' };
   const COLORS = ['groundColor', 'water', 'plants', 'sleeve'];
-  const NUMBERS = FIELDS.filter(k => !['sky', 'ground', 'objects', 'shots', 'swayLoop', 'rainPools', 'hdri', 'floorFinish', 'render', 'style', 'letterbox', 'boxed', 'pov', 'hands', ...COLORS].includes(k));
-  const GROUPS = [['World', ['hdri', 'hdriTurn', 'hdriPower', 'sky', 'sunEl', 'sunAz', 'sunPower', 'clouds', 'wind', 'gravity', 'fog', 'haze', 'hazeFall', 'hazeGlow', 'dust', 'rain', 'rainPools', 'wet']],
+  const NUMBERS = FIELDS.filter(k => !['todOn', 'pass', 'passProp', 'sky', 'ground', 'objects', 'shots', 'swayLoop', 'rainPools', 'hdri', 'floorFinish', 'render', 'proj', 'stereo', 'style', 'letterbox', 'boxed', 'pov', 'hands', ...COLORS].includes(k));
+  const GROUPS = [['World', ['todOn', 'tod', 'todLat', 'todMonth', 'todNorth', 'hdri', 'hdriTurn', 'hdriPower', 'sky', 'sunEl', 'sunAz', 'sunPower', 'clouds', 'wind', 'gravity', 'fog', 'haze', 'hazeFall', 'hazeGlow', 'volume', 'volumeReach', 'volumeAnisotropy', 'dust', 'rain', 'rainPools', 'wet', 'snowfall', 'flake', 'aurora', 'auroraHue']],
     ['Ground', ['ground', 'groundColor', 'floorFinish', 'water', 'waves', 'chop', 'swell', 'curl', 'waveDist', 'waveAngle', 'plants', 'grass', 'grassH', 'sway', 'swayLoop', 'peaks', 'snow', 'trees', 'road']],
-    ['Lens', ['render', 'style', 'ink', 'rim', 'samples', 'pace', 'clock', 'shutter', 'letterbox', 'boxed', 'godrays', 'flare', 'star', 'streaks', 'eye', 'pov', 'hands', 'bob', 'sleeve', 'heading', 'pitch', 'travel', 'lens', 'focus', 'dof', 'exposure', 'bloom', 'grain', 'fringe', 'ao']]];
-  const STEP = { gravity: .1, waves: .05, curl: .01, grassH: .05, eye: .05, exposure: .05 };
+    ['Lens', ['render', 'proj', 'stereo', 'eyes', 'conv', 'pass', 'passProp', 'passNear', 'passFar', 'style', 'ink', 'rim', 'samples', 'pace', 'clock', 'shutter', 'letterbox', 'boxed', 'godrays', 'flare', 'star', 'streaks', 'eye', 'pov', 'hands', 'bob', 'sleeve', 'heading', 'pitch', 'travel', 'lens', 'focus', 'dof', 'exposure', 'bloom', 'grain', 'fringe', 'ao']]];
+  const STEP = { tod: .25, todMonth: 1, gravity: .1, waves: .05, curl: .01, grassH: .05, eye: .05, exposure: .05 };
   const deg = v => (+v || 0) * Math.PI / 180;
   const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
   const lin = hex => new T.Color(typeof hex === 'string' && hex[0] === '#' ? hex : '#808080');
   // which settings a world's ground and sky use: the rest are not shown for it
   function shows(k, o, keyed) {
+    // the time of day: its settings once it is on, and then the sun and the sky are its own
+    const tod = o.todOn === true || o.todOn === 'true';
+    if (['tod', 'todLat', 'todMonth', 'todNorth'].includes(k)) return tod;
+    if (k === 'sunEl' || k === 'sunAz') return !tod || keyed;
+    if (k === 'todOn') return !o.hdri;
     if (['water', 'waves', 'chop', 'swell'].includes(k)) return o.ground === 'ocean';
     if (['curl', 'waveDist', 'waveAngle'].includes(k)) return o.ground === 'ocean' && (o.swell > 0 || keyed);
     if (['plants', 'grass', 'grassH', 'sway', 'swayLoop'].includes(k)) return o.ground === 'field';
@@ -77,10 +86,36 @@ const World = (() => {
     if (k === 'hdriTurn' || k === 'hdriPower') return !!o.hdri;
     if (k === 'floorFinish') return o.ground === 'floor' || o.ground === 'desert' || o.ground === 'field';
     if (k === 'focus') return o.dof > 0 || keyed;
+    // snow and the northern lights (weather.js): their settings once they are on
+    if (k === 'flake') return +o.snowfall > 0 || keyed;
+    if (k === 'auroraHue') return +o.aurora > 0 || keyed;
+    // two eyes: in 3D through the lens, or VR180; the screen's distance only through the lens
+    if (k === 'eyes') return (o.stereo && o.stereo !== 'none') || o.proj === 'vr180' || keyed;
+    if (k === 'conv') return (o.stereo && o.stereo !== 'none' && (!o.proj || o.proj === 'flat')) || keyed;
+    if (k === 'stereo') return !o.proj || o.proj === 'flat' || (o.stereo && o.stereo !== 'none');
     if (k === 'hazeFall' || k === 'hazeGlow') return o.haze > 0 || keyed;
+    if (k === 'volumeReach' || k === 'volumeAnisotropy') return +o.volume > 0 || keyed;
     if (k === 'samples') return o.render === 'path' || o.render === 'native';
+    // a render pass (passes.js): the matte's prop, and the depth's range
+    if (k === 'passProp') return o.pass === 'matte';
+    if (k === 'passNear' || k === 'passFar') return o.pass === 'depth';
     if (k === 'hands' || k === 'bob' || k === 'sleeve') return o.pov === true || o.pov === 'true';
     return true;
+  }
+
+  // ----- the time of day: where the sun is at an hour, a latitude and a month, and night falling -----
+  // The sun's height and bearing from the hour (local solar time), the latitude and the month (its declination at the
+  // middle of that month); north is towards the world's far side, turned by North at. Below the horizon the sky
+  // keeps its twilight to 6 degrees down, then passes to night between 6 and 12 as the stars come out, lit by a full
+  // moon opposite the sun.
+  const smooth = (a, b, x) => { const u = clamp((x - a) / (b - a), 0, 1); return u * u * (3 - 2 * u); };
+  function dayNight(o) {
+    if (!o || o._tod || !(o.todOn === true || o.todOn === 'true') || o.hdri) return o;
+    const h = (((+o.tod || 0) % 24) + 24) % 24, lat = deg(clamp(+o.todLat || 0, -89, 89)), day = Math.round((clamp(Math.round(+o.todMonth || 6), 1, 12) - .5) * 30.44);
+    const dec = deg(23.44) * Math.sin(2 * Math.PI * (284 + day) / 365), H = deg(15 * (h - 12));
+    const el = Math.asin(clamp(Math.sin(lat) * Math.sin(dec) + Math.cos(lat) * Math.cos(dec) * Math.cos(H), -1, 1)) * 180 / Math.PI;
+    const az = (Math.atan2(-Math.sin(H), Math.tan(dec) * Math.cos(lat) - Math.sin(lat) * Math.cos(H)) * 180 / Math.PI + 360) % 360 + (+o.todNorth || 0);
+    return { ...o, _tod: true, sky: o.sky === 'haze' ? 'haze' : 'day', sunEl: +el.toFixed(3), sunAz: +az.toFixed(3), _night: smooth(-6, -12, el), _stars: smooth(-3, -12, el), _moon: { el: Math.max(8, -el), az: az + 180 } };
   }
 
   // ----- a seeded random, so a world is the same every time it is drawn -----
@@ -97,19 +132,21 @@ const World = (() => {
     uniform vec3 uSunDir, uZen, uHor, uSun, uLit, uShade;
     uniform float uClouds, uTime, uWind, uStars, uDisk, uFog, uPhys;
     uniform sampler2D uAir;
-    vec3 skyBase(vec3 d) {
-      if (uPhys > .5) {
-        // the air worked out for where the sun is (airSky): round the sky across, from the horizon up
-        vec2 uv = vec2(atan(d.x, -d.z) / 6.2831853 + .5, sqrt(asin(clamp(d.y, 0., 1.)) / 1.5707963));
-        vec3 a = texture2D(uAir, uv).rgb;
-        return d.y < 0. ? mix(a, a * .55, clamp(-d.y * 5., 0., 1.)) : a;
-      }
+    vec3 skyAir(vec3 d) {
+      // the air worked out for where the sun is (airSky): round the sky across, from the horizon up
+      vec2 uv = vec2(atan(d.x, -d.z) / 6.2831853 + .5, sqrt(asin(clamp(d.y, 0., 1.)) / 1.5707963));
+      vec3 a = texture2D(uAir, uv).rgb;
+      return d.y < 0. ? mix(a, a * .55, clamp(-d.y * 5., 0., 1.)) : a;
+    }
+    vec3 skyPal(vec3 d) {
       float y = max(d.y, 0.), mu = max(dot(d, uSunDir), 0.);
       vec3 c = mix(uHor, uZen, pow(y, .5));
       c += uSun * (pow(mu, 8.) * .22 + pow(mu, 64.) * .45) * (.35 + .65 * uDisk);
       if (d.y < 0.) c = mix(uHor, uHor * .55, clamp(-d.y * 5., 0., 1.));
       return c;
     }
+    // between the two as night falls (the time of day), one or the other otherwise
+    vec3 skyBase(vec3 d) { if (uPhys > .999) return skyAir(d); if (uPhys < .001) return skyPal(d); return mix(skyPal(d), skyAir(d), uPhys); }
     vec3 skyColor(vec3 d) {
       vec3 c = skyBase(d);
       float mu = dot(d, uSunDir);
@@ -237,6 +274,13 @@ const World = (() => {
   }
   // the colours the world is lit and hazed by: from the air worked out for the sun, or the sky's painted palette
   function look(o) {
+    // night falling (the time of day): the sunlit air and the moonlit night, mixed as the sun goes down
+    if (o._night > 0 && o._moon) {
+      const D = look({ ...o, _night: 0 }), N = look({ ...o, sky: 'night', sunEl: o._moon.el, sunAz: o._moon.az, _night: 0 }), w = o._night, mx = (a, b) => a.clone().lerp(b, w);
+      const elevM = clamp(Math.sin(deg(o._moon.el)) * 4 + .15, 0, 1), phys = D.air ? .2 + .9 * D.light : .35 + .9 * clamp(sunDir({ ...o, _night: 0 }).y * 4 + .15, 0, 1) * D.power;
+      return { air: D.air, airMix: D.air ? 1 - w : 0, pal: w > .5 ? N.pal : D.pal, zen: mx(D.zen, N.zen), hor: mx(D.hor, N.hor), fog: mx(D.fog, N.fog), sunTint: N.sunTint, skySun: mx(D.skySun, N.skySun),
+        lit: mx(D.lit, N.lit), shade: mx(D.shade, N.shade), light: D.light * (1 - w) + N.light * w, power: D.power * (1 - w) + N.power * w, disk: D.disk * (1 - w) + N.disk * w, uLight: phys * (1 - w) + (.35 + .9 * elevM * N.power) * w };
+    }
     const pal = PALETTE[o.sky] || PALETTE.sunset, air = airFor(o), c = v => new T.Color(v[0], v[1], v[2]);
     if (!air) {
       const elev = clamp(sunDir(o).y * 4 + .15, 0, 1), sun = lin(pal.sun);
@@ -639,6 +683,12 @@ const World = (() => {
       return [r[0], r[1] + (+P.lift || 0), r[2]]; }
     return keyed(P, 'at', t, P.at || [0, 0, 0]);
   }
+  // where a prop stands at T and which way it faces, in metres
+  function standing(P, t) {
+    const at = placeOf(P, t), turn = keyed(P, 'turn', t, P.turn || [0, 0, 0]), spin = P.spin || [0, 0, 0], e = new T.Euler(...[0, 1, 2].map(i => deg((+turn[i] || 0) + (+spin[i] || 0) * t)), 'YXZ');
+    const h = P.plan && World.planAt?.(P, t) ? World.planAt(P, t).yaw : P.face === 'travel' ? heading(P, t) : null; if (h != null) e.y = P.plan ? h : h + deg(+turn[1] || 0);
+    return new T.Matrix4().makeRotationFromEuler(e).setPosition(+at[0] || 0, +at[1] || 0, +at[2] || 0);
+  }
   // which way a prop is going at T: for 'face the way it travels'
   function heading(P, t) {
     if (P.plan && World.planAt) { const m = World.planAt(P, t); if (m) return m.yaw; }
@@ -659,7 +709,7 @@ const World = (() => {
   function lightOf(P, t = 0) {
     const pw = keyed(P, 'power', t, P.power), c = lin(P.color || '#ffffff'), power = pw === undefined || pw === null || pw === '' ? 100 : Math.max(0, +pw || 0);
     let l;
-    if (P.light === 'spot') { l = new T.SpotLight(c, power * 40, 0, deg(clamp(+P.angle || 35, 1, 89)), clamp((+P.soft ?? 40) / 100, 0, 1), 2);
+    if (P.light === 'spot') { l = new T.SpotLight(c, power * 40, 0, deg(clamp(+P.angle || 35, 1, 89)), clamp(+(P.soft ?? 40) / 100, 0, 1), 2);
       l.target.position.set(0, 0, 1); l.add(l.target); }
     else l = new T.PointLight(c, power * 40, 0, 2);
     l.castShadow = P.shadows !== false; l.shadow.mapSize.set(1024, 1024); l.shadow.bias = -.0005; l.shadow.radius = 3;
@@ -684,7 +734,7 @@ const World = (() => {
         uniforms: { uCol: { value: c.clone().multiplyScalar(clamp(+P.beam / 100, 0, 3) * power / 100) }, uLen: { value: len } },
         vertexShader: 'varying float vD; varying vec3 vN, vV; void main() { vD = position.z; vec4 mv = modelViewMatrix * vec4(position, 1.); vN = normalize(normalMatrix * normal); vV = normalize(-mv.xyz); gl_Position = projectionMatrix * mv; }',
         fragmentShader: 'uniform vec3 uCol; uniform float uLen; varying float vD; varying vec3 vN, vV; void main() { float along = clamp(vD / uLen, 0., 1.); float edge = pow(abs(dot(vN, vV)), 1.5); gl_FragColor = vec4(uCol * (1. - along) * (1. - along) * edge * .35, 1.); }' }));
-      const cone = new T.Mesh(g, lightBits.get(mk)); cone.scale.setScalar(M); cone.userData.bulb = true; l.add(cone);
+      const cone = new T.Mesh(g, lightBits.get(mk)); cone.scale.setScalar(M); cone.userData.bulb = true; cone.userData.legacyLightCone = true; l.add(cone);
     }
     return l;
   }
@@ -705,6 +755,10 @@ const World = (() => {
         const key = `${text}|${P.color}|${P.background}`;
         mat = labelMats.get(key) || new T.MeshBasicMaterial({ map: labelTexture(text, P.color, P.background) }); labelMats.set(key, mat); }
       else mat = materialProps(P) ? partMaterial(P, t) : finish(P.finish, P.color, P.glow, P);
+      // a picture it wears (texpaint.js)
+      if (P.tex && typeof TexPaint !== 'undefined') mat = TexPaint.material(P, mat);
+      // another layer's picture, live, as a screen shows it (livepic.js)
+      if (P.texLayer != null && World.livePicture) mat = World.livePicture(P, mat, t);
       const g = custom[P.type] ? custom[P.type](P, t) : partGeometry(P);
       if (g?.isObject3D) { g.traverse(x => { if (x.isMesh) { x.castShadow = x.receiveShadow = !x.userData.noShadow; x.userData.partId = P.id; } }); node.add(g); }
       else if (g) { const mesh = new T.Mesh(g, mat); mesh.scale.setScalar(M); mesh.castShadow = mesh.receiveShadow = P.type !== 'label'; mesh.userData.partId = P.id; node.add(mesh); }
@@ -728,12 +782,31 @@ const World = (() => {
   // props that move by themselves: keyed, spinning, bobbing, playing a clip, or alive (cars, people, crowds, effects)
   const animated = list => JSON.stringify(list || []).match(/"(keys|spin|bob|clip|poseKeys|actions|plan|screens)"|"type":"(car|person|crowd|fx|rain|blockclouds|blocky|toon|whale|orbit)"/);
   const node = (n, sp) => { n.position.set(sp.x[0] * M, sp.x[1] * M, sp.x[2] * M); n.quaternion.set(sp.q[0], sp.q[1], sp.q[2], sp.q[3]); if (sp.s) n.scale.setScalar(sp.s); };
-  function buildProps(list, t) {
-    const root = new T.Group();
-    for (const P of Array.isArray(list) ? list : []) { const n = buildPart(P, t); if (!n) continue;
-      // where the simulation has it (see simworld.js): a prop that fell, or cloth and arms drawn where they are
-      const sp = World.simPose?.(P, t); if (sp) { node(n, sp); }
-      root.add(n); }
+  // Retain stable, time-independent prop subtrees when a camera or another
+  // prop moves. Unknown/custom animated kinds deliberately stay on the rebuild path.
+  const stableKinds = new Set(['box', 'cylinder', 'sphere', 'cone', 'torus', 'capsule', 'truss', 'label', 'model', 'group']);
+  function stableProp(P) {
+    if (!P || !stableKinds.has(P.type) || P.act || P.road != null || P.face === 'travel' || (custom[P.type] && P.type !== 'model')) return false;
+    if (P.keys || P.spin || P.bob || P.clip || P.poseKeys || P.actions || P.plan || P.screens) return false;
+    return !Array.isArray(P.children) || P.children.every(stableProp);
+  }
+  function buildProps(list, t, B = null) {
+    const root = new T.Group(), next = new Map();
+    const arr = Array.isArray(list) ? list : [];
+    for (let i = 0; i < arr.length; i++) {
+      const P = arr[i]; if (!P || P.hidden) continue;
+      // Physics has the last word, even for an otherwise static primitive.
+      const sp = World.simPose?.(P, t);
+      const key = B && !sp && stableProp(P) ? JSON.stringify(P) + '#' + World.version : null;
+      const old = key !== null && B.propCache?.get(i);
+      const n = old && old.key === key ? old.node : buildPart(P, t);
+      if (!n) continue;
+      if (sp) node(n, sp);
+      if (P.id) n.userData.propId = P.id;
+      if (key !== null) next.set(i, { key, node: n });
+      root.add(n);
+    }
+    if (B) B.propCache = next;
     return root;
   }
 
@@ -1010,10 +1083,10 @@ const World = (() => {
       ao.render = (...a) => {
         const hidden = [];
         ao.scene?.traverse(n => { if (!n.visible) return; const m = n.material, ms = Array.isArray(m) ? m : [m];
-          if (n.isSprite || n.isPoints || ((n.isMesh || n.isLine) && ms.some(x => x && (x.blending === T.AdditiveBlending || (x.transparent && !x.depthWrite))))) { n.visible = false; hidden.push(n); } });
+          if (n.isSprite || n.isPoints || n.userData.fine || ((n.isMesh || n.isLine) && ms.some(x => x && (x.blending === T.AdditiveBlending || (x.transparent && !x.depthWrite))))) { n.visible = false; hidden.push(n); } });
         try { drawAo(...a); } finally { for (const n of hidden) n.visible = true; }
       };
-      const haze = new T.ShaderPass(HAZE), drawHaze = haze.render.bind(haze);
+      const volume = World.volumePass(), haze = new T.ShaderPass(HAZE), drawHaze = haze.render.bind(haze);
       haze.render = (rr, w, r, dt, m) => { haze.uniforms.tDepth.value = r.depthTexture; drawHaze(rr, w, r, dt, m); };
       // what is right in front of the eye, drawn over the world with its own camera and depth: first person's
       // own arms and body (pov.js), sharp at a few centimetres however far off the ground below is
@@ -1034,9 +1107,11 @@ const World = (() => {
       // the eye's own arms go on after the glow: the bright sky's bloom is the world's, not drawn over them
       // a film look's own pass (ink lines, a grade, brush strokes: filmlook.js), on the full range of light, before the glow
       const style = World.filmLook?.pass(W, H) || null;
-      for (const p of [render, haze, ao, bokeh, rays, clean, style, bloom, view, out, film]) if (p) composer.addPass(p);
-      passes = { render, clean, haze, ao, view, bokeh, rays, bloom, out, film, style };
+      for (const p of [render, volume, haze, ao, bokeh, rays, clean, style, bloom, view, out, film]) if (p) composer.addPass(p);
+      passes = { render, volume, clean, haze, ao, view, bokeh, rays, bloom, out, film, style };
     }
+    // fine hair needs its edges worked out from several samples a pixel; anything else doesn't pay for them
+    let fine = 0; scene.traverse(n => { if (n.userData.fine) fine = typeof Human !== 'undefined' && Human?.hair ? Human.hair.samples : 4; }); if (composer.renderTarget1.samples !== fine) for (const rt of [composer.renderTarget1, composer.renderTarget2]) { rt.samples = fine; rt.dispose(); }
     composer.setSize(W, H); passes.clean.uniforms.uPx.value.set(1 / W, 1 / H);
     for (const p of [passes.render, passes.ao, passes.bokeh]) { p.scene = scene; p.camera = cam; }
     return passes;
@@ -1058,18 +1133,18 @@ const World = (() => {
   // swap a part when what it is built from changed
   function rebuild(B, name, key, make) {
     if (B.keys[name] === key) return B[name];
-    if (B[name]) { B.scene.remove(B[name]); B[name].traverse?.(x => { if (x.isMesh || x.isPoints) { x.geometry?.dispose?.(); x.material?.dispose?.(); } }); }
+    if (B[name]) { B.scene.remove(B[name]); B[name].traverse?.(x => { if ((x.isMesh || x.isPoints) && !x.userData.keep) { x.geometry?.dispose?.(); x.material?.dispose?.(); } }); }
     B.keys[name] = key; B[name] = key == null ? null : make();
     if (B[name]) B.scene.add(B[name]);
     return B[name];
   }
-  const sunDir = o => { const e = deg(clamp(+o.sunEl, -10, 90)), a = deg(o.sunAz); return new T.Vector3(Math.sin(a) * Math.cos(e), Math.sin(e), -Math.cos(a) * Math.cos(e)).normalize(); };
+  const sunDir = o => { if (o._night > 0 && o._moon) o = { sunEl: o._moon.el, sunAz: o._moon.az }; const e = deg(clamp(+o.sunEl, -10, 90)), a = deg(o.sunAz); return new T.Vector3(Math.sin(a) * Math.cos(e), Math.sin(e), -Math.cos(a) * Math.cos(e)).normalize(); };
 
   // the sky as light: what metal and glass reflect, made again only when the sky changes
   // (later modules add to what it reflects: a product studio's backdrop and the panels of its soft lights)
   function environment(B, o) {
     const extra = World.envHooks.map(h => h(o)).filter(Boolean);
-    const key = [o.sky, Math.round(o.sunEl), Math.round(o.sunAz), Math.round(o.clouds / 10), ...extra.map(x => x.key)].join('|');
+    const key = [o.sky, Math.round(o.sunEl), Math.round(o.sunAz), Math.round(o.clouds / 10), Math.round((o._night || 0) * 20), ...extra.map(x => x.key)].join('|');
     if (B.envKey === key) return B.env;
     if (!pmrem) return null;     // staged to be drawn elsewhere (the server): no light from the sky needed here
     const s = new T.Scene(), m = skyMesh(B.uniforms); m.scale.setScalar(100); s.add(m);
@@ -1082,18 +1157,22 @@ const World = (() => {
   // Set the world up as it is at T: its sky, light, ground, props and the 3D layers in it. What films it is separate.
   function stage(L, o, t, k = 1) {
     const Rr = renderer, B = worldFor(L), U = B.uniforms, lk = look(o), cam = camera(t, o, L), ground = -(+o.eye || 1.7) * M;
+    // An editor can reuse its own camera-only view, but another draw may have
+    // changed this scene's guides, props or layers in the meantime.
+    B.stageRevision = (B.stageRevision || 0) + 1;
     // what moves by itself in the world moves on world time, slowed or sped by its speed
     const tl = t; t = worldTime(L, t); void tl;
     const sun = sunDir(o), elev = clamp(sun.y * 4 + .15, 0, 1);
     // the sky
     U.uSunDir.value.copy(sun); U.uZen.value.copy(lk.zen); U.uHor.value.copy(lk.hor); U.uSun.value.copy(lk.skySun).multiplyScalar((o.sunPower ?? 100) / 100);
-    U.uLit.value.copy(lk.lit); U.uShade.value.copy(lk.shade); U.uPhys.value = lk.air ? 1 : 0; U.uAir.value = lk.air?.tex || null; U.uClouds.value = o.sky === 'studio' || o.sky === 'space' ? 0 : clamp((o.sky === 'overcast' ? Math.max(80, o.clouds) : +o.clouds) / 100, 0, 1);
-    U.uTime.value = t; U.uWind.value = +o.wind || 0; U.uStars.value = o.sky === 'night' ? 1 : o.sky === 'space' ? 2 : 0; U.uDisk.value = lk.disk; U.uFog.value = Math.max(0, +o.fog || 0) / 100 * .02;
+    U.uLit.value.copy(lk.lit); U.uShade.value.copy(lk.shade); U.uPhys.value = lk.air ? lk.airMix ?? 1 : 0; U.uAir.value = lk.air?.tex || null; U.uClouds.value = o.sky === 'studio' || o.sky === 'space' ? 0 : clamp((o.sky === 'overcast' ? Math.max(80, o.clouds) : +o.clouds) / 100, 0, 1);
+    U.uTime.value = t; U.uWind.value = +o.wind || 0; U.uStars.value = o._stars != null ? o._stars : o.sky === 'night' ? 1 : o.sky === 'space' ? 2 : 0; U.uDisk.value = lk.disk; U.uFog.value = Math.max(0, +o.fog || 0) / 100 * .02;
     U.uGround.value = ground; U.uWaves.value = Math.max(0, +o.waves || 0); U.uChop.value = clamp((+o.chop || 0) / 100, 0, 1.5);
-    U.uWater.value.copy(lin(o.water)); U.uLight.value = lk.air ? .2 + .9 * lk.light : .35 + .9 * elev * lk.power;
+    U.uWater.value.copy(lin(o.water)); U.uLight.value = lk.uLight ?? (lk.air ? .2 + .9 * lk.light : .35 + .9 * elev * lk.power);
     B.sky.position.copy(cam.position);
     // the light: the sun, and the sky all round
     B.sun.color.copy(lk.sunTint); B.sun.intensity = 3.2 * lk.light * (o.sunPower ?? 100) / 100;
+    B.sun.castShadow = B.sun.intensity > .0001;
     const stage = new T.Vector3(cam.userData.target.x, ground, cam.userData.target.z);
     B.sun.position.copy(stage).addScaledVector(sun, 20000); B.sun.target.position.copy(stage); B.sun.target.updateMatrixWorld();
     B.hemi.color.copy(lk.zen).lerp(lk.hor, .5); B.hemi.groundColor.copy(lin(o.ground === 'ocean' ? o.water : o.groundColor)).multiplyScalar(.6); B.hemi.intensity = .5 + .4 * lk.power;
@@ -1130,14 +1209,21 @@ const World = (() => {
     // (people who look at the camera look again when it moves)
     const objKey = JSON.stringify(o.objects || []), eyed = objKey.includes('"eyes":"');
     const pkey = objKey + (animated(o.objects) ? '@' + t : '') + (World.simTag?.(o, t) ?? '') + (eyed ? '|' + cam.position.toArray().map(v => Math.round(v)).join() : '') + '#' + World.version;
-    if (B.propsKey !== pkey && B.hold !== true) { if (B.props) { B.scene.remove(B.props); B.props.traverse(n => { if (n.isLight) n.dispose?.(); }); }
+    if ((B.propsKey !== pkey || !B.props) && B.hold !== true) {
+      const previous = B.props;
       // what the props see while they are built: the camera and the world, for a person's eyes (people.js)
       World.stageCtx = { cam, o, t };
-      try { B.props = buildProps(o.objects, t); } finally { World.stageCtx = null; }
+      try { B.props = buildProps(o.objects, t, B); } finally { World.stageCtx = null; }
+      // Reused nodes have already moved to the new root. Dispose lights only
+      // in the discarded subtrees (not those in retained imported models).
+      if (previous) { B.scene.remove(previous); previous.traverse(n => { if (n.isLight) n.dispose?.(); }); }
       B.propsKey = pkey; B.scene.add(B.props); }
     B.props.position.set(0, ground, 0);
     // guides (camera props) show only in the scene editor's own views
-    B.props.traverse(n => { if (n.userData.guide) n.visible = !!World.showGuides; });
+    B.props.traverse(n => { if (n.userData.guide) n.visible = !!World.showGuides;
+      if (n.userData.legacyLightCone) n.visible = !(+o.volume > 0);
+      if (n.isSpotLight) { const far = +o.volume > 0 ? Math.max(500, clamp(+o.volumeReach || 20, 2, 60) * M + n.getWorldPosition(new T.Vector3()).distanceTo(cam.position)) : 500;
+        if (n.shadow.camera.far !== far) { n.shadow.camera.far = far; n.shadow.camera.updateProjectionMatrix(); } } });
     // the 3D shapes and models above it
     // (kept as they are while the scene editor's gizmo holds one, so it is not swapped from under it)
     if (!(B.hold === true && B.members?.length)) {
@@ -1160,7 +1246,7 @@ const World = (() => {
     // a frame already finished another way (path traced, for an export)
     const done = finished.get(L.id);
     if (done && done.key === frameKey(L, o, t)) { const q = c.imageSmoothingQuality; c.imageSmoothingEnabled = true; c.imageSmoothingQuality = 'high'; c.drawImage(done.canvas, bx.x, bx.y, bx.w, bx.h); c.imageSmoothingQuality = q; }
-    else { sharpShadow(built.get(L.id), 2048); shoot(B, cam, o, t, W, H); c.drawImage(Rr.domElement, bx.x, bx.y, bx.w, bx.h); }
+    else { sharpShadow(built.get(L.id), 2048); c.drawImage(film(B, cam, o, t, W, H), bx.x, bx.y, bx.w, bx.h); }
     if (!bx.fit) bars(c, o);
     return true;
   }
@@ -1188,19 +1274,23 @@ const World = (() => {
   // or a frame finished for an export would never match the one drawn and the export would get the plain one
   const stateKey = o => JSON.stringify(o, (k, v) => k[0] === '_' ? undefined : v);
   const frameKey = (L, o, t) => `${t}|${stateKey(o)}|${World.version}`;
-  async function prepareFrame(t) {
-    // what the frame needs loaded (a model, a person's body, a texture) is asked for by building it once; then the
-    // frame waits for it, up to half a minute, so it is never filmed with a stand-in
+  // what the frame needs loaded (a model, a person's body, a texture) is asked for by building it once; then the
+  // frame waits for it, up to half a minute, so it is never filmed with a stand-in
+  async function loaded(t) {
     if (gl()) {
       for (const L of S.layers) if (L.type === 'world' && !L.hidden && visibleAt(L, t)) { try { stage(L, state(L, t), t); } catch (_) { /* drawn as it can be */ } }
       for (let i = 0; i < 600 && World.pending > 0; i++) await new Promise(r => setTimeout(r, 50));
     }
+  }
+  async function prepareFrame(t) {
+    await loaded(t);
     for (const L of S.layers) {
       if (L.type !== 'world' || L.hidden || !visibleAt(L, t)) continue;
       const o = state(L, t), path = o.render === 'path' && World.traceFrame, shutter = clamp(+o.shutter || 0, 0, 360);
       // supersampled: a kept frame is drawn at twice the size, every edge, thin line and highlight worked out from
-      // four samples a pixel, and shrunk as it is placed (path tracing already gathers many samples a pixel)
-      const ss = path ? 1 : clamp(Math.round(+(World.supersample ?? 2)) || 1, 1, 3);
+      // four samples a pixel, and shrunk as it is placed (path tracing already gathers many samples a pixel, and a
+      // frame filmed all round is laid out from pictures sharper than itself)
+      const ss = path || panoOn(o) ? 1 : clamp(Math.round(+(World.supersample ?? 2)) || 1, 1, 3);
       if (!path && !shutter && ss < 2) { finished.delete(L.id); continue; }
       if (!gl()) return;
       const bx = boxOf(o), W = Math.min(8192, Math.round(bx.w * ss)), H = Math.min(8192, Math.round(bx.h * ss)), n = shutter ? (path ? 4 : 10) : 1, fps = (typeof exportOpts !== 'undefined' && +exportOpts.fps) || 30;
@@ -1212,10 +1302,12 @@ const World = (() => {
         const st = stage(L, os, ts); fitLens(st.cam, bx);
         // the sun's shadow in a kept frame: twice as fine, so the edge of a shadow close to the lens is not stepped
         sharpShadow(built.get(L.id), ss > 1 ? 4096 : 2048);
-        if (path) await World.traceFrame(L, os, ts, st.B, st.cam, W, H, Math.max(1, Math.round((+os.samples || 128) / n)));
-        else shoot(st.B, st.cam, os, ts, W, H);
+        // a 360 or dome frame is filmed in six directions and laid out flat (pano.js); the path tracer films through a lens
+        let src = renderer.domElement;
+        if (path && !os.pass && !panoOn(os) && !(typeof Stereo !== 'undefined' && Stereo.on(os))) await World.traceFrame(L, os, ts, st.B, st.cam, W, H, Math.max(1, Math.round((+os.samples || 128) / n)));
+        else src = film(st.B, st.cam, os, ts, W, H);
         // kept before the page gets a turn: the editor's own view draws into the same canvas, at its own size
-        g.globalAlpha = 1 / (i + 1); g.drawImage(renderer.domElement, 0, 0, W, H);
+        g.globalAlpha = 1 / (i + 1); g.drawImage(src, 0, 0, W, H);
         if (!path) await new Promise(r => setTimeout(r, 0));
       }
       grainK = 1;
@@ -1226,11 +1318,22 @@ const World = (() => {
     const sh = B?.sun?.shadow; if (!sh || sh.mapSize.x === n) return;
     sh.mapSize.set(n, n); sh.map?.dispose(); sh.map = null;
   }
+  // the staged world filmed as the frame needs it: through its lens, or all round (360, a dome, a little planet: pano.js),
+  // and the canvas that holds the picture
+  const panoOn = o => typeof Pano !== 'undefined' && Pano.on(o);
+  function film(B, cam, o, t, W, H) {
+    if (panoOn(o)) return Pano.shoot(cam, o, W, H, (c2, o2, F) => { if (renderer.domElement.width !== F || renderer.domElement.height !== F) renderer.setSize(F, F, false); shoot(B, c2, o2, t, F, F); return renderer.domElement; });
+    // in 3D through the lens (stereo.js): filmed from two eyes
+    if (typeof Stereo !== 'undefined' && Stereo.on(o)) return Stereo.shoot(cam, o, W, H, (c2, w, h) => { if (renderer.domElement.width !== w || renderer.domElement.height !== h) renderer.setSize(w, h, false); shoot(B, c2, o, t, w, h); return renderer.domElement; });
+    shoot(B, cam, o, t, W, H); return renderer.domElement;
+  }
   // film the staged world through its lens, into the renderer's canvas
   function shoot(B, cam, o, t, W, H) {
     const Rr = renderer;
+    if (o.pass && World.passShoot) return World.passShoot({ renderer: Rr, B, cam, o, t, W, H });
     Rr.toneMappingExposure = Math.pow(2, +o.exposure || 0);
     const P = lens(W, H, B.scene, cam);
+    World.configureVolume(P.volume, B, cam, o);
     const V = World.viewModel?.(B, cam, o, t); P.view.enabled = !!V; if (V) { P.view.scene = V.scene; P.view.camera = V.camera; }
     P.ao.enabled = o.ao > 0; if (P.ao.enabled) { P.ao.blendIntensity = clamp(o.ao / 100, 0, 1); P.ao.updateGtaoMaterial?.({ radius: 60, distanceExponent: 1, thickness: 40, scale: 1 }); }
     // a camera prop's own focus and depth of field, else the world's
@@ -1239,7 +1342,7 @@ const World = (() => {
     P.bokeh.uniforms.maxblur.value = .004 + .016 * clamp(dof / 100, 0, 1.5);
     // height fog: the sky's horizon colour, lit by how high the sun is; brighter towards the sun
     const hz = P.haze.uniforms, lk = look(o), elev = clamp(sunDir(o).y * 4 + .15, 0, 1);
-    P.haze.enabled = +o.haze > 0; hz.uOn.value = +o.haze > 0 ? 1 : 0; hz.uDensity.value = clamp(+o.haze || 0, 0, 100) * 4e-5;
+    P.haze.enabled = +o.haze > 0 && !P.volume.enabled; hz.uOn.value = P.haze.enabled ? 1 : 0; hz.uDensity.value = clamp(+o.haze || 0, 0, 100) * 4e-5;
     hz.uFall.value = Math.max(1, +o.hazeFall || 250); hz.uGlow.value = clamp((o.hazeGlow == null ? 60 : +o.hazeGlow) / 100, 0, 3);
     hz.uGround.value = -(+o.eye || 1.7) * M; cam.updateMatrixWorld(); hz.uProjInv.value.copy(cam.projectionMatrixInverse); hz.uCamWorld.value.copy(cam.matrixWorld);
     hz.uCamPos.value.setFromMatrixPosition(cam.matrixWorld); hz.uSunDir.value.copy(sunDir(o));
@@ -1256,7 +1359,7 @@ const World = (() => {
     const su = new T.Vector2((sp.x + 1) / 2, (sp.y + 1) / 2);
     // shafts need the light to be in front of the eye, but not on the picture: light pouring in from above a cave mouth
     const ahead = sp.z < 1 && Math.abs(sp.x) < 3.5 && Math.abs(sp.y) < 3.5;
-    P.rays.enabled = (+o.godrays > 0) && ahead; P.rays.uniforms.uSun.value.copy(su); P.rays.uniforms.uOn.value = clamp(+o.godrays / 100, 0, 2);
+    P.rays.enabled = (+o.godrays > 0) && !(+o.volume > 0) && ahead; P.rays.uniforms.uSun.value.copy(su); P.rays.uniforms.uOn.value = clamp(+o.godrays / 100, 0, 2);
     P.rays.uniforms.uAspect.value = W / H; P.rays.uniforms.uTime.value = t % 10;
     P.rays.uniforms.uTint.value.copy(lk.sunTint);
     fu.uSun.value.copy(su); fu.uFlare.value = seen && !o.hdri ? clamp(+o.flare / 100, 0, 2) : 0; fu.uStar.value = seen ? clamp(+o.star / 100 || 0, 0, 2) : 0; fu.uStreak.value = clamp(+o.streaks / 100, 0, 2);
@@ -1359,11 +1462,11 @@ const World = (() => {
   };
 
   const World = { LETTERBOXES, RENDERS, SKIES, GROUNDS, tex, stateKey,
-    CHOICES: { sky: SKIES, ground: GROUNDS, render: RENDERS, style: LOOKS, letterbox: LETTERBOXES, hands: HANDS, pov: [['false', 'Off'], ['true', 'On']], boxed: [['false', 'Cropped to it'], ['true', 'Fitted in it']] }, FIELDS, DEFAULTS, LABELS, COLORS, NUMBERS, GROUPS, STEP, PRESETS, PARTS, FINISHES: Object.keys(FINISHES), FINISH_LOOKS: FINISHES,
+    CHOICES: { sky: SKIES, ground: GROUNDS, render: RENDERS, proj: PROJS, stereo: [['none', 'Off'], ['anaglyph', 'Red and cyan glasses'], ['sbs', 'Side by side'], ['tb', 'Top and bottom']], style: LOOKS, letterbox: LETTERBOXES, hands: HANDS, pov: [['false', 'Off'], ['true', 'On']], boxed: [['false', 'Cropped to it'], ['true', 'Fitted in it']] }, FIELDS, DEFAULTS, LABELS, COLORS, NUMBERS, GROUPS, STEP, PRESETS, PARTS, FINISHES: Object.keys(FINISHES), FINISH_LOOKS: FINISHES,
     GLSL: { NOISE, SKY }, airFor, look, sunDir,
-    shows, draw, stage, shoot, worldOf, camera, gl, ensureIds, findPart, finish, custom, M, lin, deg, partGeometry, materialProps, materialValue, MATERIAL_FIELDS, keyed, heading, placeOf, rng, rebuild,
-    get renderer() { return renderer; }, get available() { return !!T; }, prepareFrame, bars, worldTime, propCamera, shotAt, partMatrix,
+    shows, draw, stage, shoot, worldOf, camera, gl, ensureIds, findPart, finish, custom, M, lin, deg, partGeometry, materialProps, materialValue, MATERIAL_FIELDS, keyed, heading, placeOf, standing, rng, rebuild,
+    get renderer() { return renderer; }, get available() { return !!T; }, prepareFrame, loaded, bars, worldTime, propCamera, shotAt, partMatrix,
     // bumped when something props are built from finishes loading (a model, a texture), so they are built again
-    version: 0, stageHooks: [], envHooks: [] };
+    version: 0, stageHooks: [], envHooks: [], dayNight };
   return World;
 })();

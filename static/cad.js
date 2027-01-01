@@ -168,7 +168,8 @@ const Cad = (() => {
     const bed = opt.bed || [256, 256, 256], mat = MATERIALS[opt.material] || MATERIALS.pla;
     const key = p => p.map(v => Math.round(v * 1e3)).join(','), ids = new Map(), P = [];
     const id = p => { const k = key(p); let n = ids.get(k); if (n == null) { n = P.length; P.push(p); ids.set(k, n); } return n; };
-    const T = tris.map(t => t.map(id)).filter(([a, b, c]) => a !== b && b !== c && a !== c);
+    // slivers finer than a micron count for nothing; what is left keeps its place in both lists
+    const T = []; tris = tris.filter(t => { const [a, b, c] = t.map(id); return a !== b && b !== c && a !== c && T.push([a, b, c]); });
     const E = new Map();
     for (const [a, b, c] of T) for (const [u, w] of [[a, b], [b, c], [c, a]]) { const k = u < w ? u + ' ' + w : w + ' ' + u, e = E.get(k) || { n: 0, d: 0 }; e.n++; e.d += u < w ? 1 : -1; E.set(k, e); }
     let open = 0, many = 0, flipped = 0;

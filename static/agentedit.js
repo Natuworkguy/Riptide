@@ -381,9 +381,16 @@ const AgentEdit = (() => {
   // ----- rendering the finished video to a file, on the computer the Riptide server runs on -----
   async function renderVideo(a) {
     if (playing) togglePlay();
-    const fmt = a.format || 'mp4'; if (!['mp4', 'webm', 'mov', 'gif', 'png'].includes(fmt)) throw new Error('format is mp4, webm, mov, gif or png (a zip of frames)');
-    const o = { format: fmt, fps: [24, 25, 30, 60].includes(+a.fps) ? +a.fps : 30, res: a.resolution == null ? 1080 : +a.resolution, quality: a.quality || 'high',
-      aspect: a.aspect || 'canvas', fit: a.fit || 'fill', alpha: !!a.transparent };
+    // a preset (one of Export's, by its id or name, or one saved in this browser) gives the settings that are not given
+    let P = {};
+    if (a.preset) { const w = String(a.preset).trim().toLowerCase(), mine = savedPresets();
+      const hit = EXPORT_PRESETS.find(x => x[0] === w || x[1].toLowerCase() === w) || Object.entries(mine).map(([n, v]) => [n, n, v]).find(x => x[0].toLowerCase() === w);
+      if (!hit) throw new Error(`No export preset ${JSON.stringify(a.preset)}. Presets: ${[...EXPORT_PRESETS.map(x => `${x[0]} (${x[1]})`), ...Object.keys(mine)].join(', ')}`);
+      P = hit[2]; }
+    const fmt = a.format || P.format || 'mp4'; if (!['mp4', 'webm', 'mov', 'gif', 'png'].includes(fmt)) throw new Error('format is mp4, webm, mov, gif or png (a zip of frames)');
+    const fps0 = a.fps ?? P.fps;
+    const o = { format: fmt, fps: [24, 25, 30, 60].includes(+fps0) ? +fps0 : 30, res: a.resolution != null ? +a.resolution : P.res != null ? +P.res : 1080, quality: a.quality || P.quality || 'high',
+      aspect: a.aspect || P.aspect || 'canvas', fit: a.fit || P.fit || 'fill', alpha: a.transparent != null ? !!a.transparent : !!P.alpha, ...(a.burn_in || P.burn ? { burn: a.burn_in || P.burn } : {}) };
     const start = Math.max(0, tm(a.start) ?? 0), end = Math.min(S.dur, tm(a.end) ?? S.dur);
     if (!(end > start)) throw new Error('The end must come after the start');
     const frames = Math.max(1, Math.round((end - start) * o.fps)), F = exportFrame(o), alpha = o.alpha && alphaOK(o, false);
@@ -394,9 +401,9 @@ const AgentEdit = (() => {
       if (typeof Reactive !== 'undefined') await Reactive.ready();
       await Fonts.ready(S.layers);
       const { id } = await (await api('/api/export', { method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ fps: o.fps, format: fmt, quality: o.quality, alpha }) })).json();
+        body: JSON.stringify({ fps: o.fps, format: fmt, quality: o.quality, alpha, ...(typeof Pano !== 'undefined' ? Pano.exportMeta() : {}) }) })).json();
       for (let f = 0; f < frames; f++) {
-        time = start + f / o.fps; await seekVideos(time); renderScene(octx, time, F.k, { ...F.opt, transparent: alpha });
+        time = start + f / o.fps; await seekVideos(time); renderScene(octx, time, F.k, { ...F.opt, transparent: alpha }); overExport(octx, f, o, F.W, F.H);
         await api(`/api/export/${id}/frame/${f}`, { method: 'POST', body: await new Promise(r => oc.toBlob(r, 'image/png')) });
         if (lab) { btn.style.setProperty('--p', (f + 1) / frames * 100 + '%'); lab.textContent = `Rendering ${Math.round((f + 1) / frames * 100)}%`; }
       }
@@ -416,7 +423,7 @@ const AgentEdit = (() => {
     // a video file the MCP server handed to the Riptide server, fetched from there and added as a clip
     add_video: async a => {
       const r = await fetch(a.url); if (!r.ok) throw new Error(`couldn't get that file from the server (${r.status})`);
-      const blob = await r.blob(), type = blob.type.startsWith('video/') ? blob.type : a.type || 'video/mp4';
+      const blob = await r.blob(), type = blob.type.startsWith('video/') ? blob.type : (a.type || '').startsWith('video/') ? a.type : 'video/mp4';
       const ids = await addAssets([new File([blob], a.file || 'clip.mp4', { type })]);
       if (!ids.length) throw new Error('This browser could not open that video (MP4 with H.264, MOV or WebM work best)');
       const A = S.assets[ids[0]];
@@ -502,16 +509,20 @@ const AgentEdit = (() => {
     set_transition: a => {
       const L = findL(a.id), kind = a.kind || 'fade';
       if (kind !== 'none' && !TRANSITIONS.some(t => t[0] === kind)) throw new Error(`Unknown transition. Kinds: ${TRANSITIONS.map(t => t[0]).join(', ')}, or none`);
+      if (TR_VIDEO.has(kind) && L.type !== 'video') throw new Error('A smooth cut is for video clips');
       const d = a.duration != null ? Math.max(1 / FPS, +a.duration) : .5;
       if (a.side === 'next') { transitionToNext(L, kind === 'none' ? 'fade' : kind, d); return say(`transition from "${L.name}" to the next clip`, { clip: clipInfo(L) }); }
       const side = a.side === 'out' ? 'out' : 'in';
       if (kind === 'none') { delete L[side === 'in' ? 'tin' : 'tout']; return say(`no transition ${side} on "${L.name}"`); }
       L[side === 'in' ? 'tin' : 'tout'] = { kind, dur: Math.min(d, lout(L) - lin(L)), dir: a.direction || 'left' };
-      return say(`${kind} ${side} on "${L.name}", ${r3(d)}s`, { clip: clipInfo(L) });
+      const alone = kind === 'smooth' && !Tween.partner(L, side === 'out');
+      return say(`${kind} ${side} on "${L.name}", ${r3(d)}s${alone ? `; it does nothing until a clip ${side === 'in' ? 'ends where this one starts' : 'starts where this one ends'}` : ''}`, { clip: clipInfo(L) });
     },
     set_speed: a => {
       const L = video(a.id), span = played(L, lout(L)), s0 = lin(L);
       if (a.reverse != null) L.p.reverse = !!a.reverse;
+      if (a.keep_pitch != null) L.p.keepPitch = !!a.keep_pitch;
+      if (a.smooth != null) { if (!['none', 'blend', 'flow'].includes(a.smooth)) throw new Error('smooth is none, blend or flow'); L.p.tween = a.smooth; }
       if (a.ramp_to != null) {
         const from = +(a.speed ?? L.p.speed ?? 100), to = +a.ramp_to, t0 = a.ramp_start != null ? tm(a.ramp_start) : lin(L), t1 = a.ramp_end != null ? tm(a.ramp_end) : lout(L);
         delete L.keys.speed; setKey(L, 'speed', t0, from, a.ease || 'easeInOut'); setKey(L, 'speed', t1, to, 'easeInOut');
@@ -521,7 +532,7 @@ const AgentEdit = (() => {
         if (a.keep_length !== true && sp > 0) { L.out = frame(s0 + span * 100 / sp); grow(L.out); }
       }
       SPEEDTAB.delete(L.id); syncAudio(true);
-      return say(`"${L.name}" ${L.keys.speed?.length ? 'ramps its speed' : `plays at ${L.p.speed ?? 100}%`}${L.p.reverse ? ', backwards' : ''}`, { clip: clipInfo(L) });
+      return say(`"${L.name}" ${L.keys.speed?.length ? 'ramps its speed' : `plays at ${L.p.speed ?? 100}%`}${L.p.reverse ? ', backwards' : ''}${L.p.tween && L.p.tween !== 'none' ? `, with ${L.p.tween === 'flow' ? 'optical flow' : 'blended frames'} between its own` : ''}`, { clip: clipInfo(L) });
     },
     hold_frame: a => {
       const L = video(a.id); time = frame(tm(a.at)); sel = L.id;

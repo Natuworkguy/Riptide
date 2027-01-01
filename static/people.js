@@ -44,7 +44,7 @@ const People = (() => {
   const MOODS = {
     neutral: { label: 'Neutral', c: {} },
     smile: { label: 'Smile', c: { smile: .55, squint: .15 } },
-    grin: { label: 'Big smile', c: { smile: 1, squint: .35, jaw: 3, browUp: .15 } },
+    grin: { label: 'Big smile', c: { smile: 1, squint: .12, jaw: 3, browUp: .06 } },
     laugh: { label: 'Laughing', c: { smile: 1, squint: .65, jaw: 12, browUp: .25, pitch: -6, laugh: 1 } },
     confident: { label: 'Confident', c: { smile: .3, squint: .15, pitch: -4 } },
     interested: { label: 'Interested', c: { browUp: .4, wide: .3, smile: .2, roll: 5 } },
@@ -162,10 +162,40 @@ const People = (() => {
     return [a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f];
   }
 
+  // the same channels as movements of a made person's face (human.js), which has the 52 usual ones
+  const MADE = {
+    smile: { mouthSmile: .74, cheekSquint: .24, cheekRaiser: .14, mouthDimple: .09, eyeSquint: .13 }, frown: { mouthFrown: .85, mouthShrugLower: .4 }, browUp: { browInnerUp: .75, browOuterUp: .7 }, browIn: { browDown: 1, noseSneer: .12, eyeSquint: .1 },
+    browSad: { browInnerUp: 1, browDown: .25, mouthFrown: .1 }, wide: { eyeWide: 1 }, squint: { eyeSquint: .8, cheekRaiser: .35 }, heavy: { eyeBlink: .42 }, sneer: { noseSneer: 1, mouthUpperUp: .55 }, press: { mouthPress: .7, mouthRollUpper: .2, mouthRollLower: .25 },
+    round: { mouthPucker: .45, mouthFunnel: .5 }, smirkL: { mouthSmile_L: .9, cheekSquint_L: .5, mouthDimple_L: .35 }, smirkR: { mouthSmile_R: .9, cheekSquint_R: .5, mouthDimple_R: .35 },
+  };
+  const SIDED = new Set(['jawForward', 'jawLeft', 'jawOpen', 'jawRight', 'mouthClose', 'mouthFunnel', 'mouthLeft', 'mouthPucker', 'mouthRight', 'mouthRollLower', 'mouthRollUpper', 'mouthShrugLower', 'mouthShrugUpper']);
+  // everyone smiles their own way: more with the corners or more with the upper lip, wide or narrow, one side ahead of the other
+  function smileOf(W) { const d = Human.dice((+W.seed || 0) * 89 + 37), g = () => clamp(d.g(), -1.7, 1.7), u = g(); return { corner: 1 - .08 * u + .07 * g(), upper: Math.max(.06, .25 + .10 * u), lower: Math.max(.02, .20 + .12 * g()), open: Math.max(0, .045 + .035 * g()), stretch: Math.max(0, .20 + .14 * g()), dimple: Math.max(0, .06 + .16 * g()), nose: Math.max(0, .01 + .04 * g()), eyes: .13 + .07 * g(), side: .10 * g() }; }
+  // and no face is the same on both sides, or quite at rest: a brow higher, a lid lower, a mouth that sits a little to one side
+  function restOf(W) { const d = Human.dice((+W.seed || 0) * 97 + 11), g = () => clamp(d.g(), -1.6, 1.6); return { brow: .09 * g(), browSide: .11 * g(), inner: .10 * g(), lid: .05 * g(), lidSide: .035 * g(), mouth: .05 * g(), jaw: .02 * g(), corner: .04 * g() }; }
+  function madeFace(c, m, blink, look, P, kit) {
+    const w = {}, put = (n, v) => { if (!v) return; if (SIDED.has(n) || /_[LR]$/.test(n)) w[n] = (w[n] || 0) + v; else { w[n + '_L'] = (w[n + '_L'] || 0) + v; w[n + '_R'] = (w[n + '_R'] || 0) + v; } };
+    for (const [ch, list] of Object.entries(MADE)) { const v = clamp(c[ch] || 0, -.2, 1.25); if (Math.abs(v) > .002) for (const [n, k] of Object.entries(list)) put(n, v * k); }
+    // a wide smile parts the lips over the upper teeth and gathers the eyes; no two sides of a face smile quite alike
+    const wide = clamp(((c.smile || 0) - .5) / .45, 0, 1), own = kit.smile ||= smileOf(kit.W); if (wide > 0) { put('mouthUpperUp', own.upper * wide); put('mouthLowerDown', own.lower * wide); put('jawOpen', own.open * wide); put('mouthStretch', own.stretch * wide); put('mouthDimple', own.dimple * wide); put('noseSneer', own.nose * wide); put('cheekRaiser', .08 * wide); put('eyeSquint', own.eyes * wide); put('eyeBlink', .05 * wide); put('browDown', .10 * wide); }
+    for (const n of ['mouthSmile', 'mouthDimple', 'mouthUpperUp', 'mouthStretch', 'cheekSquint']) { const k = n === 'mouthSmile' ? own.corner : 1, lean = own.side * clamp(c.smile || 0, 0, 1) * (n === 'mouthUpperUp' ? 1.6 : 1); w[n + '_L'] = (w[n + '_L'] || 0) * k * (1 + lean); w[n + '_R'] = (w[n + '_R'] || 0) * k * (1 - lean); }
+    const my = kit.atRest ||= restOf(kit.W); for (const [s, k] of [['_L', 1], ['_R', -1]]) { put('browOuterUp' + s, my.brow + k * my.browSide); put('browInnerUp' + s, .5 * my.brow + .6 * k * my.browSide + my.inner); put('mouthSmile' + s, k * my.corner); } put(my.mouth > 0 ? 'mouthLeft' : 'mouthRight', Math.abs(my.mouth)); put(my.jaw > 0 ? 'jawLeft' : 'jawRight', Math.abs(my.jaw));
+    const talk = m?.talking || (m?.open || 0) > .01, jaw = (c.jaw || 0) / 24 * (m?.talking ? .5 : 1); put('jawOpen', jaw);
+    if (talk) { const o = m.open; put('jawOpen', .46 * o); put('mouthLowerDown', .30 * o + .1 * m.wide); put('mouthUpperUp', .16 * o + .08 * m.wide); put('mouthStretch', .22 * m.wide); put('mouthSmile', .14 * m.wide); put('mouthFunnel', .5 * m.round); put('mouthPucker', .55 * m.round); put('mouthRollLower', .75 * (m.tuck || 0) + .3 * (m.press || 0)); put('mouthUpperUp', .25 * (m.tuck || 0)); put('mouthPress', .55 * (m.press || 0)); put('mouthRollUpper', .3 * (m.press || 0)); }
+    else { put('mouthShrugLower', .09); put('mouthSmile', .15); }
+    // eyes at rest are a little less than wide open, and the lids go with where they look
+    const lids = .12 + my.lid + (+kit.W.lids || 0) / 100 * .35 - .06 * clamp(c.wide || 0, 0, 1) - .13 * wide;
+    look.forEach(([yaw, pitch], i) => { const s = i ? '_R' : '_L', out = i ? -yaw : yaw; put('eyeLookDown' + s, clamp(-pitch / 26, 0, 1)); put('eyeLookUp' + s, clamp(pitch / 26, 0, 1)); put('eyeLookOut' + s, clamp(out / 34, 0, 1)); put('eyeLookIn' + s, clamp(-out / 34, 0, 1)); });
+    put('eyeSquint', .03); for (const s of ['_L', '_R']) { const was = w['eyeBlink' + s] || 0; w['eyeBlink' + s] = clamp(Math.max(lids + (s === '_L' ? 1 : -1) * my.lidSide + was, blink), 0, 1); if (blink > .3) { w['eyeWide' + s] = (w['eyeWide' + s] || 0) * (1 - blink); w['eyeLookDown' + s] = (w['eyeLookDown' + s] || 0) * (1 - blink); } }
+    // set by hand: "face" on the person holds any of the 52 by name, 0 to 100
+    for (const [n, v] of Object.entries(P.expression || {})) if (+v) put(n, +v / 100);
+    return w;
+  }
+
   // ----- laid over the skeleton once the body is posed (actors.js calls this for each photographed person) -----
   World.faceHook = (real, P, t, mouth) => {
     const bone = {}; real.traverse(n => { if (n.isBone && (/^face_/.test(n.name) || /^mixamorig(Head|Neck|LeftEye|RightEye|LeftShoulder|RightShoulder|Spine2)$/.test(n.name))) bone[n.name] = n; });
-    const head = bone.mixamorigHead; if (!bone.face_MJaw || !head) return;
+    const head = bone.mixamorigHead, made = typeof Human !== 'undefined' && Human && real.children[0]?.userData.human; if (!(bone.face_MJaw || made) || !head) return;
     const eL = bone.mixamorigLeftEye, eR = bone.mixamorigRightEye;
     const k = eL && eR ? clamp(Math.abs(eL.position.x - eR.position.x) / .06, .3, 3) : 1;
     const c = feltAt(P, t), s = seedOf(P) % 1000;
@@ -173,7 +203,7 @@ const People = (() => {
     c.browUp += .14 * Math.max(0, wander(t * .9, s)) ** 2; c.press += .1 * Math.max(0, wander(t * .7, s + 5)) ** 2; c.smile += .05 * wander(t * .4, s + 9);
     if (mouth?.talking || linesOf(P).length) c.browUp += .7 * talkBrows(P, t);
     // the expression
-    for (const [ch, list] of Object.entries(FX)) {
+    if (!made) for (const [ch, list] of Object.entries(FX)) {
       const w = clamp(c[ch] || 0, -.3, 1.3); if (Math.abs(w) < .001) continue;
       for (const [name, side, [x, y, z]] of list) {
         const sides = side === 1 ? [['L', 1], ['R', -1]] : side === 'L' ? [['L', 1]] : side === 'R' ? [['R', -1]] : [['M', 1]];
@@ -181,7 +211,7 @@ const People = (() => {
       }
     }
     // talking already sets the jaw; the expression's own opening is added (a smile while talking stays a smile)
-    if (c.jaw) bone.face_MJaw.quaternion.multiply(q4(c.jaw * (mouth?.talking ? .5 : 1), 0, 0));
+    if (c.jaw && !made) bone.face_MJaw.quaternion.multiply(q4(c.jaw * (mouth?.talking ? .5 : 1), 0, 0));
     // the head: as the mood carries it, and a laugh shakes it and the shoulders
     const lw = clamp(c.laugh || 0, 0, 1), bob = lw ? Math.abs(Math.sin(t * 8.5)) : 0;
     head.quaternion.multiply(q4((c.pitch || 0) - 5 * lw * bob, c.yaw || 0, c.roll || 0));
@@ -189,6 +219,7 @@ const People = (() => {
       bone.mixamorigSpine2?.quaternion.multiply(q4(2.5 * lw * bob, 0, 0)); }
     // the eyes: on what they look at if they can see it, the rest of the time wandering in small jumps; the lids follow
     if (!eL || !eR) return;
+    const look = [];
     const to = P._eyeAt ? new T.Vector3(...P._eyeAt) : null;
     real.updateMatrixWorld(true);
     const hq = head.getWorldQuaternion(new T.Quaternion()).invert();
@@ -206,8 +237,9 @@ const People = (() => {
         yaw = rad(now.y) + (c.gazeX || 0); pitch = -rad(now.x) + (c.gazeY || 0);
       }
       yaw = clamp(yaw + sx, -35, 35); pitch = clamp(pitch + sy, -26, 22);
-      e.quaternion.copy(q4(-pitch, yaw, 0, 'YXZ')); pitchSum += pitch;
+      e.quaternion.copy(q4(-pitch, yaw, 0, 'YXZ')); pitchSum += pitch; look.push([yaw, pitch]);
     }
+    if (made) { Human.express(real.children[0], P.id || P.name || 'x', madeFace(c, mouth, Actors.blinkAt(P, t), look, P, made)); return; }
     const p = pitchSum / 2;
     for (const sd of ['L', 'R']) {
       bone[`face_${sd}EyeBlinkTop`]?.position.add(new T.Vector3(0, .00009 * p * k, 0));

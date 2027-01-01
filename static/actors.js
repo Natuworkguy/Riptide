@@ -92,7 +92,7 @@ const Actors = (() => {
       w.traverse(n => { if (n.isMesh) n.material = look.get(n.material) || n.material; });
       if (x < 0) w.rotation.y = Math.PI;
       holder.position.set(x, y, z); if (z > 0) holder.rotation.y = steer;
-      spinner.rotation.x = spin; spinner.add(w); holder.add(spinner); g.add(holder);
+      spinner.rotation.x = spin; spinner.add(w); holder.add(spinner); g.add(holder); holder.userData.wheel = z > 0 ? 'front' : 'back'; spinner.userData.spin = true;
     }
     if (P.beams) for (const x of [-.6, .6]) { const s = new T.SpotLight(0xfff1d8, 1.1, 40 * M, deg(24), .6, 0); s.position.set(x, .7, 2.3); s.target.position.set(x * 1.4, -.2, 16); s.castShadow = false; g.add(s, s.target); }
     if (P.lights !== false) for (const x of [-.6, .6]) { const r = new T.PointLight(0xff1a0a, .5, 3 * M, 2); r.position.set(x, .8, -2.5); g.add(r); }
@@ -140,7 +140,7 @@ const Actors = (() => {
       const w = new T.Group(), wheel = new T.Group(); w.position.set(x, .34, z); if (z > 0) w.rotation.y = steer;
       wheel.add(new T.Mesh(tyre, mat('rubber', '#141414')), new T.Mesh(rim, mat('aluminium')));
       const sp = new T.Mesh(spoke, mat('aluminium')); sp.position.x = Math.sign(x) * .03; wheel.add(sp);
-      wheel.rotation.x = spin; w.add(wheel); g.add(w);
+      wheel.rotation.x = spin; w.add(wheel); g.add(w); w.userData.wheel = z > 0 ? 'front' : 'back'; wheel.userData.spin = true;   // for driving it (drive.js)
     }
     g.scale.setScalar(M); return g;
   };
@@ -247,9 +247,9 @@ const Actors = (() => {
   for (const n of MORE_MEN) BODIES['rb-male-' + n] = `people/rocketbox/male-adult-${n}.glb`;
   for (const n of MORE_WOMEN) BODIES['rb-female-' + n] = `people/rocketbox/female-adult-${n}.glb`;
   const PEOPLE = { m: ['man', ...MORE_MEN.map(n => 'rb-male-' + n)], f: ['woman', ...MORE_WOMEN.map(n => 'rb-female-' + n)] };
-  const BODY_CHOICES = [['man', 'Man'], ...MORE_MEN.map((n, i) => ['rb-male-' + n, `Man ${i + 2}`]), ['woman', 'Woman'], ...MORE_WOMEN.map((n, i) => ['rb-female-' + n, `Woman ${i + 2}`]),
+  const BODY_CHOICES = [['human', 'Made person (any face)'], ['man', 'Man'], ...MORE_MEN.map((n, i) => ['rb-male-' + n, `Man ${i + 2}`]), ['woman', 'Woman'], ...MORE_WOMEN.map((n, i) => ['rb-female-' + n, `Woman ${i + 2}`]),
     ['classicMan', 'Man (classic)'], ['classicWoman', 'Woman (classic)'], ['mannequin', 'Mannequin']];
-  const isPhoto = b => /^(man|woman|rb-)/.test(b || 'man');
+  const isPhoto = b => /^(man|woman|rb-|human)/.test(b || 'man');
   const bodyCache = new Map();
   function body(kind) {
     let c = bodyCache.get(kind);
@@ -474,6 +474,9 @@ material.sheenRoughness = mix( .75, .35, hairAmt );`)
   const fract = x => x - Math.floor(x), smooth = x => x * x * (3 - 2 * x), TAU = Math.PI * 2;
   // a smooth wander for idle movement: a few slow sines, the same for the same seed
   const wander = (t, s) => Math.sin(t * .31 + s) * .5 + Math.sin(t * .17 + s * 2.3) * .35 + Math.sin(t * .53 + s * 4.1) * .15;
+  // what someone standing does now and then: held at one value, then moved to another within EASE seconds, each spell
+  // about EVERY seconds long but never the same (the same for the same seed at the same time)
+  const spell = (t, s, every, ease) => { const h = i => { const e = Math.sin((i + s * 17.3) * 91.7 + s) * 43758.5453; return e - Math.floor(e); }, at = i => (i + .7 * h(i + .5)) * every; let i = Math.floor(t / every); if (t < at(i)) i--; const v = k => h(k) * 2 - 1, u = clamp((t - at(i)) / ease, 0, 1); return mix(v(i - 1), v(i), u * u * u * (u * (6 * u - 15) + 10)); };
   // the legs' measurements, taken from the body at rest
   function legsOf(scene) {
     const at = n => { const b = scene.getObjectByName('mixamorig' + n); return b ? b.getWorldPosition(new T.Vector3()) : null; };
@@ -500,9 +503,8 @@ material.sheenRoughness = mix( .75, .35, hairAmt );`)
     const wv = clamp(v, .3, 2.6), rv = clamp(v, 1.5, 10);
     return { r, v, S, still: clamp(+gp.still || 0, 0, 1), accel: +gp.accel || 0, bank: +gp.bank || 0,
       duty: mix(clamp(.6 - .045 * (wv - 1.35), .56, .66), clamp(.34 - .022 * (rv - 3.5), .22, .42), r),
-      land: mix(.38, .38, r), heel: mix(14, 6, r), roll: mix(28, 30, r), toeUp: mix(29, 25, r),
-      lift: mix(.055 * clamp(S / 1.43, .6, 1.5), clamp(.2 * Math.sqrt(rv / 3.5), .1, .32), r), liftPow: mix(1.4, 1, r),
-      bob: mix(.02 * clamp(S / 1.43, .4, 1.4), .03 * clamp(Math.sqrt(rv / 3.5), .8, 1.3), r),
+      land: mix(.375, .38, r),
+      bob: mix(.0170 * clamp(S / 1.43, .4, 1.4), .03 * clamp(Math.sqrt(rv / 3.5), .8, 1.3), r),
       shift: mix(.028 * clamp(Math.sqrt(1.35 / Math.max(.4, wv)), .8, 1.5), .012, r),
       turn: mix(6 * clamp(S / 1.43, .6, 1.4), 9 * clamp(Math.sqrt(rv / 3.5), .8, 1.3), r), drop: mix(4.5, 3, r),
       lean: mix(clamp(2.5 + (wv - 1.35) * 3, 0, 6), clamp(9 * Math.sqrt(rv / 3.5), 6, 14), r),
@@ -510,37 +512,49 @@ material.sheenRoughness = mix( .75, .35, hairAmt );`)
       elbow: mix(9 + Math.max(0, wv - 1.5) * 35, clamp(82 + (rv - 3.5) * 2, 75, 96), r),
       narrow: mix(0, .035, r), armLag: mix(.06, .03, r) };
   }
+  // One leg through one cycle, as people's joints are measured on a treadmill: how far the thigh is ahead of straight
+  // down, how far the knee is bent and how far the toes point up, in degrees, at parts of the cycle from one landing to
+  // the next (the foot leaves the ground at OFF).
+  const LEG = {
+    walk: { off: .615, thigh: [[0, 23], [.08, 21], [.2, 9], [.3, 0], [.4, -10], [.5, -18], [.55, -17], [.62, -8], [.7, 9], [.78, 21], [.86, 26.5], [.94, 25]], knee: [[0, 5], [.06, 12], [.14, 18], [.22, 15], [.32, 8], [.4, 5], [.48, 9], [.55, 23], [.62, 41], [.68, 55], [.73, 61], [.79, 54], [.86, 33], [.93, 10], [.97, 3]],
+      foot: [[0, 20], [.04, 9], [.08, 1], [.11, 0], [.3, 0], [.38, -2.5], [.45, -10], [.52, -25], [.58, -47], [.63, -66], [.67, -70], [.73, -55], [.8, -24], [.87, -1], [.94, 15]] },
+    run: { off: .35, thigh: [[0, 33], [.06, 33], [.15, 22], [.25, 3], [.33, -15], [.38, -21], [.45, -18], [.55, 5], [.65, 30], [.75, 45], [.82, 47], [.92, 38]], knee: [[0, 14], [.07, 30], [.14, 41], [.2, 40], [.3, 24], [.36, 17], [.42, 30], [.52, 73], [.62, 101], [.68, 103], [.78, 80], [.88, 38], [.95, 15]],
+      foot: [[0, 8], [.04, 0], [.17, 0], [.24, -14], [.31, -42], [.36, -64], [.44, -86], [.55, -103], [.64, -97], [.74, -62], [.84, -24], [.93, 3]] } };
+  // a smooth line round the cycle through those points, never past them
+  const round = (l, x) => { const n = l.length; x = fract(x); let i = n - 1; for (let k = 0; k < n; k++) if (l[k][0] <= x) i = k; const at = k => [l[(k + n) % n][0] + Math.floor(k / n), l[(k + n) % n][1]], [a, b, c, d] = [at(i - 1), at(i), at(i + 1), at(i + 2)], h = c[0] - b[0], t = (x < b[0] ? x + 1 - b[0] : x - b[0]) / h;
+    const s0 = (b[1] - a[1]) / (b[0] - a[0]), s1 = (c[1] - b[1]) / h, s2 = (d[1] - c[1]) / (d[0] - c[0]), m = (p, q) => p * q <= 0 ? 0 : 2 * p * q / (p + q), m0 = m(s0, s1) * h, m1 = m(s1, s2) * h, t2 = t * t, t3 = t2 * t; return (2 * t3 - 3 * t2 + 1) * b[1] + (t3 - 2 * t2 + t) * m0 + (3 * t2 - 2 * t3) * c[1] + (t3 - t2) * m1; };
+  // where an ankle is at part U of the cycle, for one of the two gaits: over a planted foot that rolls from heel to
+  // toe, then swung through as the thigh and knee carry it
+  function step(L, G, gait, u, H) {
+    const C = LEG[gait], duty = G.duty, S = G.S, big = clamp(S / L.hipsY / (gait === 'run' ? 2.8 : 1.6), .25, 1.35), z0 = S * duty * G.land, part = q => q < duty ? q / duty * C.off : C.off + (q - duty) / (1 - duty) * (1 - C.off);
+    const pitchAt = q => { const a = round(C.foot, part(q)); return a * mix(.35, 1, Math.min(1, big)); };
+    const down = q => { const a = pitchAt(q), r = a * Math.PI / 180, z = z0 - S * q, heel = .05 * L.hipsY / .896; if (a >= 0) return [z - heel + heel * Math.cos(r) - L.ankleY * Math.sin(r), heel * Math.sin(r) + L.ankleY * Math.cos(r)];
+      const h = L.ankleY - Math.max(0, L.ankleY + L.toeY), tz = L.toeZ; return [z + tz - tz * Math.cos(r) - h * Math.sin(r), L.ankleY - h + h * Math.cos(r) - tz * Math.sin(r)]; };
+    if (u < duty) { const [z, y] = down(u), a = pitchAt(u); return { z, y, pitch: a, toe: a < 0 ? Math.min(58, -a) : 0 }; }
+    const swing = q => { const x = part(q), th = round(C.thigh, x) * big * Math.PI / 180, kn = round(C.knee, x) * mix(.45, 1, Math.min(1, big)) * Math.PI / 180; return [L.thigh * Math.sin(th) + L.shin * Math.sin(th - kn), H - L.thigh * Math.cos(th) - L.shin * Math.cos(th - kn)]; };
+    const q = (u - duty) / (1 - duty), k = q * q * (3 - 2 * q), [z, y] = swing(u), a0 = swing(duty), b0 = down(duty - 1e-6), a1 = swing(1 - 1e-6), b1 = down(0), a = pitchAt(u), clear = L.ankleY + Math.max(0, -Math.sin(a * Math.PI / 180) * L.toeZ) + .012 * Math.sin(Math.PI * q);
+    return { z: z + mix(b0[0] - a0[0], b1[0] - a1[0], k), y: Math.max(clear, y + mix(b0[1] - a0[1], b1[1] - a1[1], k)), pitch: a, toe: q < .3 ? 58 * Math.min(1, big) * (1 - q / .3) ** 2 : 14 * smooth(clamp((q - .6) / .4, 0, 1)) };
+  }
   // the hips and both feet at phase PH (cycles of two steps) for a walk or run, in the body's own space (metres, +Z ahead)
-  function stride(L, gp, ph) {
-    const G = gaitNums(L, gp), S = G.S, duty = G.duty, feet = {};
-    for (const [s, off] of [['L', 0], ['R', .5]]) {
-      const u = fract(ph + off);
-      let z, lift = 0, pitch = 0, toe = 0, near = true;
-      if (u < duty) {
-        // planted: the body passes over it, at the body's own speed
-        const a = u / duty; z = S * duty * (G.land - a);
-        if (a < .12) pitch = G.heel * (1 - a / .12) ** 2;            // heel first, the sole rolling down flat
-        if (a > .6) { const q = (a - .6) / .4; pitch = -G.roll * q * q; toe = -pitch * .85; }   // the heel rising, the toes bending
-      } else {
-        const s2 = (u - duty) / (1 - duty), e = s2 - Math.sin(s2 * TAU) / TAU;
-        z = S * duty * (G.land - 1 + e);
-        lift = G.lift * Math.sin(Math.PI * Math.min(1, s2 * 1.15)) ** G.liftPow;
-        pitch = s2 < .5 ? -G.roll * (1 - s2 / .5) ** 1.5 : G.heel * ((s2 - .5) / .5) ** 2;
-        toe = s2 < .2 ? G.toeUp * (1 - s2 / .2) : 0; near = s2 > .7;
-      }
-      // a heel off the ground lifts the ankle, as the foot turns about its toes
-      const heel = pitch < 0 ? L.toeZ * Math.sin(-pitch * Math.PI / 180) : 0;
-      feet[s] = { z, y: L.ankleY + lift + heel, pitch, toe, x: s === 'L' ? -G.narrow : G.narrow, down: u < duty, near };
-    }
+  // WAY is how this one walks: no two people's steps, arms and bounce are alike, nor any two steps of one person's
+  function stride(L, gp, ph, way) {
+    const G = gaitNums(L, gp), S = G.S, duty = G.duty, feet = {}; way ||= { bounce: 1, arms: 1, sway: 1, turn: 1, wide: 0, one: 0, step: () => 0 };
     // the hips: highest over a planted foot when walking, lowest when running (the knee taking the landing)
-    const mid = duty / 2, w = TAU * 2 * (ph - mid);
+    const mid = duty / 2, w = TAU * 2 * (ph - mid + .012 * (1 - G.r));
     // (a walk's hips stay nearly as high as standing over the planted foot, lower as the steps get longer)
-    const q = clamp(S / L.hipsY / 1.6, .3, 1.6), bob = mix(G.bob * Math.cos(w) - (.002 + .012 * q ** 1.5) * L.hipsY / .896, -G.bob * Math.cos(w) - .045, G.r);
-    const side = Math.cos(TAU * (ph - mid));        // + over the left foot, - over the right
+    const q = clamp(S / L.hipsY / 1.6, .3, 1.6), bob = mix(G.bob * way.bounce * Math.cos(w) - (.0095 + .010 * q ** 1.5) * L.hipsY / .896, -G.bob * way.bounce * Math.cos(w) - .045, G.r);
+    const H = L.hipsY + L.hipDY + bob;
+    for (const [s, off] of [['L', 0], ['R', .5]]) {
+      const u = fract(ph + off), n = Math.floor(ph + off), a = G.r < 1 ? step(L, G, 'walk', u, H) : null, b = G.r > 0 ? step(L, G, 'run', u, H) : null, f = {}; for (const k of ['z', 'y', 'pitch', 'toe']) f[k] = a && b ? mix(a[k], b[k], G.r) : (a || b)[k];
+      // (where this step lands across, eased to from the last one in the air)
+      const k = smooth(clamp((u - duty) / (1 - duty), 0, 1)), lands = i => .012 * way.step(i * 2 + (off ? 1 : 0)), across = mix(lands(n), lands(n + 1), k) + (s === 'L' ? 1 : -1) * way.wide;
+      feet[s] = { ...f, x: (s === 'L' ? -G.narrow : G.narrow) + across, down: u < duty, near: true, slack: u < duty ? 0 : .16 * (1 - smooth(clamp(((u - duty) / (1 - duty) - .55) / .45, 0, 1))) + (u - duty < .25 * (1 - duty) ? .1 : 0) };
+    }
+    const side = Math.cos(TAU * (ph - mid)), dropped = Math.cos(TAU * (ph - mix(.19, mid, G.r)));        // + over the left foot, - over the right
     // leaning into a speed-up (forward) or a slow-down (back), a little
-    const lean = G.lean + clamp(Math.atan(G.accel / 9.81) * 180 / Math.PI * .7, -6, 10);
-    return { feet, bob, shift: side * G.shift, turn: -Math.cos(TAU * ph) * G.turn, drop: side * G.drop, lean, bank: clamp(G.bank, -18, 18),
-      arms: G.arms, elbow: G.elbow, swing: Math.cos(TAU * (ph - G.armLag)), run: G.r, still: G.still };
+    const lean = G.lean + clamp(Math.atan(G.accel / 9.81) * 180 / Math.PI * .7, -6, 10), vary = 1 + .07 * mix(way.step(Math.floor(ph) + 40), way.step(Math.floor(ph) + 41), smooth(fract(ph)));
+    return { feet, bob, shift: side * G.shift * way.sway, turn: -Math.cos(TAU * ph) * G.turn * way.turn, drop: dropped * G.drop * way.sway, lean, bank: clamp(G.bank, -18, 18),
+      arms: G.arms * way.arms * vary, elbow: G.elbow, swing: Math.cos(TAU * (ph - G.armLag)), swing2: Math.cos(TAU * (ph - G.armLag - .07)), run: G.r, still: G.still, one: way.one };
   }
   // a leg reached from its hip joint to its ankle: [thigh forward, thigh out, knee bend] in degrees
   function reach(L, d) {
@@ -552,6 +566,10 @@ material.sheenRoughness = mix( .75, .35, hairAmt );`)
     return [(fwd + alpha) * 180 / Math.PI, out * 180 / Math.PI, knee * 180 / Math.PI];
   }
   const q4 = (x, y, z, order = 'XYZ') => new T.Quaternion().setFromEuler(new T.Euler(deg(x), deg(y), deg(z), order));
+  // how this one walks, from who they are
+  const ways = new Map();
+  function wayOf(g, o) { const W = g.userData.human?.W; if (!W) return null; const id = (+W.seed || 0) + '|' + (+W.fem || 0), have = ways.get(id); if (have) return have;
+    const d = Human.dice((+W.seed || 0) * 113 + 29), n = () => clamp(d.g(), -1.7, 1.7), f = clamp(+W.fem || 0, -1, 1), salt = Math.floor(d.u() * 1e6), way = { bounce: 1 + .16 * n(), arms: 1 + .24 * n(), sway: 1 + .16 * n() + .16 * f, turn: 1 + .16 * n() + .10 * f, wide: .010 * n() - .008 * f, one: .16 * n(), out: 6 + 2.6 * n() - 1.5 * f, elbow: 5 * n(), step: i => { const e = Math.sin((i + salt) * 127.1) * 43758.5453; return (e - Math.floor(e)) * 2 - 1; } }; ways.set(id, way); return way; }
   // drive the skeleton of G for MOVE at phase PH (walk and run) or time T (standing); false for any other move.
   // From a person's directions, O.gp sets how fast they go, how far from a walk to a run and how still they are
   // (see gaitNums); O.look turns the head [left, up] in degrees; a crouch (O.act) bends the knees.
@@ -560,20 +578,22 @@ material.sheenRoughness = mix( .75, .35, hairAmt );`)
     const bone = n => g.getObjectByName('mixamorig' + n), seed = (+o.phase || 0) * 7.3;
     const set = (n, q) => { const b = bone(n); if (b) b.quaternion.copy(q); };
     // standing: the weight on one leg, then after a while the other: the hips over it, the other knee eased
-    const w = clamp(Math.sin(t * .23 + seed) * 1.6, -1, 1), breathe = Math.sin(t * 1.55 + seed);
-    const idle = { feet: { L: { z: .03, y: L.ankleY, pitch: 0, toe: 0, x: .02 }, R: { z: -.02, y: L.ankleY, pitch: 0, toe: 0, x: -.02 } },
-      bob: -.012 - Math.abs(w) * .008 + breathe * .002, shift: w * .03, turn: w * 2.5 + wander(t, seed) * 1.5, drop: -w * 3.5, lean: .5,
-      arms: 0, elbow: 10, swing: 0, run: 0, bank: 0, breathe, idle: w, still: 1 };
+    // (a made person stands as people do: further over the one leg, the other foot out and ahead, shoulders tipped back
+    // against the hips, no two arms the same)
+    const made = g.userData.human ? 1 : 0, own = made ? Math.sin(((+g.userData.human.W?.seed || 0) + 1) * 12.9898) : 0, own2 = made ? Math.sin(((+g.userData.human.W?.seed || 0) + 1) * 4.1414 + 1) : 0, w = made ? clamp(spell(t, seed + own * 5 + 1, 7.5, 1.3) * 2.6, -1, 1) * (.86 + .14 * Math.sin(t * .7 + seed)) + .05 * wander(t * 3, seed + 5) : clamp(Math.sin(t * .23 + seed + own * 2.4) * 1.6, -1, 1), free = s => made * clamp(-w * s, 0, 1), breathe = Math.sin(t * 1.55 + seed);
+    const idle = { feet: { L: { z: .03 + free(1) * .085, y: L.ankleY, pitch: 0, toe: 0, x: .02 + free(1) * .045 }, R: { z: -.02 + free(-1) * .11, y: L.ankleY, pitch: 0, toe: 0, x: -.02 - free(-1) * .045 } },
+      bob: -.012 - Math.abs(w) * .008 + breathe * .002, shift: w * (.03 + made * .022), turn: w * (2.5 + made * 4.5) + wander(t, seed) * 1.5, drop: -w * (3.5 + made * 2.8), lean: .5 + 1.2 * own2,
+      arms: 0, elbow: 10, swing: 0, swing2: 0, run: 0, bank: 0, breathe, idle: w, still: 1 };
     let st;
     if (move === 'idle' && !o.gp) st = idle;
     else {
-      st = stride(L, o.gp || move === 'run', ph);
+      st = stride(L, o.gp || move === 'run', ph, wayOf(g, o));
       // slowing to a stop: the feet ease in under the body, the arms settle, the weight starts to shift
       const k = st.still;
       if (k > 0) {
         const m = (a, b) => a + (b - a) * k;
         for (const s of ['L', 'R']) { const f = st.feet[s], i = idle.feet[s]; st.feet[s] = { z: m(f.z, i.z), y: m(f.y, i.y), pitch: m(f.pitch, i.pitch), toe: m(f.toe, i.toe), x: m(f.x, i.x) }; }
-        for (const key of ['bob', 'shift', 'turn', 'drop', 'lean', 'arms', 'elbow', 'swing', 'bank', 'run']) st[key] = m(st[key], idle[key]);
+        for (const key of ['bob', 'shift', 'turn', 'drop', 'lean', 'arms', 'elbow', 'swing', 'swing2', 'bank', 'run']) st[key] = m(st[key], idle[key]);
         st.breathe = breathe * k; st.idle = w * k;
       }
     }
@@ -586,10 +606,10 @@ material.sheenRoughness = mix( .75, .35, hairAmt );`)
       const hq0 = q4(0, st.turn, st.drop - (st.bank || 0), 'YXZ'), R = (L.thigh + L.shin) * .996;
       let top = Infinity;
       for (const [s, side] of [['L', 1], ['R', -1]]) {
-        const f = st.feet[s]; if (f.near === false || f.pitch < -4) continue;
+        const f = st.feet[s]; if (f.near === false) continue;
         const off = new T.Vector3(side * L.hipX, L.hipDY, L.hipDZ).applyQuaternion(hq0);
         const dx = side * L.hipX + (f.x || 0) - (st.shift + off.x), dz = f.z + L.footZ - off.z, h2 = R * R - dx * dx - dz * dz;
-        if (h2 > 0) top = Math.min(top, f.y + Math.sqrt(h2) - L.hipsY - off.y);
+        if (h2 > 0) top = Math.min(top, f.y + Math.sqrt(h2) - L.hipsY - off.y + Math.max(0, -(f.pitch || 0)) * .003 * (1 - (st.still || 0)) + (f.slack || 0) * (1 - (st.still || 0)));
       }
       if (isFinite(top)) { const k = .006; st.bob = -k * Math.log(Math.exp(-st.bob / k) + Math.exp(-top / k)); }
     }
@@ -623,42 +643,43 @@ material.sheenRoughness = mix( .75, .35, hairAmt );`)
       set(n + 'Leg', q4(knee, 0, 0));
       // the foot: level with the ground (or as pitched), whatever the leg above it did
       const above = -fwd + knee;
-      set(n + 'Foot', q4(-pitch - above, 0, -out * .6));
+      set(n + 'Foot', q4(-pitch - above, side * made * mix(made ? wayOf(g, o).out : 0, 7 + 11 * free(side), st.still || 0), -out * .6));
       set(n + 'ToeBase', q4(-toes, 0, 0));
     }
     // the spine turns back against the hips, so the shoulders swing the other way; the chest breathes
-    const twist = -st.turn * 1.9, br = st.breathe || 0, still = st.still || 0, rn = st.run || 0;
-    set('Spine', q4(st.lean * .5, twist * .3, -st.drop * .5));
-    set('Spine1', q4(st.lean * .3 - br * .6, twist * .35, -st.drop * .3));
-    set('Spine2', q4(st.lean * .2 - br * .8, twist * .35, -st.drop * .2));
+    const twist = -st.turn * 1.9, br = st.breathe || 0, still = st.still || 0, rn = st.run || 0, tip = made * still * .45;
+    set('Spine', q4(st.lean * .5, twist * .3, -st.drop * (.5 + tip * .3)));
+    set('Spine1', q4(st.lean * .3 - br * .6, twist * .35, -st.drop * (.3 + tip * .4)));
+    set('Spine2', q4(st.lean * .2 - br * .8, twist * .35, -st.drop * (.2 + tip * .3)));
     // the head level and looking ahead, whatever the body under it does; a little wander when still; turned to
     // look where the directions say
-    const lk = o.look || [0, 0], look = wander(t * 1.4, seed + 3) * 9 * still + clamp(+lk[0] || 0, -75, 75), nod = wander(t * 1.1, seed + 9) * 3 * still;
+    const lk = o.look || [0, 0], idly = made ? (o.eyes && o.eyes !== 'ahead' || o.look ? .3 : 1) : 0, look = (made ? spell(t, seed + 3, 3.4, .5) ** 3 * 34 * idly + wander(t * 1.9, seed + 3) * 2.2 : wander(t * 1.4, seed + 3) * 9) * still + clamp(+lk[0] || 0, -75, 75), nod = (made ? spell(t, seed + 9, 4.3, .6) * 5 * idly + wander(t * 2.3, seed + 9) * 1.1 : wander(t * 1.1, seed + 9) * 3) * still;
     const up = clamp(+lk[1] || 0, -35, 35), under = st.turn + twist;
-    set('Neck', q4(-st.lean * .6 + br * .4 - up * .4, (-under + look) * .45, st.drop * .25));
-    set('Head', q4(-st.lean * .4 + nod + br * .5 - up * .6, (-under + look) * .55, st.drop * .25));
+    set('Neck', q4(-st.lean * .6 + br * .4 - up * .4, (-under + look) * .45 + own2 * 3.5 * still, st.drop * (.25 * (1 - made) + tip * .5) + own * 1.8 * still * made));
+    set('Head', q4(-st.lean * .4 + nod + br * .5 - up * .6, (-under + look) * .55 + own2 * 4.5 * still, st.drop * (.25 * (1 - made) + tip * .4) + own * 3.2 * still * made));
     // the eyes lead a turn of the head
     const eye = clamp((+lk[0] || 0) * .25, -14, 14), eyeUp = clamp(up * .2, -8, 8);
     if (eye || eyeUp) for (const n of ['LeftEye', 'RightEye']) { const b = bone(n); if (b) b.quaternion.copy(q4(-eyeUp, eye, 0, 'YXZ')); }
     // the arms: hanging a little forward and out, swinging against the legs, the elbows easing as they come forward
     for (const [s, n, side] of [['L', 'Left', 1], ['R', 'Right', -1]]) {
       const sw = st.swing * side * -1;                    // the left arm comes forward as the right leg does
-      const fwd = st.arms * sw + mix(2, 6, rn) + wander(t * .8, seed + side) * 1.5 * still;
-      const outA = 7 + 6 * rn + (st.idle ? Math.max(0, st.idle * side) * 1.5 : 0) + Math.abs(sw) * mix(1, 3, rn);
-      set(n + 'Shoulder', q4(-sw * mix(2.5, 4, rn), 0, side * (br * .8)));
+      const own1 = 1 + side * (st.one || 0) * (1 - still), fwd = st.arms * own1 * sw + mix(mix(-st.arms * .38, -4, rn), 2, still) + (made ? spell(t, seed + side * 2.7 + 6, 6.1, 1.2) * 5 + wander(t * 1.6, seed + side) * 1.2 : wander(t * .8, seed + side) * 1.5) * still + made * still * (side * own * 5 - free(side) * 2);
+      const outA = 7 + made * still * 3 + 6 * rn + (st.idle ? Math.max(0, st.idle * side) * 1.5 + Math.max(0, -st.idle * side) * 7 * made : 0) + Math.abs(sw) * mix(1, 3, rn);
+      set(n + 'Shoulder', q4(-sw * mix(2.5, 4, rn), 0, side * (br * .8 - made * still * (2.2 + 1.4 * own2 * side))));
       set(n + 'Arm', q4(-fwd, side * -6, side * (outA - c.armRest)));
-      const elbow = st.elbow + Math.max(0, fwd) * mix(.4, .35, rn) + (4 + br) * still;
+      const elbow = st.elbow + (made ? (1 + spell(t, seed + side * 3.9 + 8, 6.9, 1.1)) * 5 * still : 0) + (1 - still) * (1 - rn) * (7 + (made ? wayOf(g, o).elbow : 0) + st.arms * .42 * (1 + st.swing2 * -side)) + Math.max(0, fwd) * mix(.4, .35, rn) + (4 + br) * still + made * still * (5 + 8 * side * own + 9 * free(side));
       set(n + 'ForeArm', q4(0, side * -elbow * .1, 0).multiply(q4(-(elbow - c.elbowRest), 0, 0)));
       // the hand turned in a little, the wrist easing with the swing
-      set(n + 'Hand', q4(-4 - sw * mix(6, 4, rn), side * -10, side * 4));
+      set(n + 'Hand', q4(-4 - sw * mix(6, 4, rn) + made * still * own * side * 5, side * (-10 - made * still * (6 + 5 * own * side)), side * 4));
       // fingers half curled and spread a touch, the little finger most; the thumb across a little
       FINGERS.forEach((f, i) => {
-        const curl = mix(16, 38, rn) + i * 5;
-        set(`${n}Hand${f}1`, q4(0, 0, -side * curl * .7).multiply(q4((i - 1.5) * 3, 0, 0)));
-        set(`${n}Hand${f}2`, q4(0, 0, -side * curl));
-        set(`${n}Hand${f}3`, q4(0, 0, -side * curl * .7));
+        // (a made hand at rest: the forefinger nearly straight, each finger after it further in, bent most at the middle joint)
+        const at = made * (1 - rn), curl = mix(mix(16, 38, rn) + i * 5, 13 + i * 7 + 5 * own * side + 3 * Math.sin(i * 2.1 + own * 9 + side), at), k1 = mix(.7, .62, at), k3 = mix(.7, .55, at);
+        set(`${n}Hand${f}1`, q4(0, 0, -side * curl * k1).multiply(q4((i - 1.5) * mix(3, 1.6, at), 0, 0)));
+        set(`${n}Hand${f}2`, q4(0, 0, -side * curl * mix(1, 1.25, at)));
+        set(`${n}Hand${f}3`, q4(0, 0, -side * curl * k3));
       });
-      set(`${n}HandThumb1`, q4(0, side * 10, -side * 6)); set(`${n}HandThumb2`, q4(0, 0, -side * 10)); set(`${n}HandThumb3`, q4(0, 0, -side * 12));
+      set(`${n}HandThumb1`, q4(10 * made, side * (10 - 8 * made), -side * (6 + 16 * made))); set(`${n}HandThumb2`, q4(0, 0, -side * (10 + 6 * made))); set(`${n}HandThumb3`, q4(0, 0, -side * (12 + 10 * made)));
     }
     return true;
   }
@@ -675,6 +696,7 @@ material.sheenRoughness = mix( .75, .35, hairAmt );`)
   // gives, laid over whatever the body is doing (walking, standing) by its weight.
   const sn = (u, hz, p = 0) => Math.sin(u * TAU * hz + p);
   const env = (u, dur, a = .35, b = .35) => clamp(Math.min(u / a, (dur - u) / b), 0, 1);
+  const lead = (u, s) => { const x = clamp(.5 + .8 * Math.sin(u * 1.25 + s), 0, 1); return x * x * (3 - 2 * x); };     // which hand is doing the talking: first one, then the other
   const beat = (u, s) => wander(u * 2.2, s) * 1.4;     // a smooth wander, about -1 to 1
   const GESTURES = {
     wave: { label: 'Wave', len: 2.4, R: u => ({ at: [.27 + .06 * sn(u, 2.1), .42, .1], pole: [1, -1.3, -.3], wrist: [0, 0, 18 * sn(u, 2.1, .6)], twist: 70, curl: .08, thumb: .15 }),
@@ -687,8 +709,8 @@ material.sheenRoughness = mix( .75, .35, hairAmt );`)
       return { at: [.021 + .045 * c, -.15 + .015 * c, .27], pole: [1, -1, -.3], curl: -.25, thumb: 0, thumbBase: [0, 35, 35],
         aim: { fingers: [.87 * Math.sin(a), .5, .87 * Math.cos(a)], palm: [-Math.cos(a) * Math.cos(r), Math.sin(r), Math.sin(a) * Math.cos(r)] } };
     }, head: u => [-4, 0, 0] },
-    talk: { label: 'Talk with the hands', len: 3, L: (u, s) => ({ at: [.17 + .05 * beat(u, s), -.25 + .06 * beat(u, s + 2), .23 + .05 * beat(u, s + 4)], pole: [1, -1, -.6], curl: .3 + .15 * beat(u, s + 6), twist: 35 + 30 * beat(u, s + 8), wrist: [-10, 0, 0] }),
-      R: (u, s) => ({ at: [.16 + .06 * beat(u, s + 1), -.22 + .07 * beat(u, s + 3), .25 + .05 * beat(u, s + 5)], pole: [1, -1, -.6], curl: .3 + .15 * beat(u, s + 7), twist: 35 + 30 * beat(u, s + 9), wrist: [-10, 0, 0] }),
+    talk: { label: 'Talk with the hands', len: 3, L: (u, s) => { const k = lead(u, s + 2.2); return { at: [.21 - .02 * k + .05 * beat(u, s), -.31 + .13 * k + .04 * beat(u, s + 2), .25 + .02 * k + .04 * beat(u, s + 4)], pole: [1, -1, -.6], curl: .36 - .14 * k + .12 * beat(u, s + 6), twist: 15 + 45 * k + 22 * beat(u, s + 8), wrist: [-4 - 10 * k, 0, 6 * beat(u, s + 3)] }; },
+      R: (u, s) => { const k = 1 - lead(u, s + 2.2); return { at: [.20 - .02 * k + .06 * beat(u, s + 1), -.31 + .16 * k + .05 * beat(u, s + 3), .25 + .03 * k + .04 * beat(u, s + 5)], pole: [1, -1, -.6], curl: .36 - .14 * k + .12 * beat(u, s + 7), twist: 15 + 45 * k + 22 * beat(u, s + 9), wrist: [-4 - 10 * k, 0, 6 * beat(u, s + 4)] }; },
       head: (u, s) => [3 * beat(u * 1.6, s + 11), 6 * beat(u * .7, s + 12), 3 * beat(u * .9, s + 13)] },
     shrug: { label: 'Shrug', len: 1.5, both: (u, s, dur) => { const e = Math.sin(Math.PI * clamp(u / dur, 0, 1)) ** .6; return { at: [.28, -.29 + .05 * e, .2], pole: [.5, -1, -.6], curl: .05, thumb: .05, twist: 95, wrist: [-15, 0, 0] }; },
       shrug: (u, s, dur) => 16 * Math.sin(Math.PI * clamp(u / dur, 0, 1)) ** .6, head: (u, s, dur) => [0, 0, 9 * Math.sin(Math.PI * clamp(u / dur, 0, 1))], spine: (u, s, dur) => [-3 * Math.sin(Math.PI * clamp(u / dur, 0, 1)), 0, 0] },
@@ -766,13 +788,14 @@ material.sheenRoughness = mix( .75, .35, hairAmt );`)
     arm.quaternion.slerp(armQ, w); fore.quaternion.slerp(foreQ, w);
     hand.quaternion.slerp(handQ, w);
     // the fingers: curled as it says, the index and thumb on their own if given
-    const curlOf = i => spec.fingers?.[i] ?? (i === 0 && spec.index != null ? spec.index : spec.curl ?? .3);
+    // (a loose hand's fingers never bend alike: the forefinger least, the little one most)
+    const loose = g.userData.human && !spec.fingers ? clamp(1 - Math.abs((spec.curl ?? .3) - .3) / .45, 0, 1) : 0, curlOf = i => spec.fingers?.[i] ?? (i === 0 && spec.index != null ? spec.index : (spec.curl ?? .3) + loose * [-.17, -.03, .07, .13][i]);
     FINGERS.forEach((f, i) => {
       const k = 8 + 78 * clamp(curlOf(i), -.5, 1) + i * 3 * clamp(1 + 10 * curlOf(i), 0, 1), spread = (i - 1.5) * (4 - 3 * clamp(curlOf(i), 0, 1));
-      const qs = [q4(0, 0, -side * k * .75).multiply(q4(spread, 0, 0)), q4(0, 0, -side * k), q4(0, 0, -side * k * .8)];
+      const qs = [q4(0, 0, -side * k * (.75 - .2 * loose)).multiply(q4(spread * (1 - .4 * loose), 0, 0)), q4(0, 0, -side * k * (1 + .15 * loose)), q4(0, 0, -side * k * (.8 - .3 * loose))];
       qs.forEach((q, j) => { const x = bone(`${n}Hand${f}${j + 1}`); if (x) x.quaternion.slerp(q, w); });
     });
-    const th = clamp(spec.thumb ?? .2, -2, 1), tb = spec.thumbBase, tq = [tb ? q4(+tb[0] || 0, side * (+tb[1] || 0), side * (+tb[2] || 0)) : q4(0, side * (10 + 20 * th), -side * (6 + 22 * th)), q4(0, 0, -side * (10 + 35 * th)), q4(0, 0, -side * (12 + 40 * th))];
+    const th = clamp((spec.thumb ?? .2) + .25 * loose, -2, 1), tb = spec.thumbBase || (loose > .3 ? [0, -28 * loose, -8] : null), tq = [tb ? q4(+tb[0] || 0, side * (+tb[1] || 0), side * (+tb[2] || 0)) : q4(0, side * (10 + 20 * th), -side * (6 + 22 * th)), q4(0, 0, -side * (10 + 35 * th)), q4(0, 0, -side * (12 + 40 * th))];
     tq.forEach((q, j) => { const x = bone(`${n}HandThumb${j + 1}`); if (x) x.quaternion.slerp(q, w); });
   }
   // AIM = {fingers, palm}: which way the fingers point and the palm faces, in the chest's frame mirrored as AT is
@@ -1041,9 +1064,11 @@ material.sheenRoughness = mix( .75, .35, hairAmt );`)
   // A person built at T. Directions give the gait's speed in the world's metres (O.gp.Sw, a cycle's length), turned
   // here into the body's own; O.fade = {from, w} eases from another state (standing to sitting, say) by W.
   function realPerson(o, t) {
-    const c = body(BODIES[o.body] ? o.body : 'man'); if (!c) return null;
+    const own_ = o.body === 'human' && typeof Human !== 'undefined' && Human;
+    const c = own_ ? own_.body(o.who) : body(BODIES[o.body] ? o.body : 'man'); if (!c) return null;
     const scale = clamp(+o.height || c.tall, .5, 3) / c.tall, own = s => s?.gp?.Sw ? { ...s, gp: { ...s.gp, S: s.gp.Sw / scale } } : s;
     const g = T.SkeletonUtils.clone(c.group), bones = [];
+    if (own_) own_.wake(g, c);
     g.traverse(n => { if (n.isBone) bones.push(n); });
     const fw = o.fade ? clamp(+o.fade.w, 0, 1) : 1;
     if (fw < 1) {
@@ -1316,6 +1341,11 @@ material.sheenRoughness = mix( .75, .35, hairAmt );`)
     if (bone.face_MBottomLip) { bone.face_MBottomLip.position.z += .005 * m.round - .0035 * tuck; bone.face_MBottomLip.position.y += .004 * tuck + .001 * press; }
     if (m.talking && bone.mixamorigHead) bone.mixamorigHead.quaternion.multiply(new T.Quaternion().setFromEuler(new T.Euler(deg(1.6 * Math.sin(t * 5.3) * (.4 + m.open)), deg(1.2 * Math.sin(t * 2.1)), 0)));
   }
+  // someone as they stand at T, posed and no more
+  function bare(P, t) {
+    const g = realPerson({ ...P, dist: P.keys?.at?.length >= 2 && (P.move === 'walk' || P.move === 'run') ? travelled(P, t) : null }, t); World.poseHook?.(g, P, t);
+    if (SKATE.includes(P.move)) g.position.y = boardFor(P, t).position.y; return g;
+  }
   World.custom.person = (P, t = 0) => {
     const moving = P.keys?.at?.length >= 2, g = new T.Group(), o = { ...P, dist: moving && (P.move === 'walk' || P.move === 'run') ? travelled(P, t) : null };
     // a real-looking person unless asked for the old mannequin; the mannequin while the body is still loading
@@ -1326,6 +1356,9 @@ material.sheenRoughness = mix( .75, .35, hairAmt );`)
       const mouth = mouthAt(P, t);
       shapeMouth(real, mouth, t);
       World.faceHook?.(real, P, t, mouth);
+      // clothes let go to move of themselves: they need how the body stood a moment ago too
+      if (typeof Human !== 'undefined' && Human?.cloth && +P.who?.wear?.live) Human.cloth.live(real, P, t, k => bare(P, k), k => World.standing(P, k));
+      if (typeof Human !== 'undefined' && Human?.hairMoves && P.body === 'human') Human.hairMoves.live(real, P, t, k => bare(P, k), k => World.standing(P, k));
       g.add(real);
       // on a board: side-on to it, both going up together in a trick
       if (SKATE.includes(P.move)) { const b = boardFor(P, t); real.position.y = b.position.y; g.add(b); }
@@ -1414,5 +1447,5 @@ material.sheenRoughness = mix( .75, .35, hairAmt );`)
   // the inspector's values come back as text: what they mean
   const was = World.custom.car;
   World.custom.car = (P, t) => was({ ...P, lights: P.lights === 'off' || P.lights === false ? false : true, beams: P.beams === '1' || P.beams === true }, t);
-  return { pose, person, realPerson, travelled, MOVES, mouthAt, wordsOf, lineEnd, soundsOf, align, blinkAt, GESTURES, strideOf: (h, r, v) => strideOf({ hipsY: .896 * h / 1.75 }, r, v), isPhoto, BODY_CHOICES };
+  return { pose, person, realPerson, travelled, MOVES, mouthAt, wordsOf, lineEnd, soundsOf, align, blinkAt, GESTURES, strideOf: (h, r, v) => strideOf({ hipsY: .896 * h / 1.75 }, r, v), isPhoto, BODY_CHOICES, legsOf };
 })();

@@ -72,29 +72,46 @@ function curveSVG(name, w = 34, h = 22, fn = null) {
 }
 
 // ---------- model ----------
-const ANIM = ['x', 'y', 'w', 'h', 'rotation', 'scale', 'sx', 'sy', 'opacity', 'radius', 'fill', 'fill2', 'mid1', 'mid2', 'mid3', 'gradAngle', 'gradMorph', 'stroke', 'strokeWidth',
+const ANIM = ['pathd', 'paraGap', 'weight', 'x', 'y', 'w', 'h', 'rotation', 'scale', 'sx', 'sy', 'opacity', 'radius', 'fill', 'fill2', 'mid1', 'mid2', 'mid3', 'gradAngle', 'gradMorph', 'stroke', 'strokeWidth',
   'blur', 'shadow', 'rgb', 'size', 'reveal', 'erase', 'sweep', 'spacing', 'bright', 'contrast', 'sat', 'hue', 'gray', 'sepia', 'invert',
-  'boil', 'vapor', 'echo', 'echoGap', 'echoFade', 'echoScale', 'zblur', 'film', 'filmGrain', 'filmHalo', 'filmWeave', 'filmFade', 'smear', 'smearAt', 'flute', 'fluteBend', 'fluteStreak', 'fluteLines', 'fluteShine', 'fluteChroma', 'fluteShift', 'cutEdge', 'cutGrow', 'count', 'lineLen', 'thick', 'hole', 'rush', 'cover', 'holeX', 'holeY', 'soft', 'drift', 'glints', 'morph', 'wobble', 'rotX', 'rotY', 'z', 'd', 'lightAngle', 'orbit', 'tilt', 'dolly', 'zoom', ...Figure.JOINTS, 'side', 'limb', 'caps', 'lineh', 'speed', 'vol',
-  'mx', 'my', 'mw', 'mh', 'mround', 'feather', 'keyTol', 'keySoft', 'spill', ...Grade.GRADE, ...Grade.WHEELS, ...Grade.KEEP, 'vig', 'vigSize', 'lutMix', ...Photo.DEV];
+  'boil', 'vapor', 'echo', 'echoGap', 'echoFade', 'echoScale', 'rays', 'raysLen', 'raysX', 'raysY', 'raysThr', 'raysTint', 'zblur', 'mosaic', 'film', 'filmGrain', 'filmHalo', 'filmWeave', 'filmFade', 'smear', 'smearAt', 'flute', 'fluteBend', 'fluteStreak', 'fluteLines', 'fluteShine', 'fluteChroma', 'fluteShift', 'cutEdge', 'cutGrow', 'count', 'lineLen', 'thick', 'hole', 'rush', 'cover', 'holeX', 'holeY', 'soft', 'drift', 'glints', 'morph', 'wobble', 'rotX', 'rotY', 'z', 'd', 'lightAngle', 'orbit', 'tilt', 'dolly', 'zoom', ...Figure.JOINTS, 'side', 'limb', 'caps', 'lineh', 'speed', 'vol',
+  'mx', 'my', 'mw', 'mh', 'mround', 'feather', 'keyTol', 'keySoft', 'spill', 'lumaCut', 'lumaSoft', ...Grade.GRADE, ...Grade.WHEELS, ...Grade.KEEP, ...Grade.TONE, ...Grade.QUAL.filter(k => !['qual', 'qInvert', 'qShow'].includes(k)), 'vig', 'vigSize', 'lutMix', ...Photo.DEV];
 const ADJUST = ['bright', 'contrast', 'sat', 'hue', 'gray', 'sepia', 'invert'];
 // Frosted glass: a shape that blurs whatever is under it, tinted with its own fill and lit along its edge (see glassPane)
 const GLASSP = ['frost', 'frostTint', 'frostEdge'];
 // a video clip's own time and sound: its speed (keyframed, a ramp), playing backwards, and its volume and fades
-const CLIP = ['speed', 'reverse', 'vol', 'mute', 'afadeIn', 'afadeOut'];
+const CLIP = ['speed', 'reverse', 'keepPitch', 'tween', 'vol', 'apan', 'mute', 'afadeIn', 'afadeOut'];
 // Finishing, on any layer that draws: a mask cut from it (a box, an oval or a shape drawn point by point, with soft
 // edges), or the layer above it used as its matte; a colour grade; a vignette; a 3D LUT
 const MASK = ['mask', 'matte', 'mx', 'my', 'mw', 'mh', 'mround', 'feather', 'minv'];
 const LOOKP = ['vig', 'vigSize', 'lut', 'lutMix'];
-const FINISH = [...MASK, 'mpts', ...Grade.GRADE, 'wheels', ...Grade.WHEELS, 'curves', ...Grade.KEEP, ...LOOKP];
+const FINISH = [...MASK, 'mpts', ...Grade.GRADE, 'wheels', ...Grade.WHEELS, 'curves', ...Grade.KEEP, ...Grade.QUAL, ...Grade.TONE, ...LOOKP];
 // Developing a photo (photo.js): highlights, shadows, whites, blacks, clarity, texture, dehaze, vibrance, noise
 // reduction and the colour mixer; on pictures, video, adjustment layers and 3D worlds. Pictures and video can be
 // cropped and straightened and take local adjustments (brush, radial, linear); pictures can have spots healed.
 const DEVP = [...Photo.DEV, 'hsl'], CROPP = ['crop', 'straighten'];
 // keying out a green screen: pictures and video only
 const KEYP = ['chroma', 'keyColor', 'keyTol', 'keySoft', 'spill'];
+// Luma key: the dark (or bright) parts taken out by how light they are, for fire, smoke, sparks and light leaks shot on black
+const LUMAP = ['lumaKey', 'lumaCut', 'lumaSoft'];
+const LUMA_KINDS = [['none', 'Off'], ['dark', 'The darks'], ['light', 'The brights']];
 // Echo: copies of the layer from a moment before, fading, each a little bigger if Echo grow is on: the trail a fast
 // move leaves, or rings pulsing off a logo. Zoom blur: the layer smeared out from its centre, as a rush forward does.
 const ECHO = ['echo', 'echoGap', 'echoFade', 'echoScale'];
+// Light rays: shafts of light streaming out of the layer's bright parts, away from a point (its middle, or moved)
+const RAYS = ['rays', 'raysLen', 'raysX', 'raysY', 'raysThr', 'raysTint'];
+// copies of the layer, each moved, turned, sized and faded on from the one before, and later in its animation
+const REPEAT = ['rep', 'repX', 'repY', 'repRot', 'repScale', 'repFade', 'repDelay'];
+// on a drawn line (along.js): which line, how far along, turned with it, and for words how far above it
+const ALONG = ['along', 'alongAt', 'alongTurn', 'alongLift'];
+// layer styles (styles.js): drop shadow, outer glow, outline, inner shadow, inner glow, colour overlay, bevel
+const STYLE = Styles.KEYS;
+// motion blur: a moving layer drawn as it looks across the shutter (Shutter °, 180 is half a frame)
+const MBLUR = ['mblur', 'mbAngle'];
+// corner pin (cornerpin.js): the layer's four corners moved anywhere, the picture following in perspective
+const CPIN = ['cpin', 'cp1x', 'cp1y', 'cp2x', 'cp2y', 'cp3x', 'cp3y', 'cp4x', 'cp4y'];
+const WARPP = ['warpStyle', 'warpBend', 'warp'];
+const LENSP = ['lensBend', 'lensFill'];
 // Pixel smear: bright pixels dragged out into streaks, the datamosh look of a frame melting
 const SMEAR = ['smear', 'smearDir', 'smearAt'];
 // Fluted glass: the layer seen through a sheet of reeded glass, ribs side by side, each a little lens that squeezes and
@@ -104,7 +121,7 @@ const SMEAR = ['smear', 'smearDir', 'smearAt'];
 // and teal shadows, a slow flicker. Film is how much of all of it; the rest tune one part each.
 const FILM = ['film', 'filmGrain', 'filmHalo', 'filmWeave', 'filmFade'];
 const FLUTE = ['flute', 'fluteDir', 'fluteBend', 'fluteStreak', 'fluteLines', 'fluteShine', 'fluteChroma', 'fluteShift'];
-const COMMON = ['x', 'y', 'rotation', 'scale', 'sx', 'sy', 'opacity', 'blur', 'shadow', 'rgb', 'boil', 'vapor', ...ECHO, 'zblur', ...SMEAR, ...FLUTE, ...ADJUST, ...FINISH];
+const COMMON = ['x', 'y', 'rotation', 'scale', 'sx', 'sy', 'opacity', 'blur', 'shadow', 'rgb', 'boil', 'vapor', ...ECHO, ...RAYS, 'zblur', 'mosaic', ...SMEAR, ...FLUTE, ...ADJUST, ...FINISH];
 // cutting a person out of a picture or video with no green screen (cutout.js)
 const CUTP = ['cutout', 'cutEdge', 'cutGrow'];
 // Blurred fill: the layer drawn again behind itself, zoomed to fill the frame, blurred and darker, as vertical
@@ -112,15 +129,20 @@ const CUTP = ['cutout', 'cutEdge', 'cutGrow'];
 const FILLP = ['fillBehind', 'fillBlur', 'fillDim'];
 // turned on X and Y and pushed back in depth: any layer with 3D on, and the 3D layers themselves
 const DEPTH = ['rotX', 'rotY', 'z'];
-const FLAT = [...COMMON, 'three', ...DEPTH];
+const FLAT = [...COMMON, 'three', ...DEPTH, ...REPEAT, ...ALONG, ...STYLE, ...MBLUR, ...CPIN, ...WARPP, 'pinX', 'pinY'];
 // Physics: what a layer does when it falls, and the scene's gravity, walls and air, set from any layer
 const PHYS = [...Physics.FIELDS, ...Physics.SCENE];
 // A frame is a group with frame on: a box of its own colour and corners behind its layers that can clip them, and
 // can lay them out in a row, a column or wrapping rows with a gap and padding, growing to hug them (auto layout).
-const FRAMEP = ['frame', 'ffill', 'fopacity', 'fstroke', 'fradius', 'clip', 'layout', 'center', 'gap', 'pad', 'alignItems', 'hug'];
-const FRAME_CHOICES = { layout: [['none', 'None'], ['row', 'Row'], ['col', 'Column'], ['wrap', 'Wrap']], alignItems: [['start', 'Start'], ['center', 'Centre'], ['end', 'End']],
+// a group's own time (see innerTime): where its layers start, how fast and how often over they play, or keyed by hand
+const GTIME = ['gstart', 'gspeed', 'gloop', 'gtime'];
+const FRAMEP = ['frame', 'vmode', 'ffill', 'fopacity', 'fstroke', 'fradius', 'clip', 'layout', 'center', 'gap', 'pad', 'alignItems', 'hug'];
+// a frame's layout grid (layoutgrid.js): columns, rows or a square grid drawn over it while designing, to line things up on
+const LGRID = ['lgKind', 'lgCount', 'lgGutter', 'lgMargin', 'lgSize'];
+const FRAME_CHOICES = { fstretch: [['ultra-condensed', 'Ultra condensed'], ['extra-condensed', 'Extra condensed'], ['condensed', 'Condensed'], ['semi-condensed', 'Semi condensed'], ['normal', 'Normal'], ['semi-expanded', 'Semi expanded'], ['expanded', 'Expanded'], ['extra-expanded', 'Extra expanded'], ['ultra-expanded', 'Ultra expanded']], tween: [['none', 'Repeat frames'], ['blend', 'Blend frames'], ['flow', 'Optical flow']], layout: [['none', 'None'], ['row', 'Row'], ['col', 'Column'], ['wrap', 'Wrap']], alignItems: [['start', 'Start'], ['center', 'Centre'], ['end', 'End']],
   // keeps what is in the frame in its middle: across, up and down, or both (along a layout, when the frame does not hug)
-  center: [['none', 'Off'], ['x', 'Across'], ['y', 'Up and down'], ['both', 'Both ways']] };
+  center: [['none', 'Off'], ['x', 'Across'], ['y', 'Up and down'], ['both', 'Both ways']],
+  lgKind: [['none', 'None'], ['columns', 'Columns'], ['rows', 'Rows'], ['grid', 'Square grid']] };
 const PROPS = {
   rect:    [...FLAT, 'fit', 'fitPad', 'w', 'h', 'radius', 'fill', 'grad', 'mid1', 'mid2', 'mid3', 'fill2', 'gradAngle', 'gradMorph', 'stroke', 'strokeWidth', ...GLASSP, ...PHYS],
   ellipse: [...FLAT, 'fit', 'fitPad', 'w', 'h', 'fill', 'grad', 'mid1', 'mid2', 'mid3', 'fill2', 'gradAngle', 'gradMorph', 'stroke', 'strokeWidth', ...GLASSP, ...PHYS],
@@ -132,16 +154,17 @@ const PROPS = {
   path:    [...FLAT, 'w', 'h', 'pathd', 'vb', 'reveal', 'erase', 'stroke', 'strokeWidth', 'ink', 'marker', 'pfill', 'fill', ...PHYS],
   // an organic shape: a soft polygon of points sides, pushed out of true by wobble, its outline changing as morph moves
   blob:    [...FLAT, 'w', 'h', 'points', 'wobble', 'morph', 'seed', 'form', 'fill', 'grad', 'mid1', 'mid2', 'mid3', 'fill2', 'gradAngle', 'gradMorph', 'stroke', 'strokeWidth', ...GLASSP, ...PHYS],
-  text:    [...FLAT, 'text', 'font', 'size', 'weight', 'italic', 'align', 'tcase', 'lineh', 'spacing', 'wordGap', 'reveal', 'retype', 'words', 'wordTimes', 'wordStart', 'wordEvery', 'wordMove', 'wordFill', 'fill', 'grad', 'mid1', 'mid2', 'mid3', 'fill2', 'gradAngle', 'gradMorph', 'stroke', 'strokeWidth', ...PHYS],
-  image:   [...FLAT, 'w', 'h', ...CROPP, 'radius', 'stroke', 'strokeWidth', ...FILLP, ...CUTP, ...KEYP, ...DEVP, 'heal', 'local', ...PHYS],
-  video:   [...FLAT, 'w', 'h', ...CROPP, 'radius', 'stroke', 'strokeWidth', ...CLIP, ...FILLP, ...CUTP, ...KEYP, ...DEVP, 'local', ...PHYS],
+  text:    [...FLAT, ...Letters.KEYS, 'tstyle', 'text', 'font', 'size', 'weight', 'fstretch', 'italic', 'align', 'tcase', 'lineh', 'paraGap', 'wrapW', 'spacing', 'wordGap', 'reveal', 'retype', 'words', 'wordTimes', 'wordStart', 'wordEvery', 'wordMove', 'wordFill', 'fill', 'grad', 'mid1', 'mid2', 'mid3', 'fill2', 'gradAngle', 'gradMorph', 'stroke', 'strokeWidth', ...PHYS],
+  image:   [...FLAT, ...LENSP, 'cels', 'w', 'h', ...CROPP, 'radius', 'stroke', 'strokeWidth', ...FILLP, ...CUTP, ...KEYP, ...LUMAP, ...DEVP, 'heal', 'local', ...PHYS],
+  video:   [...FLAT, ...LENSP, 'w', 'h', ...CROPP, 'radius', 'stroke', 'strokeWidth', ...CLIP, ...FILLP, ...CUTP, ...KEYP, ...LUMAP, ...DEVP, 'local', ...PHYS],
   // speed lines: streaks rushing out from the middle of the box to its edge, as a dash forward or a hit
   speedlines: [...FLAT, 'w', 'h', 'count', 'lineLen', 'thick', 'hole', 'rush', 'seed', 'fill'],
+  particles: [...FLAT, 'w', 'h', ...Particles.KEYS, 'fill', 'fill2', 'mid1'],
   // shoot through: something out of focus right in front of the lens (fabric, leaves, a light leak), a clear spot to
   // see the subject through, and glints of light blurred into soft discs
   through: [...FLAT, 'w', 'h', 'thing', 'fill', 'fill2', 'cover', 'hole', 'holeX', 'holeY', 'soft', 'drift', 'glints', 'seed'],
   // an adjustment layer: draws nothing itself, and grades, blurs and adjusts everything under it, within its box
-  adjust:  ['x', 'y', 'w', 'h', 'rotation', 'opacity', 'blur', 'zblur', 'rgb', ...FILM, ...SMEAR, ...FLUTE, ...ADJUST, ...FINISH.filter(k => k !== 'matte'), ...DEVP],
+  adjust:  ['x', 'y', 'w', 'h', 'rotation', 'opacity', 'blur', 'zblur', 'mosaic', 'rgb', ...FILM, ...SMEAR, ...FLUTE, ...ADJUST, ...FINISH.filter(k => k !== 'matte'), ...DEVP],
   shape3d: [...COMMON, ...DEPTH, 'w', 'h', 'd', 'shape', 'text', 'radius', 'fill', 'material', 'lightAngle'],
   model:   [...COMMON, ...DEPTH, 'w', 'h', 'lightAngle'],
   figure:  [...COMMON, 'w', 'h', 'fill', 'stroke', 'strokeWidth', 'side', 'limb', 'caps', ...Figure.JOINTS, ...PHYS],
@@ -149,55 +172,60 @@ const PROPS = {
   // a whole place to film (world3d.js): the 3D shapes and models above it stand in it
   world:   ['opacity', ...FILLP, ...ADJUST, ...FINISH, ...DEVP, ...World.FIELDS],
   // a group (see groupOf): draws nothing itself, and moves, turns, scales and fades its layers with its box
-  group:   ['x', 'y', 'w', 'h', 'rotation', 'scale', 'sx', 'sy', 'opacity', ...FRAMEP],
+  group:   ['x', 'y', 'w', 'h', 'rotation', 'scale', 'sx', 'sy', 'opacity', 'pinX', 'pinY', 'combine', ...FRAMEP, ...LGRID, ...GTIME, ...STYLE],
 };
-ANIM.push('frost', 'frostTint', 'frostEdge', 'marker', ...World.NUMBERS, ...World.COLORS, 'form', 'fitPad', 'followMix', 'wordGap', 'fillBlur', 'fillDim', 'ffill', 'fopacity', 'fstroke', 'fradius', 'gap', 'pad');
-const GROUPS = [['Transform', ['x', 'y', 'w', 'h', 'd', 'rotation', 'scale', 'sx', 'sy']], ['Crop', CROPP], ['Frame', FRAMEP],
+// outline effects (bend.js) on every shape with an outline, and on a picture's or clip's edge
+for (const t of ['rect', 'ellipse', 'star', 'polygon', 'arc', 'wave', 'path', 'blob', 'image', 'video']) PROPS[t].push(...Bend.KEYS);
+ANIM.push('apan', 'warpBend', 'warp', 'lensBend', ...Bend.KEYS.filter(k => k !== 'bendSmooth'), ...REPEAT, ...STYLE, ...CPIN.slice(1), ...Particles.KEYS.filter(k => !['ptKind', 'ptRate', 'ptBurst', 'ptStop', 'ptLife', 'ptSeed'].includes(k)), ...Letters.KEYS.filter(k => k !== 'ltOrder'), 'mbAngle', 'alongAt', 'alongLift', 'gtime', 'frost', 'frostTint', 'frostEdge', 'marker', ...World.NUMBERS, ...World.COLORS, 'form', 'fitPad', 'followMix', 'wordGap', 'fillBlur', 'fillDim', 'ffill', 'fopacity', 'fstroke', 'fradius', 'gap', 'pad');
+const GROUPS = [['Transform', ['x', 'y', 'w', 'h', 'd', 'rotation', 'scale', 'sx', 'sy']], ['Constraints', ['pinX', 'pinY']], ['Corner pin', CPIN], ['Warp', WARPP], ['Lens', LENSP], ['Crop', CROPP], ['Frame', FRAMEP], ['Layout grid', LGRID], ['Own time', GTIME],
   ['3D', ['three', 'shape', 'rotX', 'rotY', 'z', 'material', 'lightAngle']], ['Camera', ['follow', 'followMix', 'orbit', 'tilt', 'dolly', 'zoom']], ['Fit around', ['fit', 'fitPad']],
-  ['Drawing', ['pathd', 'vb', 'ink', 'marker', 'pfill']], ['Frosted glass', GLASSP], ['Style', ['fill', 'grad', 'mid1', 'mid2', 'mid3', 'fill2', 'gradAngle', 'gradMorph', 'stroke', 'strokeWidth', 'radius', 'points', 'wobble', 'morph', 'seed', 'form', 'sweep', 'opacity']],
-  ['Text', ['text', 'font', 'weight', 'size', 'lineh', 'italic', 'align', 'tcase', 'spacing', 'wordGap', 'reveal', 'retype']], ['Changing words', ['words', 'wordTimes', 'wordStart', 'wordEvery', 'wordMove', 'wordFill']], ['Pose', ['side', 'limb', 'caps', ...Figure.JOINTS]], ['Physics', PHYS],
-  ['Clip', CLIP], ['Vertical short', FILLP], ['Speed lines', ['count', 'lineLen', 'thick', 'hole', 'rush']], ['Shoot through', ['thing', 'cover', 'holeX', 'holeY', 'soft', 'drift', 'glints']], ['Effects', ['blur', 'zblur', 'shadow', 'rgb', 'boil', 'vapor']], ['Echo', ECHO], ['16 mm film', FILM], ['Pixel smear', SMEAR], ['Fluted glass', FLUTE], ['Cut out', CUTP], ['Adjust', ADJUST], ['Green screen', KEYP], ['Mask', MASK],
-  ['Grade', Grade.GRADE], ['Colour wheels', ['wheels']], ['Develop', Photo.DEV], ['Curves', ['curves']], ['Colour mixer', ['hsl']], ['Healing', ['heal']], ['Local adjustments', ['local']], ['Keep one colour', Grade.KEEP], ['Vignette and LUT', LOOKP]];
+  ['Drawing', ['pathd', 'vb', 'ink', 'marker', 'pfill']], ['Frame by frame', ['cels']], ['Outline', Bend.KEYS], ['Frosted glass', GLASSP], ['Style', ['fill', 'grad', 'mid1', 'mid2', 'mid3', 'fill2', 'gradAngle', 'gradMorph', 'stroke', 'strokeWidth', 'radius', 'points', 'wobble', 'morph', 'seed', 'form', 'sweep', 'opacity']],
+  ['Text', ['tstyle', 'text', 'font', 'weight', 'fstretch', 'size', 'lineh', 'paraGap', 'wrapW', 'italic', 'align', 'tcase', 'spacing', 'wordGap', 'reveal', 'retype']], ['Changing words', ['words', 'wordTimes', 'wordStart', 'wordEvery', 'wordMove', 'wordFill']], ['Pose', ['side', 'limb', 'caps', ...Figure.JOINTS]], ['Physics', PHYS],
+  ['Clip', CLIP], ['Vertical short', FILLP], ['Speed lines', ['count', 'lineLen', 'thick', 'hole', 'rush']], ['Particles', Particles.KEYS], ['Shoot through', ['thing', 'cover', 'holeX', 'holeY', 'soft', 'drift', 'glints']], ['Effects', ['blur', 'zblur', 'mosaic', 'shadow', 'rgb', 'boil', 'vapor', ...MBLUR]], ['Light rays', RAYS], ['Combine shapes', ['combine']], ['Letter by letter', Letters.KEYS], ['Layer styles', STYLE], ['Echo', ECHO], ['Repeat', REPEAT], ['Along a path', ALONG], ['16 mm film', FILM], ['Pixel smear', SMEAR], ['Fluted glass', FLUTE], ['Cut out', CUTP], ['Adjust', ADJUST], ['Green screen', KEYP], ['Luma key', LUMAP], ['Mask', MASK],
+  ['Grade', Grade.GRADE], ['Colour wheels', ['wheels']], ['Develop', Photo.DEV], ['Curves', ['curves']], ['Colour mixer', ['hsl']], ['Healing', ['heal']], ['Local adjustments', ['local']], ['Change one colour', Grade.QUAL], ['Tone', Grade.TONE], ['Keep one colour', Grade.KEEP], ['Vignette and LUT', LOOKP]];
 GROUPS.splice(1, 0, ...World.GROUPS);
-const LABEL = { w: 'Width', h: 'Height', x: 'X', y: 'Y', rotation: 'Rotate', scale: 'Scale', sx: 'Stretch X', sy: 'Stretch Y',
+const LABEL = { paraGap: 'Paragraph gap', lgKind: 'Grid', lgCount: 'Count', lgGutter: 'Gutter', lgMargin: 'Margin', lgSize: 'Size', gstart: 'Start at s', gspeed: 'Speed %', gloop: 'Loop every s', gtime: 'Time s', w: 'Width', h: 'Height', x: 'X', y: 'Y', rotation: 'Rotate', scale: 'Scale', sx: 'Stretch X', sy: 'Stretch Y',
   opacity: 'Opacity', radius: 'Corners', fill: 'Fill', grad: 'Gradient', fill2: 'Fill 2', mid1: 'Via', mid2: 'Via 2', mid3: 'Via 3', gradAngle: 'Angle°', gradMorph: 'To radial %', stroke: 'Stroke', strokeWidth: 'Stroke W', blur: 'Blur', shadow: 'Shadow', rgb: 'RGB split',
-  size: 'Font size', text: 'Text', points: 'Points', pathd: 'Path', vb: 'View box', pfill: 'Fill it', ink: 'Ink taper %', boil: 'Boil', vapor: 'Vaporize %', morph: 'Morph', wobble: 'Wobble', seed: 'Seed', form: 'Shape', weight: 'Weight', reveal: 'Reveal', erase: 'Erased', retype: 'Retype to', sweep: 'Sweep°', spacing: 'Tracking',
-  font: 'Font', italic: 'Italic', align: 'Align', tcase: 'Case', lineh: 'Leading', marker: 'Marker %', frost: 'Frost blur', frostTint: 'Tint %', frostEdge: 'Edge light %',
+  size: 'Font size', fstretch: 'Width', text: 'Text', points: 'Points', pathd: 'Path', vb: 'View box', pfill: 'Fill it', ink: 'Ink taper %', boil: 'Boil', vapor: 'Vaporize %', morph: 'Morph', wobble: 'Wobble', seed: 'Seed', form: 'Shape', weight: 'Weight', reveal: 'Reveal', erase: 'Erased', retype: 'Retype to', sweep: 'Sweep°', spacing: 'Tracking',
+  lensBend: 'Lens bend %', lensFill: 'Fill the frame', warpStyle: 'Warp', warpBend: 'Bend %', warp: 'Warp grid', tstyle: 'Style', font: 'Font', italic: 'Italic', align: 'Align', tcase: 'Case', lineh: 'Leading', wrapW: 'Wrap at px', gmap: 'Gradient map %', gmapLo: 'Dark to', gmapHi: 'Light to', qual: 'Change it', qHue: 'Hue°', qWidth: 'Hue width°', qSatMin: 'Min sat %', qSoft: 'Soft°', qShift: 'Shift hue°', qSat: 'Saturation %', qLum: 'Lightness', qInvert: 'Invert', qShow: 'Show picked', poster: 'Posterize', thresh: 'Threshold', marker: 'Marker %', frost: 'Frost blur', frostTint: 'Tint %', frostEdge: 'Edge light %',
   words: 'Words', wordGap: 'Word gap %', wordTimes: 'Change at', wordStart: 'First change s', wordEvery: 'Then every s', wordMove: 'Change takes s', wordFill: 'Word colour',
   fit: 'Fit around', fitPad: 'Padding', follow: 'Follow layer', followMix: 'Follow %',
   mask: 'Mask', matte: 'Track matte', mx: 'Mask X', my: 'Mask Y', mw: 'Mask W', mh: 'Mask H', mround: 'Corners', feather: 'Feather',
   smear: 'Smear px', smearDir: 'Smear to°', smearAt: 'Brighter than %',
   film: 'Film %', filmGrain: 'Grain %', filmHalo: 'Halation %', filmWeave: 'Gate weave px', filmFade: 'Fade %',
   flute: 'Rib width px', fluteDir: 'Ribs run', fluteBend: 'Bend %', fluteStreak: 'Streak px', fluteLines: 'Fine lines %', fluteShine: 'Shine %', fluteChroma: 'Colour split px', fluteShift: 'Slide px',
-  echo: 'Echoes', echoGap: 'Echo gap s', echoFade: 'Echo fade %', echoScale: 'Echo grow %', zblur: 'Zoom blur',
+  ...Styles.LABEL, ...Letters.LABEL, ...Particles.LABEL, ...Bend.LABEL, combine: 'Combine', mblur: 'Motion blur', mbAngle: 'Shutter °', pinX: 'Across', pinY: 'Down', cpin: 'Corner pin', cp1x: '↖ across', cp1y: '↖ down', cp2x: '↗ across', cp2y: '↗ down', cp3x: '↘ across', cp3y: '↘ down', cp4x: '↙ across', cp4y: '↙ down', along: 'On the line', alongAt: 'Along %', alongTurn: 'Turn with it', alongLift: 'Lift px',
+  rep: 'Copies', repX: 'Step X', repY: 'Step Y', repRot: 'Turn each °', repScale: 'Size each %', repFade: 'Fade to %', repDelay: 'Delay each s',
+  rays: 'Rays %', raysLen: 'Length %', raysX: 'From X %', raysY: 'From Y %', raysThr: 'Threshold %', raysTint: 'Colour',
+  echo: 'Echoes', echoGap: 'Echo gap s', echoFade: 'Echo fade %', echoScale: 'Echo grow %', zblur: 'Zoom blur', mosaic: 'Mosaic px',
   fillBehind: 'Blurred fill', fillBlur: 'Fill blur', fillDim: 'Fill brightness %', cutout: 'Cut out person', cutEdge: 'Edge soft', cutGrow: 'Grow', count: 'Lines', lineLen: 'Length %', thick: 'Thickness', hole: 'Clear middle %', rush: 'Rush %', thing: 'In front', cover: 'Covers %', holeX: 'Clear spot x %', holeY: 'Clear spot y %', soft: 'Out of focus %', drift: 'Drift', glints: 'Glints',
-  minv: 'Invert', chroma: 'Key out', keyColor: 'Key colour', keyTol: 'Tolerance', keySoft: 'Softness', spill: 'Spill %',
+  lumaKey: 'Take out', lumaCut: 'Level %', lumaSoft: 'Softness %', minv: 'Invert', chroma: 'Key out', keyColor: 'Key colour', keyTol: 'Tolerance', keySoft: 'Softness', spill: 'Spill %',
   temp: 'Warmth', tint: 'Tint', expo: 'Exposure', lvBlack: 'In black', gamma: 'Gamma', lvWhite: 'In white', outBlack: 'Out black',
   outWhite: 'Out white', liftHue: 'Lift hue°', liftAmt: 'Lift colour %', liftLum: 'Lift', gammaHue: 'Gamma hue°', gammaAmt: 'Gamma colour %', gammaLum: 'Gamma (mids)',
   gainHue: 'Gain hue°', gainAmt: 'Gain colour %', gainLum: 'Gain', offHue: 'Offset hue°', offAmt: 'Offset colour %', offLum: 'Offset', keep: 'Grey the rest %', keepHue: 'Keep hue°', keepRange: 'Hue range°', keepSoft: 'Edge soft°', vig: 'Vignette', vigSize: 'Size %', lut: 'LUT', lutMix: 'LUT mix %',
-  speed: 'Speed %', reverse: 'Reverse', vol: 'Volume %', mute: 'Mute', afadeIn: 'Fade in s', afadeOut: 'Fade out s',
+  speed: 'Speed %', reverse: 'Reverse', keepPitch: 'Keep pitch', tween: 'Slow motion', vol: 'Volume %', apan: 'Pan', mute: 'Mute', afadeIn: 'Fade in s', afadeOut: 'Fade out s',
   bright: 'Brightness', contrast: 'Contrast', sat: 'Saturation', hue: 'Hue°', gray: 'Grayscale', sepia: 'Sepia', invert: 'Invert',
   three: '3D layer', shape: 'Shape', rotX: 'Rotate X', rotY: 'Rotate Y', z: 'Depth', d: 'Thickness', material: 'Material', lightAngle: 'Light°',
   orbit: 'Orbit°', tilt: 'Tilt°', dolly: 'Dolly', zoom: 'Zoom', ...Figure.LABELS,
   phys: 'Physics', bounce: 'Bounce %', friction: 'Friction %', mass: 'Weight', vx: 'Push X', vy: 'Push Y', spin: 'Spin°/s', physAt: 'Starts at',
   gravity: 'Gravity', walls: 'Walls', drag: 'Air drag',
-  frame: 'Frame', ffill: 'Fill', fopacity: 'Fill %', fstroke: 'Border', fradius: 'Corners', clip: 'Clip content', layout: 'Auto layout', center: 'Centre', gap: 'Gap', pad: 'Padding', alignItems: 'Align', hug: 'Hug contents' };
+  frame: 'Frame', vmode: 'Colour mode', ffill: 'Fill', fopacity: 'Fill %', fstroke: 'Border', fradius: 'Corners', clip: 'Clip content', layout: 'Auto layout', center: 'Centre', gap: 'Gap', pad: 'Padding', alignItems: 'Align', hug: 'Hug contents' };
 // a camera's position is the point it looks at, and its rotation turns the whole view
 const CAMERA_LABEL = { x: 'Aim X', y: 'Aim Y', rotation: 'Roll°' };
 Object.assign(LABEL, World.LABELS, Photo.LABELS);
-const STEP = { echoGap: .01, gradMorph: 1, opacity: .05, scale: .05, sx: .05, sy: .05, reveal: .05, erase: .05, zoom: .05, expo: .05, gamma: .05, straighten: .1, ...World.STEP };
+const STEP = { weight: 10, repDelay: .01, echoGap: .01, gradMorph: 1, opacity: .05, scale: .05, sx: .05, sy: .05, reveal: .05, erase: .05, zoom: .05, expo: .05, gamma: .05, straighten: .1, ...World.STEP };
 const PALETTE = ['#7c5cff', '#ff5c8a', '#20c997', '#ffb020', '#3fa9ff', '#ff7a45'];
-const DEFAULTS = { film: 0, filmGrain: 60, filmHalo: 50, filmWeave: 1.5, filmFade: 40, fillBehind: false, fillBlur: 40, fillDim: 55, smear: 0, smearDir: 0, smearAt: 55, flute: 0, fluteDir: 'down', fluteBend: 40, fluteStreak: 30, fluteLines: 55, fluteShine: 40, fluteChroma: 3, fluteShift: 0, echo: 0, echoGap: .05, echoFade: 80, echoScale: 0, zblur: 0, cutout: false, cutEdge: 2, cutGrow: 0,
+const DEFAULTS = { paraGap: 0, lumaKey: 'none', lumaCut: 25, lumaSoft: 20, rays: 0, raysLen: 50, raysX: 0, raysY: 0, raysThr: 50, raysTint: '', apan: 0, lensBend: 0, lensFill: true, warpStyle: 'none', warpBend: 50, warp: null, ...Bend.DEFAULTS, lgKind: 'none', lgCount: 12, lgGutter: 20, lgMargin: 32, lgSize: 8, ...Styles.DEFAULTS, ...Letters.DEFAULTS, ...Particles.DEFAULTS, combine: 'none', mblur: false, mbAngle: 180, pinX: '', pinY: '', cpin: false, cp1x: 0, cp1y: 0, cp2x: 0, cp2y: 0, cp3x: 0, cp3y: 0, cp4x: 0, cp4y: 0, along: '', alongAt: 0, alongTurn: false, alongLift: 0, rep: 1, repX: 60, repY: 0, repRot: 0, repScale: 100, repFade: 100, repDelay: 0, gstart: 0, gspeed: 100, gloop: 0, gtime: 0, film: 0, filmGrain: 60, filmHalo: 50, filmWeave: 1.5, filmFade: 40, fillBehind: false, fillBlur: 40, fillDim: 55, smear: 0, smearDir: 0, smearAt: 55, flute: 0, fluteDir: 'down', fluteBend: 40, fluteStreak: 30, fluteLines: 55, fluteShine: 40, fluteChroma: 3, fluteShift: 0, echo: 0, echoGap: .05, echoFade: 80, echoScale: 0, zblur: 0, mosaic: 0, cutout: false, cutEdge: 2, cutGrow: 0,
   count: 90, lineLen: 30, thick: 3, hole: 35, rush: 100, thing: 'ribbon', cover: 60, holeX: 56, holeY: 55, soft: 60, drift: 25, glints: 5, pathd: '', vb: '0 0 100 100', pfill: false, ink: 0, marker: 0, frost: 0, frostTint: 30, frostEdge: 60, boil: 0, vapor: 0, morph: 0, wobble: 40, seed: 1, rotation: 0, scale: 1, sx: 1, sy: 1, opacity: 1, radius: 24, stroke: '#111111', strokeWidth: 0, blur: 0, shadow: 0, rgb: 0,
   words: '', wordGap: 0, wordTimes: '', wordStart: 1, wordEvery: .5, wordMove: .25, wordFill: '', fit: '', fitPad: 30, follow: '', followMix: 100,
-  size: 120, text: 'Hello', weight: 800, spacing: 0, reveal: 1, erase: 0, retype: '', font: 'Inter', italic: false, align: 'center', tcase: 'none', lineh: 110,
-  speed: 100, reverse: false, vol: 100, mute: false, afadeIn: 0, afadeOut: 0,
+  size: 120, tstyle: '', text: 'Hello', weight: 800, fstretch: 'normal', spacing: 0, reveal: 1, erase: 0, retype: '', font: 'Inter', italic: false, align: 'center', tcase: 'none', lineh: 110, wrapW: 0,
+  speed: 100, reverse: false, keepPitch: false, tween: 'none', vol: 100, mute: false, afadeIn: 0, afadeOut: 0,
   mask: 'none', matte: 'none', mx: 0, my: 0, mw: 0, mh: 0, mround: 0, feather: 0, minv: false,
-  chroma: false, keyColor: '#00b140', keyTol: 30, keySoft: 15, spill: 50, ...Grade.NEUTRAL, ...Grade.WHEELS_NEUTRAL, ...Grade.KEEP_NEUTRAL, vig: 0, vigSize: 60, lut: '', lutMix: 100, sweep: 270, points: 5, w: 300, h: 300,
+  chroma: false, keyColor: '#00b140', keyTol: 30, keySoft: 15, spill: 50, ...Grade.NEUTRAL, ...Grade.WHEELS_NEUTRAL, ...Grade.KEEP_NEUTRAL, ...Grade.TONE_NEUTRAL, ...Grade.QUAL_NEUTRAL, vig: 0, vigSize: 60, lut: '', lutMix: 100, sweep: 270, points: 5, w: 300, h: 300,
   bright: 100, contrast: 100, sat: 100, hue: 0, gray: 0, sepia: 0, invert: 0, grad: 'none', gradAngle: 90, gradMorph: 0, mid1: '', mid2: '', mid3: '',
   three: false, rotX: 0, rotY: 0, z: 0, d: 300, shape: 'cube', material: 'glossy', lightAngle: -45, orbit: 0, tilt: 0, dolly: 0, zoom: 1,
   phys: 'none', bounce: 40, friction: 30, mass: 1, vx: 0, vy: 0, spin: 0, physAt: 0, side: 0, limb: 100, caps: 100,
-  frame: false, ffill: '#ffffff', fopacity: 100, fstroke: '', fradius: 0, clip: true, layout: 'none', center: 'none', gap: 24, pad: 32, alignItems: 'center', hug: true, ...Photo.DEV_NEUTRAL, straighten: 0,
+  frame: false, vmode: '', ffill: '#ffffff', fopacity: 100, fstroke: '', fradius: 0, clip: true, layout: 'none', center: 'none', gap: 24, pad: 32, alignItems: 'center', hug: true, ...Photo.DEV_NEUTRAL, straighten: 0,
   ...Object.fromEntries(Figure.JOINTS.map(j => [j, 0])) };
 // the scene's own physics settings, kept on S
 const SCENE_DEFAULTS = { gravity: 1800, walls: 'floor', drag: 1 };
@@ -211,10 +239,10 @@ const GRADS = [['none', 'None'], ['linear', 'Linear'], ['radial', 'Radial']];
 // #fff -> #abc -> #fff is a Fill, one Via and a Fill 2. An empty Via is not a stop.
 const MIDS = ['mid1', 'mid2', 'mid3'];
 // properties typed as a line of text in the inspector
-const TEXT_P = ['vb', 'words', 'wordTimes', 'fit', 'follow'];
-const COLORS = ['fill', 'fill2', ...MIDS, 'stroke', 'keyColor', 'wordFill', 'ffill', 'fstroke', ...World.COLORS];
+const TEXT_P = ['vb', 'words', 'wordTimes', 'fit', 'follow', 'along'];
+const COLORS = ['fill', 'fill2', ...MIDS, 'stroke', 'raysTint', 'keyColor', 'wordFill', 'ffill', 'fstroke', ...Styles.COLORS, 'gmapLo', 'gmapHi', ...World.COLORS];
 // colours that can be left empty: a frame with no fill or no border
-const NOCOLOR = ['ffill', 'fstroke'];
+const NOCOLOR = ['ffill', 'fstroke', 'raysTint'];
 function fillOf(c, o, w, h) {
   if ((o.grad !== 'linear' && o.grad !== 'radial') || !isColor(o.fill2)) return o.fill;
   const m = Math.max(0, Math.min(1, (+o.gradMorph || 0) / 100)), round = o.grad === 'radial' ? 1 - m : m;
@@ -248,6 +276,7 @@ function makeLayer(type, p = {}, name) {
 const NEW_LAYER = { path: { w: 420, h: 300, pathd: 'M8 70 C 18 20, 40 12, 52 40 S 70 92, 92 30', vb: '0 0 100 100', stroke: '#141413', strokeWidth: 10, fill: '#d97757', name: 'Line' },
   blob: { w: 520, h: 500, fill: '#d97757', points: 8, wobble: 40, name: 'Blob' },
   speedlines: () => ({ w: S.w * 1.3, h: S.h * 1.3, fill: '#ffffff', opacity: .7, name: 'Speed lines' }),
+  particles: () => ({ w: Math.round(S.w * .2), h: 10, y: Math.round(S.h * .85), ptKind: 'confetti', ...Particles.PRESETS.confetti, name: 'Confetti' }),
   through: () => ({ w: S.w * 1.1, h: S.h * 1.1, fill: '#d9701a', fill2: '#f5a03c', hole: 38, opacity: .94, name: 'Shoot through' }), figure: { w: 210, h: 460, fill: '#e8c39e' }, adjust: () => ({ w: S.w, h: S.h, name: 'Adjustment', fill: '#8b8b98' }),
   world: () => ({ ...World.DEFAULTS, objects: [], w: S.w, h: S.h, name: '3D world', fill: '#d08a3c' }) };
 // with a frame (or something in one) selected, a shape or text goes into the middle of that frame
@@ -265,7 +294,19 @@ const isColor = v => typeof v === 'string' && v[0] === '#';
 const VAR_RE = /^var\(--([\w-]+)\)$/;
 const isVar = v => typeof v === 'string' && VAR_RE.test(v);
 const varName = v => isVar(v) ? v.match(VAR_RE)[1] : null;
-const resolveColor = v => isVar(v) ? (S.vars?.[varName(v)] || '#808080') : v;
+// Modes: the constants can hold a value for each of several modes (Light and Dark, say). S.vmodes names them; S.vars
+// holds the first mode's values and S.vmodeVals[mode] the others' (a constant with nothing there keeps the first's).
+// The document shows S.vmode; a frame can show another (its own vmode) for itself and everything in it.
+let VMODE_NOW = null;
+const baseMode = () => S.vmodes?.[0] || null;
+const activeMode = () => S.vmode && S.vmodes?.includes(S.vmode) ? S.vmode : baseMode();
+const constIn = (name, mode) => (mode && mode !== baseMode() && S.vmodeVals?.[mode]?.[name]) || S.vars?.[name];
+const resolveColor = v => isVar(v) ? (constIn(varName(v), VMODE_NOW || activeMode()) || '#808080') : v;
+function modeOf(L) {
+  if (!(S.vmodes?.length > 1)) return null;
+  for (let g = L, n = 0; g && n < 64; g = groupOf(g), n++) if (g.p?.vmode && S.vmodes.includes(g.p.vmode)) return g.p.vmode;
+  return activeMode();
+}
 function lerp(a, b, k) {
   // a list of numbers (a blob's hand-made shape) changes number by number; a missing one counts as 0
   if (Array.isArray(a) || Array.isArray(b)) { const A = Array.isArray(a) ? a : [], B = Array.isArray(b) ? b : [];
@@ -282,7 +323,9 @@ function val(L, prop, t) {
   if (t <= ks[0].t) return ks[0].v;
   for (let i = 0; i < ks.length - 1; i++) {
     const a = ks[i], b = ks[i + 1];
-    if (t <= b.t) return lerp(a.v, b.v, easeFn(a)((t - a.t) / (b.t - a.t || 1)));
+    if (t <= b.t) { const e = easeFn(a)((t - a.t) / (b.t - a.t || 1));
+      // a drawn line's path changes shape from one key's to the next
+      return prop === 'pathd' ? (typeof Morph !== 'undefined' ? Morph.between(a.v, b.v, e) : e < 1 ? a.v : b.v) : lerp(a.v, b.v, e); }
   }
   return ks[ks.length - 1].v;
 }
@@ -312,13 +355,20 @@ function toggleFix(L, which) {
 // keyed at the layer's start and the new one is keyed at the playhead; a value already keyed gets a key here.
 let recording = false;
 function setProp(L, prop, v) {
+  const now = kidT(L, time);   // a timed group's layer is keyed on its own time
   if (fixed(L, prop)) return;
-  if (L.keys[prop]?.length) return setKey(L, prop, time, v);
-  if (recording && ANIM.includes(prop) && time > lin(L) + 0.5 / FPS) {
+  if (L.keys[prop]?.length) return setKey(L, prop, now, v);
+  if (recording && ANIM.includes(prop) && now > lin(L) + 0.5 / FPS) {
     const was = L.p[prop];
     if (was === v) return;
-    setKey(L, prop, lin(L), was); setKey(L, prop, time, v); return;
+    setKey(L, prop, lin(L), was); setKey(L, prop, now, v); return;
   }
+  // styled words stay on their letters when the text changes (marks.js)
+  if (prop === 'text' && L.p.marks?.length && typeof Marks !== 'undefined') L.p.marks = Marks.shift(L.p.marks, L.p.text, v);
+  // words in a size of their own grow and shrink with the layer's Size
+  if (prop === 'size' && L.p.marks?.some(m => +m.size > 0) && +L.p.size > 0 && +v > 0) { const f = +v / +L.p.size; for (const m of L.p.marks) if (+m.size > 0) m.size = Math.round(m.size * f * 100) / 100; }
+  // a module's own follow-on to a change (window.ON_SET: each is told the layer, the setting and the new value)
+  for (const f of window.ON_SET || []) f(L, prop, v);
   L.p[prop] = v;
 }
 function setRecording(on) {
@@ -326,10 +376,11 @@ function setRecording(on) {
   status(on ? 'Recording: move the playhead, then change anything to animate it' : 'Recording off');
 }
 function toggleKey(L, prop) {
+  const now = kidT(L, time);   // a timed group's layer is keyed on its own time
   const ks = L.keys[prop] ||= [];
-  const i = ks.findIndex(k => near(k.t, time));
-  if (i >= 0) { ks.splice(i, 1); if (!ks.length) { L.p[prop] = val(L, prop, time); delete L.keys[prop]; } }
-  else { const v = val(L, prop, time); setKey(L, prop, time, prop === 'form' && !Array.isArray(v) ? blobForm() : v); }
+  const i = ks.findIndex(k => near(k.t, now));
+  if (i >= 0) { ks.splice(i, 1); if (!ks.length) { L.p[prop] = val(L, prop, now); delete L.keys[prop]; } }
+  else { const v = val(L, prop, now); setKey(L, prop, now, prop === 'form' && !Array.isArray(v) ? blobForm() : v); }
   refresh();
 }
 const keyTimes = L => [...new Set(Object.values(L.keys).flat().map(k => Math.round(k.t * 1000) / 1000))].sort((a, b) => a - b);
@@ -338,12 +389,98 @@ const keysAt = (L, t) => Object.values(L.keys).flat().filter(k => near(k.t, t));
 // ---------- rendering ----------
 function keyState(L, t) { const o = { ...L.p }; for (const k of ANIM) if (L.keys[k]?.length) o[k] = val(L, k, t);
   for (const k of COLORS) if (isVar(o[k])) o[k] = resolveColor(o[k]); return o; }
-// what a layer is at time t: its keyframes, then what the physics did to it
-function state(L, t) { let o = keyState(L, t); if (L.p.phys && L.p.phys !== 'none') o = Physics.apply(L, t, o);
+// what a layer is at time t: its keyframes, then what the physics, the music and its formulas did to it
+// a layer in a frame shown in another colour mode: its linked colours (and keys) take that mode's values
+function state(L, t) {
+  const vm = S.vmodes?.length > 1 ? modeOf(L) : null; if (!vm) return state0(L, t);
+  const was = VMODE_NOW; VMODE_NOW = vm;
+  try { const o = state0(L, t); for (const k of COLORS) if (typeof o[k] === 'string' && o[k].startsWith('var(')) o[k] = resolveColor(o[k]); return o; }
+  finally { VMODE_NOW = was; }
+}
+function state0(L, t) { const t0 = t; t = kidT(L, t); let o = keyState(L, t); if (L.type === 'text' && typeof Fields !== 'undefined') o = Fields.apply(L, o, t0); if (L.p.blendStep && typeof Blend !== 'undefined') o = Blend.stepState(L, t, o); if (L.p.numOn && L.type === 'text' && typeof Counter !== 'undefined') o = Counter.apply(o); if (L.p.scOn && L.type === 'text' && typeof Scramble !== 'undefined') o = Scramble.apply(o, t); if (L.type === 'text' && typeof Hyph !== 'undefined' && (L.p.hyph || String(o.text).includes('\u00AD'))) o = Hyph.apply(L, o); if (L.type === 'text' && (+L.p.flowH > 0 || L.p.flowFrom != null) && typeof Flow !== 'undefined') o = Flow.apply(L, o, t0); if (L.type === 'text' && +L.p.dropN >= 2 && typeof DropCap !== 'undefined') o = DropCap.apply(L, o); if (L.mbend && typeof MotionPath !== 'undefined') o = MotionPath.apply(L, t, o); if (+o.bendRough > 0 && +o.bendRoughMove) o._bt = t; if (L.p.phys && L.p.phys !== 'none') o = Physics.apply(L, t, o);
   if (L.react?.length && typeof Reactive !== 'undefined') o = Reactive.apply(L, t, o);
+  if (L.midi?.length && typeof Midi !== 'undefined') o = Midi.apply(L, t, o);
+  if (o.along && typeof Along !== 'undefined') o = Along.apply(L, t, o);
+  if (L.ex && typeof Expr !== 'undefined') o = Expr.apply(L, t, o);
   if (o.fit) fitAround(L, t, o);
+  if (L.p.link) linkTo(L, t0, o);
   if (L.type === 'camera' && o.follow) followLayer(L, t, o);
+  // a world's time of day sets its sun and sky (world3d.js)
+  if (L.type === 'world' && typeof World !== 'undefined' && World.dayNight) o = World.dayNight(o);
   return o; }
+// ---------- following another layer (parenting) ----------
+// A layer can follow another one in the same group: it moves, turns and grows with it, while its own position,
+// turn and size are measured from that layer (its position is where it sits from the other one's centre, turned
+// and scaled with it). Opacity, timing and stacking stay its own, and the layer it follows can be anywhere in the
+// stack. Picking or dropping a layer to follow keeps it where it is at the playhead: its own values and keys are
+// turned into the new frame, so nothing jumps. A layer whose leader is deleted keeps showing where it was.
+const LINKING = new Set();
+// its values as they are before following, which is what its panel shows and what typing a number sets
+const unlinked = (L, t) => { if (!L.p.link) return state(L, t); LINKING.add(L); try { return state(L, t); } finally { LINKING.delete(L); } };
+const linkOf = L => L?.p.link ? S.layers.find(l => l.id === +L.p.link && l !== L) || null : null;
+const linkable = L => !!L && L.type !== 'camera' && PROPS[L.type]?.includes('x') && PROPS[L.type]?.includes('rotation') && !hull3d(L, time);
+// the leader's frame at t: where its centre is, its turn and its scale on each side
+function linkFrame(P, t) { const q = state(P, t); return { x: q.x, y: q.y, a: (q.rotation || 0) * PI / 180, kx: (q.scale ?? 1) * (q.sx ?? 1), ky: (q.scale ?? 1) * (q.sy ?? 1), rot: q.rotation || 0, sc: q.scale ?? 1, sx: q.sx ?? 1, sy: q.sy ?? 1 }; }
+function linkTo(L, t, o) {
+  const P = linkOf(L); if (!P || LINKING.has(L) || P.parent !== L.parent) return;
+  LINKING.add(L);
+  try {
+    const f = linkFrame(P, t), lx = o.x * f.kx, ly = o.y * f.ky, c = Math.cos(f.a), s = Math.sin(f.a);
+    o.x = f.x + lx * c - ly * s; o.y = f.y + lx * s + ly * c;
+    o.rotation = (o.rotation || 0) + f.rot; o.scale = (o.scale ?? 1) * f.sc; o.sx = (o.sx ?? 1) * f.sx; o.sy = (o.sy ?? 1) * f.sy;
+  } finally { LINKING.delete(L); }
+}
+// the layers it could follow: in its group, able to move, and not following it (directly or along a chain)
+function linkCandidates(L) {
+  const leadsBack = P => { const seen = new Set(); for (let X = P; X; X = linkOf(X)) { if (X === L) return true; if (seen.has(X)) return false; seen.add(X); } return false; };
+  return S.layers.filter(P => P !== L && P.parent === L.parent && linkable(P) && !leadsBack(P));
+}
+// own values out of one frame (from: a leader's frame, or null for none) and into another, as an affine map at time t
+function reframe(L, from, to) {
+  const id = { x: 0, y: 0, a: 0, kx: 1, ky: 1, rot: 0, sc: 1, sx: 1, sy: 1 }, A = from || id, B = to || id;
+  const fwd = (x, y) => { const lx = x * A.kx, ly = y * A.ky; return [A.x + lx * Math.cos(A.a) - ly * Math.sin(A.a), A.y + lx * Math.sin(A.a) + ly * Math.cos(A.a)]; };
+  const back = (X, Y) => { const dx = X - B.x, dy = Y - B.y, c = Math.cos(-B.a), s = Math.sin(-B.a); return [(dx * c - dy * s) / (B.kx || 1e-6), (dx * s + dy * c) / (B.ky || 1e-6)]; };
+  const r3 = v => Math.round(v * 1000) / 1000;
+  // positions in pairs: every moment x or y has a key, and the values that are not keyed
+  const times = [...new Set([...(L.keys.x || []), ...(L.keys.y || [])].map(q => q.t))];
+  const xs = new Map(times.map(t => [t, back(...fwd(val(L, 'x', t), val(L, 'y', t)))]));
+  for (const q of L.keys.x || []) q.v = r3(xs.get(q.t)[0]);
+  for (const q of L.keys.y || []) q.v = r3(xs.get(q.t)[1]);
+  const [px, py] = back(...fwd(L.p.x ?? 0, L.p.y ?? 0)); L.p.x = r3(px); L.p.y = r3(py);
+  const dr = A.rot - B.rot; L.p.rotation = r3((L.p.rotation || 0) + dr); for (const q of L.keys.rotation || []) q.v = r3(q.v + dr);
+  for (const [k, f] of [['scale', A.sc / (B.sc || 1e-6)], ['sx', A.sx / (B.sx || 1e-6)], ['sy', A.sy / (B.sy || 1e-6)]]) {
+    if (Math.abs(f - 1) < 1e-9) continue; L.p[k] = r3((L.p[k] ?? 1) * f); for (const q of L.keys[k] || []) q.v = r3(q.v * f); }
+}
+// follow P (or nothing), keeping the layer where it is at the playhead
+function setLink(L, P, t = time) {
+  if (P && !linkCandidates(L).includes(P)) throw new Error(P === L ? 'A layer cannot follow itself' : P.parent !== L.parent ? `${P.name} is in another group` : linkable(P) ? `${P.name} already follows ${L.name}` : `${P.name} cannot be followed`);
+  const old = linkOf(L), from = old && old.parent === L.parent ? linkFrame(old, t) : null, to = P ? linkFrame(P, t) : null;
+  reframe(L, from, to);
+  if (P) L.p.link = String(P.id); else delete L.p.link;
+}
+// a layer whose leader was deleted stays where it was at the playhead (the leader as it was before the step)
+function relinkOrphans() {
+  const lost = S.layers.filter(L => L.p.link && !linkOf(L)); if (!lost.length) return false;
+  let P0 = null; try { P0 = fromSnapshot(hist[hi]); } catch {}
+  for (const L of lost) {
+    const P = P0?.layers?.find(l => l.id === +L.p.link);
+    if (P) { const kept = S.layers; S.layers = P0.layers; let f; try { f = linkFrame(P, time); } finally { S.layers = kept; } reframe(L, f, null); }
+    delete L.p.link;
+  }
+  return true;
+}
+// moves a layer so it lands at (wx, wy) on the canvas (or in its group): its own position changes by the same amount,
+// turned into the frame of a layer it follows, so formulas, physics and following all keep working
+function moveWorld(L, wx, wy, t = time) {
+  const w = state(L, t), own = keyState(L, kidT(L, t));
+  let dx = wx == null ? 0 : wx - w.x, dy = wy == null ? 0 : wy - w.y;
+  const P = linkOf(L), r3 = v => Math.round(v * 1000) / 1000;
+  // following a turned or scaled layer, a move across the canvas can change both of its own numbers
+  if (P && P.parent === L.parent) { const f = linkFrame(P, t), c = Math.cos(-f.a), s = Math.sin(-f.a); [dx, dy] = [(dx * c - dy * s) / (f.kx || 1e-6), (dx * s + dy * c) / (f.ky || 1e-6)];
+    if (Math.abs(dx) > 1e-9) setProp(L, 'x', r3(own.x + dx)); if (Math.abs(dy) > 1e-9) setProp(L, 'y', r3(own.y + dy)); return; }
+  if (wx != null) setProp(L, 'x', Math.round((own.x + dx) * 1000) / 1000);
+  if (wy != null) setProp(L, 'y', Math.round((own.y + dy) * 1000) / 1000);
+}
 // a layer named by its name or its id
 const layerRef = ref => { ref = String(ref).trim(); return S.layers.find(l => l.name === ref) || S.layers.find(l => String(l.id) === ref); };
 // Fit around: a box that sizes and places itself round other layers (names or ids, comma separated) as they are at
@@ -498,30 +635,53 @@ function inkStroke(c, s, e, r, width, ink, seed) {
   for (let i = R.length - 1; i >= 0; i--) c.lineTo(R[i][0], R[i][1]);
   c.closePath(); c.fillStyle = c.strokeStyle; c.fill();
 }
-function drawPath(c, o) {
+function drawPath(c, o, L = null) {
   if (!o.pathd) return;
+  // an art brush (artbrush.js): another shape bent along the line, drawn as its filled outline
+  if (L && typeof ArtBrush !== 'undefined' && !o._art) o = ArtBrush.look(L, o);
+  // outline effects (bend.js), measured in pixels: the drawing's own units are stretched to the layer's size
+  if (Bend.on(o)) { const [, , vw, vh] = viewBox(o.vb); o = { ...o, pathd: Bend.pathd(o.pathd, o, L?.id || 1, o.w / vw, o.h / vh) }; }
   const strokes = strokesOf(o.pathd); if (!strokes) return;
   const [vx, vy, vw, vh] = viewBox(o.vb), kx = o.w / vw, ky = o.h / vh;
   c.save(); c.translate(-o.w / 2, -o.h / 2); c.scale(kx, ky); c.translate(-vx, -vy);
-  if (o.pfill) { let P; try { P = new Path2D(o.pathd); } catch (_) { P = null; } if (P) { c.fillStyle = fillOf(c, o, vw, vh); c.fill(P); } }
-  const r = Math.max(0, Math.min(1, o.reveal)), e = Math.max(0, Math.min(r, +o.erase || 0));
+  // the fill's gradient is laid from the middle of the drawing, as on every other shape
+  if (o.pfill) { let P; try { P = new Path2D(o.pathd); } catch (_) { P = null; }
+    if (P) { const mx = vx + vw / 2, my = vy + vh / 2, Q = new Path2D(); Q.addPath(P, new DOMMatrix([1, 0, 0, 1, -mx, -my]));
+      c.save(); c.translate(mx, my); c.fillStyle = fillOf(c, o, vw, vh); c.fill(Q, o.prule === 'evenodd' ? 'evenodd' : 'nonzero'); c.restore(); } }
+  // shapes brought in from SVG keep the file's line ends and corners (hand-drawn lines are round)
+  if (o.cap) c.lineCap = o.cap; if (o.join) c.lineJoin = o.join;
+  const r = Math.max(0, Math.min(1, o.reveal)), e = Math.max(0, Math.min(r, +o.erase || 0)); let T = null;
   if (o.strokeWidth > 0 && r > e) {
     c.lineWidth = o.strokeWidth / Math.sqrt(Math.abs(kx * ky) || 1);
     c.shadowColor = 'transparent';
+    const SG = typeof StrokeGrad !== 'undefined' && StrokeGrad.on(o), alongIt = SG && StrokeGrad.along(L, o);
+    if (SG && !alongIt) c.strokeStyle = StrokeGrad.style(c, o, vw, vh, vx + vw / 2, vy + vh / 2);
+    // a closed drawing's line inside or outside it (strokealign.js)
+    const SA = typeof StrokeAlign !== 'undefined' && StrokeAlign.on(L, o);
+    if (SA) { c.save(); let P = null; try { P = new Path2D(o.pathd); } catch (_) { } if (P) StrokeAlign.clipTo(c, o, P, o.prule === 'evenodd' ? 'evenodd' : 'nonzero'); c.lineWidth *= 2; }
     // the pen goes stroke by stroke: drawn up to R and erased up to E of the whole way, each stroke its own share
     const total = strokes.reduce((n, s) => n + s.len, 0) || 1;
+    // dashes and line ends (dashes.js): which strokes carry the ends, and the drawing's units per layer pixel
+    const dashy = typeof Dashes !== 'undefined' && (Dashes.on(o) || Dashes.ends(L, o)), ku = Math.sqrt(Math.abs(kx * ky)) || 1; T = dashy ? Dashes.tips(o, strokes, r, e) : null;
     let at = 0;
     for (const s of strokes) {
       const from = at / total, to = (at + s.len) / total; at += s.len;
       const sr = Math.max(0, Math.min(1, (r - from) / (to - from || 1))), se = Math.max(0, Math.min(1, (e - from) / (to - from || 1)));
       if (sr <= se) continue;
+      // a width that changes along the line (widths.js)
+      if (typeof Widths !== 'undefined' && Widths.on(o)) { Widths.stroke(c, s, se, sr, c.lineWidth, o, strokes.indexOf(s)); continue; }
       if (o.ink > 0) { inkStroke(c, s, se, sr, c.lineWidth, o.ink / 100, strokes.indexOf(s)); continue; }
-      if (sr < 1 || se > 0) strokeSpan(c, s.len, se, sr); else { c.setLineDash([]); c.lineDashOffset = 0; }
+      if (dashy) { if (!Dashes.span(c, o, s, strokes.indexOf(s), se, sr, ku, T)) continue; }
+      else if (sr < 1 || se > 0) strokeSpan(c, s.len, se, sr); else { c.setLineDash([]); c.lineDashOffset = 0; }
       if (o.marker > 0) { markerStroke(c, s.P, Math.min(1, o.marker / 100), strokes.indexOf(s) + (+o.seed || 1) * 31); continue; }
+      if (alongIt) { StrokeGrad.strokeAlong(c, o, s.d, s.len, se, sr, from, to, Math.sqrt(Math.abs(kx * ky)) || 1); continue; }
       c.stroke(s.P);
     }
+    if (SA) c.restore();
   }
   c.restore();
+  // the ends, in the layer's own pixels so a stretched drawing does not squash them
+  if (T && Dashes.ends(L, o) && o.strokeWidth > 0) { c.setLineDash([]); Dashes.pathHeads(c, o, strokes, T, (x, y) => [(x - vx) * kx - o.w / 2, (y - vy) * ky - o.h / 2]); }
 }
 // A felt marker: the stroke laid down in several passes, each a little off the last and a little thinner, see-through
 // where they do not all meet, so its edge is ragged and its body uneven like ink from a real pen. The same every frame.
@@ -580,10 +740,15 @@ function glassPane(c, L, o) {
   }
   if (o.strokeWidth > 0) { c.strokeStyle = o.stroke; c.lineWidth = o.strokeWidth; shapePath(c, L, o); c.stroke(); }
 }
+// with outline effects on (bend.js), the plain shape is drawn into Bend's pen, changed, and drawn from there
 function shapePath(c, L, o) {
+  if (Bend.on(o)) { Bend.draw(c, L, o, P => plainShape(P, L, o)); return; }
+  plainShape(c, L, o);
+}
+function plainShape(c, L, o) {
   const w = o.w, h = o.h;
   c.beginPath();
-  if (L.type === 'rect' || L.type === 'image' || L.type === 'video') c.roundRect(-w / 2, -h / 2, w, h, Math.max(0, Math.min(o.radius, Math.abs(w) / 2, Math.abs(h) / 2)));
+  if (L.type === 'rect' || L.type === 'image' || L.type === 'video' || L.type === 'page') c.roundRect(-w / 2, -h / 2, w, h, typeof Corners !== 'undefined' ? Corners.of(o, w, h) : Math.max(0, Math.min(o.radius, Math.abs(w) / 2, Math.abs(h) / 2)));
   else if (L.type === 'ellipse') c.ellipse(0, 0, Math.abs(w / 2), Math.abs(h / 2), 0, 0, PI * 2);
   else if (L.type === 'star' || L.type === 'polygon') {
     const n = Math.max(3, Math.round(o.points)), star = L.type === 'star', m = star ? n * 2 : n;
@@ -608,7 +773,34 @@ function shapePath(c, L, o) {
   }
 }
 // a text layer's words as shown: in capitals, small letters or title case when asked for
-function caseText(o) {
+// Wrap at: a text layer with a width set flows its words onto new lines so none is wider than that, breaking only
+// at spaces (each break takes a space's place, so a typewriter reveal counts the same letters), and the box is that
+// wide; a word longer than the width stays whole. Its own line breaks stay. 0 is one line per line typed.
+const WRAPS = new Map(); let wrapCtx = null;
+if (document.fonts) document.fonts.addEventListener?.('loadingdone', () => WRAPS.clear());
+// a text as it is laid out: in columns (columns.js), and round what it wraps around (runaround.js)
+function textLayout(L, o, t) { if (typeof Columns !== 'undefined') o = Columns.inner(o); if (typeof Runaround !== 'undefined') o = Runaround.inner(L, o, t); return o; }
+function wrapText(s, o) {
+  // set round what it wraps around (runaround.js): its own lines
+  if (o._run && s === o._run.src) return o._run.text;
+  // a list's words wrap short of its marks (lists.js)
+  const W = +o.wrapW - (typeof Lists !== 'undefined' ? Lists.indent(o) : 0); if (!(+o.wrapW > 0) || !s.includes(' ')) return s;
+  wrapCtx ||= document.createElement('canvas').getContext('2d'); setFont(wrapCtx, o);
+  const styled = typeof Marks !== 'undefined' && Marks.on(o) && s.length === String(o.text).length;
+  const tabbed = typeof Tabs !== 'undefined' && Tabs.on(o, s);
+  const key = wrapCtx.font + '|' + (o.spacing || 0) + '|' + W + '|' + s + (styled ? '|' + JSON.stringify(o.marks) : '') + (tabbed ? '|' + JSON.stringify(o.tabs || '') + '|' + (o.tabW || 0) : ''); let r = WRAPS.get(key); if (r != null) return r;
+  // with breaks in long words (hyph.js): set line by line
+  const hy = typeof Hyph !== 'undefined' && Hyph.has(s);
+  if (tabbed) r = Tabs.wrap(wrapCtx, o, s, W); else if (styled) r = Marks.wrap(wrapCtx, o, s, W);
+  else if (hy) r = s.split('\n').map(par => Hyph.lines(par.split(' '), 0, () => W, t => wrapCtx.measureText(t).width).join('\n')).join('\n');
+  else r = s.split('\n').map(par => { const ws = par.split(' '); let out = ws[0], cur = ws[0];
+    for (let i = 1; i < ws.length; i++) { const t = cur + ' ' + ws[i];
+      if (cur && wrapCtx.measureText(t).width > W) { out += '\n' + ws[i]; cur = ws[i]; } else { out += ' ' + ws[i]; cur = t; } }
+    return out; }).join('\n');
+  WRAPS.set(key, r); if (WRAPS.size > 500) WRAPS.delete(WRAPS.keys().next().value); return r;
+}
+function caseText(o) { return wrapText(caseOnly(o), o); }
+function caseOnly(o) {
   const s = String(o.text);
   if (o.tcase === 'upper') return s.toUpperCase();
   if (o.tcase === 'lower') return s.toLowerCase();
@@ -627,12 +819,48 @@ function textOf(o) {
 // its font, asked for from the library the first time (the text redraws when it arrives)
 function setFont(c, o) { Fonts.ensure(o.font, o.weight, o.italic); c.font = Fonts.css(o); if ('letterSpacing' in c) c.letterSpacing = o.spacing + 'px'; }
 const lineH = o => o.size * (o.lineh ?? 110) / 100;
+// Paragraph gap: room after each paragraph (a line typed with its own break) on top of the line height. Where each
+// line of a text sits from the text's middle (ys), and how tall the text is (h)
+// A line with words in a bigger size of their own (marks.js) is that much taller
+function lineYs(o, lines) {
+  // in columns (columns.js): shared out across them, each column from the top
+  if (o._cols && typeof Columns !== 'undefined') return Columns.ys(o, lines);
+  if (o._run && lines.length === o._run.Y.ys.length) return o._run.Y;
+  // a box with a height (flow.js): its lines from its top
+  if (o._flow?.h > 0 && typeof Flow !== 'undefined') return Flow.ys(o, lineYs({ ...o, _flow: null }, lines));
+  const lh = lineH(o), gap = +o.paraGap || 0, n = lines.length;
+  const sc = typeof Marks !== 'undefined' && Marks.on(o) && (o.marks || []).some(m => +m.size > 0) ? (() => { const st = Marks.starts(lines); return lines.map((l, i) => Marks.lineScale(o, l, st[i])); })() : null;
+  if (!(gap > 0) && !sc || n < 2 && !sc) return { ys: lines.map((_, i) => -(n - 1) * lh / 2 + i * lh), h: lh * n };
+  const soft = gap > 0 ? softEnds(o) : null, hs = lines.map((_, i) => lh * (sc ? sc[i] : 1)), ys = []; let y = 0;
+  lines.forEach((l, i) => { ys.push(y + hs[i] / 2); y += hs[i] + (gap > 0 && i < n - 1 && !soft[i] ? gap : 0); });
+  return { ys: ys.map(v => v - y / 2), h: y, sc };
+}
+// Justify: lines the box wrapped are spread to its full width by widening the spaces between their words, as in a
+// column of print; a paragraph's last line, and a line typed with its own break, sits on the left
+function softEnds(o) { const a = caseOnly(o), b = caseText(o), out = []; let at = 0;
+  for (const l of b.split('\n')) { at += l.length; out.push(a[at] === ' ' || (a[at] === '\u00AD' && (a[at - 1] === '\u00AD' || a[at - 1] === '-'))); at += 1; } return out; }
+// how much wider each space on line i is drawn, 0 when that line is not spread
+function justGap(c, o, line, i, widest, soft, lw) {
+  if (o.align !== 'justify' || !(soft || softEnds(o))[i] || line.includes('\t')) return 0; const n = (line.match(/ /g) || []).length;
+  return n ? Math.max(0, (widest - (lw ?? c.measureText(line).width)) / n) : 0; }
+// how wide each line of a text draws, styled words (marks.js) each in their own font
+// (a line with a tab in it reaches its tab stops, tabs.js)
+const lineWidths = (c, o, lines) => typeof Tabs !== 'undefined' && Tabs.on(o) ? Tabs.widths(c, o, lines) : typeof Marks !== 'undefined' && Marks.on(o) ? Marks.widths(c, o, lines) : lines.map(s => c.measureText(s).width);
+// a line's first `ln.length` letters with its spaces widened by g, from x
+function spreadText(c, o, ln, F, x, y, g) {
+  let i = 0;
+  for (const wd of ln.split(' ')) { if (wd) { const px = x + c.measureText(F.slice(0, i)).width + g * (F.slice(0, i).match(/ /g) || []).length;
+    if (o.strokeWidth > 0) c.strokeText(wd, px, y); c.fillText(wd, px, y); } i += wd.length + 1; }
+}
 // ---------- transitions ----------
 // A layer can come in and go out with a transition: L.tin and L.tout, each { kind, dur, dir }. It plays over the
 // first (or last) `dur` seconds of the layer, so two clips that overlap by that much cross from one to the other.
 const TRANSITIONS = [['fade', 'Crossfade'], ['dipblack', 'Dip to black'], ['dipwhite', 'Dip to white'], ['wipe', 'Wipe'],
   ['slide', 'Slide'], ['push', 'Push'], ['zoom', 'Zoom'], ['blur', 'Blur'], ['glitch', 'Glitch'], ['spin', 'Spin'],
-  ['pop', 'Pop']];
+  ['pop', 'Pop'], ['smooth', 'Smooth cut']];
+// transitions that only footage can have
+const TR_VIDEO = new Set(['smooth']);
+const trFor = L => TRANSITIONS.filter(([k]) => !TR_VIDEO.has(k) || L.type === 'video');
 const DIRS = [['left', 'From the left'], ['right', 'From the right'], ['up', 'From above'], ['down', 'From below']];
 const TR_DIRECTED = new Set(['wipe', 'slide', 'push']);
 // where a layer is in its transitions at t: { kind, dir, p } with p from 0 (not there) to 1 (all there), or null
@@ -665,8 +893,12 @@ function shapeTransition(o, tr, L, t) {
       const n = Math.sin(t * 91.7) * 43758.5453, r = n - Math.floor(n);
       o.x += (r - .5) * 120 * q; o.rgb += 24 * q; o.opacity *= r < q * .5 ? .25 : 1; break;
     }
+    // a module's own transition (window.TRANSITION_KINDS[kind]: shape(o, tr, p, L, t) changes the layer's state,
+    // clip(c, p, w, h, tr, t) draws the part of the layer's own box that shows)
+    default: window.TRANSITION_KINDS?.[tr.kind]?.shape?.(o, tr, p, L, t);
   }
-  return { wipe: tr.kind === 'wipe' ? { p, dx, dy, w: Math.abs(w), h: Math.abs(h) } : null,
+  const own = window.TRANSITION_KINDS?.[tr.kind]?.clip;
+  return { clip: own ? { f: own, p, tr, w: Math.abs(w), h: Math.abs(h) } : null, wipe: tr.kind === 'wipe' ? { p, dx, dy, w: Math.abs(w), h: Math.abs(h) } : null,
     dip: tr.kind === 'dipblack' || tr.kind === 'dipwhite' ? { color: tr.kind === 'dipblack' ? '#000' : '#fff', a: q, w: Math.abs(w), h: Math.abs(h) } : null };
 }
 // a layer's blur, RGB split and adjustments, as a canvas filter ('' for none)
@@ -697,7 +929,7 @@ function filterOf(o, k = 1) {
   return f.join(' ');
 }
 // while an echo is drawn: how see-through it is, and how much bigger
-let echoing = null;
+let echoing = null, repeating = null;
 // while a layer is drawn on its own, for its blurred fill
 let filling = false, fillCanvas = null;
 function drawFilled(c, L, o, t) {
@@ -716,14 +948,25 @@ function drawFilled(c, L, o, t) {
   }
   c.drawImage(off, 0, 0, W, H, 0, 0, S.w, S.h);
 }
+// the repeat's numbers, as they are for the layer itself at its own time (a copy's own time only moves its animation)
+const pick = o => ({ repX: +o.repX || 0, repY: +o.repY || 0, repRot: +o.repRot || 0, repScale: +(o.repScale ?? 100), repFade: +(o.repFade ?? 100) });
 function drawLayer(c, L, t) {
   if (L.type === 'camera') return;
   // a 3D shape or model standing in a 3D world is drawn by the world
   if (World.worldOf(L, t)) return;
-  const o = state(L, t);
+  let o = state(L, t);
+  // text in columns is laid out as one column's width (columns.js)
+  if (L.type === 'text') o = textLayout(L, o, t);
   o._t = t;
+  // each strip of it at its own moment (slitscan.js)
+  if (typeof SlitScan !== 'undefined' && !SlitScan.busy && !echoing && !repeating && L.type !== 'world' && L.type !== 'adjust' && SlitScan.on(o)) return SlitScan.draw(c, L, t, o);
   if (o.fillBehind && !filling && !echoing && (L.type === 'video' || L.type === 'image' || L.type === 'world')) return drawFilled(c, L, o, t);
   // its echoes first, the oldest furthest back, then the layer itself over them
+  // its repeats, the last one first so the layer itself is on top: each later in its animation by Delay each
+  if (o.rep >= 2 && !repeating && !echoing && L.type !== 'world' && L.type !== 'adjust') {
+    const n = Math.min(100, Math.floor(o.rep));
+    for (let i = n - 1; i >= 1; i--) { repeating = { i, n, ...pick(o) }; try { drawLayer(c, L, t - i * (+o.repDelay || 0)); } finally { repeating = null; } }
+  }
   if (o.echo >= 1 && !echoing && L.type !== 'world' && L.type !== 'adjust') {
     const n = Math.min(16, Math.round(o.echo)), gap = Math.max(1 / 120, +o.echoGap || .05), fade = Math.max(0, Math.min(100, o.echoFade)) / 100;
     for (let k = n; k >= 1; k--) {
@@ -738,10 +981,20 @@ function drawLayer(c, L, t) {
   c.save();
   // a layer in a group is moved, turned, scaled and faded with it, and hidden while it is
   const G = groupOf(L); let ga = 1;
-  if (G) { if (!visibleAt(G, t)) { c.restore(); return; } ga = Math.max(0, Math.min(1, state(G, t).opacity)); groupTransform(c, G, t); }
+  if (G) { const tg = INNER === G.id && OUTER != null ? OUTER : t;
+    if (!visibleAt(G, tg)) { c.restore(); return; }
+    // a group further out that is hidden hides it too
+    for (let A = groupOf(G), n = 0; A && n < 32; A = groupOf(A), n++) if (A.hidden) { c.restore(); return; }
+    ga = Math.max(0, Math.min(1, state(G, tg).opacity)); groupTransform(c, G, tg); }
   c.globalAlpha = Math.min(1, o.opacity) * ga * (echoing ? echoing.a : 1);
   // a 3D layer is placed by the 3D view, which is laid over the whole canvas; effects apply to what it drew
   const deep = R3D.wants(L) || L.type === 'world';
+  if (repeating && !deep) {
+    // copy i: moved on i steps, turned i times round where the layer itself is, sized i times; fading to Last opacity
+    const R = repeating, k = (R.repScale / 100) ** R.i;
+    c.translate(o.x + R.i * R.repX, o.y + R.i * R.repY); c.rotate(R.i * R.repRot * PI / 180); c.scale(k, k); c.translate(-o.x, -o.y);
+    c.globalAlpha *= Math.max(0, 1 + (R.repFade / 100 - 1) * R.i / Math.max(1, R.n - 1));
+  }
   if (!deep) { c.translate(o.x, o.y); c.rotate(o.rotation * PI / 180); c.scale(o.scale * o.sx, o.scale * o.sy); if (echoing) c.scale(echoing.s, echoing.s); }
   { const f = filterOf(o); if (f) c.filter = f; }
   if (o.shadow > 0) { c.shadowColor = 'rgba(0,0,0,.45)'; c.shadowBlur = o.shadow; c.shadowOffsetY = o.shadow / 3; }
@@ -749,12 +1002,23 @@ function drawLayer(c, L, t) {
   if (fx?.wipe && !deep) { const { p, dx, dy, w, h } = fx.wipe; c.beginPath();
     if (dx) c.rect(dx < 0 ? -w / 2 : w / 2 - w * p, -h / 2, w * p, h); else c.rect(-w / 2, dy < 0 ? -h / 2 : h / 2 - h * p, w, h * p);
     c.clip(); }
+  if (fx?.clip && !deep) { const { f, p, tr: tq, w, h } = fx.clip; c.beginPath(); f(c, p, w, h, tq, t); c.clip(); }
   if (L.type === 'world') {
     // the world fills only its own box (the one its selection outline shows), not the whole frame
     { const w = (o.w ?? S.w) * o.scale * o.sx, h = (o.h ?? S.h) * o.scale * o.sy, M = c.getTransform();
       c.translate(o.x, o.y); c.rotate(o.rotation * PI / 180); c.beginPath(); c.rect(-w / 2, -h / 2, w, h); c.setTransform(M); c.clip(); }
     if (!World.draw(c, L, o, t)) { c.fillStyle = '#20232b'; c.fillRect(0, 0, S.w, S.h); } }
-  else if (deep) R3D.draw(c, L, o, t, drawContent); else if (o.vapor > 0.05) drawVapor(c, L, o, t); else drawContent(c, L, o, t);
+  else if (deep) R3D.draw(c, L, o, t, drawContent); else if (o.vapor > 0.05) drawVapor(c, L, o, t);
+  else if (L.type === 'text' && o.along && typeof Along !== 'undefined' && Along.text(c, L, o, t)) { /* words on a line */ }
+  else if (typeof Puppet !== 'undefined' && (L.pins?.length && Puppet.moved(L, t) || typeof CornerPin !== 'undefined' && CornerPin.on(L, o) || typeof Warp !== 'undefined' && Warp.on(L, o)
+    || window.BENDS?.some(B => B.on(L, o)))) {
+    // the warp grid first, then a module's own bends (window.BENDS: each { on(L, o), map(L, o, t) } giving a map of
+    // the layer's own points, or nothing), then the corner pin
+    const maps = [typeof Warp !== 'undefined' ? Warp.map(L, o, t) : null, ...(window.BENDS || []).map(B => B.on(L, o) ? B.map(L, o, t) : null),
+      typeof CornerPin !== 'undefined' ? CornerPin.map(L, o, t) : null].filter(Boolean);
+    Puppet.draw(c, L, o, t, drawContent, maps.length ? (x, y) => maps.reduce((q, m) => m(q[0], q[1]), [x, y]) : null);
+  }
+  else drawContent(c, L, o, t);
   // a dip covers the layer with black or white, all of it at the dip's middle
   if (fx?.dip && fx.dip.a > 0 && !deep) { c.filter = 'none'; c.shadowColor = 'transparent'; c.globalAlpha = Math.min(1, fx.dip.a * 1.4) * Math.min(1, o.opacity);
     c.fillStyle = fx.dip.color; c.fillRect(-fx.dip.w / 2, -fx.dip.h / 2, fx.dip.w, fx.dip.h); }
@@ -806,15 +1070,25 @@ function drawContent(c, L, o, t) {
   if (L.type === 'adjust' || L.type === 'world' || L.type === 'group') return;
   if (L.type === 'shape3d' || L.type === 'model') return placeholder3d(c, L, o);
   if (L.type === 'figure') return Figure.draw(c, o);
+  if (L.type === 'chart' && typeof Chart !== 'undefined') return Chart.draw(c, o, t - lin(L));
+  if (L.type === 'noise' && typeof Noise !== 'undefined') return Noise.draw(c, o, t - lin(L));
+  // a layer type a module draws itself (window.DRAW_TYPES, keyed by the type)
+  if (window.DRAW_TYPES?.[L.type]) return window.DRAW_TYPES[L.type](c, L, o, t - lin(L));
   c.fillStyle = o.fill; c.strokeStyle = o.stroke; c.lineWidth = o.strokeWidth; c.lineJoin = 'round'; c.lineCap = 'round';
+  if (o.cap) c.lineCap = o.cap; // an arc drawn as a pie (a leader's hand) has square ends
+  // a line in two colours (strokegrad.js): across or out from the middle of the layer's box (drawn lines set their own)
+  if (typeof StrokeGrad !== 'undefined' && StrokeGrad.on(o) && L.type !== 'path' && !StrokeGrad.along(L, o)) { const b = L.type === 'text' ? bounds(L, t) : { w: Math.abs(o.w), h: Math.abs(o.h) }; c.strokeStyle = StrokeGrad.style(c, o, b.w, b.h); }
   if (+o.frost > 0 && (L.type === 'rect' || L.type === 'ellipse' || L.type === 'blob')) return glassPane(c, L, o);
-  if (L.type === 'path') return drawPath(c, o);
+  if (L.type === 'path') return drawPath(c, o, L);
   if (L.type === 'speedlines') return drawSpeedLines(c, o, t);
+  if (L.type === 'particles') return Particles.draw(c, o, t - lin(L), [o.fill, o.fill2, o.mid1].map(v => resolveColor(v || o.fill)));
   if (L.type === 'through') return drawThrough(c, o, t);
+  // text a module sets its own way (window.TEXT_DRAWERS: each draws and says true, or leaves it)
+  if (L.type === 'text' && window.TEXT_DRAWERS) for (const f of window.TEXT_DRAWERS) if (f(c, L, o, t)) return;
   if (L.type === 'text' && o.words) {
     setFont(c, o); c.textAlign = 'left'; c.textBaseline = 'middle';
     const q = wordLine(c, o, t), lh = lineH(o), base = c.globalAlpha;
-    const s0 = o.align === 'left' ? -q.full / 2 : o.align === 'right' ? q.full / 2 - q.W : -q.W / 2, xw = s0 + q.leadW;
+    const s0 = o.align === 'left' || o.align === 'justify' ? -q.full / 2 : o.align === 'right' ? q.full / 2 - q.W : -q.W / 2, xw = s0 + q.leadW;
     if (q.lead) { c.fillStyle = fillOf(c, o, q.W, lh); drawRun(c, o, q.lr, s0, 0); }
     // the words slide through a window the height of the line, so the old one is gone before the new one is read
     c.fillStyle = o.wordFill || o.fill; const rise = lh * .9;
@@ -823,39 +1097,60 @@ function drawContent(c, L, o, t) {
     c.globalAlpha = base * (q.i ? Math.min(1, q.e * 1.5) : 1); drawRun(c, o, q.runs[q.i], xw, rise * (1 - q.e)); c.restore(); c.globalAlpha = base;
   } else if (L.type === 'text' && o.wordGap > 0) {
     setFont(c, o); c.textAlign = 'left'; c.textBaseline = 'middle';
-    const full = caseText(o).split('\n'), n = textOf(o).length, lh = lineH(o), y0 = -(full.length - 1) * lh / 2, gap = gapOf(o);
-    const runs = full.map(l => inkRun(c, l, gap)), widest = Math.max(10, ...runs.map(r => r.w));
-    c.fillStyle = fillOf(c, o, widest, lh * full.length);
+    const full = caseText(o).split('\n'), n = textOf(o).length, lh = lineH(o), Y = lineYs(o, full), gap = gapOf(o);
+    const runs = full.map(l => inkRun(c, l, gap)), widest = Math.max(10, +o.wrapW || 0, ...runs.map(r => r.w));
+    c.fillStyle = fillOf(c, o, Y.w || widest, Y.h);
     // as below, but by the ink: a typewriter reveal shows the first n letters, line after line
-    let at = 0;
+    let at = 0; const soft = o.align === 'justify' ? softEnds(o) : null;
     runs.forEach((r, i) => { const upto = Math.max(0, n - at); at += full[i].length + 1; if (!upto) return;
       const shownW = o.align === 'center' && upto < full[i].length ? inkRun(c, full[i].slice(0, upto).trimEnd(), gap).w : r.w;
-      const x = o.align === 'left' ? -widest / 2 : o.align === 'right' ? widest / 2 - r.w : -shownW / 2;
-      drawRun(c, o, r, x, y0 + i * lh, upto); });
+      const x = o.align === 'left' || o.align === 'justify' ? -widest / 2 : o.align === 'right' ? widest / 2 - r.w : -shownW / 2;
+      // justified, the words' own gaps widen so the ink reaches both edges
+      if (soft?.[i] && r.parts.length > 1) { const g = Math.max(0, widest - r.w) / (r.parts.length - 1); r = { ...r, parts: r.parts.map((p, j) => ({ ...p, x: p.x + g * j })) }; }
+      drawRun(c, o, r, x + (Y.cx?.[i] || 0), Y.ys[i], upto); });
   } else if (L.type === 'text') {
     setFont(c, o); c.textAlign = 'left'; c.textBaseline = 'middle';
-    const full = caseText(o).split('\n'), shown = textOf(o).split('\n'), lh = lineH(o), y0 = -(full.length - 1) * lh / 2;
-    const widest = Math.max(10, ...full.map(s => c.measureText(s).width));
-    c.fillStyle = fillOf(c, o, widest, lh * full.length);
+    const full = caseText(o).split('\n'), shown = textOf(o).split('\n'), lh = lineH(o), Y = lineYs(o, full), y0 = Y.ys[0] ?? 0;
+    // a list (lists.js): every line in from its mark by the indent, the marks hanging in front of each paragraph
+    const LI = Lists.on(o) ? Lists.info(o, full) : null, ind = LI ? LI.indent : 0;
+    const fw = lineWidths(c, o, full), widest = Math.max(10, +o.wrapW || 0, ...fw.map(w => w + ind)), mk = Marks.on(o) ? Marks.starts(full) : null;
+    c.fillStyle = fillOf(c, o, Y.w || widest, Y.h);
     // lines line up on the left, the middle or the right of the block; left and right ones are anchored where their
     // full text sits, so a typewriter reveal does not shift them, while centred ones centre on what is shown so far
-    shown.forEach((ln, i) => {
-      const w = c.measureText(full[i] || '').width;
-      const x = o.align === 'left' ? -widest / 2 : o.align === 'right' ? widest / 2 - w : -c.measureText(ln).width / 2;
-      if (o.strokeWidth > 0) c.strokeText(ln, x, y0 + i * lh);
-      c.fillText(ln, x, y0 + i * lh);
+    const soft = o.align === 'justify' ? softEnds(o) : null;
+    const xs = [];
+    if (Letters.on(o)) Letters.draw(c, o, t, shown, full, widest, y0, lh, LI, xs, Y.ys); else shown.forEach((ln, i) => {
+      const w = fw[i] ?? 0;
+      const tb = typeof Tabs !== 'undefined' && Tabs.on(o, full[i] || '');
+      const x = (Y.cx?.[i] || 0) + (o.align === 'left' || o.align === 'justify' ? -widest / 2 + ind : o.align === 'right' ? widest / 2 - w : ind / 2 - (tb ? Tabs.width(c, o, ln, mk ? mk[i] : 0) : mk ? Marks.width(c, o, ln, mk[i]) : c.measureText(ln).width) / 2); xs[i] = x;
+      const g = soft ? justGap(c, o, full[i] || '', i, (Y.lw?.[i] ?? widest) - ind, soft, w) : 0;
+      // styled words: stretch by stretch, each in its own look
+      const yy = Y.ys[i];
+      if (tb) return Tabs.drawLine(c, o, ln, full[i] || '', mk ? mk[i] : 0, x, yy);
+      if (mk) return Marks.drawLine(c, o, ln, full[i] || '', mk[i], x, yy, g);
+      if (g) return spreadText(c, o, ln, full[i], x, yy, g);
+      if (o.strokeWidth > 0) c.strokeText(ln, x, yy);
+      c.fillText(ln, x, yy);
     });
+    if (LI) Lists.drawMarks(c, o, LI, xs, y0, lh, shown, Y.ys);
+    // a module's own drawing over the lines (window.TEXT_DRAWN: each is told the text's state, line places and the time)
+    for (const f of window.TEXT_DRAWN || []) f(c, L, o, Y, t);
   } else {
     c.fillStyle = fillOf(c, o, Math.abs(o.w), Math.abs(o.h));
     shapePath(c, L, o);
-    if (L.type === 'image' || L.type === 'video') {
-      const img = L.type === 'video' ? videoFrame(L, t) : imageFor(L.p.asset);
-      const have = L.type === 'video' ? img?.readyState >= 2 : img?.complete && img.naturalWidth;
+    if (L.type === 'image' || L.type === 'video' || L.type === 'page') {
+      // a page placed in this one (nest.js) is drawn like a picture of itself at this moment
+      const img = L.type === 'video' ? videoFrame(L, t) : L.type === 'page' ? (typeof Nest !== 'undefined' ? Nest.frame(L, t) : null) : imageFor(L.p.asset);
+      const have = L.type === 'video' ? img instanceof HTMLCanvasElement || img?.readyState >= 2 : L.type === 'page' ? !!img : img?.complete && img.naturalWidth;
+      // a module's repair of the frame itself (window.FRAME_FIXES: each gives a new picture, or none), then 360
+      // footage (view360.js): the view into it, in place of the whole frame
+      let fixed = img; if (have) for (const f of window.FRAME_FIXES || []) fixed = f(L, o, fixed, t) || fixed;
+      const pic = have && o.v360 && typeof View360 !== 'undefined' ? View360.frame(L, o, fixed, t) || fixed : fixed;
       // cropped, straightened or healed: photo.js draws it
-      if (have && Photo.draw(c, L, o, img)) { /* drawn */ } else {
+      if (have && Photo.draw(c, L, o, pic)) { /* drawn */ } else {
       c.save(); c.clip();
-      if (have && o.cutout) { const cut = Cutout.frame(L, img, o); if (cut) c.drawImage(cut, -o.w / 2, -o.h / 2, o.w, o.h); }
-      else if (have) c.drawImage(img, -o.w / 2, -o.h / 2, o.w, o.h);
+      if (have && o.cutout) { const cut = Cutout.frame(L, pic, o); if (cut) c.drawImage(cut, -o.w / 2, -o.h / 2, o.w, o.h); }
+      else if (have) c.drawImage(pic, -o.w / 2, -o.h / 2, o.w, o.h);
       else { c.fillStyle = '#2a2a2a'; c.fill(); }
       c.restore(); }
     } else if (L.type !== 'arc' && L.type !== 'wave') c.fill();
@@ -863,7 +1158,10 @@ function drawContent(c, L, o, t) {
     if (L.type === 'wave') { const len = Math.abs(o.w) * 1.35 + Math.abs(o.h) * 1.2, r = Math.max(0, Math.min(1, o.reveal)), e = Math.max(0, Math.min(r, +o.erase || 0));
       gone = r <= e; if (r < 1 || e > 0) strokeSpan(c, len, e, r); }
     if (L.type === 'arc') gone = (+o.erase || 0) >= 1;
-    if (o.strokeWidth > 0 && !gone) { c.shadowColor = 'transparent'; c.stroke(); }
+    if (o.strokeWidth > 0 && !gone) { c.shadowColor = 'transparent';
+      const go = () => { if (typeof Dashes !== 'undefined' && (Dashes.wants(L, o) || (typeof StrokeGrad !== 'undefined' && StrokeGrad.along(L, o)))) Dashes.strokeShape(c, L, o); else c.stroke(); };
+      // the line inside or outside the outline (strokealign.js)
+      if (typeof StrokeAlign !== 'undefined' && StrokeAlign.on(L, o)) StrokeAlign.stroke(c, L, o, go); else go(); }
     c.setLineDash([]); c.lineDashOffset = 0;
   }
 }
@@ -961,6 +1259,28 @@ function mixHex(a, b, k) { const p = x => [1, 3, 5].map(i => parseInt(String(x).
 function hexA(x, a) { const p = [1, 3, 5].map(i => parseInt(String(x).slice(i, i + 2), 16) || 0); return `rgba(${p[0]},${p[1]},${p[2]},${a})`; }
 // Zoom blur: what is on sheet A smeared out from (cx, cy), as a rush forward does. Copies a little bigger each time
 // are averaged over it, then the sharp picture laid back over the middle, fading out, so only the edges streak.
+// Light rays: the layer's parts brighter than Brighter than %, smeared out from (CX, CY) the way light streams through
+// dust or haze, and added over the layer. It is worked out small (rays are soft, so nothing is lost) and with the
+// canvas's own filters, never reading pixels back: the bright parts are a brightness and contrast that puts Brighter
+// than at black and white at white; the smear is 64 copies, each a little bigger, made in two rounds of eight (each
+// round's eight spread over the next round's step), so long rays stay smooth for 16 small draws.
+function lightRays(A, W, H, cx, cy, o) {
+  const s = Math.min(.5, 720 / Math.max(W, H)), w = Math.max(2, Math.round(W * s)), h = Math.max(2, Math.round(H * s));
+  const B = sheet(31, w, h), b = B.c, C = sheet(32, w, h);
+  const t = Math.max(0, Math.min(.95, (+o.raysThr || 0) / 100)), gain = 1 / (1 - t), con = 1 + 2 * gain * t, bri = gain / con;
+  b.filter = t > 0 ? `brightness(${bri.toFixed(4)}) contrast(${con.toFixed(4)})` : 'none'; b.drawImage(A.cv, 0, 0, w, h); b.filter = 'none';
+  const tint = o.raysTint && resolveColor(o.raysTint);
+  if (tint && isColor(tint)) { b.globalCompositeOperation = 'multiply'; b.fillStyle = tint; b.fillRect(0, 0, w, h); b.globalCompositeOperation = 'destination-in'; b.drawImage(A.cv, 0, 0, w, h); b.globalCompositeOperation = 'source-over'; }
+  const R = 1 + Math.max(0, Math.min(200, +o.raysLen || 0)) / 100 * 1.5, q = Math.pow(R, 1 / 64), x = cx * s, y = cy * s;
+  const round = (src, dst, step) => { const g = dst.c; g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, w, h); g.globalCompositeOperation = 'lighter';
+    for (let i = 0; i < 8; i++) { const k = Math.pow(step, i); g.globalAlpha = 1 / 8; g.setTransform(k, 0, 0, k, x - x * k, y - y * k); g.drawImage(src.cv, 0, 0); }
+    g.setTransform(1, 0, 0, 1, 0, 0); g.globalAlpha = 1; g.globalCompositeOperation = 'source-over'; };
+  round(B, C, q); round(C, B, Math.pow(q, 8));
+  const a = A.c; a.setTransform(1, 0, 0, 1, 0, 0); a.globalCompositeOperation = 'lighter';
+  // stronger than 100% goes round again, for blinding light
+  for (let left = Math.min(3, +o.rays / 100); left > 1e-3; left -= 1) { a.globalAlpha = Math.min(1, left); a.drawImage(B.cv, 0, 0, w, h, 0, 0, W, H); }
+  a.globalAlpha = 1; a.globalCompositeOperation = 'source-over';
+}
 function zoomBlur(A, W, H, cx, cy, amount) {
   const B = sheet(30, W, H), b = B.c, n = 14, reach = Math.min(2, amount / 100) * .35;
   b.drawImage(A.cv, 0, 0);
@@ -1050,18 +1370,24 @@ function placeholder3d(c, L, o) {
 function bounds(L, t) {
   const o = state(L, t);
   if (L.type === 'camera') return { o, w: 0, h: 0 };
+  // and its box (window.TEXT_BOUNDS: each gives { w, h } or nothing)
+  if (L.type === 'text' && window.TEXT_BOUNDS) for (const f of window.TEXT_BOUNDS) { const r = f(L, o, t); if (r) return { o, ...r }; }
   if (L.type === 'text' && o.words) { setFont(ctx, o); return { o, w: Math.max(10, wordLine(ctx, o, t).W), h: lineH(o) }; }
+  // in columns (columns.js): as wide as all of them, as tall as the tallest
+  if (L.type === 'text' && !o.words) { const oc = textLayout(L, o, t); if (oc._cols || oc._run) { setFont(ctx, oc); const ls = caseText(oc).split('\n'), Y = lineYs(oc, ls); return { o, w: Math.max(10, Y.w), h: Y.h }; } }
   if (L.type === 'text' && o.wordGap > 0) { setFont(ctx, o); const ls = caseText(o).split('\n');
-    return { o, w: Math.max(10, ...ls.map(l => inkRun(ctx, l, gapOf(o)).w)), h: lineH(o) * ls.length }; }
+    return { o, w: Math.max(10, +o.wrapW || 0, ...ls.map(l => inkRun(ctx, l, gapOf(o)).w)), h: lineYs(o, ls).h }; }
   if (L.type === 'text') { setFont(ctx, o); const ls = caseText(o).split('\n');
-    return { o, w: Math.max(10, ...ls.map(s => ctx.measureText(s).width)), h: lineH(o) * ls.length }; }
+    const ind = typeof Lists !== 'undefined' ? Lists.indent(o) : 0; return { o, w: Math.max(10, +o.wrapW || 0, ...lineWidths(ctx, o, ls).map(w => w + ind)), h: lineYs(o, ls).h }; }
   const lined = L.type === 'arc' || L.type === 'wave' || L.type === 'path';
   return { o, w: Math.abs(o.w) + (lined ? o.strokeWidth : 0), h: Math.abs(o.h) + (lined ? o.strokeWidth : 0) };
 }
 // opt: dx, dy place the scene in a frame of another shape (an export's), clipped to it, with black bars around it
 // unless transparent; transparent leaves out the background, for video with an alpha channel
 function renderScene(c, t, scale = 1, opt = {}) {
-  Physics.prepare();
+  // a page placed in another (nest.js) is drawn without the physics, which stay worked out for the open page
+  if (!opt.nested) Physics.prepare(); RFPS = opt.fps || FPS;
+  if (typeof Cels !== 'undefined') Cels.sync(t);
   const dx = opt.dx || 0, dy = opt.dy || 0;
   c.setTransform(1, 0, 0, 1, 0, 0);
   if (opt.frame) { c.clearRect(0, 0, c.canvas.width, c.canvas.height); if (!opt.transparent) { c.fillStyle = '#000'; c.fillRect(0, 0, c.canvas.width, c.canvas.height); } }
@@ -1074,21 +1400,135 @@ function renderScene(c, t, scale = 1, opt = {}) {
   const firstKid = new Map(); S.layers.forEach((L, i) => { const G = groupOf(L); if (G?.p.frame && !firstKid.has(G.id)) firstKid.set(G.id, i); });
   // an empty frame's box goes down where the frame itself is
   S.layers.forEach((L, i) => { if (L.type === 'group' && L.p.frame && !firstKid.has(L.id)) firstKid.set(L.id, i); });
-  const opened = new Set(), base = c.getTransform();
+  const opened = new Set(), base = c.getTransform(), C = c;
+  // a group with layer styles is drawn as one: its layers go down on a sheet of their own, and the styles work from
+  // what they make together, a shadow under the lot and an outline round the outside of it
+  const asOne = new Map(); S.layers.forEach((L, i) => { const G = groupOf(L); if (G && !asOne.has(G.id) && (Styles.on(G) || combineOf(G)) && visibleAt(G, t)) asOne.set(G.id, i); });
+  const stack = [];
   S.layers.forEach((L, i) => {
+    const FG = L.parent != null && groupOf(L);
+    if (FG && asOne.get(FG.id) === i) { const sh = groupSheet(stack.length, c.canvas.width, c.canvas.height); sh.c.setTransform(base); stack.push({ G: FG, prev: c, sh, kids: 0 }); c = sh.c; }
     const G = L.parent != null ? groupOf(L) : L.type === 'group' && L.p.frame ? L : null;
     if (G?.p.frame && firstKid.get(G.id) === i && visibleAt(G, t)) {
       drawFrame(c, G, t); c.save(); opened.add(G.id);
       if (G.p.clip !== false) { frameBox(c, G, t); c.setTransform(base); c.clip(); }
     }
+    // what a module draws over a group's own layers, inside its frame's clip and on its sheet (weave.js)
+    if (L.type === 'group' && window.GROUP_DRAWN?.length && visibleAt(L, t)) for (const f of window.GROUP_DRAWN) f(c, L, t, base);
     if (L.type === 'group' && opened.has(L.id)) { opened.delete(L.id); c.restore(); }
+    if (stack.length && stack[stack.length - 1].G === L) { const top = stack.pop(); c = top.prev; groupStyles(c, top.sh, L, t, base, top); }
     if (!visibleAt(L, t) || isMatte(i)) return;
+    const top = stack[stack.length - 1], mode = top && top.G === FG && combineOf(FG);
+    if (mode) {
+      // a shape in a combined group: drawn on its own, then joined to, cut from, crossed with or set against the rest
+      const ks = groupSheet(9, c.canvas.width, c.canvas.height); ks.c.setTransform(base); ks.c.save(); paintLayer(ks.c, L, t, i, FG); ks.c.restore();
+      c.save(); c.setTransform(1, 0, 0, 1, 0, 0); c.globalCompositeOperation = top.kids ? COMBINE_OP[mode] : 'source-over'; c.drawImage(ks.cv, 0, 0); c.restore();
+      if (!top.kids++) top.bottom = L; top.last = L;
+      return;
+    }
     c.save(); c.globalCompositeOperation = L.blend || 'source-over';
-    if (finishes(L)) finishLayer(c, L, t, i); else drawLayer(c, L, t);
+    paintLayer(c, L, t, i, L.parent != null && groupOf(L));
     c.restore();
   });
+  // a group whose own row never came up (it can't, but a broken project shouldn't lose its layers)
+  while (stack.length) { const top = stack.pop(); c = top.prev; groupStyles(c, top.sh, top.G, t, base, top); }
+  c = C;
   for (const _ of opened) c.restore();
   c.restore(); c.setTransform(1, 0, 0, 1, 0, 0);
+}
+// one layer onto C at project time T, in its group's own time when the group keeps one
+function oneLayer(c, L, t, i, TG) {
+  if (timedGroup(TG)) {
+    const tk = innerTime(TG, t), was = [INNER, OUTER]; INNER = TG.id; OUTER = t;
+    try { if (finishes(L)) finishLayer(c, L, tk, i); else drawLayer(c, L, tk); } finally { [INNER, OUTER] = was; }
+  } else if (finishes(L)) finishLayer(c, L, t, i); else drawLayer(c, L, t);
+}
+// ---------- motion blur ----------
+// A layer with Motion blur on is drawn several times across the shutter, half a frame for 180°, and those averaged,
+// as a camera sees a thing that moves while the shutter is open. How many times goes by how far it moves: one look
+// for every couple of pixels, none when it holds still, so a still layer costs nothing.
+let RFPS = 30;
+const MB = { T: null };
+function inTime(TG, t, f) { if (!timedGroup(TG)) return f(t); const was = [INNER, OUTER]; INNER = TG.id; OUTER = t; try { return f(innerTime(TG, t)); } finally { [INNER, OUTER] = was; } }
+// where the layer's corners are on the canvas at T
+function cornersAt(L, t, TG) {
+  return inTime(TG, t, tk => {
+    const { o, w, h } = bounds(L, tk), a = o.rotation * PI / 180, hx = w / 2 * o.scale * o.sx, hy = h / 2 * o.scale * o.sy, G = groupOf(L);
+    const tg = G && INNER === G.id && OUTER != null ? OUTER : tk;
+    return [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([u, v]) => { const x = o.x + u * hx * Math.cos(a) - v * hy * Math.sin(a), y = o.y + u * hx * Math.sin(a) + v * hy * Math.cos(a);
+      return G ? toGroup(G, tg, x, y) : [x, y]; });
+  });
+}
+function paintLayer(c, L, t, i, TG) {
+  if (!L.p.mblur || ['adjust', 'camera', 'group', 'world'].includes(L.type)) return oneLayer(c, L, t, i, TG);
+  const ang = Math.max(0, Math.min(720, +inTime(TG, t, tk => state(L, tk).mbAngle) || 0)), span = ang / 360 / RFPS;
+  if (!(span > 0)) return oneLayer(c, L, t, i, TG);
+  const M = c.getTransform(), k = Math.hypot(M.a, M.b), t0 = t - span / 2, t1 = t + span / 2;
+  const A = cornersAt(L, t0, TG), B = cornersAt(L, t1, TG), C2 = cornersAt(L, t, TG);
+  const moved = Math.max(...A.map((p, j) => Math.hypot(p[0] - B[j][0], p[1] - B[j][1]) + Math.hypot(p[0] - C2[j][0], p[1] - C2[j][1]) + Math.hypot(C2[j][0] - B[j][0], C2[j][1] - B[j][1]))) / 2 * k;
+  const n = Math.max(1, Math.min(32, Math.ceil(moved / 2)));
+  if (n < 2) return oneLayer(c, L, t, i, TG);
+  const W = c.canvas.width, H = c.canvas.height;
+  let rg = null; for (const tt of [t0, t, t1]) { const r = inTime(TG, tt, tk => pixelRegion(L, tk, state(L, tk), M, W, H)); if (!r) continue;
+    rg = rg ? { x: Math.min(rg.x, r.x), y: Math.min(rg.y, r.y), w: Math.max(rg.x + rg.w, r.x + r.w) - Math.min(rg.x, r.x), h: Math.max(rg.y + rg.h, r.y + r.h) - Math.min(rg.y, r.y) } : r; }
+  if (!rg) return;
+  if (!MB.T) { const cv = document.createElement('canvas'); MB.T = { cv, c: cv.getContext('2d', { willReadFrequently: true }) }; }
+  const T = MB.T; if (T.cv.width !== W || T.cv.height !== H) { T.cv.width = W; T.cv.height = H; }
+  const acc = new Float32Array(rg.w * rg.h * 4);
+  for (let j = 0; j < n; j++) {
+    const tt = t0 + (t1 - t0) * (j + .5) / n, g = T.c;
+    g.setTransform(1, 0, 0, 1, 0, 0); g.globalCompositeOperation = 'source-over'; g.globalAlpha = 1; g.filter = 'none'; g.clearRect(rg.x, rg.y, rg.w, rg.h);
+    g.save(); g.setTransform(M); oneLayer(g, L, tt, i, TG); g.restore();
+    const d = g.getImageData(rg.x, rg.y, rg.w, rg.h).data;
+    for (let q = 0; q < d.length; q += 4) { const a = d[q + 3]; if (!a) continue; acc[q] += d[q] * a; acc[q + 1] += d[q + 1] * a; acc[q + 2] += d[q + 2] * a; acc[q + 3] += a; }
+  }
+  const img = T.c.createImageData(rg.w, rg.h), o = img.data;
+  for (let q = 0; q < o.length; q += 4) { const a = acc[q + 3]; if (!a) continue; o[q] = acc[q] / a; o[q + 1] = acc[q + 1] / a; o[q + 2] = acc[q + 2] / a; o[q + 3] = a / n; }
+  T.c.setTransform(1, 0, 0, 1, 0, 0); T.c.putImageData(img, rg.x, rg.y);
+  c.save(); c.setTransform(1, 0, 0, 1, 0, 0); c.drawImage(T.cv, rg.x, rg.y, rg.w, rg.h, rg.x, rg.y, rg.w, rg.h); c.restore();
+}
+// sheets for groups drawn as one, a level each
+const GSHEETS = [];
+function groupSheet(i, W, H) {
+  let s = GSHEETS[i]; if (!s) { const cv = document.createElement('canvas'); s = GSHEETS[i] = { cv, c: cv.getContext('2d') }; }
+  if (s.cv.width !== W || s.cv.height !== H) { s.cv.width = W; s.cv.height = H; }
+  s.c.setTransform(1, 0, 0, 1, 0, 0); s.c.globalCompositeOperation = 'source-over'; s.c.globalAlpha = 1; s.c.filter = 'none'; s.c.clearRect(0, 0, W, H); return s;
+}
+// Combine shapes: a group's layers made into one shape, Union (all of them), Subtract (the bottom one with the rest
+// cut out of it), Intersect (only where they all overlap) or Exclude (where an odd number of them are). The shape
+// takes the fill of the top layer, or of the bottom one for Subtract; a picture at the bottom keeps its own pixels,
+// so Subtract and Intersect cut it like a cookie cutter. Layer styles on the group go round the shape it makes.
+const COMBINES = [['none', 'Off'], ['union', 'Union'], ['subtract', 'Subtract'], ['intersect', 'Intersect'], ['exclude', 'Exclude']];
+const COMBINE_OP = { union: 'source-over', subtract: 'destination-out', intersect: 'destination-in', exclude: 'xor' };
+const combineOf = G => G && !G.p.frame && COMBINE_OP[G.p.combine] ? G.p.combine : null;
+const FILLED = new Set(['rect', 'ellipse', 'star', 'polygon', 'path', 'blob', 'text']);
+// the combined shape painted in the fill of the layer it takes it from, in that layer's own place so a gradient holds
+function combinedFill(sh, G, P, t, M) {
+  if (!P || !FILLED.has(P.type)) return;
+  const o = state(P, t), g = sh.c; if (P.type === 'path' && !o.pfill) return;
+  g.save(); g.setTransform(M); groupTransform(g, G, t); g.translate(o.x, o.y); g.rotate(o.rotation * PI / 180); g.scale(o.scale * o.sx || 1e-6, o.scale * o.sy || 1e-6);
+  const { w, h } = bounds(P, t); g.globalCompositeOperation = 'source-in'; g.globalAlpha = 1; g.fillStyle = fillOf(g, o, Math.max(1, Math.abs(w)), Math.max(1, Math.abs(h)));
+  g.fillRect(-1e5, -1e5, 2e5, 2e5); g.restore();
+}
+// the group's styles on what its layers made, then that laid down where the group is in the stack
+function groupStyles(c, sh, G, t, M, top) {
+  const W = sh.cv.width, H = sh.cv.height, o = state(G, t), k = Math.hypot(M.a, M.b), mode = combineOf(G);
+  if (mode && top?.kids > 1) combinedFill(sh, G, mode === 'subtract' ? top.bottom : top.last, t, M);
+  let rg = null;
+  for (const K of S.layers) {
+    if (K.parent !== G.id || !visibleAt(K, t)) continue;
+    const tk = timedGroup(G) ? innerTime(G, t) : t, was = [INNER, OUTER]; if (timedGroup(G)) { INNER = G.id; OUTER = t; }
+    let r; try { r = K.type === 'group' ? { x: 0, y: 0, w: W, h: H } : pixelRegion(K, tk, state(K, tk), M, W, H); } finally { [INNER, OUTER] = was; }
+    if (!r) continue;
+    rg = rg ? { x: Math.min(rg.x, r.x), y: Math.min(rg.y, r.y), w: Math.max(rg.x + rg.w, r.x + r.w) - Math.min(rg.x, r.x), h: Math.max(rg.y + rg.h, r.y + r.h) - Math.min(rg.y, r.y) } : r;
+  }
+  if (G.p.frame) rg = { x: 0, y: 0, w: W, h: H };
+  if (rg) {
+    const p = Math.ceil(Styles.pad(o) * k), x0 = Math.max(0, rg.x - p), y0 = Math.max(0, rg.y - p);
+    rg = { x: x0, y: y0, w: Math.min(W, rg.x + rg.w + p) - x0, h: Math.min(H, rg.y + rg.h + p) - y0 };
+    if (rg.w > 0 && rg.h > 0) Styles.apply(sh, o, k, rg, 4);
+  }
+  c.save(); c.setTransform(1, 0, 0, 1, 0, 0); c.globalCompositeOperation = G.blend || 'source-over'; c.drawImage(sh.cv, 0, 0); c.restore();
 }
 
 // ---------- 16 mm film ----------
@@ -1159,8 +1599,9 @@ const keyedAny = (L, ks) => ks.some(k => L.keys[k]?.length);
 const maskOn = L => L.p.mask === 'rect' || L.p.mask === 'ellipse' || (L.p.mask === 'pen' && (L.p.mpts?.length || 0) >= 3);
 function finishes(L) {
   const p = L.p;
-  return L.type === 'adjust' || maskOn(L) || (p.matte || 'none') !== 'none' || p.chroma || +p.zblur > 0 || !!L.keys.zblur?.length || +p.smear > 0 || !!L.keys.smear?.length || +p.flute > 0 || !!L.keys.flute?.length || !!(p.lut && S.luts?.[p.lut])
-    || Grade.graded(p, p.curves) || +p.vig > 0 || keyedAny(L, [...Grade.GRADE, ...Grade.WHEELS, 'keep', 'vig']) || Photo.needs(L);
+  return L.type === 'adjust' || maskOn(L) || !!L.pmask?.paint?.length || (p.matte || 'none') !== 'none' || p.chroma || (p.lumaKey && p.lumaKey !== 'none') || +p.lensBend || !!L.keys.lensBend?.length || +p.rays > 0 || !!L.keys.rays?.length || +p.zblur > 0 || +p.mosaic > 0 || !!L.keys.mosaic?.length || !!L.keys.zblur?.length || +p.smear > 0 || !!L.keys.smear?.length || +p.flute > 0 || !!L.keys.flute?.length || !!(p.lut && S.luts?.[p.lut]) || (typeof Displace !== 'undefined' && Displace.wants(L))
+    || (L.type !== 'group' && Styles.on(L)) || Grade.graded(p, p.curves) || +p.vig > 0 || keyedAny(L, [...Grade.GRADE, ...Grade.WHEELS, ...Grade.TONE, 'qShift', 'qSat', 'qLum', 'keep', 'vig']) || Photo.needs(L)
+    || (window.FINISH_WANTS || []).some(f => f(L)) || (typeof Sharpen !== 'undefined' && Sharpen.wants(L)) || (typeof SelColour !== 'undefined' && SelColour.wants(L)) || (typeof Deflicker !== 'undefined' && Deflicker.on(L)) || (typeof Fringe !== 'undefined' && Fringe.wants(L)) || (typeof FocusBlur !== 'undefined' && FocusBlur.wants(L)) || (typeof Relight !== 'undefined' && Relight.wants(L)) || (typeof Halftone !== 'undefined' && Halftone.wants(L)) || (typeof Kaleido !== 'undefined' && Kaleido.wants(L)) || (typeof SkinSmooth !== 'undefined' && SkinSmooth.wants(L)) || (typeof Retro !== 'undefined' && Retro.wants(L)) || (typeof Dither !== 'undefined' && Dither.wants(L)) || (typeof LensBlur !== 'undefined' && LensBlur.wants(L)) || (typeof BlendIf !== 'undefined' && BlendIf.wants(L)) || (typeof ChanMix !== 'undefined' && ChanMix.wants(L)) || (typeof HueCurves !== 'undefined' && HueCurves.wants(L)) || (typeof PixelSort !== 'undefined' && PixelSort.wants(L));
 }
 // scratch sheets the size of the canvas being drawn, reused frame to frame
 const SHEETS = [];
@@ -1171,6 +1612,52 @@ function sheet(i, W, H) {
   s.c.shadowColor = 'transparent'; s.c.clearRect(0, 0, W, H); return s;
 }
 const toLayer = (c, o) => { c.translate(o.x, o.y); c.rotate(o.rotation * PI / 180); c.scale(o.scale * o.sx || 1e-6, o.scale * o.sy || 1e-6); };
+// Mosaic: what the layer shows (or, on an adjustment layer, what is under it) as square blocks SIZE device pixels
+// across, each the average of what it covers, as to hide a face or a number plate; the blocks line up with the
+// canvas's corner, so the preview and an export at any size match
+// A lens's bend, added or taken away: each pixel read from nearer the middle or further out, by how far from the middle
+// it is (the usual one-term lens model, across the layer's box BOX). Positive bulges the middle out like a fisheye;
+// negative pulls it in, taking out the bend a wide or action camera puts in. Fill the frame zooms just enough that no
+// corner is left empty. Out on RG of the layer's own drawing in context A.
+function lensBend(a, rg, o, box) {
+  const kk = Math.max(-100, Math.min(100, +o.lensBend || 0)) / 100 * .6; if (!kk) return;
+  const cx = box.x + box.w / 2, cy = box.y + box.h / 2, R = Math.hypot(box.w, box.h) / 2 || 1;
+  // a bulge reads its corners from beyond the picture, so it is drawn a little smaller to fill
+  const zoom = o.lensFill === false || kk < 0 ? 1 : 1 / (1 + kk);
+  const src = a.getImageData(rg.x, rg.y, rg.w, rg.h), S0 = src.data, out = a.createImageData(rg.w, rg.h), D = out.data, w = rg.w, h = rg.h;
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const dx = (rg.x + x + .5 - cx) / R, dy = (rg.y + y + .5 - cy) / R, r2 = dx * dx + dy * dy, f = zoom * (1 + kk * r2 * zoom * zoom);
+    const sx = cx + dx * f * R - rg.x - .5, sy = cy + dy * f * R - rg.y - .5;
+    const x0 = Math.floor(sx), y0 = Math.floor(sy), fx = sx - x0, fy = sy - y0, j = (y * w + x) * 4;
+    if (x0 < -1 || y0 < -1 || x0 >= w || y0 >= h) continue;
+    for (let c = 0; c < 4; c++) {
+      const g = (xx, yy) => xx < 0 || yy < 0 || xx >= w || yy >= h ? 0 : S0[(yy * w + xx) * 4 + c];
+      const top = g(x0, y0) + (g(x0 + 1, y0) - g(x0, y0)) * fx, bot = g(x0, y0 + 1) + (g(x0 + 1, y0 + 1) - g(x0, y0 + 1)) * fx;
+      D[j + c] = top + (bot - top) * fy;
+    }
+  }
+  a.putImageData(out, rg.x, rg.y);
+}
+function mosaic(A, rg, size, M) {
+  const s = Math.max(2, Math.round(size)), W = A.cv.width, H = A.cv.height, ox = Math.round(M.e) % s, oy = Math.round(M.f) % s;
+  const x0 = Math.max(0, Math.floor((rg.x - ox) / s) * s + ox), y0 = Math.max(0, Math.floor((rg.y - oy) / s) * s + oy);
+  const x1 = Math.min(W, Math.ceil((rg.x + rg.w - ox) / s) * s + ox), y1 = Math.min(H, Math.ceil((rg.y + rg.h - oy) / s) * s + oy), w = x1 - x0, h = y1 - y0;
+  if (w <= 0 || h <= 0) return;
+  const im = A.c.getImageData(x0, y0, w, h), d = im.data;
+  // the first block in each row and column may be cut by the region's edge: it starts where the canvas's grid does
+  const fx = (s - (x0 - ox) % s) % s || s, fy = (s - (y0 - oy) % s) % s || s;
+  for (let by = 0; by < h; by = by ? by + s : fy) {
+    const ey = Math.min(h, by ? by + s : fy);
+    for (let bx = 0; bx < w; bx = bx ? bx + s : fx) {
+      const ex = Math.min(w, bx ? bx + s : fx); let r = 0, g = 0, b = 0, a = 0, n = 0;
+      for (let y = by; y < ey; y++) for (let x = bx, i = (y * w + x) * 4; x < ex; x++, i += 4) { const al = d[i + 3]; r += d[i] * al; g += d[i + 1] * al; b += d[i + 2] * al; a += al; n++; }
+      if (!a) continue;
+      const R = r / a, G = g / a, B = b / a, Al = a / n;
+      for (let y = by; y < ey; y++) for (let x = bx, i = (y * w + x) * 4; x < ex; x++, i += 4) { d[i] = R; d[i + 1] = G; d[i + 2] = B; d[i + 3] = Al; }
+    }
+  }
+  A.c.putImageData(im, x0, y0);
+}
 // the mask's outline, in the layer's own frame: a pen mask's points are around Mask X and Y, so moving those moves it
 function maskPath(c, L, o) {
   c.beginPath();
@@ -1183,15 +1670,21 @@ function maskPath(c, L, o) {
 // where on the canvas (in its pixels) the layer can have drawn anything: its box with room for blur and shadow;
 // the whole canvas while a transition might have pushed it further
 function pixelRegion(L, t, o, M, W, H) {
-  if (transitionAt(L, t) || o.zblur > 0 || o.echo >= 1 || Photo.wide === L.id) return { x: 0, y: 0, w: W, h: H };
-  const b = box(L, t), k = Math.hypot(M.a, M.b), pad = (o.blur * 3 + o.shadow * 2 + o.rgb + 4 + (+o.smear || 0) + (o.flute > 0 ? +o.flute + (+o.fluteStreak || 0) : 0)) * k;
+  if (transitionAt(L, t) || o.zblur > 0 || o.rays > 0 || o.echo >= 1 || o.rep >= 2 || Photo.wide === L.id || L.type === 'particles' || o.cpin && typeof CornerPin !== 'undefined' && CornerPin.on(L, o) || typeof Warp !== 'undefined' && Warp.on(L, o) || +o.lensBend || typeof Displace !== 'undefined' && Displace.on(L, o)) return { x: 0, y: 0, w: W, h: H };
+  let b = box(L, t), gk = 1; const G = groupOf(L);
+  // a layer in a group shows where the group's move, turn and size put it
+  if (G && !hull3d(L, t)) { const tg = INNER === G.id && OUTER != null ? OUTER : t, g = groupScale(G, tg);
+    const cs = [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([u, v]) => toGroup(G, tg, b.x + u * b.ex, b.y + v * b.ey)), xs = cs.map(q => q[0]), ys = cs.map(q => q[1]);
+    const l = Math.min(...xs), r = Math.max(...xs), tp = Math.min(...ys), bt = Math.max(...ys);
+    b = { x: (l + r) / 2, y: (tp + bt) / 2, ex: (r - l) / 2, ey: (bt - tp) / 2 }; gk = Math.max(Math.abs(g.kx), Math.abs(g.ky), 1e-6); }
+  const k = Math.hypot(M.a, M.b), pad = gk * (Styles.pad(o) + (L.type === 'text' ? Letters.pad(o) : 0) + o.blur * 3 + (+o.lbRad || 0) + o.shadow * 2 + o.rgb + 4 + (+o.smear || 0) + (o.flute > 0 ? +o.flute + (+o.fluteStreak || 0) : 0)) * k;
   const x0 = Math.max(0, Math.floor((b.x - b.ex) * k + M.e - pad)), y0 = Math.max(0, Math.floor((b.y - b.ey) * k + M.f - pad));
   const x1 = Math.min(W, Math.ceil((b.x + b.ex) * k + M.e + pad)), y1 = Math.min(H, Math.ceil((b.y + b.ey) * k + M.f + pad));
   return x1 > x0 && y1 > y0 ? { x: x0, y: y0, w: x1 - x0, h: y1 - y0 } : null;
 }
 // depth: a matte that is itself finished is drawn with sheets of its own, a level down
 function finishLayer(c, L, t, i, depth = 0) {
-  const o = state(L, t), W = c.canvas.width, H = c.canvas.height, M = c.getTransform(), k = Math.hypot(M.a, M.b);
+  let o = state(L, t); const W = c.canvas.width, H = c.canvas.height, M = c.getTransform(), k = Math.hypot(M.a, M.b);
   const A = sheet(depth * 2, W, H), a = A.c;
   if (L.type === 'adjust') {
     // what is under it, adjusted, cut to its box
@@ -1203,19 +1696,66 @@ function finishLayer(c, L, t, i, depth = 0) {
   } else {
     a.setTransform(M); drawLayer(a, L, t); a.setTransform(1, 0, 0, 1, 0, 0);
     if (o.zblur > 0) zoomBlur(A, W, H, M.a * o.x + M.c * o.y + M.e, M.b * o.x + M.d * o.y + M.f, o.zblur);
+    if (o.rays > 0) { const b = box(L, t), fx = o.x + (+o.raysX || 0) / 100 * b.ex, fy = o.y + (+o.raysY || 0) / 100 * b.ey; lightRays(A, W, H, M.a * fx + M.c * fy + M.e, M.b * fx + M.d * fy + M.f, o); }
   }
   const rg = L.type === 'adjust' ? { x: 0, y: 0, w: W, h: H } : pixelRegion(L, t, o, M, W, H);
   if (!rg) return;
+  if (+o.lensBend) lensBend(a, rg, o, L.type === 'adjust' ? rg : pixelRegion(L, t, { ...o, lensBend: 0 }, M, W, H) || rg);
+  // red and blue fringes put in or taken out (fringe.js)
+  // (a world filmed all round has no lens to fringe it, pano.js, and one in 3D has its fringe in each eye, stereo.js)
+  if (typeof Fringe !== 'undefined' && (+o.fringe || +o.caR || +o.caB) && !(L.type === 'world' && ((typeof Pano !== 'undefined' && Pano.on(o)) || (typeof Stereo !== 'undefined' && Stereo.on(o))))) Fringe.apply(a, rg, o, L.type === 'adjust' ? rg : pixelRegion(L, t, { ...o, lensBend: 0 }, M, W, H) || rg, k);
+  // each colour made again from a mix of red, green and blue (chanmix.js)
+  if (typeof ChanMix !== 'undefined' && ChanMix.on(o)) ChanMix.apply(a, rg, o);
+  // a range of colours moved by its inks, and a coloured glass over it all (selcolour.js)
+  if (typeof SelColour !== 'undefined' && SelColour.on(o)) SelColour.apply(a, rg, o);
+  // colour by colour: one hue turned, made richer or greyer, lighter or darker (huecurves.js)
+  if (typeof HueCurves !== 'undefined' && HueCurves.on(o)) HueCurves.apply(a, rg, o);
+  // out of focus the way a lens is, points of light opening into round or six-sided balls (lensblur.js)
+  if (typeof LensBlur !== 'undefined' && LensBlur.on(o)) LensBlur.apply(A, rg, o, k);
+  // sharp in one place, blurred away from it (focusblur.js), about the layer's own box on this sheet
+  if (typeof FocusBlur !== 'undefined' && FocusBlur.on(o)) { const cb = canvasBox(L, t), x0 = M.a * (cb.x - cb.ex) + M.e, y0 = M.d * (cb.y - cb.ey) + M.f;
+    FocusBlur.apply(A, rg, o, { x: x0, y: y0, w: 2 * cb.ex * M.a, h: 2 * cb.ey * M.d }, k); }
+  // skin evened out, its edges and fine grain kept (skinsmooth.js)
+  if (typeof SkinSmooth !== 'undefined' && SkinSmooth.on(o)) SkinSmooth.apply(A, rg, o, k);
+  // folded into mirrored wedges round a middle in the layer's box (kaleido.js), before it is relit or printed
+  if (typeof Kaleido !== 'undefined' && Kaleido.on(o)) { const cb = canvasBox(L, t), x0 = M.a * (cb.x - cb.ex) + M.e, y0 = M.d * (cb.y - cb.ey) + M.f;
+    Kaleido.apply(A, rg, o, { x: x0, y: y0, w: 2 * cb.ex * M.a, h: 2 * cb.ey * M.d }); }
+  // a light added after the shot (relight.js), placed in the layer's own box
+  if (typeof Relight !== 'undefined' && Relight.on(o)) { const cb = canvasBox(L, t), x0 = M.a * (cb.x - cb.ex) + M.e, y0 = M.d * (cb.y - cb.ey) + M.f;
+    Relight.apply(A, rg, o, { x: x0, y: y0, w: 2 * cb.ex * M.a, h: 2 * cb.ey * M.d }, k); }
+  // streaks sorted by brightness, the glitch look (pixelsort.js)
+  if (typeof PixelSort !== 'undefined' && PixelSort.on(o)) PixelSort.apply(a, rg, o, k);
+  // printed in dots or lines (halftone.js), the screen fixed to the layer's own box
+  if (typeof Halftone !== 'undefined' && Halftone.on(o)) { const cb = canvasBox(L, t), x0 = M.a * (cb.x - cb.ex) + M.e, y0 = M.d * (cb.y - cb.ey) + M.f;
+    Halftone.apply(A, rg, o, { x: x0, y: y0, w: 2 * cb.ex * M.a, h: 2 * cb.ey * M.d }, k); }
+  // shown as an old tape or tube shows it (retro.js), over the layer's own box
+  if (typeof Retro !== 'undefined' && Retro.on(o)) { const cb = canvasBox(L, t), x0 = M.a * (cb.x - cb.ex) + M.e, y0 = M.d * (cb.y - cb.ey) + M.f;
+    Retro.apply(A, rg, o, { x: x0, y: y0, w: 2 * cb.ex * M.a, h: 2 * cb.ey * M.d }, k, t); }
+  // in a few colours, the shades made of dots (dither.js), the dots fixed to the layer's own box
+  if (typeof Dither !== 'undefined' && Dither.on(o)) { const cb = canvasBox(L, t), x0 = M.a * (cb.x - cb.ex) + M.e, y0 = M.d * (cb.y - cb.ey) + M.f;
+    Dither.apply(A, rg, o, { x: x0, y: y0, w: 2 * cb.ex * M.a, h: 2 * cb.ey * M.d }, k); }
+  // a module's own look over the layer, fixed to its box on this sheet (window.BOX_FIXES: {on(o), apply(A, rg, o, box, k, L, t, c)},
+  // c the canvas the layer goes onto, holding what is under it)
+  const boxFx = (window.BOX_FIXES || []).filter(f => f.on(o));
+  if (boxFx.length) { const cb = canvasBox(L, t), box = { x: M.a * (cb.x - cb.ex) + M.e, y: M.d * (cb.y - cb.ey) + M.f, w: 2 * cb.ex * M.a, h: 2 * cb.ey * M.d }; for (const f of boxFx) f.apply(A, rg, o, box, k, L, t, c); }
+  // pushed about by another layer (displace.js)
+  if (typeof Displace !== 'undefined' && Displace.on(L, o)) Displace.apply(A, L, o, t, M, W, H);
+  if (o.mosaic >= 1) mosaic(A, rg, o.mosaic * k, M);
+  // a flickering clip evened out (deflicker.js): this frame's share goes into Exposure
+  if (typeof Deflicker !== 'undefined' && L.type === 'video' && +o.dflk > 0) o = Deflicker.adjust(L, o, t);
   const lut = o.lut && S.luts?.[o.lut];
   // the grade, then developing and local adjustments, then the LUT, which is the last word on colour
   const photo = Photo.active(L, o);
-  if (o.chroma && PROPS[L.type].includes('chroma') || Grade.graded(o, L.p.curves) || lut || photo) {
+  const luma = (o.lumaKey || 'none') !== 'none' && PROPS[L.type].includes('lumaKey');
+  if (o.chroma && PROPS[L.type].includes('chroma') || luma || Grade.graded(o, L.p.curves) || lut || photo) {
     const img = a.getImageData(rg.x, rg.y, rg.w, rg.h);
-    Grade.apply(img.data, PROPS[L.type].includes('chroma') ? o : { ...o, chroma: false }, L.p.curves, photo ? null : lut);
+    Grade.apply(img.data, { ...o, chroma: PROPS[L.type].includes('chroma') && o.chroma, lumaKey: luma ? o.lumaKey : 'none' }, L.p.curves, photo ? null : lut);
     if (photo) { Photo.finish(img, rg, o, L, M, L.type === 'image' ? imageFor(L.p.asset) : L.type === 'video' ? videoFrame(L, t) : null);
       if (lut) Grade.apply(img.data, { lutMix: o.lutMix }, null, lut); }
     a.putImageData(img, rg.x, rg.y);
   }
+  // crisper edges after the colour work (sharpen.js)
+  if (typeof Sharpen !== 'undefined' && Sharpen.on(o)) Sharpen.apply(A, rg, o, k);
   if (o.flute > 0) {
     const img = a.getImageData(rg.x, rg.y, rg.w, rg.h);
     flutedGlass(img, o, k, rg);
@@ -1236,6 +1776,10 @@ function finishLayer(c, L, t, i, depth = 0) {
     a.scale(Math.max(1, w) / 2, Math.max(1, h) / 2); a.fillStyle = g; a.fillRect(-1, -1, 2, 2);
     a.setTransform(1, 0, 0, 1, 0, 0); a.globalCompositeOperation = 'source-over';
   }
+  // shown only where it, and what is under it, are bright or dark enough (blendif.js)
+  if (typeof BlendIf !== 'undefined' && BlendIf.on(o)) BlendIf.apply(a, c, rg, o);
+  // a module's own work on the finished sheet, with what is under it (window.SHEET_FIXES: each changes A's part RG in place)
+  for (const f of window.SHEET_FIXES || []) f(a, c, rg, o, L, k);
   if (maskOn(L)) {
     const B = sheet(depth * 2 + 1, W, H), b = B.c;
     b.setTransform(M); toLayer(b, o);
@@ -1243,6 +1787,13 @@ function finishLayer(c, L, t, i, depth = 0) {
     if (f > .3) b.filter = `blur(${f / 2}px)`;
     b.fillStyle = '#000'; maskPath(b, L, o); b.fill();
     a.globalCompositeOperation = o.minv ? 'destination-out' : 'destination-in'; a.drawImage(B.cv, 0, 0); a.globalCompositeOperation = 'source-over';
+  }
+  // a painted mask: its own picture over the layer's box, its brightness how much of the layer shows
+  const pm = L.pmask?.paint?.length && typeof Pixels !== 'undefined' ? Pixels.maskAlpha(L) : null;
+  if (pm) {
+    const B = sheet(depth * 2 + 1, W, H), b = B.c, bb = bounds(L, t);
+    b.setTransform(M); toLayer(b, o); b.drawImage(pm, -bb.w / 2, -bb.h / 2, bb.w, bb.h); b.setTransform(1, 0, 0, 1, 0, 0);
+    a.globalCompositeOperation = 'destination-in'; a.drawImage(B.cv, 0, 0); a.globalCompositeOperation = 'source-over';
   }
   const kind = L.p.matte || 'none', Mt = S.layers[i + 1];
   if (kind !== 'none' && L.type !== 'adjust') {
@@ -1256,6 +1807,7 @@ function finishLayer(c, L, t, i, depth = 0) {
     }
     a.globalCompositeOperation = kind.endsWith('inv') ? 'destination-out' : 'destination-in'; a.drawImage(B.cv, 0, 0); a.globalCompositeOperation = 'source-over';
   }
+  if (L.type !== 'adjust') Styles.apply(A, o, k, rg, depth);
   c.save(); c.setTransform(1, 0, 0, 1, 0, 0); if (L.type === 'adjust') c.globalAlpha = Math.min(1, o.opacity); c.drawImage(A.cv, 0, 0); c.restore();
 }
 // where a 3D layer that is turned, pushed back or seen by a moved camera lands on the canvas, as an outline; null
@@ -1277,6 +1829,7 @@ Cutout.onReady = () => { if (!exporting) render(); };
 Cutout.onStatus = msg => status(msg);
 R3D.placeholder = placeholder3d;
 let guidesOn = false, snapGuides = null;
+const gridLines = axis => typeof LayoutGrid !== 'undefined' ? LayoutGrid.lines(axis) : [];
 // axis-aligned box of a layer as drawn (scale, stretch and rotation included): centre and half extents
 function box(L, t) {
   const hull = hull3d(L, t);
@@ -1287,7 +1840,11 @@ function box(L, t) {
 }
 function render(showUI = true) {
   if (cv.width !== S.w || cv.height !== S.h) { cv.width = S.w; cv.height = S.h; }
-  renderScene(ctx, time);
+  soloNow = soloView(); try { renderScene(ctx, time); } finally { soloNow = null; }
+  // a module's way of looking at the picture itself, before any marks go over it (window.VIEW_AIDS: each is given the
+  // editor's canvas with the frame on it, and may change what it shows)
+  if (showUI) for (const f of window.VIEW_AIDS || []) { try { f(ctx); } catch (e) { console.warn('view aid', e); } }
+  const pill = document.getElementById('solopill'); if (pill) { const n = S.layers.filter(L => L.solo).length + tracks().filter(T => T.solo).length; pill.hidden = !n; pill.textContent = n ? `Solo ${n}` : ''; }
   const L = cur(), k = S.w / cv.getBoundingClientRect().width || 1;
   if (showUI && guidesOn) {
     ctx.save(); ctx.strokeStyle = 'rgba(255,255,255,.35)'; ctx.lineWidth = k; ctx.setLineDash([6 * k, 6 * k]);
@@ -1341,6 +1898,8 @@ function render(showUI = true) {
     ctx.beginPath(); ctx.rect(-bw / 2, -bh / 2, bw, bh); ctx.fill(); ctx.stroke();
     ctx.restore();
   }
+  // a module's own marks over the picture (window.UI_MARKS: each draws on the editor's canvas at its scale k)
+  if (showUI) for (const f of window.UI_MARKS || []) f(ctx, k);
 }
 const cur = () => S.layers.find(l => l.id === sel);
 // Multi-selection. `sel` is the primary layer (the one the Design panel edits); `multi` holds every selected id while
@@ -1369,6 +1928,41 @@ function unionBox(ls) {
 // fading the box (or keyframing it) does the same to them, about where the box first stood (p.ax, p.ay, p.w0, p.h0).
 // Groups do not nest. 3D layers drawn by the 3D view do not follow their group yet.
 const groupOf = L => L.parent != null ? S.layers.find(g => g.id === L.parent && g.type === 'group') || null : null;
+// A group can keep its own time, as a composition inside the composition does: its layers play from Start at (their
+// own time when the group comes in), at Speed %, and over again every Loop every s; or, with Time keyed, at whatever
+// time the keys say at each moment (hold one for a freeze, key it backwards to play back). The group itself, its box,
+// its moves and its fades, stays on the project's time. Its layers' bars are in their own time.
+const timedGroup = G => !!G && G.type === 'group' && (!!G.keys.gtime?.length || +(G.p.gstart || 0) !== 0 || +(G.p.gspeed ?? 100) !== 100 || +(G.p.gloop || 0) > 0);
+function innerTime(G, t) {
+  const t0 = lin(G);
+  if (G.keys.gtime?.length) return t0 + (+val(G, 'gtime', t) || 0);
+  let u = (t - t0) * Math.max(0, +(G.p.gspeed ?? 100)) / 100; const lp = +G.p.gloop || 0;
+  if (lp > 0) u = ((u % lp) + lp) % lp;
+  return t0 + (+G.p.gstart || 0) + u;
+}
+// while a timed group's layers are drawn they are already on their own time (INNER is that group), and OUTER is the
+// project's time, for the group itself
+let INNER = null, OUTER = null;
+// how fast a timed group's own time runs at T (negative: backwards)
+function groupRate(G, t) {
+  if (!timedGroup(G)) return 1;
+  if (!G.keys.gtime?.length) return Math.max(0, +(G.p.gspeed ?? 100)) / 100;
+  return (innerTime(G, t + .02) - innerTime(G, t - .02)) / .04;
+}
+// the stretches of project time [A, B] over which a timed group's time runs one way, without a jump or a hold, each
+// with where its own time starts and ends (a loop jumps back, a keyed time can stop or turn round): [{ pa, pb, ua, ub }]
+function groupPieces(G, A, B) {
+  const out = [], dt = 1 / 120; let pa = A, ua = innerTime(G, A), pu = ua, dir = 0;
+  const close = (pb, ub) => { if (dir && pb - pa > 1e-3) out.push({ pa, pb, ua, ub }); };
+  for (let t = A + dt; ; t += dt) {
+    const tt = Math.min(t, B), u = innerTime(G, tt), d = u - pu, nd = Math.abs(d) < 1e-7 ? 0 : Math.sign(d);
+    if (Math.abs(d) > dt * 20) { close(tt - dt, pu); pa = tt; ua = u; dir = 0; }            // a loop going round
+    else if (nd !== dir) { if (dir) close(tt - dt, pu); pa = tt - dt; ua = pu; dir = nd; }  // starts, stops or turns
+    pu = u; if (tt >= B) { close(tt, u); break; }
+  }
+  return out;
+}
+const kidT = (L, t) => { if (L.parent == null) return t; const G = groupOf(L); return !timedGroup(G) || INNER === G.id ? t : innerTime(G, t); };
 const groupKids = G => S.layers.filter(l => l.parent === G.id);
 function groupScale(G, t) { const o = state(G, t), fr = !!G.p.frame;
   return { o, kx: o.scale * o.sx * (fr ? 1 : o.w / (G.p.w0 || o.w || 1)), ky: o.scale * o.sy * (fr ? 1 : o.h / (G.p.h0 || o.h || 1)), a: o.rotation * PI / 180 }; }
@@ -1378,9 +1972,9 @@ function groupScale(G, t) { const o = state(G, t), fr = !!G.p.frame;
 function layoutFrames(t) {
   for (const G of S.layers) {
     if (G.type !== 'group' || !G.p.frame) continue;
-    const kids = groupKids(G); if (!kids.length) continue;
+    const kids = groupKids(G).filter(L => !L.pp); if (!kids.length) continue;
     const cen = G.p.center || 'none', cx = cen === 'x' || cen === 'both', cy = cen === 'y' || cen === 'both';
-    if ((G.p.layout || 'none') === 'none') { if (cx || cy) centreKids(G, kids, t, cx, cy); continue; }
+    if ((G.p.layout || 'none') === 'none') { pinKids(G, kids, t); if (cx || cy) centreKids(G, kids, t, cx, cy); continue; }
     const gap = Math.max(0, +state(G, t).gap || 0), pad = Math.max(0, +state(G, t).pad || 0), al = G.p.alignItems || 'center', lay = G.p.layout;
     const box = kids.map(L => { const b = bounds(L, t), r = Math.abs(b.o.rotation || 0) % 180 > 45 && Math.abs(b.o.rotation || 0) % 180 < 135;
       const w = b.w * Math.abs(b.o.scale * b.o.sx), h = b.h * Math.abs(b.o.scale * b.o.sy); return { L, w: r ? h : w, h: r ? w : h }; });
@@ -1405,6 +1999,32 @@ function layoutFrames(t) {
     if (lay === 'col') { let y = y0 + spareY; for (const b of box) { put(b.L, along(x0, b.w, iw), y + b.h / 2); y += b.h + gap; } }
     else { let y = y0 + spareY; for (const ln of lines) { const lh = lineH(ln); let x = x0 + spareX(ln);
       for (const b of ln) { put(b.L, x + b.w / 2, along(y, b.h, lay === 'row' ? ih : lh)); x += b.w + gap; } y += lh + gap; } }
+  }
+}
+// Constraints: in a frame with no layout, each layer can be pinned to the frame's edges, so resizing the frame (by
+// hand, by an agent or keyed) carries it along. Across: Left (the default, as it was), Right, Left and right (it
+// stretches with the frame), Centre, or Scale (its place and width as a share of the frame's). Down: the same with
+// Top and Bottom. Only the frame's own resizing moves them: a layer moved by hand keeps where it was put. A layer
+// whose X, Y, W or H is keyframed keeps it.
+const PIN_X = [['', 'Left'], ['right', 'Right'], ['both', 'Left and right'], ['center', 'Centre'], ['scale', 'Scale']];
+const PIN_Y = [['', 'Top'], ['bottom', 'Bottom'], ['both', 'Top and bottom'], ['center', 'Centre'], ['scale', 'Scale']];
+function pinKids(G, kids, t) {
+  const o = state(G, t), e = [G.p.ax - o.w / 2, G.p.ax + o.w / 2, G.p.ay - o.h / 2, G.p.ay + o.h / 2], was = G.edges;
+  G.edges = e.map(v => Math.round(v * 1000) / 1000);
+  if (!Array.isArray(was) || was.every((v, i) => Math.abs(v - e[i]) < 1e-3)) return;
+  const r2 = v => Math.round(v * 100) / 100;
+  for (const [axis, lo, hi, P, W] of [['pinX', 0, 1, 'x', 'w'], ['pinY', 2, 3, 'y', 'h']]) {
+    const d0 = e[lo] - was[lo], d1 = e[hi] - was[hi]; if (Math.abs(d0) < 1e-3 && Math.abs(d1) < 1e-3) continue;
+    for (const L of kids) {
+      const how = L.p[axis] || ''; if (L.keys[P]?.length) continue;
+      const sized = PROPS[L.type]?.includes(W) && !L.keys[W]?.length;
+      if (!how) L.p[P] = r2(L.p[P] + d0);
+      else if (how === 'right' || how === 'bottom') L.p[P] = r2(L.p[P] + d1);
+      else if (how === 'center') L.p[P] = r2(L.p[P] + (d0 + d1) / 2);
+      else if (how === 'both') { L.p[P] = r2(L.p[P] + (d0 + d1) / 2); if (sized) L.p[W] = r2(Math.max(1, L.p[W] + d1 - d0)); }
+      else if (how === 'scale') { const span0 = was[hi] - was[lo], span = e[hi] - e[lo], k = span / (span0 || 1);
+        L.p[P] = r2(e[lo] + (L.p[P] - was[lo]) * k); if (sized) L.p[W] = r2(Math.max(1, L.p[W] * k)); }
+    }
   }
 }
 // A frame with no layout and Centre on keeps its layers, as one block, in its middle: they keep their places to each
@@ -1444,11 +2064,10 @@ function fromGroup(G, t, x, y) { const { o, kx, ky, a } = groupScale(G, t), dx =
 // (an empty frame stays: a screen starts out empty)
 function tidyGroups() {
   for (const L of S.layers) if (L.parent != null && !groupOf(L)) delete L.parent;
-  const out = [];
-  for (const L of S.layers) {
-    if (L.type === 'group') { const kids = groupKids(L); if (kids.length || L.p.frame) out.push(...kids, L); }
-    else if (L.parent == null) out.push(L);
-  }
+  // each group's layers just under it, a group inside a group with its own under it, and every layer once
+  const out = [], seen = new Set();
+  const emit = L => { if (seen.has(L)) return; seen.add(L); if (L.type === 'group') for (const K of groupKids(L)) emit(K); out.push(L); };
+  for (const L of S.layers) if (L.parent == null && (L.type !== 'group' || groupKids(L).length || L.p.frame)) emit(L);
   S.layers = out;
 }
 function groupSelection() {
@@ -1460,6 +2079,18 @@ function groupSelection() {
   G.name = 'Group ' + G.id; S.layers.pop(); S.layers.splice(top + 1, 0, G);
   for (const L of ls) L.parent = G.id;
   tidyGroups(); setSelection([G.id]); freshLayer = G.id; refresh(); status(`Grouped ${ls.length} layer${ls.length > 1 ? 's' : ''}`);
+}
+// the selected layers grouped as one shape, or the selected group made one
+function combineSelection(mode) {
+  const ls = selLayers(), G0 = ls.length === 1 && ls[0].type === 'group' ? ls[0] : null;
+  if (!G0 && ls.length < 2) return status('Select two or more shapes to combine');
+  if (G0?.p.frame) return status('A frame clips its layers: combine shapes in a plain group');
+  commit(); const h0 = hi;
+  if (!G0) groupSelection(); const G = G0 || cur(); if (!G || G.type !== 'group') return;
+  G.p.combine = mode; refresh(); commit();
+  // grouping and combining are one step of undo
+  if (hi > h0 + 1) { hist.splice(h0 + 1, hi - h0 - 1); hi = h0 + 1; updateHistoryButtons(); }
+  status(`${G.name}: ${(COMBINES.find(c => c[0] === mode) || [, mode])[1]}`);
 }
 // ungrouping leaves each layer where the group shows it now: the group's move, turn and scale at the playhead are
 // put into the layer (its keyframes too); the group's own keyframes are not kept
@@ -1724,18 +2355,24 @@ cv.addEventListener('pointermove', e => {
     snapGuides = null;
     if (snapOn && !(e.altKey || e.metaKey || e.ctrlKey)) {
       const tol = 7 * S.w / cv.getBoundingClientRect().width, me = drag.ub, hx = me.ex, hy = me.ey, mine = new Set(drag.members.map(m => m.L));
-      const tx = [0, S.w / 2, S.w], ty = [0, S.h / 2, S.h];
+      const tx = [0, S.w / 2, S.w, ...(S.guides?.x || []), ...gridLines('x')], ty = [0, S.h / 2, S.h, ...(S.guides?.y || []), ...gridLines('y')];
       for (const O of S.layers) if (!mine.has(O) && visibleAt(O, time)) { const b = box(O, time); tx.push(b.x - b.ex, b.x, b.x + b.ex); ty.push(b.y - b.ey, b.y, b.y + b.ey); }
       const best = (v, half, ts) => { let r = null;
         for (const off of [-half, 0, half]) for (const t of ts) { const d = t - (v + off); if (Math.abs(d) <= tol && (!r || Math.abs(d) < Math.abs(r.d))) r = { d, at: t }; }
         return r; };
       let nx = me.x + dx, ny = me.y + dy;
-      const bx = best(nx, hx, tx), by = best(ny, hy, ty);
+      let bx = best(nx, hx, tx), by = best(ny, hy, ty);
+      // an even gap to the layers either side (spacing.js), when it is nearer than an edge
+      const sp = typeof Spacing !== 'undefined' ? Spacing.snap(me, nx, ny, mine, tol) : null;
+      const gx = sp?.x && (!bx || Math.abs(sp.x.d) < Math.abs(bx.d)) ? sp.x : null, gy = sp?.y && (!by || Math.abs(sp.y.d) < Math.abs(by.d)) ? sp.y : null;
+      if (gx) bx = null; if (gy) by = null;
       if (bx) { nx += bx.d; dx += bx.d; } if (by) { ny += by.d; dy += by.d; }
+      if (gx) { nx += gx.d; dx += gx.d; } if (gy) { ny += gy.d; dy += gy.d; }
       const hits = (v, half, ts) => [...new Set(ts.filter(t => [-half, 0, half].some(off => Math.abs(t - (v + off)) < .5)).map(Math.round))];
       snapGuides = { x: bx ? hits(nx, hx, tx) : [], y: by ? hits(ny, hy, ty) : [] };
+      if (typeof Spacing !== 'undefined') Spacing.show([...(gx?.marks || []), ...(gy?.marks || [])]);
     }
-    for (const m of drag.members) { setProp(m.L, 'x', Math.round(m.x + dx)); setProp(m.L, 'y', Math.round(m.y + dy)); }
+    for (const m of drag.members) moveWorld(m.L, Math.round(m.x + dx), Math.round(m.y + dy));
   } else resizeTo(drag, px, py, e);
   refresh(false); renderPropsValues();
 });
@@ -1752,7 +2389,7 @@ function resizeTo(d, px, py, e) {
   // Snapping, while the layer is upright: where the dragged edge would land, on the canvas, to a target near it.
   snapGuides = null;
   if (snapOn && !(e.metaKey || e.ctrlKey) && Math.abs(Math.sin(r)) < 1e-6) {
-    const tol = 7 * S.w / cv.getBoundingClientRect().width, tx = [0, S.w / 2, S.w], ty = [0, S.h / 2, S.h];
+    const tol = 7 * S.w / cv.getBoundingClientRect().width, tx = [0, S.w / 2, S.w, ...(S.guides?.x || []), ...gridLines('x')], ty = [0, S.h / 2, S.h, ...(S.guides?.y || []), ...gridLines('y')];
     for (const O of S.layers) if (O !== L && visibleAt(O, time)) { const b = box(O, time); tx.push(b.x - b.ex, b.x, b.x + b.ex); ty.push(b.y - b.ey, b.y, b.y + b.ey); }
     const snap = (hand, size, size0, k, c, ts) => {
       const edge = fromCentre ? c + hand * Math.sign(k * cos) * size / 2 * Math.abs(k) : c + Math.sign(k * cos) * (-hand * size0 / 2 + hand * size) * Math.abs(k);
@@ -1779,7 +2416,7 @@ function resizeTo(d, px, py, e) {
   const cx = d.hx ? d.hx * (w - d.w0) / 2 * kx : 0, cy = d.hy ? d.hy * (h - d.h0) / 2 * ky : 0;
   // To the half pixel: an odd size centres between pixels, and the side that stays put stays exactly put.
   const half = v => Math.round(v * 2) / 2;
-  setProp(L, 'x', half(a.x + cx * cos - cy * sin)); setProp(L, 'y', half(a.y + cx * sin + cy * cos));
+  moveWorld(L, half(a.x + cx * cos - cy * sin), half(a.y + cx * sin + cy * cos));
 }
 cv.addEventListener('pointerup', () => {
   if (!drag) return; const d = drag; drag = null; snapGuides = null; marqueeEl.remove();
@@ -1796,29 +2433,49 @@ cv.addEventListener('dblclick', () => { const L = cur(); if (L?.type === 'text')
 let editingId = null;
 function editText(L) {
   if (editingId) return; if (playing) togglePlay();
+  // a box that takes its words from another (flow.js): the words are typed in the first box of the run
+  if (typeof Flow !== 'undefined' && Flow.from(L)) { L = Flow.chain(L)[0]; sel = L.id; }
   editingId = L.id; const before = L.keys.text ? null : L.p.text, ta = document.createElement('textarea');
   ta.className = 'textedit'; ta.value = String(state(L, time).text); ta.spellcheck = false;
   document.body.appendChild(ta);
-  const place = () => {
+  // the caret and the selection drawn where the letters are (caret.js)
+  const tc = typeof TextCaret !== 'undefined' ? TextCaret.attach(L, ta) : null;
+  let place = () => {
+    const q = tc?.frame(), lk = (o, s) => `font:${Fonts.css(o, o.size * s)};line-height:${(o.lineh ?? 110) / 100};text-align:${o.align || 'center'};`;
+    // over the text as drawn, moved, turned and sized with the layer and its group
+    if (q) { ta.style.cssText = `left:0;top:0;transform-origin:0 0;width:${q.w + 40}px;height:${q.h + 16}px;${lk(q.o, 1)}transform:matrix(${q.M.join(',')}) translate(${-q.w / 2 - 20}px,${-q.h / 2 - 8}px)`; tc.draw(); return; }
     const r = cv.getBoundingClientRect(), k = r.width / S.w, o = state(L, time), { w, h } = bounds(L, time);
     const s = o.scale * k;
     ta.style.cssText = `left:${r.left + o.x * k}px;top:${r.top + o.y * k}px;width:${w * s * Math.abs(o.sx) + 40}px;height:${h * s * Math.abs(o.sy) + 16}px;` +
       `font:${Fonts.css(o, o.size * s)};line-height:${(o.lineh ?? 110) / 100};text-align:${o.align || 'center'};` +
       `text-transform:${{ upper: 'uppercase', lower: 'lowercase', title: 'capitalize' }[o.tcase] || 'none'};letter-spacing:${o.spacing * s}px;` +
-      `transform:translate(-50%,-50%) rotate(${o.rotation}deg) scale(${o.sx},${o.sy})`;
+      `transform:translate(-50%,-50%) rotate(${o.rotation}deg) scale(${o.sx},${o.sy})` +
+      // a list's words start after its marks (lists.js), so the caret sits on them
+      (typeof Lists !== 'undefined' && Lists.on(o) ? `;padding-left:${18 + Lists.indent(o) * s}px` : '');
   };
+  // styled words: a bar over the box styles the letters selected (marks.js)
+  const marks0 = L.keys.text ? null : JSON.stringify(L.p.marks || null), styled = () => { WRAPS.clear(); render(); place(); };
+  const bar = !L.keys.text && typeof Marks !== 'undefined' ? Marks.bar(L, ta, styled) : null;
+  const placeBar = () => { if (!bar) return; const r = ta.getBoundingClientRect(); bar.style.left = Math.max(8, r.left) + 'px'; bar.style.top = Math.max(8, r.top - bar.offsetHeight - 8) + 'px'; };
+  if (bar) { document.body.appendChild(bar); const p0 = place; place = () => { p0(); placeBar(); }; }
   place(); render(); ta.focus(); ta.select();
   ta.oninput = () => { setProp(L, 'text', ta.value); render(); place(); renderLayers(); };
   const finish = cancel => {
     if (editingId !== L.id) return; editingId = null;
-    if (cancel && before != null) L.p.text = before;
-    if (!String(L.p.text).trim() && !L.keys.text) L.p.text = 'Text';
-    ta.remove(); refresh();
+    if (cancel && before != null) { L.p.text = before; const m = marks0 && JSON.parse(marks0); if (m) L.p.marks = m; else delete L.p.marks; }
+    if (!String(L.p.text).trim() && !L.keys.text) { L.p.text = 'Text'; delete L.p.marks; }
+    tc?.stop(); ta.remove(); bar?.remove(); document.removeEventListener('mousedown', away, true); WRAPS.clear(); refresh();
   };
+  // while the colour is picked the box has no focus; a click anywhere else ends the editing
+  const away = e => { if (bar?.picking && !bar.contains(e.target) && e.target !== ta) { bar.picking = false; finish(false); } };
+  document.addEventListener('mousedown', away, true);
   ta.onkeydown = e => { e.stopPropagation();
+    if (bar && Marks.key(L, ta, e, styled)) return;
+    if (typeof Hyph !== 'undefined' && Hyph.key(ta, e)) return;
+    if (tc?.key(e)) return;
     if (e.key === 'Escape') finish(true);
     else if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); finish(false); } };
-  ta.onblur = () => finish(false);
+  ta.onblur = () => { if (bar?.picking) return; finish(false); };
 }
 
 // ---------- icons (simple line icons, 16px grid) ----------
@@ -1835,7 +2492,11 @@ const ICON = {
   pen: ic('<path d="M10.8 2.6l2.6 2.6-7.6 7.6-3.3.7.7-3.3z"/><path d="M9.3 4.1l2.6 2.6"/>'),
   through: ic('<circle cx="9.5" cy="7" r="3"/><path d="M1.5 14c2-5 4.5-9 7-12.5M1.5 9.5C3 6 4.5 3.5 6 1.5" stroke-width="2.4" opacity=".55"/>'),
   speedlines: ic('<path d="M8 6.5V2M8 14v-4.5M6.5 8H2M14 8H9.5M6.9 6.9 4 4M12 12 9.1 9.1M9.1 6.9 12 4M4 12l2.9-2.9"/>'),
+  particles: ic('<circle cx="4" cy="5" r="1.2"/><circle cx="8.5" cy="3" r="1.2"/><circle cx="12" cy="6.5" r="1.2"/><circle cx="6" cy="9.5" r="1.2"/><circle cx="10.5" cy="11" r="1.2"/><path d="M3 14h10"/>'),
   wave: ic('<path d="M1.5 9c1.6-3.4 2.8-3.4 4.2 0s2.6 3.4 4.2 0 2.6-3.4 4.4 0"/>'),
+  words: ic('<path d="M2.5 4h11M2.5 8h7.5M2.5 12h9.5"/>'),
+  screen: ic('<rect x="1.8" y="2.5" width="12.4" height="8.5" rx="1.5"/><path d="M5.5 14h5M8 11v3"/>'),
+  mic: ic('<rect x="5.5" y="1.8" width="5" height="8" rx="2.5"/><path d="M3.5 7.5a4.5 4.5 0 0 0 9 0M8 12v2.2M5.8 14.2h4.4"/>'),
   text: ic('<path d="M3 4V3h10v1M8 3v10M6 13h4"/>'),
   figure: ic('<circle cx="8" cy="3" r="1.6"/><path d="M8 5v5M5 7.5l3-1.5 3 1.5M6 14l2-4 2 4"/>'),
   adjust: '<svg class="ico" viewBox="0 0 16 16"><circle cx="8" cy="8" r="5.3" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M8 2.7a5.3 5.3 0 0 1 0 10.6z" fill="currentColor"/></svg>',
@@ -1856,6 +2517,7 @@ const ICON = {
   loop: ic('<path d="M3 7V6a2 2 0 0 1 2-2h7.5M10.5 2l2 2-2 2M13 9v1a2 2 0 0 1-2 2H3.5M5.5 14l-2-2 2-2"/>'),
   undo: ic('<path d="M5.5 3 2.5 6l3 3"/><path d="M2.5 6h7a4 4 0 0 1 0 8H7"/>'),
   redo: ic('<path d="M10.5 3l3 3-3 3"/><path d="M13.5 6h-7a4 4 0 0 0 0 8H9"/>'),
+  history: ic('<path d="M2.8 8a5.2 5.2 0 1 0 1.5-3.7"/><path d="M2.5 2.5v2.2h2.2"/><path d="M8 5.2V8l2 1.4"/>'),
   open: ic('<path d="M2 12.5V4a1 1 0 0 1 1-1h3l1.5 1.5H12a1 1 0 0 1 1 1V7"/><path d="M2 12.5 4 7.5h11l-2 5z"/>'),
   save: ic('<path d="M3 2.5h8l2.5 2.5v8.5h-11z"/><path d="M5 2.5v3.5h5V2.5M5 13.5v-4h6v4"/>'),
   file: ic('<path d="M4 1.5h5l3.5 3.5v9.5H4z"/><path d="M9 1.5V5h3.5"/>'),
@@ -1903,32 +2565,47 @@ ICON.shape3d = ICON.cube;
 // per step (a page that holds too much is closed by the browser, and the Mac app shows it again from scratch).
 let hist = [], hi = -1, dirty = false;
 const BIG = new Map(), BIGMARK = '\uE000';
+// a big file's name in the steps: its length, its ends and bits from all through it, so two files of one size that
+// start and end alike (two raw photos from one camera) stay apart
+const BIGNAME = new Map();
+function bigKey(x) {
+  let k = BIGNAME.get(x); if (k) return k;
+  k = `${x.length}:${x.slice(-40)}:${x.slice(48, 88)}`; for (let i = 1; i < 16; i++) { const p = Math.floor(x.length * i / 16); k += x.slice(p, p + 12); }
+  // two different files that still look alike there get names of their own
+  if (BIG.has(k) && BIG.get(k) !== x) k += ':' + Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+  BIGNAME.set(x, k); return k;
+}
 function snapshot(P = S) {
   const put = [];
-  for (const bag of [P.assets, P.sounds, P.fonts]) if (bag && typeof bag === 'object') for (const v of Object.values(bag)) {
+  for (const bag of [P.assets, P.sounds, P.fonts, P.stills]) if (bag && typeof bag === 'object') for (const v of Object.values(bag)) {
     if (!v || typeof v !== 'object') continue;
-    for (const k of ['src', 'data', 'url']) { const x = v[k]; if (typeof x !== 'string' || x.length < 8192) continue;
-      const key = `${x.length}:${x.slice(-40)}:${x.slice(48, 88)}`; BIG.set(key, x); put.push([v, k, x]); v[k] = BIGMARK + key; }
+    for (const k of ['src', 'data', 'url', 'rawSrc']) { const x = v[k]; if (typeof x !== 'string' || x.length < 8192) continue;
+      const key = bigKey(x); BIG.set(key, x); put.push([v, k, x]); v[k] = BIGMARK + key; }
   }
   try { return JSON.stringify(P); } finally { for (const [v, k, x] of put) v[k] = x; }
 }
 // a step back as a project, with its files' data in place again
 function fromSnapshot(str) {
   const P = JSON.parse(str);
-  for (const bag of [P.assets, P.sounds, P.fonts]) if (bag && typeof bag === 'object') for (const v of Object.values(bag)) {
+  for (const bag of [P.assets, P.sounds, P.fonts, P.stills]) if (bag && typeof bag === 'object') for (const v of Object.values(bag)) {
     if (!v || typeof v !== 'object') continue;
-    for (const k of ['src', 'data', 'url']) if (typeof v[k] === 'string' && v[k][0] === BIGMARK) v[k] = BIG.get(v[k].slice(1)) ?? '';
+    for (const k of ['src', 'data', 'url', 'rawSrc']) if (typeof v[k] === 'string' && v[k][0] === BIGMARK) v[k] = BIG.get(v[k].slice(1)) ?? '';
   }
   return P;
 }
 // the data no step names any more is let go of now and then
 function tidyBig() {
-  if (BIG.size < 2 || (typeof Guides !== 'undefined' && Guides.inDemo)) return;   // a demo's sandbox: your own steps are set aside const used = new Set(), re = /\uE000([^"]+)"/g;
-  for (const h of [...hist, snapshot()]) for (const m of h.matchAll(re)) used.add(m[1]);
+  if (BIG.size < 2 || (typeof Guides !== 'undefined' && Guides.inDemo)) return;   // a demo's sandbox: your own steps are set aside
+  const used = new Set(), re = /\uE000([^"]+)"/g;
+  // the named versions (history.js) keep theirs too
+  const kept = typeof HistoryPanel !== 'undefined' ? HistoryPanel.versions().map(v => v.snap) : [];
+  for (const h of [...hist, snapshot(), ...kept]) for (const m of h.matchAll(re)) used.add(m[1]);
   for (const k of [...BIG.keys()]) if (!used.has(k)) BIG.delete(k);
+  for (const [x, k] of [...BIGNAME]) if (!BIG.has(k)) BIGNAME.delete(x);
 }
 let commits = 0;
 function commit() {
+  if (relinkOrphans()) render();
   const s = snapshot();
   if (hist[hi] === s) return;
   hist = hist.slice(0, hi + 1); hist.push(s); if (hist.length > 150) hist.shift(); hi = hist.length - 1;
@@ -1963,6 +2640,7 @@ function renderLayers() {
       <span class="ln">${esc(L.name)}</span>
       ${L.type === 'camera' && S.defaultCam === L.id ? '<span class="ldft" title="The default camera">Default</span>' : ''}
       ${Object.keys(L.keys).length ? '<span class="lk" title="Animated">' + ICON.key + '</span>' : ''}
+      <button class="ib solo ${L.solo ? 'is-on' : ''}" data-act="solo" title="${L.solo ? 'Stop soloing' : 'Solo: see only this while you work'}">S</button>
       <button class="ib ${L.locked ? 'is-on' : ''}" data-act="lock" title="${L.locked ? 'Unlock' : 'Lock'}">${L.locked ? ICON.lock : ICON.unlock}</button>
       <button class="ib" data-act="vis" title="${L.hidden ? 'Show' : 'Hide'}">${L.hidden ? ICON.eyeOff : ICON.eye}</button>
     </div>`).join('');
@@ -1971,7 +2649,7 @@ function renderLayers() {
 $('#layerList').addEventListener('click', e => {
   const row = e.target.closest('.layer'); if (!row) return;
   const L = S.layers.find(l => l.id === +row.dataset.id), act = e.target.closest('[data-act]')?.dataset.act;
-  if (act === 'vis') L.hidden = !L.hidden; else if (act === 'lock') L.locked = !L.locked;
+  if (act === 'vis') L.hidden = !L.hidden; else if (act === 'lock') L.locked = !L.locked; else if (act === 'solo') { toggleSolo([L]); return; }
   else if (act === 'fold') L.closed = !L.closed;
   else if (e.metaKey || e.ctrlKey) { const ids = [...selIds()], on = ids.includes(L.id); setSelection(on ? ids.filter(i => i !== L.id) : [...ids, L.id], on ? sel : L.id); }
   else if (e.shiftKey && cur()) { const order = [...S.layers].reverse().map(l => l.id), a = order.indexOf(sel), b = order.indexOf(L.id);
@@ -1997,14 +2675,16 @@ $('#layerList').addEventListener('drop', e => {
   dragRow = null; tidyGroups(); refresh();
 });
 function duplicate() {
-  const ls = selLayers(); if (!ls.length) return; const copies = [];
+  const ls = selLayers(); if (!ls.length) return; const copies = [], made = new Map();
   for (const L of ls) {
-    const c = JSON.parse(JSON.stringify(L)); c.id = uid++; c.name = L.name + ' copy'; c.p.x += 40; c.p.y += 40;
+    const c = JSON.parse(JSON.stringify(L)); c.id = uid++; made.set(L.id, c); c.name = L.name + ' copy'; c.p.x += 40; c.p.y += 40;
     for (const k of ['x', 'y']) (c.keys[k] || []).forEach(q => q.v += 40);
     S.layers.splice(S.layers.indexOf(L) + 1, 0, c); copies.push(c.id);
     // a group's copy gets copies of its layers (moved with the copied box, so left where they were)
-    if (L.type === 'group') for (const K of groupKids(L)) { const k = JSON.parse(JSON.stringify(K)); k.id = uid++; k.parent = c.id; S.layers.push(k); }
+    if (L.type === 'group') for (const K of groupKids(L)) { const k = JSON.parse(JSON.stringify(K)); k.id = uid++; made.set(K.id, k); k.parent = c.id; S.layers.push(k); }
   }
+  // links between layers point at the copies when both were copied (window.ON_COPIES: each is told old id to copy)
+  for (const f of window.ON_COPIES || []) f(made);
   tidyGroups(); setSelection(copies); freshLayer = copies.at(-1); refresh(); status(ls.length > 1 ? `Duplicated ${ls.length} layers` : 'Duplicated ' + ls[0].name);
 }
 function removeLayer() { const ls = selLayers(); if (!ls.length) return; const gone = new Set(ls.filter(l => l.type === 'group').map(l => l.id));
@@ -2012,8 +2692,10 @@ function removeLayer() { const ls = selLayers(); if (!ls.length) return; const g
   status(ls.length > 1 ? `Deleted ${ls.length} layers` : 'Deleted ' + ls[0].name); }
 
 // ---------- properties panel ----------
-const TEXT_ALIGNS = [['left', 'Left'], ['center', 'Centre'], ['right', 'Right']];
-const TEXT_CASES = [['none', 'As typed'], ['upper', 'UPPERCASE'], ['lower', 'lowercase'], ['title', 'Title Case']];
+const TEXT_ALIGNS = [['left', 'Left'], ['center', 'Centre'], ['right', 'Right'], ['justify', 'Justify']];
+// Small capitals: the small letters drawn as capitals a little lower than the big ones, in the font's own small capitals
+// where it has them (fonts.js)
+const TEXT_CASES = [['none', 'As typed'], ['upper', 'UPPERCASE'], ['lower', 'lowercase'], ['title', 'Title Case'], ['small', 'Small Capitals']];
 // A font file the user adds (.ttf, .otf, .woff, .woff2): kept in the project, and given to the selected text.
 const fontPicker = Object.assign(document.createElement('input'), { type: 'file', accept: '.ttf,.otf,.woff,.woff2' });
 fontPicker.onchange = async () => {
@@ -2056,11 +2738,12 @@ function renderProps() {
     Pn.innerHTML = `<div class="ph"><span>${SL.length} layers</span><span class="spacer"></span>
       <button class="ib" data-cmd="dup" title="Duplicate all (⌘D)">${ICON.dup}</button><button class="ib" data-cmd="del" title="Delete all (⌫)">${ICON.trash}</button></div>
       ${alignHTML(SL.length)}
+      ${(window.MULTI_PANEL || []).map(f => f(SL) || '').join('')}
       <div class="sec"><div class="sech">Selected</div><div class="sellist">${SL.slice().reverse().map(M => `<button class="selitem" data-only="${M.id}" title="Select only this layer"><span class="lt" style="color:${iconColor(M)}">${ICON[M.type]}</span>${esc(M.name)}</button>`).join('')}</div>
       <p class="note">Shift-click or ⌘-click layers to add or remove them. Drag on empty canvas to box-select. ⌘A selects all.</p></div>`;
     return;
   }
-  const o = state(L, time), list = PROPS[L.type], still = S.mode === 'image';
+  const o = unlinked(L, time), list = PROPS[L.type], still = S.mode === 'image';
   // a picture has no time: no Animate tab, no in and out, nothing that only moves or plays
   if (still && tab === 'anim') tab = 'props';
   let h = `<div class="ph ${propsFor !== L.id ? 'enter' : ''}"><span class="lt" style="color:${iconColor(L)}">${ICON[L.type]}</span>
@@ -2071,6 +2754,7 @@ function renderProps() {
     const bl = BLENDS.find(b => b[0] === (L.blend || 'source-over'))[1];
     h += `<div class="sec"><div class="sech">Layer</div><div class="grid">
       <div class="row wide"><label>Blend</label><button class="selectbtn" data-menu="blend"><span>${bl}</span>${ICON.chev}</button></div>
+      ${linkable(L) && (L.p.link || linkCandidates(L).length) ? `<div class="row wide"><label>Follows</label><button class="selectbtn" data-menu="link" title="Move, turn and grow with another layer, which can be anywhere in the stack"><span>${esc(linkOf(L)?.name || 'Nothing')}</span>${ICON.chev}</button></div>` : ''}
       ${still ? '' : `<div class="row"><label data-scrub="${1 / FPS}">In</label><input data-lt="in" value="${lin(L).toFixed(2)}" inputmode="decimal"><em class="unit">s</em></div>
       <div class="row"><label data-scrub="${1 / FPS}">Out</label><input data-lt="out" value="${lout(L).toFixed(2)}" inputmode="decimal"><em class="unit">s</em></div>`}
       ${L.type === 'video' ? `<div class="row wide"><label data-scrub="${1 / FPS}">Source in</label><input data-lt="vin" value="${(L.p.vin || 0).toFixed(2)}" inputmode="decimal"><em class="unit">s</em></div>` : ''}
@@ -2079,6 +2763,10 @@ function renderProps() {
     for (const [g, keys] of GROUPS) {
       const ks = keys.filter(k => list.includes(k)); if (!ks.length) continue;
       if (still && MOVING_GROUPS.includes(g)) continue;
+      if (g === 'Constraints' && !(groupOf(L)?.p.frame && (groupOf(L).p.layout || 'none') === 'none')) continue;
+      if (g === 'Blend' && !L.p.blendA) continue;
+      if (window.GROUP_SHOW?.[g] && !window.GROUP_SHOW[g](L)) continue;
+      const secAt = h.length;
       h += `<div class="sec"><div class="sech">${g}</div><div class="grid">`;
       if (g === 'Camera' && L.type === 'camera') { const dft = S.defaultCam === L.id, many = S.layers.filter(M => M.type === 'camera').length > 1;
         h += `<div class="btnrow wide"><button class="tb small${dft ? ' on' : ''}" data-cmd="defaultcam" title="${dft ? 'Stop using it as the default camera' : 'Film through it unless a shorter camera clip cuts in'}">${dft ? '★ Default camera' : 'Make it the default camera'}</button></div>
@@ -2089,12 +2777,15 @@ function renderProps() {
         h += `<div class="row wide"><label>Scene</label><button class="selectbtn" data-menu="worldscene"><span>${n ? `${n} prop${n > 1 ? 's' : ''} · start from…` : 'Start from a scene…'}</span>${ICON.chev}</button></div>`;
         h += `<div class="btnrow wide"><button class="tb small" data-cmd="editscene" title="Build the scene: add, move, turn and change props, and fly round it">Edit scene${n ? ` · ${n} prop${n > 1 ? 's' : ''}` : ''}</button></div>`; }
       for (const k of ks) {
-        if ((k === 'fill2' || k === 'gradAngle' || MIDS.includes(k)) && (o.grad || 'none') === 'none') continue;
-        if (MIDS.includes(k) && !isColor(o[k]) && !L.keys[k]?.length) continue;
-        if (k === 'fill2' && MIDS.some(m => !isColor(o[m]) && !L.keys[m]?.length))
+        if ((k === 'fill2' || k === 'gradAngle' || MIDS.includes(k)) && ((o.grad || 'none') === 'none' || o.grad === 'mesh')) continue;
+        // a property a module shows only when it applies (window.PROP_SHOW, keyed by the property)
+        if (window.PROP_SHOW?.[k] && !window.PROP_SHOW[k](L, o)) continue;
+        if (MIDS.includes(k) && ((!isColor(o[k]) && !L.keys[k]?.length) || window.GRAD_NO_STOPS?.has(o.grad))) continue;
+        // a fill kind with no colour stops (window.GRAD_NO_STOPS) keeps Fill 2 but offers no stops
+        if (k === 'fill2' && !window.GRAD_NO_STOPS?.has(o.grad) && MIDS.some(m => !isColor(o[m]) && !L.keys[m]?.length))
           h += `<div class="btnrow wide"><button class="tb small" data-cmd="addstop" title="Run the gradient through another colour on its way to Fill 2">+ Add a colour stop</button></div>`;
-        if (k === 'gradAngle' && o.grad !== 'linear' && !(o.grad === 'radial' && o.gradMorph > 0)) continue;
-        if (k === 'gradMorph' && (o.grad || 'none') === 'none') continue;
+        if (k === 'gradAngle' && !['linear', 'conic', 'diamond'].includes(o.grad) && !(o.grad === 'radial' && o.gradMorph > 0)) continue;
+        if (k === 'gradMorph' && !['linear', 'radial'].includes(o.grad)) continue;
         // turning and depth only once a flat layer is made 3D; letters only for 3D text, corners only for a cube
         if (DEPTH.includes(k) && !R3D.is3d(L)) continue;
         if (L.type === 'shape3d' && ((k === 'text' && o.shape !== 'text') || (k === 'radius' && o.shape !== 'cube'))) continue;
@@ -2106,22 +2797,42 @@ function renderProps() {
         if ((k === 'mw' || k === 'mh' || k === 'mround') && o.mask === 'pen') continue;
         if (k === 'mround' && o.mask !== 'rect') continue;
         if (KEYP.includes(k) && k !== 'chroma' && !o.chroma) continue;
+        if ((k === 'lumaCut' || k === 'lumaSoft') && (o.lumaKey || 'none') === 'none') continue;
         if (k === 'lutMix' && !o.lut) continue;
         if (k === 'vigSize' && !(o.vig > 0) && !L.keys.vig?.length) continue;
+        if (Styles.SUB[k] && !(+o[Styles.SUB[k]] > 0) && !L.keys[Styles.SUB[k]]?.length) continue;
+        if (k === 'mbAngle' && !o.mblur) continue;
+        if (RAYS.includes(k) && k !== 'rays' && !(+o.rays > 0) && !L.keys.rays?.length) continue;
+        if (k.startsWith('cp') && k !== 'cpin' && CPIN.includes(k) && !o.cpin) continue;
+        if (k === 'warp' || (k === 'warpBend' && ['none', 'custom'].includes(o.warpStyle || 'none') && !L.keys.warpBend?.length)) continue;
+        if ((k === 'pinX' || k === 'pinY') && !(groupOf(L)?.p.frame && (groupOf(L).p.layout || 'none') === 'none')) continue;
+        if ((k === 'gmapLo' || k === 'gmapHi') && !(+o.gmap > 0) && !L.keys.gmap?.length) continue;
+        if (Grade.QUAL.includes(k) && k !== 'qual' && !o.qual) continue;
+        if ((k === 'ltWaveLen' || k === 'ltWaveSpeed') && !+o.ltWave && !L.keys.ltWave?.length) continue;
         if (Grade.KEEP.includes(k) && k !== 'keep' && !(+o.keep > 0) && !L.keys.keep?.length) continue;
         if (k === 'curves') { h += curvesHTML(L); continue; }
+        // a section drawn by its own module (window.PANEL_HTML, keyed by the property)
+        if (window.PANEL_HTML?.[k]) { h += window.PANEL_HTML[k](L, o); continue; }
         if (k === 'wheels') { h += wheelsHTML(L, o); continue; }
+        if (k === 'cels') { h += typeof Cels !== 'undefined' ? Cels.html(L) : ''; continue; }
         if (Photo.CUSTOM.includes(k)) { h += Photo.html?.(k, L, o) || ''; continue; }
         if (k === 'mpts' || k === 'objects') continue;
         if (['wordTimes', 'wordStart', 'wordEvery', 'wordMove', 'wordFill'].includes(k) && !o.words) continue;
         if ((k === 'wordStart' || k === 'wordEvery') && String(o.wordTimes || '').trim()) continue;
         if ((k === 'fitPad' && !o.fit) || (k === 'followMix' && !o.follow)) continue;
+        if (Bend.KEYS.includes(k) && Bend.hidden(k, o, L)) continue;
         if (FRAMEP.includes(k) && k !== 'frame' && !o.frame) continue;
+        if (k === 'vmode' && !(S.vmodes?.length > 1)) continue;
+        // Slow motion only matters on a clip that is slowed down (or ramps)
+        if (k === 'tween' && !((o.speed ?? 100) < 100 || L.keys.speed?.length || L.p.tween !== 'none')) continue;
+        if (k === 'keepPitch' && !((o.speed ?? 100) !== 100 || L.keys.speed?.length || L.p.keepPitch)) continue;
+        if (k === 'lensFill' && !(+o.lensBend || L.keys.lensBend?.length)) continue;
+        if (LGRID.includes(k) && (!o.frame || (k !== 'lgKind' && (o.lgKind || 'none') === 'none') || (k === 'lgSize' && o.lgKind !== 'grid') || (k !== 'lgKind' && k !== 'lgSize' && o.lgKind === 'grid'))) continue;
         if (['gap', 'pad', 'alignItems', 'hug'].includes(k) && (o.layout || 'none') === 'none') continue;
         if (k === 'fopacity' && !o.ffill && !L.keys.fopacity?.length) continue;
         if ((k === 'frostTint' || k === 'frostEdge') && !(+o.frost > 0) && !L.keys.frost?.length) continue;
         if (L.type === 'world' && World.FIELDS.includes(k) && !World.shows(k, o, !!L.keys[k]?.length)) continue;
-        const anim = ANIM.includes(k), here = L.keys[k]?.some(x => near(x.t, time)), keyed = L.keys[k]?.length,
+        const anim = ANIM.includes(k), here = L.keys[k]?.some(x => near(x.t, kidT(L, time))), keyed = L.keys[k]?.length,
           v = Physics.SCENE.includes(k) ? S[k] ?? SCENE_DEFAULTS[k] : o[k];
         const fx = FIX_OF[k], isFixed = fixed(L, k);
         const kb = anim ? `<button class="kf ${keyed ? 'has' : ''} ${here ? 'here' : ''}" data-key="${k}" title="${here ? 'Remove keyframe' : 'Add keyframe at playhead'}"${isFixed ? ' disabled' : ''}>${here ? ICON.key : ICON.keyOff}</button>` : '<span class="kf"></span>';
@@ -2129,15 +2840,25 @@ function renderProps() {
         if (k === 'grad') field = `<button class="selectbtn" data-menu="grad"><span>${(GRADS.find(g => g[0] === (v || 'none')) || GRADS[0])[1]}</span>${ICON.chev}</button>`;
         else if (COLORS.includes(k)) { const linked = !L.keys[k]?.length && varName(L.p[k]);
           const cv = v || (NOCOLOR.includes(k) ? '' : o.fill); field = `<button class="swatch${linked ? ' linked' : ''}" data-color="${k}"><i style="background:${cv || 'transparent'}"></i><span>${linked ? '--' + linked : cv ? cv.toUpperCase() : 'None'}</span></button>`; }
-        else if (k === 'text' || k === 'retype' || k === 'pathd') field = `<textarea data-p="${k}" rows="2" spellcheck="false"${k === 'pathd' ? ' class="mono"' : ''}>${esc(v)}</textarea>`;
+        else if (typeof FLAGS !== 'undefined' && FLAGS.has(k)) field = `<button class="switch ${v ? 'on' : ''}" data-cmd="${k}"><span>${v ? 'On' : 'Off'}</span><i></i></button>`;
+        else if (k === 'text' || k === 'retype' || k === 'pathd' || k === 'cdata' || window.TEXT_AREAS?.has(k)) field = `<textarea data-p="${k}" rows="${window.TEXT_AREAS?.get(k) || 2}" spellcheck="false"${k === 'pathd' ? ' class="mono"' : ''}>${esc(v)}</textarea>`;
         else if (TEXT_P.includes(k)) field = `<input type="text" data-p="${k}" value="${esc(v ?? '')}" spellcheck="false"${k === 'words' ? ' placeholder="make it | ask Flash | ship it"' : k === 'wordTimes' ? ' placeholder="1.25, 1.75 or 2:1, 2:3"' : k === 'fit' || k === 'follow' ? ' placeholder="a layer\'s name"' : ''}>`;
         else if (k === 'pfill') field = `<button class="switch ${v ? 'on' : ''}" data-cmd="pfill"><span>${v ? 'On' : 'Off'}</span><i></i></button>`;
-        else if (k === 'weight') field = `<button class="selectbtn" data-menu="weight"><span>${WEIGHTS.find(w => w[0] == v)?.[1] || v}</span>${ICON.chev}</button>`;
+        // any weight, typed, dragged or keyed; the named ones a click away
+        else if (k === 'weight') field = `<input data-p="weight" value="${Math.round(+v || 400)}" inputmode="decimal" spellcheck="false" style="--n:4"><button class="selectbtn weightname" data-menu="weight" title="Pick a named weight"><span>${WEIGHTS.find(w => w[0] == Math.round(+v))?.[1] || 'Between'}</span>${ICON.chev}</button>`;
+        else if (k === 'warpStyle') field = `<button class="selectbtn" data-menu="warpStyle"><span>${esc((typeof Warp !== 'undefined' && Warp.STYLES.find(x => x[0] === (v || 'none'))?.[1]) || 'Off')}</span>${ICON.chev}</button>`;
+        else if (k === 'tstyle') field = typeof TextStyles !== 'undefined' ? TextStyles.field(L) : '';
+        else if (k === 'vmode') field = `<button class="selectbtn" data-menu="vmode"><span>${esc(v && S.vmodes?.includes(v) ? v : `The document's (${activeMode()})`)}</span>${ICON.chev}</button>`;
         else if (k === 'font') field = `<button class="selectbtn" data-menu="font"><span style="font-family:${esc(Fonts.stack(v))}">${esc(v || 'Inter')}</span>${ICON.chev}</button>`;
+        else if (k === 'lumaKey') field = `<button class="selectbtn" data-menu="lumaKey"><span>${(LUMA_KINDS.find(x => x[0] === (v || 'none')) || LUMA_KINDS[0])[1]}</span>${ICON.chev}</button>`;
         else if (k === 'mask' || k === 'matte' || k === 'lut') field = `<button class="selectbtn" data-menu="${k}"><span>${esc(k === 'lut' ? v || 'None' : ((k === 'mask' ? MASK_KINDS : TRACK_MATTES).find(x => x[0] === (v || 'none')) || ['', 'None'])[1])}</span>${ICON.chev}</button>`;
-        else if (k === 'minv' || k === 'chroma' || k === 'cutout' || k === 'fillBehind') field = `<button class="switch ${v ? 'on' : ''}" data-cmd="${k}"><span>${v ? 'On' : 'Off'}</span><i></i></button>`;
-        else if (k === 'reverse' || k === 'mute' || k === 'swayLoop' || k === 'rainPools') field = `<button class="switch ${v ? 'on' : ''}" data-cmd="${k}"${k === 'swayLoop' ? ' title="Fit the sway to the video, so its last frame meets its first"' : k === 'rainPools' ? ' title="The rain gathers in the low places into puddles that grow while it rains"' : ''}><span>${v ? 'On' : 'Off'}</span><i></i></button>`;
+        else if (k === 'minv' || k === 'chroma' || k === 'cutout' || k === 'fillBehind' || k === 'alongTurn' || k === 'mblur' || k === 'cpin' || k === 'qual' || k === 'qInvert' || k === 'qShow' || k === 'bendSmooth') field = `<button class="switch ${v ? 'on' : ''}" data-cmd="${k}"><span>${v ? 'On' : 'Off'}</span><i></i></button>`;
+        else if (k === 'reverse' || k === 'mute' || k === 'keepPitch' || k === 'lensFill' || k === 'swayLoop' || k === 'rainPools' || k === 'todOn') field = `<button class="switch ${v === true || v === 'true' ? 'on' : ''}" data-cmd="${k}"${k === 'todOn' ? ' title="Set the sun by the hour, and let night fall with the stars coming out"' : ''}${k === 'keepPitch' ? ' title="Faster or slower without the voice going higher or lower"' : ''}${k === 'swayLoop' ? ' title="Fit the sway to the video, so its last frame meets its first"' : k === 'rainPools' ? ' title="The rain gathers in the low places into puddles that grow while it rains"' : ''}><span>${v ? 'On' : 'Off'}</span><i></i></button>`;
         else if (k === 'italic') field = `<button class="switch ${v ? 'on' : ''}" data-cmd="italic"><span>${v ? 'On' : 'Off'}</span><i></i></button>`;
+        else if (k === 'combine') field = `<button class="selectbtn" data-menu="combine"><span>${(COMBINES.find(a => a[0] === (v || 'none')) || COMBINES[0])[1]}</span>${ICON.chev}</button>`;
+        else if (k === 'pinX' || k === 'pinY') field = `<button class="selectbtn" data-menu="${k}"><span>${((k === 'pinX' ? PIN_X : PIN_Y).find(a => a[0] === (v || '')) || ['', '?'])[1]}</span>${ICON.chev}</button>`;
+        else if (k === 'ptKind') field = `<button class="selectbtn" data-menu="ptKind"><span>${(Particles.KINDS.find(a => a[0] === v) || Particles.KINDS[0])[1]}</span>${ICON.chev}</button>`;
+        else if (k === 'ltOrder') field = `<button class="selectbtn" data-menu="ltOrder"><span>${(Letters.ORDERS.find(a => a[0] === v) || Letters.ORDERS[0])[1]}</span>${ICON.chev}</button>`;
         else if (k === 'align') field = `<button class="selectbtn" data-menu="align"><span>${(TEXT_ALIGNS.find(a => a[0] === v) || TEXT_ALIGNS[1])[1]}</span>${ICON.chev}</button>`;
         else if (k === 'fluteDir') field = `<button class="selectbtn" data-menu="fluteDir"><span>${(FLUTE_DIRS.find(a => a[0] === v) || FLUTE_DIRS[0])[1]}</span>${ICON.chev}</button>`;
         else if (k === 'thing') field = `<button class="selectbtn" data-menu="thing"><span>${(THINGS.find(a => a[0] === v) || THINGS[0])[1]}</span>${ICON.chev}</button>`;
@@ -2154,22 +2875,37 @@ function renderProps() {
         else if (k === 'phys') field = `<button class="selectbtn" data-menu="phys"><span>${(Physics.KINDS.find(x => x[0] === (v || 'none')) || Physics.KINDS[0])[1]}</span>${ICON.chev}</button>`;
         else if (k === 'walls') field = `<button class="selectbtn" data-menu="walls"><span>${(Physics.WALLS.find(x => x[0] === v) || Physics.WALLS[0])[1]}</span>${ICON.chev}</button>`;
         else field = `<input data-p="${k}" value="${fmt(v)}" inputmode="decimal" spellcheck="false" style="--n:${digits(fmt(v))}"${isFixed ? ' disabled' : ''}>`;
-        const wide = ['frame', 'ffill', 'fstroke', 'clip', 'layout', 'center', 'alignItems', 'hug', 'fill', 'fill2', 'thing', ...MIDS, 'grad', 'stroke', 'text', 'weight', 'font', 'italic', 'three', 'shape', 'form', 'material', 'phys', 'walls', 'sky', 'ground', 'render', 'letterbox', 'hdri', 'floorFinish', ...World.COLORS, 'mask', 'matte', 'lut', 'keyColor', 'chroma', 'minv', 'follow', 'fit', 'style', 'hands', 'pov'].includes(k) ? ' wide' : '';
+        const wide = ['frame', 'ffill', 'fstroke', 'clip', 'layout', 'lgKind', 'tween', 'center', 'alignItems', 'hug', 'fill', 'fill2', 'thing', ...MIDS, 'grad', 'stroke', 'warpStyle', 'tstyle', 'vmode', 'text', 'weight', 'fstretch', 'font', 'italic', 'three', 'shape', 'form', 'material', 'phys', 'walls', 'sky', 'ground', 'render', 'letterbox', 'hdri', 'floorFinish', ...World.COLORS, 'mask', 'matte', 'lut', 'keyColor', 'chroma', 'minv', 'follow', 'fit', 'style', 'hands', 'pov', ...Styles.ON, ...Styles.COLORS, 'along', 'alongTurn', 'cpin', 'qual', 'qInvert', 'qShow', 'ptKind', 'pinX', 'pinY'].includes(k) || window.WIDE_PROPS?.has(k) ? ' wide' : '';
         // Keeping the proportions means nothing once either side is locked.
         const lock = k === 'w' && list.includes('h') && !L.fix?.w && !L.fix?.h ? `<button class="ib aspect ${aspectLocked(L) ? 'on' : ''}" data-cmd="aspect" title="${aspectLocked(L) ? 'Aspect ratio locked: click to unlock' : 'Lock aspect ratio'}">${aspectLocked(L) ? ICON.link : ICON.unlink}</button>` : '';
         const drop = MIDS.includes(k) ? `<button class="ib" data-cmd="delstop" data-k="${k}" title="Take this colour out of the gradient">${ICON.trash}</button>`
           : NOCOLOR.includes(k) && v ? `<button class="ib" data-cmd="nocolor" data-k="${k}" title="${k === 'fstroke' ? 'No border' : 'No fill'}">${ICON.trash}</button>` : '';
         const pin = fx ? `<button class="ib fix ${isFixed ? 'on' : ''}" data-fix="${fx}" title="${isFixed ? `${FIX_NAME[fx]} locked: click to unlock` : `Lock ${FIX_NAME[fx].toLowerCase()}`}">${isFixed ? ICON.lock : ICON.unlock}</button>` : '';
         const lab = (L.type === 'camera' && CAMERA_LABEL[k]) || (k === 'gradMorph' && o.grad === 'radial' ? 'To linear %' : LABEL[k]);
-        h += `<div class="row${wide}${isFixed ? ' fixed' : ''}" data-row="${k}">${kb}<label ${field.startsWith('<input') && !isFixed ? `data-scrub="${STEP[k] || 1}"` : ''}${String(lab).length > 9 ? ` title="${esc(lab)}"` : ''}>${lab}</label>${field}${drop}${pin}${lock}</div>`;
+        const driven = L.ex && typeof Expr !== 'undefined' && Expr.drives(L, k);
+        h += `<div class="row${wide}${isFixed ? ' fixed' : ''}${driven ? ' driven' : ''}" data-row="${k}"${driven ? ' title="Worked out by a formula under Expressions"' : ''}>${kb}<label ${field.startsWith('<input') && !isFixed ? `data-scrub="${STEP[k] || 1}"` : ''}${String(lab).length > 9 ? ` title="${esc(lab)}"` : ''}>${lab}</label>${field}${drop}${pin}${lock}</div>`;
       }
-      if (g === 'Mask' && (o.mask || 'none') !== 'none') h += `<div class="btnrow wide"><button class="tb small${maskEditing === L.id ? ' on' : ''}" data-cmd="maskedit">${maskEditing === L.id ? 'Done editing' : 'Edit on canvas'}</button>${o.mask === 'pen' ? '<button class="tb small" data-cmd="maskclear">Clear points</button>' : ''}</div>`;
+      if (g === 'Transform' && typeof Puppet !== 'undefined' && Puppet.can(L)) h += `<div class="btnrow wide"><button class="tb small${Puppet.tool?.id === L.id ? ' on' : ''}" data-puppet title="Stick pins in the layer and drag them to bend it">${Puppet.tool?.id === L.id ? 'Done with pins' : L.pins?.length ? 'Puppet pins (' + L.pins.length + ')' : 'Puppet pins'}</button>${L.pins?.length ? '<button class="tb small" data-puppet-off title="Take every pin out">Take pins out</button>' : ''}</div>`;
+      if (g === 'Corner pin' && o.cpin && typeof CornerPin !== 'undefined') h += CornerPin.panel(L);
+      if (g === 'Grade' && typeof WhiteBal !== 'undefined') h += WhiteBal.panel(L);
+      if (g === 'Deflicker' && typeof Deflicker !== 'undefined') h += Deflicker.panel(L);
+      if (g === 'Lens' && typeof Fringe !== 'undefined') h += Fringe.panel(L);
+      if (g === 'Blend' && L.p.blendA) h += `<div class="btnrow wide"><button class="tb small" data-blend="release" title="Make its steps plain pen shapes that no longer follow the ends">Release blend</button></div>`;
+      if (g === 'Mask' && L.type !== 'camera') h += `<div class="btnrow wide"><button class="tb small" data-pmask title="Brush where the layer shows and where it is hidden">${L.pmask?.paint?.length ? 'Paint the mask' : 'Paint a mask'}</button>${L.pmask?.paint?.length ? '<button class="tb small" data-pmask-off title="Take the painted mask off">Remove painted mask</button>' : ''}</div>`;
+      if (g === 'Mask' && (o.mask || 'none') !== 'none') h += `<div class="btnrow wide"><button class="tb small${maskEditing === L.id ? ' on' : ''}" data-cmd="maskedit">${maskEditing === L.id ? 'Done editing' : 'Edit on canvas'}</button>${o.mask === 'pen' ? '<button class="tb small" data-cmd="maskclear">Clear points</button>' : ''}${typeof Track !== 'undefined' ? '<button class="tb small" data-cmd="masktrack" data-back="1" title="Make the mask follow what it is drawn round, from the playhead back to the clip\'s start">Track back</button><button class="tb small" data-cmd="masktrack" title="Make the mask follow what it is drawn round, from the playhead to the clip\'s end">Track forward</button>' : ''}</div>`;
+      if (g === 'Change one colour' && o.qual) h += `<div class="btnrow wide"><button class="tb small${qualPicking === L.id ? ' on' : ''}" data-cmd="qualpick" title="Click the colour to change on the canvas">${qualPicking === L.id ? 'Click the colour on the canvas' : 'Pick the colour on the canvas'}</button></div>`;
       if (g === 'Green screen' && o.chroma) h += `<div class="btnrow wide"><button class="tb small" data-cmd="keypick" title="Pick the screen's colour from anywhere on screen">Pick the colour from the canvas</button></div>`;
       h += Photo.groupHTML?.(g, L, o) || '';
+      if (g === 'Own time') h += `<p class="note">Its layers play on a clock of their own: from Start at, at Speed, over again every Loop. Key Time to freeze them or play them back. The group's own moves and fades stay on the project's time.</p>`;
+      if (g === 'Warp' && typeof Warp !== 'undefined') h += Warp.panel(L);
       if (g === 'Keep one colour') h += `<div class="btnrow wide"><button class="tb small" data-cmd="keephue" title="Pick the colour to keep from anywhere on screen; the rest goes grey">Pick the colour to keep</button></div>`;
       h += '</div></div>';
+      // a section none of whose settings apply here is left out, header and all
+      if (!/<div class="(row|btnrow)/.test(h.slice(secAt))) h = h.slice(0, secAt);
     }
     if (typeof Reactive !== 'undefined' && !still) h += Reactive.panelHTML(L);
+    if (typeof Midi !== 'undefined' && !still) h += Midi.panelHTML(L);
+    if (typeof Expr !== 'undefined' && !still) h += Expr.panelHTML(L);
     if (typeof Proto !== 'undefined') h += Proto.panelHTML(L);
   } else h += presetsHTML(L);
   const other = propsFor !== L.id;
@@ -2196,6 +2932,26 @@ async function pickKeyColor(L) {
   try { const { sRGBHex } = await new EyeDropper().open(); L.p.chroma = true; setProp(L, 'keyColor', sRGBHex.toLowerCase()); refresh(); status(`Keying out ${sRGBHex}`); }
   catch (_) { L.p.chroma = true; render(); }
 }
+// Change one colour: the colour to change, clicked on the canvas. The frame is drawn once more with this layer's own
+// change left off, so what is picked is the colour as it was; the hue goes to Hue° and Min sat % comes down below it.
+let qualPicking = null;
+function qualFrom(L, x, y) {
+  const was = L.p.qual; L.p.qual = false;
+  const c = document.createElement('canvas'); c.width = S.w; c.height = S.h; const g = c.getContext('2d');
+  try { renderScene(g, time, 1, { frame: true }); } finally { exporting = false; L.p.qual = was; }
+  const [r, gg, b] = g.getImageData(Math.max(0, Math.min(S.w - 1, Math.round(x))), Math.max(0, Math.min(S.h - 1, Math.round(y))), 1, 1).data;
+  const mx = Math.max(r, gg, b), mn = Math.min(r, gg, b), ch = mx - mn;
+  if (ch < 10) return status('That spot has almost no colour: pick a coloured one');
+  let h = mx === r ? (gg - b) / ch : mx === gg ? 2 + (b - r) / ch : 4 + (r - gg) / ch; h = Math.round((h * 60 + 360) % 360);
+  L.p.qual = true; setProp(L, 'qHue', h); setProp(L, 'qSatMin', Math.max(0, Math.min(Math.round(ch / mx * 100) - 15, 15)));
+  refresh(); status(`Changing ${hexOf(r, gg, b)} (hue ${h}°) and colours near it`);
+}
+const hexOf = (r, g, b) => '#' + [r, g, b].map(v => v.toString(16).padStart(2, '0')).join('');
+cv.addEventListener('pointerdown', e => {
+  if (!qualPicking || e.button) return; const L = S.layers.find(l => l.id === qualPicking); if (!L) { qualPicking = null; return; }
+  e.stopImmediatePropagation(); e.preventDefault(); const [x, y] = toCanvas(e); qualPicking = null; qualFrom(L, x, y);
+}, true);
+addEventListener('keydown', e => { if (qualPicking && e.key === 'Escape') { e.stopImmediatePropagation(); qualPicking = null; refresh(); status('Stopped picking'); } }, true);
 // Keep one colour: the hue of a colour picked off the screen (or given) kept, everything else taken to grey
 const hueOf = hx => { const [r, g, b] = hex(hx).map(v => v / 255), mx = Math.max(r, g, b), mn = Math.min(r, g, b), c = mx - mn; if (!c) return 0;
   let h = mx === r ? (g - b) / c : mx === g ? 2 + (b - r) / c : 4 + (r - g) / c; return Math.round((h * 60 + 360) % 360); };
@@ -2216,6 +2972,34 @@ lutPicker.onchange = async () => {
     (S.luts ||= {})[name] = lut; if (L) { L.p.lut = name; L.p.lutMix ??= 100; } refresh(); status(`Loaded the ${name} LUT (${lut.size}³)`);
   } catch (e) { UI.alert('Could not load ' + f.name, e.message); }
 };
+
+// A layer's look as a 3D LUT (.cube), for another program to grade the same way: every colour of an N x N x N lattice
+// put through what the layer does to colour, in the order it does it (the grade and colour wheels, curves, keep one
+// colour, change one colour, tone, vibrance and the colour mixer, then its own LUT). What depends on where a pixel is
+// or what is round it (developing's light and detail, the vignette, local adjustments) cannot be in a LUT, and is named.
+function lookLUT(L, t = time, N = 33) {
+  const o = state(L, t), w = N * N, h = N, d = new Uint8ClampedArray(w * h * 4);
+  for (let b = 0; b < N; b++) for (let g = 0; g < N; g++) for (let r = 0; r < N; r++) {
+    const i = (r + g * N + b * N * N) * 4; d[i] = Math.round(r / (N - 1) * 255); d[i + 1] = Math.round(g / (N - 1) * 255); d[i + 2] = Math.round(b / (N - 1) * 255); d[i + 3] = 255; }
+  // vibrance and the colour mixer are the parts of developing that look at one pixel alone
+  const lut = o.lut && S.luts?.[o.lut], mixer = Photo.hslOn(o.hsl) || Math.abs(+o.vibrance || 0) > .01;
+  Grade.apply(d, { ...o, chroma: false, lumaKey: 'none' }, L.p.curves, mixer ? null : lut);
+  if (mixer) { Photo.develop(d, w, h, { hsl: o.hsl, vibrance: o.vibrance }); if (lut) Grade.apply(d, { lutMix: o.lutMix }, null, lut); }
+  const left = [];
+  if (Photo.DEV.some(k => k !== 'vibrance' && Math.abs(+o[k] || 0) > .01)) left.push("developing's light and detail");
+  if (+o.vig > 0) left.push('the vignette');
+  if (Photo.localOn(o)) left.push('local adjustments');
+  const f = v => (v / 255).toFixed(6);
+  const lines = [`TITLE "${String(L.name || 'Riptide look').replace(/"/g, "'")}"`, `# Made by Riptide from the layer ${String(L.name || '').replace(/\n/g, ' ')}`, `LUT_3D_SIZE ${N}`, 'DOMAIN_MIN 0.0 0.0 0.0', 'DOMAIN_MAX 1.0 1.0 1.0'];
+  for (let i = 0; i < w * h; i++) lines.push(`${f(d[i * 4])} ${f(d[i * 4 + 1])} ${f(d[i * 4 + 2])}`);
+  return { text: lines.join('\n') + '\n', size: N, left_out: left };
+}
+function saveLookLUT(L = cur()) {
+  if (!L) return status('Select a layer with a grade to save its look');
+  const r = lookLUT(L), name = `${(L.name || 'look').replace(/[\\/:*?"<>|]+/g, ' ').trim() || 'look'}.cube`;
+  const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(new Blob([r.text], { type: 'text/plain' })), download: name }); a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+  status(`Saved ${name} (${r.size}³)${r.left_out.length ? `: ${r.left_out.join(', ')} can't go in a LUT and ${r.left_out.length > 1 ? 'are' : 'is'} left out` : ''}`);
+}
 
 // Curves: one for all three channels (RGB) and one for each. Points are [x, y] from 0 to 1, the ends included.
 let curveCh = 'rgb';
@@ -2362,13 +3146,13 @@ function maskDrag(d, px, py) {
 // how many characters a number's field keeps for itself; its label has the rest of the row
 function digits(v) { return Math.max(3, String(v ?? '').length); }
 function renderPropsValues() {
-  const L = cur(); if (!L || tab !== 'props') return; const o = state(L, time);
+  const L = cur(); if (!L || tab !== 'props') return; const o = unlinked(L, time);
   document.querySelectorAll('#props [data-p]').forEach(i => { const k = i.dataset.p;
     if (i !== document.activeElement && k !== 'text' && !TEXT_P.includes(k)) { i.value = fmt(Physics.SCENE.includes(k) ? S[k] ?? SCENE_DEFAULTS[k] : o[k]);
       const n = digits(i.value); if (i.style.getPropertyValue('--n') != n) i.style.setProperty('--n', n); } });
   document.querySelectorAll('#props [data-color]').forEach(b => { const k = b.dataset.color, v = o[k] || (NOCOLOR.includes(k) ? '' : o.fill), linked = !L.keys[k]?.length && varName(L.p[k]);
     b.classList.toggle('linked', !!linked); b.querySelector('i').style.background = v || 'transparent'; b.querySelector('span').textContent = linked ? '--' + linked : v ? v.toUpperCase() : 'None'; });
-  document.querySelectorAll('#props [data-key]').forEach(b => { const k = b.dataset.key, here = L.keys[k]?.some(x => near(x.t, time));
+  document.querySelectorAll('#props [data-key]').forEach(b => { const k = b.dataset.key, here = L.keys[k]?.some(x => near(x.t, kidT(L, time)));
     b.classList.toggle('here', !!here); b.innerHTML = here ? ICON.key : ICON.keyOff; });
 }
 const Pn = $('#props');
@@ -2417,7 +3201,8 @@ Pn.addEventListener('click', e => {
   else if (t.dataset.cmd === 'makeshort') makeShort(L);
   else if (t.dataset.cmd === 'defaultcam') { if (S.defaultCam === L.id) { delete S.defaultCam; status('No default camera: the top camera on screen films'); }
     else { S.defaultCam = L.id; status(`${L.name} is the default camera: it films unless a shorter camera clip cuts in`); } refresh(); }
-  else if (t.dataset.cmd === 'minv' || t.dataset.cmd === 'chroma' || t.dataset.cmd === 'pfill' || t.dataset.cmd === 'cutout' || t.dataset.cmd === 'fillBehind') {
+  else if (typeof FLAGS !== 'undefined' && FLAGS.has(t.dataset.cmd)) { setProp(L, t.dataset.cmd, !L.p[t.dataset.cmd]); refresh(); }
+  else if (t.dataset.cmd === 'minv' || t.dataset.cmd === 'chroma' || t.dataset.cmd === 'pfill' || t.dataset.cmd === 'cutout' || t.dataset.cmd === 'fillBehind' || t.dataset.cmd === 'alongTurn' || t.dataset.cmd === 'mblur' || t.dataset.cmd === 'bendSmooth' || t.dataset.cmd === 'cpin' || t.dataset.cmd === 'qual' || t.dataset.cmd === 'qInvert' || t.dataset.cmd === 'qShow') {
     L.p[t.dataset.cmd] = !L.p[t.dataset.cmd];
     if (t.dataset.cmd === 'cutout' && L.p.cutout) status('Cutting out the person: the first time, Riptide sets it up and downloads its model (about 170 MB)');
     refresh(); }
@@ -2425,8 +3210,10 @@ Pn.addEventListener('click', e => {
   else if (t.dataset.cmd === 'blobreset' && typeof BlobEdit !== 'undefined') BlobEdit.reset(L);
   else if (t.dataset.cmd === 'maskedit') { maskEditing = maskEditing === L.id ? null : L.id; refresh();
     if (maskEditing) status(L.p.mask === 'pen' ? 'Click to place points, drag one to move it, Alt-click one to remove it' : 'Drag the mask to move it, its corners to resize it'); }
+  else if (t.dataset.cmd === 'masktrack') Track.trackMaskNow(!!t.dataset.back);
   else if (t.dataset.cmd === 'maskclear') { L.p.mpts = []; maskEditing = L.id; refresh(); status('Click on the canvas to place the mask\'s points'); }
   else if (t.dataset.cmd === 'keypick') pickKeyColor(L);
+  else if (t.dataset.cmd === 'qualpick') { qualPicking = qualPicking === L.id ? null : L.id; refresh(); if (qualPicking) status('Click the colour to change, on the canvas. Esc to stop'); }
   else if (t.dataset.cmd === 'keephue') pickKeepColor(L);
   else if (t.dataset.cmd === 'wheelsreset') { for (const k of Grade.WHEELS) { if (L.keys[k]) delete L.keys[k]; L.p[k] = 0; } refresh(); }
   else if (t.dataset.cmd === 'curvereset') { if (L.p.curves) L.p.curves[curveCh] = Grade.IDENTITY.map(p => [...p]); refresh(); }
@@ -2435,12 +3222,19 @@ Pn.addEventListener('click', e => {
   else if (t.dataset.menu === 'matte') UI.menu(t, TRACK_MATTES.map(([value, label]) => ({ value, label })), L.p.matte || 'none', v => {
     L.p.matte = v; refresh(); const above = S.layers[S.layers.indexOf(L) + 1];
     if (v !== 'none') status(above ? `${above.name} is now ${L.name}'s matte, and is hidden` : 'Put a layer above this one to use as its matte'); });
+  else if (t.dataset.menu === 'tstyle' && typeof TextStyles !== 'undefined') TextStyles.menu(t, L);
+  else if (t.dataset.menu === 'warpStyle' && typeof Warp !== 'undefined') Warp.menu(t, L);
+  else if (t.dataset.menu === 'lumaKey') UI.menu(t, LUMA_KINDS.map(([value, label]) => ({ value, label })), L.p.lumaKey || 'none', v => { L.p.lumaKey = v; refresh(); status(v === 'none' ? 'Luma key off' : `Taking out ${v === 'dark' ? 'the darks' : 'the brights'} of ${L.name}: Level % sets how far`); });
+  else if (t.dataset.menu === 'vmode') UI.menu(t, [{ value: '', label: `The document's (${activeMode()})` }, ...(S.vmodes || []).map(m => ({ value: m, label: m }))], L.p.vmode || '',
+    v => { L.p.vmode = v; refresh(); status(v ? `${L.name} shows its colours in ${v}` : `${L.name} follows the document's colour mode`); });
   else if (t.dataset.menu === 'lut')
-    UI.menu(t, [{ value: '', label: 'None' }, ...Object.keys(S.luts || {}).map(n => ({ value: n, label: n })), { value: '__load', label: 'Load a .cube file…', group: 'More' }], L.p.lut || '', v => {
+    UI.menu(t, [{ value: '', label: 'None' }, ...Object.keys(S.luts || {}).map(n => ({ value: n, label: n })), { value: '__load', label: 'Load a .cube file…', group: 'More' }, { value: '__save', label: "Save this layer's look as a .cube file…", group: 'More' }], L.p.lut || '', v => {
       if (v === '__load') return lutPicker.click();
+      if (v === '__save') return saveLookLUT(L);
       L.p.lut = v; refresh(); });
-  else if (t.dataset.cmd === 'reverse' || t.dataset.cmd === 'mute') { L.p[t.dataset.cmd] = !L.p[t.dataset.cmd]; DUCKENV.clear(); refresh(); }
+  else if (t.dataset.cmd === 'reverse' || t.dataset.cmd === 'mute' || t.dataset.cmd === 'keepPitch' || t.dataset.cmd === 'lensFill') { L.p[t.dataset.cmd] = !L.p[t.dataset.cmd]; DUCKENV.clear(); refresh(); }
   else if (t.dataset.cmd === 'swayLoop') { L.p.swayLoop = !L.p.swayLoop; refresh(); }
+  else if (t.dataset.cmd === 'todOn') { L.p.todOn = !(L.p.todOn === true || L.p.todOn === 'true'); if (L.p.todOn && L.p.tod == null) L.p.tod = 15; refresh(); status(L.p.todOn ? 'The sun now follows the hour: key Hour for a day passing' : 'The sun is set by hand again'); }
   else if (t.dataset.cmd === 'rainPools') { L.p.rainPools = !L.p.rainPools; refresh(); status(L.p.rainPools ? 'The rain now gathers into puddles in the low places, growing while it rains' : 'The rain no longer gathers'); }
   else if (t.dataset.cmd === 'three') { L.p.three = !L.p.three; refresh(); status(L.p.three ? `${L.name} is 3D: turn it with Rotate X and Y, push it back with Depth` : `${L.name} is flat again`); }
   else if (t.dataset.menu === 'shape')
@@ -2506,6 +3300,18 @@ Pn.addEventListener('click', e => {
       L.p.font = v; Fonts.ensure(v, L.p.weight, L.p.italic); refresh(); status(`${L.name}: ${v}`);
     }, it => it.value === '__add' ? '' : `<b style="font-family:${esc(Fonts.previewStack(it.value))};width:26px;font-weight:600">Aa</b>`);
   }
+  else if (t.dataset.menu === 'combine')
+    UI.menu(t, COMBINES.map(([v, l]) => ({ value: v, label: l })), L.p.combine || 'none', v => { commit(); L.p.combine = v; refresh(); });
+  else if (t.dataset.menu === 'link') {
+    UI.menu(t, [{ value: '', label: 'Nothing' }, ...linkCandidates(L).map(P => ({ value: String(P.id), label: P.name }))], L.p.link || '', v => {
+      try { commit(); setLink(L, v ? S.layers.find(l => l.id === +v) : null); refresh(); status(v ? `${L.name} follows ${linkOf(L).name}: it moves, turns and grows with it` : `${L.name} follows nothing now`); }
+      catch (e) { status(e.message); } }); }
+  else if (t.dataset.menu === 'pinX' || t.dataset.menu === 'pinY') { const k = t.dataset.menu;
+    UI.menu(t, (k === 'pinX' ? PIN_X : PIN_Y).map(([v, l]) => ({ value: v, label: l })), L.p[k] || '', v => { commit(); for (const X of selLayers().length ? selLayers() : [L]) X.p[k] = v; refresh(); }); }
+  else if (t.dataset.menu === 'ptKind')
+    UI.menu(t, Particles.KINDS.map(([v, l]) => ({ value: v, label: l })), L.p.ptKind || 'confetti', v => { commit(); Object.assign(L.p, Particles.PRESETS[v] || {}, { ptKind: v }); refresh(); status(`${L.name}: ${v}`); });
+  else if (t.dataset.menu === 'ltOrder')
+    UI.menu(t, Letters.ORDERS.map(([v, l]) => ({ value: v, label: l })), L.p.ltOrder || 'first', v => { commit(); L.p.ltOrder = v; refresh(); });
   else if (t.dataset.menu === 'align')
     UI.menu(t, TEXT_ALIGNS.map(([v, l]) => ({ value: v, label: l })), L.p.align || 'center', v => { L.p.align = v; refresh(); });
   else if (t.dataset.menu === 'fluteDir')
@@ -2515,7 +3321,7 @@ Pn.addEventListener('click', e => {
   else if (t.dataset.menu === 'tcase')
     UI.menu(t, TEXT_CASES.map(([v, l]) => ({ value: v, label: l })), L.p.tcase || 'none', v => { L.p.tcase = v; refresh(); });
   else if (t.dataset.menu === 'weight')
-    UI.menu(t, WEIGHTS.map(([v, l]) => ({ value: v, label: l, hint: v })), L.p.weight, v => { L.p.weight = v; refresh(); },
+    UI.menu(t, WEIGHTS.map(([v, l]) => ({ value: v, label: l, hint: v })), Math.round(+state(L, time).weight), v => { setProp(L, 'weight', +v); commit(); refresh(); },
       it => `<b style="font-weight:${it.value};width:22px">Aa</b>`);
   else if (t.dataset.preset) applyPreset(L, t.dataset.preset);
 });
@@ -2544,6 +3350,12 @@ const PRESETS = {
     'Bounce in': (a, o) => { [[0, 0], [.3, 1.18], [.45, .92], [.6, 1.04], [.75, 1]].forEach(([t, k]) => a('scale', t, o.scale * k, 'sineInOut')); a('opacity', 0, 0, 'sineOut'); a('opacity', .15, o.opacity); },
     'Tilt in': (a, o) => { a('rotation', 0, o.rotation - 25, 'spring'); a('rotation', .9, o.rotation); a('y', 0, o.y + 60, 'expoOut'); a('y', .7, o.y); a('opacity', 0, 0, 'sineOut'); a('opacity', .3, o.opacity); },
     'Glitch in': (a, o) => { [[0, 0, 0], [.05, 1, 16], [.1, 0, -12], [.15, 1, 8], [.2, .35, -5], [.26, 1, 0]].forEach(([t, v, d]) => { a('opacity', t, v * o.opacity, 'step'); a('x', t, o.x + d, 'step'); }); },
+    // letter by letter (letters.js): each comes in from where the preset says as Sweep runs 0 to 100
+    ...Object.fromEntries([['Letters rise in', { ltY: 60, ltFade: 0 }], ['Letters drop in', { ltY: -80, ltFade: 0 }], ['Letters pop in', { ltScale: 0, ltFade: 0, ltSoft: 20 }],
+      ['Letters spin in', { ltTurn: -90, ltScale: 30, ltY: 30, ltFade: 0 }], ['Letters fade in', { ltFade: 0, ltSoft: 50, ltOrder: 'random' }]].map(([name, from]) => [name, (a, o, L) => {
+      if (L.type !== 'text') return 'Text layers only';
+      if (a.real) Object.assign(L.p, { ltX: 0, ltY: 0, ltScale: 100, ltTurn: 0, ltFade: 100, ltSoft: 30, ltOrder: 'first' }, from);
+      a('ltSweep', 0, 0, 'linear'); a('ltSweep', Math.min(2, .4 + String(o.text).replace(/\s/g, '').length * .04), 100); }])),
     'Typewriter': (a, o, L) => { if (L.type !== 'text') return 'Text layers only'; a('reveal', 0, 0, 'linear'); a('reveal', Math.min(2.5, String(o.text).length * .055), 1); },
     'Retype': (a, o, L) => { if (L.type !== 'text') return 'Text layers only'; if (!o.retype) return 'Set Retype to first';
       const s = String(o.text), t = String(o.retype); let n = 0; while (n < s.length && n < t.length && s[n] === t[n]) n++;
@@ -2572,6 +3384,7 @@ const PRESETS = {
     'Tada': (a, o) => { [[1, 0], [.9, -3], [1.1, 3], [1.1, -3], [1.1, 3], [1, 0]].forEach(([s, r], i) => { a('scale', i * .12, o.scale * s, 'sineInOut'); a('rotation', i * .12, o.rotation + r, 'sineInOut'); }); },
     'Bounce': (a, o) => { a('y', 0, o.y, 'expoOut'); a('y', .25, o.y - 90, 'bounce'); a('y', .9, o.y); },
     'Flash': (a, o) => { [1, 0, 1, 0, 1].forEach((v, i) => a('opacity', i * .12, v * o.opacity, 'step')); },
+    'Letters wave': (a, o, L) => { if (L.type !== 'text') return 'Text layers only'; a('ltWave', -1, Math.round((+o.size || 40) * .15), 'linear'); },
     'Glow': (a, o) => { a('shadow', 0, o.shadow, 'sineInOut'); a('shadow', .4, 60, 'sineInOut'); a('shadow', .8, o.shadow); },
     'Gradient morph': (a, o) => { if (!['linear', 'radial'].includes(o.grad)) return 'Gradient fills only';
       a('gradMorph', 0, 0, 'easeInOut'); a('gradMorph', 1.2, 100); },
@@ -2839,9 +3652,28 @@ const laneW = () => Math.max(160, (tlEl().clientWidth - nmW() - PAD - PADR) * zo
 const span = () => laneW() - PAD - PADR;
 const t2x = t => PAD + t / S.dur * span();
 const x2t = x => Math.max(0, Math.min(S.dur, (x - PAD) / span() * S.dur));
-const FPS = 30, frame = t => Math.round(t * FPS) / FPS;
+// the project's frame rate (rates.js sets it from S.fps: 23.976 to 60)
+let FPS = 30; const frame = t => Math.round(t * FPS) / FPS;
 const lin = L => L.in ?? 0, lout = L => Math.min(S.dur, L.out ?? S.dur);
-const visibleAt = (L, t) => !L.hidden && t >= lin(L) - 1e-6 && t <= lout(L) + 1e-6;
+// Solo: while any layer is soloed, the editor's canvas shows only the soloed layers (with the groups round them,
+// what is in them and the cameras); while any sound track or clip with sound is soloed, the preview plays only
+// those. Exports always take everything, as they would with nothing soloed
+let soloNow = null;
+function soloView() {
+  if (!S.layers.some(L => L.solo)) return null; const on = new Set();
+  const up = L => { for (let G = groupOf(L); G; G = groupOf(G)) on.add(G); }, down = L => { for (const K of S.layers) if (K.parent === L.id && !on.has(K)) { on.add(K); down(K); } };
+  for (const L of S.layers) if (L.solo) { on.add(L); up(L); down(L); }
+  for (const L of S.layers) if (L.type === 'camera') on.add(L);
+  on.of = S.layers; return on;
+}
+function toggleSolo(ls) {
+  const on = !ls.every(L => L.solo); for (const L of ls) { if (on) L.solo = true; else delete L.solo; }
+  syncAudio(); refresh(); status(on ? `Soloing ${ls.length === 1 ? ls[0].name : ls.length + ' layers'}: the canvas shows only soloed layers while you work; exports take everything` : `Stopped soloing ${ls.length === 1 ? ls[0].name : ls.length + ' layers'}`);
+}
+document.getElementById('solopill')?.addEventListener('click', () => clearSolo());
+function clearSolo() { for (const L of S.layers) delete L.solo; for (const T of tracks()) delete T.solo; syncAudio(); refresh(); status('Nothing is soloed'); }
+const soundSolo = () => tracks().some(T => T.solo) || S.layers.some(L => L.solo && (L.type === 'video' || L.type === 'page'));
+const visibleAt = (L, t) => { if (L.hidden) return false; if (soloNow && soloNow.of === S.layers && !soloNow.has(L)) return false; t = kidT(L, t); return t >= lin(L) - 1e-6 && t <= lout(L) + 1e-6; };
 
 // snapping: playhead, markers, layer in/out points and keyframes, within 6px
 function snapT(t, ev, skip) {
@@ -2993,7 +3825,9 @@ function renderTracks() {
     place(); bar.innerHTML = '<div class="th l" title="Trim in  ["></div><div class="th r" title="Trim out  ]"></div>';
     let st = null;
     const begin = e => { st = { i: lin(L), o: lout(L), vin: L.p.vin || 0, keys: Object.values(L.keys).flat().map(k => [k, k.t]),
-      slip: !!e?.altKey && L.type === 'video' && !e.target.closest('.th') }; sel = L.id; };
+      slip: !!e?.altKey && !e.shiftKey && L.type === 'video' && !e.target.closest('.th') }; sel = L.id;
+    // Alt+Shift-drag a clip to slide it between the clips either side of it
+    if (e?.altKey && e.shiftKey && !e.target.closest('.th')) { try { st.slide = Cutter.slideFrom(L); } catch {} } };
     bar.querySelector('.l').addEventListener('pointerdown', begin);
     bar.querySelector('.r').addEventListener('pointerdown', begin);
     bar.addEventListener('pointerdown', e => { if (!e.target.closest('.th')) begin(e); });
@@ -3003,6 +3837,7 @@ function renderTracks() {
     dragOn(bar, (ev, dx) => {
       // Alt-drag a clip to slip it: it stays put and shows another part of its footage (drag right for earlier)
       if (st.slip) { L.p.vin = st.vin; const r = Cutter.slip(L, -frame(dx / span() * S.dur)); render(); status(`Slip: footage from ${fmtTime(r.source_in)}`); return; }
+      if (st.slide) { try { const r = st.slide(frame(dx / span() * S.dur)); place(); render(); status(`Slide: starts at ${fmtTime(r.start)}`); } catch (er) { status(er.message); } return; }
       let d = x2t(t2x(st.i) + dx) - st.i; d = snapT(st.i + d, ev, L) - st.i;
       d = Math.max(-st.i, Math.min(S.dur - st.o, d));
       L.in = st.i + d; L.out = st.o + d; st.keys.forEach(([k, t0]) => k.t = Math.max(0, Math.min(S.dur, t0 + d)));
@@ -3172,8 +4007,9 @@ function placeHead() {
   const r = $('#tlc .ruler .tnm'); if (r) r.textContent = fmtTime(time);
   if (playing) { const tl = tlEl(), x = nmW() + t2x(time); if (x > tl.scrollLeft + tl.clientWidth - 40 || x < tl.scrollLeft + nmW()) tl.scrollLeft = x - nmW() - 40; }
 }
-const fmtTime = t => { const f = Math.round(t * FPS), s = Math.floor(f / FPS);
-  return `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}:${String(f % FPS).padStart(2, '0')}`; };
+// minutes, seconds and the frame within that second, on the clock (at 29.97 a second holds 29 or 30 frames)
+const fmtTime = t => { const f = Math.round(t * FPS), s = Math.floor(f / FPS + 1e-9), ff = Math.max(0, f - Math.ceil(s * FPS - 1e-9));
+  return `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}:${String(ff).padStart(2, '0')}`; };
 function seek(t) { time = Math.max(0, Math.min(S.dur, t)); syncAudio(); refresh(); }
 function scrubFrom(e, el) {
   if (playing) togglePlay();
@@ -3280,40 +4116,67 @@ let last = 0;
 //                start: where the clip sits on the timeline; in: where in the source file it begins; len: how long it plays.
 const SND = {};                          // sound id -> data: URL
 const CLIPEL = new Map();                // clip id -> the <audio> element that plays it in the preview
+let hushAll = false;                     // everything muted in the preview while a voice-over records (voiceover.js)
 let selClip = null;                      // selected clip id
 const tracks = () => S.audioTracks || [];
 const allClips = () => tracks().flatMap(T => T.clips.map(c => [T, c]));
 const hasAudio = () => allClips().length > 0;
 // sound to export: audio clips, or a video clip's own sound
-const hasSound = () => hasAudio() || S.layers.some(L => L.type === 'video' && !L.p.mute && !L.hidden);
+const hasSound = () => hasAudio() || S.layers.some(L => (L.type === 'video' || L.type === 'page') && !L.p.mute && !L.hidden);
 const newId = p => p + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
 const soundDur = c => S.sounds?.[c.sound]?.dur ?? c.in + c.len;
-// a clip's loudness `at` seconds into it: linear fade in from its start and fade out into its end
-function clipGain(c, at) {
-  const fi = c.fadeIn > 0 ? Math.min(1, Math.max(0, at / c.fadeIn)) : 1;
-  const fo = c.fadeOut > 0 ? Math.min(1, Math.max(0, (c.len - at) / c.fadeOut)) : 1;
-  return fi * fo;
+// a clip's loudness `at` seconds into it: linear fade in from its start and fade out into its end, times its level line
+// A sound clip's own pan, -1 (left) to 1 (right), S seconds into its sound: its pan points ({s, v}, on the sound like
+// its level points, joined by straight lines and flat past the ends), or else its one Pan (c.pan, -100 to 100). It
+// adds to its track's pan, so a clip panned right on a track panned right goes further right.
+function clipPanAt(c, s) {
+  const k = c.pk; if (!k?.length) return Math.max(-1, Math.min(1, (+c.pan || 0) / 100));
+  if (s <= k[0].s) return k[0].v; if (s >= k.at(-1).s) return k.at(-1).v;
+  let i = 1; while (k[i].s < s) i++; const a = k[i - 1], b = k[i]; return a.v + (b.v - a.v) * (s - a.s) / ((b.s - a.s) || 1);
 }
+const panOf = (T, c, s) => Math.max(-1, Math.min(1, (+T.pan || 0) / 100 + clipPanAt(c, s)));
+// an even-power fade (fiShape or foShape 'power', as a crossfade sets, xfade.js) follows a quarter of a sine, so two
+// sounds crossing keep their loudness through the overlap
+const fadeShape = (x, s) => s === 'power' ? Math.sin(x * Math.PI / 2) : x;
+function clipGain(c, at) {
+  const fi = c.fadeIn > 0 ? fadeShape(Math.min(1, Math.max(0, at / c.fadeIn)), c.fiShape) : 1;
+  const fo = c.fadeOut > 0 ? fadeShape(Math.min(1, Math.max(0, (c.len - at) / c.fadeOut)), c.foShape) : 1;
+  return fi * fo * levelAt(c, c.in + at);
+}
+// The level line (rubber band) of a clip: points [{s, v}], s seconds into its sound and v its level (1 as recorded, 0
+// silent), joined by straight lines and flat before the first and after the last. The points sit on the sound, not on
+// the timeline, so a clip moved, trimmed or split keeps its levels where they were in what is said or played.
+function levelAt(c, s) {
+  const k = c.vk; if (!k?.length) return 1;
+  if (s <= k[0].s) return k[0].v;
+  for (let i = 0; i < k.length - 1; i++) { const a = k[i], b = k[i + 1]; if (s <= b.s) return a.v + (b.v - a.v) * (s - a.s) / ((b.s - a.s) || 1); }
+  return k[k.length - 1].v;
+}
+const dbOf = v => v <= 1e-4 ? '-∞ dB' : `${(20 * Math.log10(v)).toFixed(1)} dB`;
 function syncAudio(force) {
+  if (typeof Split !== 'undefined') Split.follow();
   const live = new Set();
   // playing here, or in the 3D view's own Play
   const on = playing || (typeof SceneEd !== 'undefined' && SceneEd.playing);
   if (tracks().some(T => T.duck) && S.layers.some(L => L.type === 'video' && !DUCKENV.has(L.p.asset))) duckReady();
   for (const [T, c] of allClips()) {
-    const src = SND[c.sound]; if (!src) continue;
+    const src0 = SND[c.sound]; if (!src0) continue;
+    // a clip with quieted frequencies plays the quieted sound once it is worked out
+    const src = (c.tune && typeof Tune !== 'undefined' && Tune.urlFor(c)) || (+c.derev > 0 && typeof Derev !== 'undefined' && Derev.urlFor(c)) || (c.spec?.length && typeof Spectral !== 'undefined' && Spectral.urlFor(c)) || (typeof Repair !== 'undefined' && Repair.on(c) && Repair.urlFor(c)) || src0;
     live.add(c.id);
     let el = CLIPEL.get(c.id);
     if (!el) { el = new Audio(); el.preload = 'auto'; CLIPEL.set(c.id, el); }
     if (el._src !== src) { el.src = src; el._src = src; }
     const at = time - c.start;
     const vol = Math.max(0, Math.min(1, (T.volume ?? 1) * clipGain(c, at) * duckGain(T, time)));
-    el.muted = !!T.muted; if (!(typeof AudioFX !== 'undefined' && AudioFX.bind(el, 't:' + T.id, T.fx, vol))) el.volume = vol;
+    el.muted = !!T.muted || hushAll || (soundSolo() && !T.solo); if (!(typeof AudioFX !== 'undefined' && AudioFX.bind(el, 't:' + T.id, T.fx, vol, panOf(T, c, c.in + Math.max(0, Math.min(c.len, at)))))) el.volume = vol;
     if (!on || at < 0 || at >= c.len) { if (!el.paused) el.pause(); continue; }
     const want = c.in + at;
     if (force || Math.abs(el.currentTime - want) > .08) { try { el.currentTime = want; } catch {} }
     if (el.paused) el.play().catch(() => {});
   }
   for (const [id, el] of CLIPEL) if (!live.has(id)) { el.pause(); if (typeof AudioFX !== 'undefined') AudioFX.unbind(el); el.removeAttribute('src'); el.load(); CLIPEL.delete(id); }
+  if (typeof Nest !== 'undefined') Nest.syncSound(on, force);
 }
 // projects saved before multi-track audio had one soundtrack, S.audio, with its bytes inline; sounds keep theirs in .src
 function adoptAudio(P) {
@@ -3363,6 +4226,7 @@ function splitAudio(onlyId = null) {
     if (t <= c.start + 1e-3 || t >= c.start + c.len - 1e-3) continue;
     const cut = t - c.start;
     const r = { ...c, id: newId('c'), start: t, in: c.in + cut, len: c.len - cut, fadeIn: 0, fadeOut: Math.min(c.fadeOut, c.len - cut) };
+    if (c.spec) r.spec = c.spec.map(e => ({ ...e }));
     c.len = cut; c.fadeOut = 0; c.fadeIn = Math.min(c.fadeIn, cut);
     T.clips.splice(++i, 0, r); n++; if (onlyId) selClip = r.id;
   }
@@ -3374,6 +4238,8 @@ function clampFades(c) { c.fadeIn = Math.max(0, Math.min(c.fadeIn || 0, c.len));
 // export: mix every unmuted clip between t0 and t1 into one 44.1 kHz stereo WAV, fades and track volumes included,
 // each track and video clip through its clean-up (audiofx.js), then the mix brought to its loudness and limited
 const DECODED = new Map();
+// a sound clip's sound as its repairs leave it (repair.js): clipped peaks filled in, clicks taken out
+async function soundOfClip(c) { const raw = await decodeSound(c.sound); return typeof Repair !== 'undefined' && Repair.on(c) ? Repair.bufferFor(c, raw) : raw; }
 function decodeSound(sid) {
   if (!DECODED.has(sid)) DECODED.set(sid, (async () => {
     const buf = await (await fetch(SND[sid])).arrayBuffer(), ac = new (window.AudioContext || window.webkitAudioContext)();
@@ -3387,17 +4253,36 @@ async function mixAudio(t0, t1) {
   return wavBlob(buf);
 }
 // the mix as an AudioBuffer; `only` ('t:' + a track's id or 'v:' + a video layer's) mixes just that, at no gain of its own
+// a video clip's own sound left or right (its Pan, -100 to 100, keyable): from G on, through the balance the preview
+// uses, over the stretch A to B, into DEST (straight in when it is never panned)
+function panInto(ctx, L, g, dest, a, b, t0) {
+  const at = t => Math.max(-1, Math.min(1, (+state(L, t).apan || 0) / 100));
+  if (typeof AudioFX === 'undefined' || (!L.keys.apan?.length && !at(a))) { g.connect(dest); return; }
+  const pn = AudioFX.balance(ctx); g.connect(pn.in); pn.out.connect(dest);
+  if (L.keys.apan?.length && b - a > 1e-3) { const n = Math.max(2, Math.ceil((b - a) * 100) + 1), c = []; for (let k = 0; k < n; k++) c.push(at(a + (b - a) * k / (n - 1))); pn.curve(c, a - t0, b - a); }
+  else pn.set(at(a));
+}
 async function mixBuffer(t0, t1, only = null) {
-  const SR = 44100, ctx = new OfflineAudioContext(2, Math.max(1, Math.ceil((t1 - t0) * SR)), SR); let any = false;
+  if (typeof Split !== 'undefined') Split.follow();
+  // six channels when the mix is in surround (surround.js), two otherwise
+  const SR = 44100, ctx = new OfflineAudioContext(typeof Surround !== 'undefined' && Surround.on() ? 6 : 2, Math.max(1, Math.ceil((t1 - t0) * SR)), SR); let any = false;
   const FX = typeof AudioFX !== 'undefined' ? AudioFX : null;
   await duckReady();
   for (const [T, c] of allClips()) {
     if (only && only !== 't:' + T.id) continue;
     if ((T.muted && !only) || !SND[c.sound]) continue;
     const a = Math.max(c.start, t0), b = Math.min(c.start + c.len, t1); if (b - a < 1e-3) continue;
-    const src = ctx.createBufferSource(), g = ctx.createGain(), raw = await decodeSound(c.sound);
+    const src = ctx.createBufferSource(), g = ctx.createGain(), raw0 = await soundOfClip(c), raw = c.tune && typeof Tune !== 'undefined' ? await Tune.bufferFor(c, raw0) : +c.derev > 0 && typeof Derev !== 'undefined' ? await Derev.bufferFor(c, raw0) : c.spec?.length && typeof Spectral !== 'undefined' ? await Spectral.bufferFor(c, raw0) : raw0;
     src.buffer = FX ? await FX.sourceBuffer(T, raw) : raw;
-    src.connect(g).connect(FX ? await FX.input(ctx, T, !!only) : ctx.destination);
+    // left or right: the same balance the preview plays through (none in the middle)
+    const dest = FX ? await FX.input(ctx, T, !!only) : ctx.destination;
+    if (FX && (T.pan || c.pan || c.pk?.length || c.place)) {
+      const pn = FX.balance(ctx), at = u => panOf(T, c, c.in + (u - c.start));
+      // a sound placed in a world (spatial.js) moves from side to side as the camera turns and passes it
+      if ((c.pk?.length || c.place) && b - a > 1e-3) { const n = Math.max(2, Math.ceil((b - a) * 100) + 1), P = []; for (let k = 0; k < n; k++) P.push(at(a + (b - a) * k / (n - 1))); pn.curve(P, a - t0, b - a); }
+      else pn.set(at(a));
+      src.connect(g).connect(pn.in); pn.out.connect(dest);
+    } else src.connect(g).connect(dest);
     const vol = Math.max(0, Math.min(1, T.volume ?? 1)), n = Math.max(2, Math.ceil((b - a) * 200) + 1), curve = new Float32Array(n);
     for (let k = 0; k < n; k++) { const at = a + (b - a) * k / (n - 1); curve[k] = vol * clipGain(c, at - c.start) * duckGain(T, at); }
     g.gain.setValueCurveAtTime(curve, a - t0, b - a);
@@ -3407,11 +4292,14 @@ async function mixBuffer(t0, t1, only = null) {
   for (const L of S.layers) {
     if (only && only !== 'v:' + L.id) continue;
     if (L.type !== 'video' || (!only && (L.hidden || L.p.mute))) continue;
+    const TG = L.parent != null && groupOf(L);
+    if (timedGroup(TG)) { if (await mixTimedClip(ctx, L, TG, t0, t1, FX, only)) any = true; continue; }
     const a = Math.max(lin(L), t0), b = Math.min(lout(L), t1); if (b - a < 1e-3) continue;
     const raw = await clipSound(L.p.asset, L.p.reverse); if (!raw) continue;
-    const buf = FX ? await FX.sourceBuffer(L, raw) : raw;
+    let buf = FX ? await FX.sourceBuffer(L, raw) : raw;
+    if (L.p.keepPitch && FX?.keepPitch) buf = keptPitch(L, buf, FX);
     const src = ctx.createBufferSource(), g = ctx.createGain(); src.buffer = buf;
-    src.connect(g).connect(FX ? await FX.input(ctx, L, !!only) : ctx.destination);
+    src.connect(g); panInto(ctx, L, g, FX ? await FX.input(ctx, L, !!only) : ctx.destination, a, b, t0);
     const n = Math.max(2, Math.ceil((b - a) * 200) + 1), gain = new Float32Array(n), rate = new Float32Array(n);
     for (let k = 0; k < n; k++) {
       const at = a + (b - a) * k / (n - 1), sp = Math.max(0, state(L, at).speed ?? 100) / 100;
@@ -3423,7 +4311,52 @@ async function mixBuffer(t0, t1, only = null) {
     if (from >= buf.duration || from < 0) continue;
     src.start(a - t0, Math.max(0, from)); src.stop(b - t0); any = true;
   }
+  // pages placed in this one: each one's own mix, where it plays
+  if (!only && typeof Nest !== 'undefined' && await Nest.mixInto(ctx, t0, t1)) any = true;
   return any ? ctx.startRendering() : null;
+}
+// a clip's recording moved against its speed (Keep pitch), from what speed it plays at each moment of the recording
+function keptPitch(L, buf, FX) {
+  const keyed = L.keys.speed?.length, sp0 = Math.max(0, L.p.speed ?? 100) / 100;
+  if (!keyed && Math.abs(sp0 - 1) < 1e-3) return buf;
+  let speed = () => sp0;
+  if (keyed) {
+    // where the clip is in its recording at each moment, and how fast it plays then
+    const a = lin(L), b = lout(L), n = Math.max(2, Math.ceil((b - a) * 100) + 1), S0 = [], V = [];
+    for (let k = 0; k < n; k++) { const t = a + (b - a) * k / (n - 1), s = srcTime(L, t); S0.push(L.p.reverse ? buf.duration - s : s); V.push(Math.max(0, state(L, t).speed ?? 100) / 100); }
+    const up = S0[S0.length - 1] >= S0[0];
+    speed = s => { let lo = 0, hi = n - 1; if (up ? s <= S0[0] : s >= S0[0]) return V[0]; if (up ? s >= S0[hi] : s <= S0[hi]) return V[hi];
+      while (hi - lo > 1) { const m = (lo + hi) >> 1; if ((S0[m] <= s) === up) lo = m; else hi = m; } const f = (s - S0[lo]) / ((S0[hi] - S0[lo]) || 1); return V[lo] + (V[hi] - V[lo]) * f; };
+  }
+  return FX.keepPitch(buf, speed, JSON.stringify([L.p.speed, L.keys.speed || null, L.p.reverse, L.in, L.out, L.p.vin]));
+}
+// a clip's own sound inside a group that keeps its own time: each stretch where the group's time runs straight on
+// is played at that pace from where the clip is then, forwards or backwards (plain clips, at their own speed)
+async function mixTimedClip(ctx, L, G, t0, t1, FX, only) {
+  const A = Math.max(t0, lin(G)), B = Math.min(t1, lout(G)); if (B - A < 1e-3) return false;
+  const fwd = await clipSound(L.p.asset, false); if (!fwd) return false;
+  const own = Math.max(0, L.p.speed ?? 100) / 100, U = t => innerTime(G, t); let any = false;
+  // inside a piece the group's time only goes one way: the project time at which it reaches U0
+  const when = (q, u0) => { let lo = q.pa, hi = q.pb; const up = q.ub > q.ua;
+    for (let k = 0; k < 40; k++) { const m = (lo + hi) / 2; if ((U(m) < u0) === up) lo = m; else hi = m; } return (lo + hi) / 2; };
+  for (const q of groupPieces(G, A, B)) {
+    const umin = Math.min(q.ua, q.ub), umax = Math.max(q.ua, q.ub), u0 = Math.max(umin, lin(L)), u1 = Math.min(umax, lout(L)); if (u1 - u0 < 1e-3) continue;
+    const up = q.ub > q.ua, a = u0 <= umin + 1e-9 ? (up ? q.pa : q.pb) : when(q, up ? u0 : u1), b = u1 >= umax - 1e-9 ? (up ? q.pb : q.pa) : when(q, up ? u1 : u0);
+    const pa = Math.min(a, b), pb = Math.max(a, b); if (pb - pa < 1e-3) continue;
+    const back = !up !== !!L.p.reverse, raw = back ? await clipSound(L.p.asset, true) : fwd; if (!raw) continue;
+    const buf = FX ? await FX.sourceBuffer(L, raw) : raw, s0 = srcTime(L, Math.max(lin(L), Math.min(lout(L), U(pa))));
+    const from = back ? buf.duration - s0 : s0; if (from < 0 || from >= buf.duration) continue;
+    const src = ctx.createBufferSource(), g = ctx.createGain(); src.buffer = buf;
+    src.connect(g); panInto(ctx, L, g, FX ? await FX.input(ctx, L, !!only) : ctx.destination, pa, pb, t0);
+    // the pace follows the group's time, eases included, and the fades follow the clip's own time
+    const n = Math.max(2, Math.ceil((pb - pa) * 200) + 1), gain = new Float32Array(n), rate = new Float32Array(n), h = Math.min(.004, (pb - pa) / 4);
+    const was = INNER; INNER = G.id;
+    try { for (let k = 0; k < n; k++) { const t = pa + (pb - pa) * k / (n - 1), tc = Math.max(pa + h, Math.min(pb - h, t));
+      rate[k] = Math.max(.0001, Math.abs(U(tc + h) - U(tc - h)) / (2 * h) * own); gain[k] = clipVolume(L, U(t)); } } finally { INNER = was; }
+    src.playbackRate.setValueCurveAtTime(rate, pa - t0, pb - pa); g.gain.setValueCurveAtTime(gain, pa - t0, pb - pa);
+    src.start(pa - t0, from); src.stop(pb - t0); any = true;
+  }
+  return any;
 }
 // A video file's sound, decoded once (null for a clip with none), and the same backwards for one that plays so.
 const CLIPSOUND = new Map();
@@ -3471,14 +4404,21 @@ function duckGain(T, t) {
   let k = 0; for (let d = -.5; d <= .2; d += .05) if (speechAt(t + d)) k = Math.max(k, d > 0 ? 1 - d / .2 : 1 + d / .5);
   return 1 - DUCK_DB * Math.min(1, k);
 }
+// 16-bit WAV; six channels are written as 5.1, with the speaker of each channel named in the file
 function wavBlob(ab) {
-  const ch = ab.numberOfChannels, n = ab.length, dv = new DataView(new ArrayBuffer(44 + n * ch * 2));
+  const ch = ab.numberOfChannels, n = ab.length, ext = ch > 2, H = ext ? 68 : 44, dv = new DataView(new ArrayBuffer(H + n * ch * 2));
   const str = (o, s) => [...s].forEach((x, i) => dv.setUint8(o + i, x.charCodeAt(0)));
-  str(0, 'RIFF'); dv.setUint32(4, 36 + n * ch * 2, true); str(8, 'WAVEfmt '); dv.setUint32(16, 16, true); dv.setUint16(20, 1, true);
+  str(0, 'RIFF'); dv.setUint32(4, H - 8 + n * ch * 2, true); str(8, 'WAVEfmt '); dv.setUint32(16, ext ? 40 : 16, true); dv.setUint16(20, ext ? 0xFFFE : 1, true);
   dv.setUint16(22, ch, true); dv.setUint32(24, ab.sampleRate, true); dv.setUint32(28, ab.sampleRate * ch * 2, true);
-  dv.setUint16(32, ch * 2, true); dv.setUint16(34, 16, true); str(36, 'data'); dv.setUint32(40, n * ch * 2, true);
+  dv.setUint16(32, ch * 2, true); dv.setUint16(34, 16, true);
+  if (ext) {
+    // the extensible format: 16 bits used, the channel mask (front left, right, centre, low end, then the pair behind), plain PCM
+    dv.setUint16(36, 22, true); dv.setUint16(38, 16, true); dv.setUint32(40, ch === 6 ? 0x3F : 0, true);
+    [0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x10, 0x00, 0x80, 0x00, 0x00, 0xAA, 0x00, 0x38, 0x9B, 0x71].forEach((b, i) => dv.setUint8(44 + i, b));
+  }
+  str(H - 8, 'data'); dv.setUint32(H - 4, n * ch * 2, true);
   const chans = [...Array(ch)].map((_, i) => ab.getChannelData(i));
-  for (let i = 0, o = 44; i < n; i++) for (let k = 0; k < ch; k++, o += 2) { const v = Math.max(-1, Math.min(1, chans[k][i])); dv.setInt16(o, v < 0 ? v * 32768 : v * 32767, true); }
+  for (let i = 0, o = H; i < n; i++) for (let k = 0; k < ch; k++, o += 2) { const v = Math.max(-1, Math.min(1, chans[k][i])); dv.setInt16(o, v < 0 ? v * 32768 : v * 32767, true); }
   return new Blob([dv], { type: 'audio/wav' });
 }
 function tick(ts) {
@@ -3537,9 +4477,11 @@ function transitionHandles(bar, L, place) {
 function setTransition(L, side, kind, dir) {
   if (kind === 'none') { if (side === 'in') delete L.tin; else delete L.tout; refresh(); return status(`No transition ${side} on ${L.name}`); }
   const was = side === 'in' ? L.tin : L.tout;
-  const tr = { kind, dur: was?.dur || Math.min(.6, (lout(L) - lin(L)) / 2), dir: dir || was?.dir || 'left' };
+  const tr = { kind, dur: was?.dur || Math.min(kind === 'smooth' ? .4 : .6, (lout(L) - lin(L)) / 2), dir: dir || was?.dir || 'left' };
   if (side === 'in') L.tin = tr; else L.tout = tr;
-  refresh(); status(`${(TRANSITIONS.find(x => x[0] === kind) || [])[1]} ${side} on ${L.name}: drag its end on the timeline to change its length`);
+  refresh();
+  if (kind === 'smooth' && !Tween.partner(L, side === 'out')) return status(`Smooth cut ${side} on ${L.name}: it works once a clip ${side === 'in' ? 'ends where this one starts' : 'starts where this one ends'}`);
+  status(`${(TRANSITIONS.find(x => x[0] === kind) || [])[1]} ${side} on ${L.name}: drag its end on the timeline to change its length`);
 }
 // From this clip to the next one on the timeline: they overlap by the transition's length, and the one drawn on top
 // goes through it (coming in, or going out) while the other plays on underneath.
@@ -3547,6 +4489,13 @@ function transitionToNext(L, kind = 'fade', d = .6) {
   const next = S.layers.filter(o => o !== L && o.type !== 'camera' && lin(o) >= lin(L) + 1e-3 && Math.abs(lin(o) - lout(L)) < 1.01)
     .sort((a, b) => Math.abs(lin(a) - lout(L)) - Math.abs(lin(b) - lout(L)))[0];
   if (!next) return status('Nothing starts where this layer ends: put the next clip right after it first');
+  // a smooth cut does not overlap the clips: it goes on the next clip's start, which must meet this one's end
+  if (kind === 'smooth') {
+    if (L.type !== 'video' || next.type !== 'video') return status('A smooth cut goes between two video clips');
+    if (Math.abs(lin(next) - lout(L)) > 1.5 / FPS) return status(`${next.name} doesn't start where ${L.name} ends: put them back to back first`);
+    next.tin = { kind, dur: Math.max(1 / FPS, Math.min(d, (lout(next) - lin(next)) / 2)), dir: 'left' }; if (L.tout?.kind === 'smooth') delete L.tout;
+    refresh(); return status(`Smooth cut from ${L.name} to ${next.name}, ${next.tin.dur.toFixed(2)}s: the picture flows across the jump`);
+  }
   const overlap = lout(L) - lin(next);
   if (overlap < d) {
     // the layer underneath plays on: it is the one that is lengthened, so the one on top keeps its timing
@@ -3608,10 +4557,12 @@ function holdFrame(L, hold = 2) {
 function audioTrackRow(T) {
   const row = rowEl('audio' + (T.muted ? ' off' : ''), `<span class="lt">${ICON.audio}</span><span class="ln" title="${esc(T.name)} · double-click to rename">${esc(T.name)}</span>
     <button class="ib duck${T.duck ? ' on' : ''}" data-a="duck" title="${T.duck ? 'Ducks under clip sound: click to stop' : 'Duck under clip sound: dip this track while a video clip\'s own sound is loud, like someone talking'}">Duck</button>
+    <button class="ib solo ${T.solo ? 'is-on' : ''}" data-a="solo" title="${T.solo ? 'Stop soloing' : 'Solo: hear only this while you work'}">S</button>
     <button class="ib" data-a="mute" title="${T.muted ? 'Unmute track' : 'Mute track'}">${T.muted ? ICON.eyeOff : ICON.eye}</button>
     <button class="ib" data-a="del" title="Delete track">${ICON.trash}</button>`);
   row.dataset.track = T.id;
   row.querySelector('[data-a=mute]').onclick = () => { T.muted = !T.muted; syncAudio(); refresh(); };
+  row.querySelector('[data-a=solo]').onclick = () => { T.solo = !T.solo; if (!T.solo) delete T.solo; syncAudio(); refresh(); status(T.solo ? `Soloing ${T.name}: the preview plays only soloed sound` : `${T.name} is not soloed`); };
   row.querySelector('[data-a=duck]').onclick = () => { T.duck = !T.duck; syncAudio(); refresh();
     status(T.duck ? `${T.name} dips while a clip's own sound is loud` : `${T.name} no longer ducks`); };
   row.querySelector('[data-a=del]').onclick = () => {
@@ -3625,13 +4576,17 @@ function audioTrackRow(T) {
 }
 // one clip: drag the body to move it (also onto another audio track), the side edges to trim it, and the dots at its top
 // corners to fade it in or out. Drag a dot back to its corner, or double-click it, to remove the fade.
+let levelTap = null;                     // the level point clicked last, so a second click soon after takes it out
 function clipEl(T, c) {
   const el = document.createElement('div'), H = 36;
   el.className = 'clip' + (c.id === selClip && !cur() ? ' sel' : '') + (T.muted ? ' muted' : '');
+  el.dataset.clip = c.id;
   el.innerHTML = `<canvas></canvas><svg class="fadeline" preserveAspectRatio="none"><path vector-effect="non-scaling-stroke"/></svg>
-    <span>${esc(S.sounds?.[c.sound]?.name || 'audio')}</span><div class="th l" title="Trim start"></div><div class="th r" title="Trim end"></div>
-    <i class="fdot l"></i><i class="fdot r"></i>`;
+    <span>${c.link ? `<b class="pantag linktag" title="Follows ${esc(S.layers.find(l => l.id === c.link.layer)?.name || 'its clip')}: moves with it">${ICON.link}</b>` : ''}${esc(S.sounds?.[c.sound]?.name || 'audio')}${c.pk?.length ? '<b class="pantag" title="Pan moves across this clip">L↔R</b>' : c.pan ? `<b class="pantag" title="This clip's own pan">${c.pan < 0 ? 'L' : 'R'}${Math.abs(Math.round(c.pan))}</b>` : ''}</span><div class="th l" title="Trim start"></div><div class="th r" title="Trim end"></div>
+    <i class="fdot l"></i><i class="fdot r"></i><svg class="levelline" preserveAspectRatio="none"><path vector-effect="non-scaling-stroke"/></svg>`;
   const cv = el.querySelector('canvas'), svg = el.querySelector('svg'), path = svg.firstElementChild, dl = el.querySelector('.fdot.l'), dr = el.querySelector('.fdot.r');
+  const lsvg = el.querySelector('.levelline'), lpath = lsvg.firstElementChild;
+  el.title = 'Drag to move. Cmd or Ctrl-click to add a level point, drag points up and down, double-click one to remove it';
   const pps = () => span() / S.dur;                                   // pixels per second
   let pk = null;
   const draw = () => {
@@ -3651,7 +4606,25 @@ function clipEl(T, c) {
     dl.title = c.fadeIn > 0 ? `Fade in ${c.fadeIn.toFixed(2)}s · drag, or double-click to remove` : 'Fade in: drag right';
     dr.title = c.fadeOut > 0 ? `Fade out ${c.fadeOut.toFixed(2)}s · drag, or double-click to remove` : 'Fade out: drag left';
     svg.setAttribute('viewBox', `0 0 ${w} ${H}`);
-    path.setAttribute('d', (c.fadeIn > 0 ? `M0 ${H} L${fi} 0 ` : '') + (c.fadeOut > 0 ? `M${w - fo} 0 L${w} ${H}` : ''));
+    // an even-power fade draws as its curve
+    const bend = (x0, x1, up, sh) => sh !== 'power' ? `M${x0} ${up ? H : 0} L${x1} ${up ? 0 : H} ` : 'M' + Array.from({ length: 13 }, (_, k) => { const u = k / 12, v = up ? fadeShape(u, sh) : fadeShape(1 - u, sh); return `${x0 + (x1 - x0) * u} ${H - v * H}`; }).join(' L') + ' ';
+    path.setAttribute('d', (c.fadeIn > 0 ? bend(0, fi, true, c.fiShape) : '') + (c.fadeOut > 0 ? bend(w - fo, w, false, c.foShape) : ''));
+    // laid over the end of the clip before it (a crossfade, xfade.js): that part shows through, so both fades show
+    const ov = Math.max(0, ...T.clips.filter(x => x !== c && x.start < c.start - 1e-3 && x.start + x.len > c.start + 1e-3).map(x => Math.min(x.start + x.len, c.start + c.len) - c.start)) * pps();
+    el.style.maskImage = el.style.webkitMaskImage = ov > 1 ? `linear-gradient(to right, rgba(0,0,0,.55) ${ov}px, #000 ${ov}px)` : '';
+    levels(w);
+  };
+  // the level line and its points: full volume along the top, silence at the bottom
+  const LY = v => 3 + (1 - v) * (H - 6), LV = y => Math.max(0, Math.min(1, 1 - (y - 3) / (H - 6)));
+  const levels = (w = Math.max(4, c.len * pps())) => {
+    el.querySelectorAll('.vk').forEach(x => x.remove());
+    const k = c.vk || [], show = k.length > 0 || c.id === selClip; lsvg.style.display = show ? '' : 'none'; if (!show) return;
+    const xs = [0, ...k.map(q => (q.s - c.in) * pps()).filter(x => x > 0 && x < w), w];
+    lsvg.setAttribute('viewBox', `0 0 ${w} ${H}`);
+    lpath.setAttribute('d', xs.map((x, i) => `${i ? 'L' : 'M'}${x.toFixed(1)} ${LY(levelAt(c, c.in + x / pps())).toFixed(1)}`).join(' '));
+    k.forEach((q, i) => { const x = (q.s - c.in) * pps(); if (x < -1 || x > w + 1) return;
+      const d = document.createElement('i'); d.className = 'vk'; d.dataset.i = i; d.style.left = x + 'px'; d.style.top = LY(q.v) + 'px';
+      d.title = `${Math.round(q.v * 100)}% (${dbOf(q.v)}) · drag, or double-click to remove`; el.append(d); });
   };
   layout();
   if (SND[c.sound]) peaksFor(SND[c.sound]).then(p => { pk = p; draw(); }).catch(() => {});
@@ -3698,6 +4671,32 @@ function clipEl(T, c) {
   dragOn(dr, fadeDrag('fadeOut', -1), done(fadeMsg));
   for (const [d, key] of [[dl, 'fadeIn'], [dr, 'fadeOut']])
     d.addEventListener('dblclick', e => { e.stopPropagation(); c[key] = 0; syncAudio(); refresh(); status(fadeMsg()); });
+  // level points: Cmd or Ctrl-click the clip adds one where the line is (and drags it), a point drags anywhere between
+  // its neighbours, double-click takes it out. The list is copied before a change, since pieces split from one clip share it.
+  const levelDrag = (e, q) => {
+    e.stopImmediatePropagation(); e.preventDefault(); if (playing) togglePlay(); pick();
+    const R = el.getBoundingClientRect(), k = c.vk, i = k.indexOf(q);
+    const lo = i > 0 ? k[i - 1].s + 1e-3 : c.in, hi = i < k.length - 1 ? k[i + 1].s - 1e-3 : c.in + c.len;
+    let moved = false;
+    const mv = ev => { moved = true; q.s = +Math.max(lo, Math.min(hi, c.in + (ev.clientX - R.left) / pps())).toFixed(3); q.v = +LV(ev.clientY - R.top).toFixed(3);
+      levels(); draw(); syncAudio(); status(`Level ${Math.round(q.v * 100)}% (${dbOf(q.v)}) at ${fmtTime(c.start + q.s - c.in)}`); };
+    // a click that does not move leaves the line as it is, so a second click on the same point can take it out
+    const up = () => { removeEventListener('pointermove', mv); removeEventListener('pointerup', up); syncAudio(true);
+      if (moved) { levelTap = null; refresh(); } else levelTap = { c: c.id, s: q.s, at: performance.now() }; };
+    addEventListener('pointermove', mv); addEventListener('pointerup', up);
+  };
+  const dropLevel = i => { c.vk = c.vk.filter((_, j) => j !== i); if (!c.vk.length) delete c.vk; levelTap = null; syncAudio(true); refresh(); status('Level point removed'); };
+  el.addEventListener('pointerdown', e => {
+    const p = e.target.closest('.vk');
+    if (p) { const i = +p.dataset.i;
+      if (levelTap?.c === c.id && Math.abs(levelTap.s - c.vk[i].s) < 1e-6 && performance.now() - levelTap.at < 450) { e.stopImmediatePropagation(); e.preventDefault(); return dropLevel(i); }
+      c.vk = c.vk.map(q => ({ ...q })); return levelDrag(e, c.vk[i]); }
+    if (e.button || !(e.metaKey || e.ctrlKey) || e.target.closest('.th, .fdot')) return;
+    const R = el.getBoundingClientRect(), s = +(c.in + (e.clientX - R.left) / pps()).toFixed(3);
+    c.vk = [...(c.vk || []).map(q => ({ ...q })), { s, v: +levelAt(c, s).toFixed(3) }].sort((a, b) => a.s - b.s);
+    levels(); levelDrag(e, c.vk.find(q => q.s === s));
+  }, true);
+  el.addEventListener('dblclick', e => { const p = e.target.closest('.vk'); if (p) { e.stopPropagation(); dropLevel(+p.dataset.i); } });
   return el;
 }
 
@@ -3771,7 +4770,7 @@ const SIZES = [
   ['Social', 'TikTok', 1080, 1920], ['Social', 'YouTube Shorts', 1080, 1920], ['Social', 'X / Twitter post', 1600, 900],
   ['Social', 'LinkedIn post', 1200, 1200], ['Social', 'Facebook cover', 1640, 624], ['Social', 'YouTube thumbnail', 1280, 720],
   ['Video', '720p HD', 1280, 720], ['Video', '1080p Full HD', 1920, 1080], ['Video', '1440p QHD', 2560, 1440],
-  ['Video', '4K UHD', 3840, 2160], ['Video', 'Vertical 1080p', 1080, 1920], ['Video', 'Cinema 2.39:1', 2048, 858],
+  ['Video', '4K UHD', 3840, 2160], ['Video', 'Vertical 1080p', 1080, 1920], ['Video', 'Cinema 2.39:1', 2048, 858], ['Video', '360 video 4K', 3840, 1920], ['Video', '360 video 5.7K', 5760, 2880], ['Other', 'Dome master 4K', 4096, 4096],
   ['Web', 'Banner 3:1', 1500, 500], ['Web', 'Leaderboard ad', 728, 90], ['Web', 'Open Graph image', 1200, 630],
   ['Web', 'Presentation 16:9', 1920, 1080], ['Web', 'Presentation 4:3', 1600, 1200],
   ['Other', 'Square', 1080, 1080], ['Other', 'Portrait 4:5', 1080, 1350], ['Other', 'Landscape 16:9', 1920, 1080],
@@ -3798,6 +4797,7 @@ function renderBoard() {
   const m = SIZES.find(s => s[2] == S.w && s[3] == S.h);
   $('#asize').innerHTML = `<span>${m ? m[1] : `Custom ${ratio(S.w, S.h)}`}</span>${ICON.chev}`;
   $('#aresize').querySelectorAll('button').forEach(b => b.classList.toggle('on', b.dataset.v === resizeMode));
+  if (typeof Rates !== 'undefined') Rates.board();
 }
 const ratio = (w, h) => { const g = (a, b) => b ? g(b, a % b) : a, d = g(w, h), a = w / d, b = h / d; return a <= 32 && b <= 32 ? `${a}:${b}` : (w / h).toFixed(2) + ':1'; };
 const board = (k, v) => { S[k] = v; time = Math.min(time, S.dur); refresh(); };
@@ -3825,18 +4825,67 @@ function unlinkVar(name, hex) {
   for (const L of S.layers) { for (const k of COLORS) L.p[k] = swap(L.p[k]); for (const k of COLORS) (L.keys[k] || []).forEach(kf => kf.v = swap(kf.v)); }
   S.bg = swap(S.bg);
 }
+// a constant's value in MODE (the first mode's go in S.vars)
+function setConst(name, hex, mode = activeMode()) {
+  if (mode && mode !== baseMode()) ((S.vmodeVals ||= {})[mode] ||= {})[name] = hex; else (S.vars ||= {})[name] = hex;
+}
+const vmodeOk = m => /^[\w][\w ,.-]{0,23}$/.test(m);
+async function addVMode(suggested) {
+  const taken = new Set(S.vmodes || []);
+  const guess = suggested || (!taken.has('Dark') ? 'Dark' : (() => { for (let i = 2; ; i++) if (!taken.has('Mode ' + i)) return 'Mode ' + i; })());
+  const raw = suggested || await UI.prompt('Name the mode', guess, 'Add mode'); if (!raw) return null;
+  const m = raw.trim();
+  if (!vmodeOk(m)) { status('A mode name is up to 24 letters, digits and spaces'); return null; }
+  if (taken.has(m)) { status(`There is already a mode called ${m}`); return null; }
+  S.vmodes = [...(S.vmodes?.length ? S.vmodes : [m === 'Light' ? 'Default' : 'Light']), m]; S.vmode = m; refresh();
+  status(`${m}: every colour starts as it is in ${baseMode()}; change them here`); return m;
+}
+function renameVMode(from, to) {
+  to = String(to || '').trim(); if (!vmodeOk(to)) throw new Error('A mode name is up to 24 letters, digits and spaces');
+  if (from === to) return; if ((S.vmodes || []).includes(to)) throw new Error(`There is already a mode called ${to}`);
+  S.vmodes = S.vmodes.map(m => m === from ? to : m); if (S.vmodeVals?.[from]) { S.vmodeVals[to] = S.vmodeVals[from]; delete S.vmodeVals[from]; }
+  if (S.vmode === from) S.vmode = to; for (const L of S.layers) if (L.p.vmode === from) L.p.vmode = to;
+}
+function deleteVMode(m) {
+  if (m === baseMode()) throw new Error(`${m} is the first mode, which the others start from: it can be renamed, not deleted`);
+  S.vmodes = S.vmodes.filter(x => x !== m); delete S.vmodeVals?.[m]; if (S.vmode === m) S.vmode = baseMode();
+  for (const L of S.layers) if (L.p.vmode === m) L.p.vmode = '';
+  if (S.vmodes.length < 2) { delete S.vmodes; delete S.vmodeVals; delete S.vmode; }
+}
+// the constants as CSS custom properties: the first mode on :root, each other on [data-mode="name"]
+function varsCSS() {
+  const block = (sel, mode) => `${sel} {\n${Object.keys(S.vars || {}).map(n => `  --${n}: ${constIn(n, mode)};`).join('\n')}\n}`;
+  const modes = S.vmodes?.length > 1 ? S.vmodes : [null];
+  return modes.map((m, i) => i ? block(`[data-mode="${m.toLowerCase().replace(/\s+/g, '-')}"]`, m) : block(':root', m)).join('\n\n') + '\n';
+}
+function vmodeMenu(t) {
+  const am = activeMode();
+  UI.menu(t, [{ value: 'add', label: 'Add a mode…' }, { value: 'rename', label: `Rename ${am}…` }, ...(am !== baseMode() ? [{ value: 'delete', label: `Delete ${am}` }] : []), { value: 'css', label: 'Copy the colours as CSS', group: 'Hand off' }], null, async v => {
+    try {
+      if (v === 'add') await addVMode();
+      else if (v === 'rename') { const to = await UI.prompt('Rename the mode', am, 'Rename'); if (to) { renameVMode(am, to); refresh(); status(`Renamed ${am} to ${to.trim()}`); } }
+      else if (v === 'delete') { deleteVMode(am); refresh(); status(`Deleted the ${am} mode`); }
+      else if (v === 'css') { const css = varsCSS(); try { await navigator.clipboard.writeText(css); status('Copied the colours as CSS, a block for each mode'); } catch { save1(new Blob([css], { type: 'text/css' }), 'colours.css'); status('Saved the colours as colours.css'); } }
+    } catch (e) { status(e.message); }
+  });
+}
 function renderVars() {
   const box = $('#avars'); if (!box) return;
   const vars = Object.entries(S.vars || {});
-  box.innerHTML = vars.map(([n, c]) => `<div class="varrow"><button class="swatch" data-var="${n}" title="Change --${n}: every colour linked to it follows"><i style="background:${c}"></i><span>--${n}</span></button><button class="ib" data-delvar="${n}" title="Delete --${n} (colours linked to it keep its colour)">${ICON.trash}</button></div>`).join('')
-    + `<button class="tb small" data-addvar>+ Add colour</button>`;
+  const am = activeMode(), modes = S.vmodes?.length > 1 ? S.vmodes : null;
+  box.innerHTML = (modes ? `<div class="vmodebar"><div class="seg">${modes.map(m => `<button data-vmode="${esc(m)}" class="${m === am ? 'on' : ''}" title="Show the document in ${esc(m)}, and set its colours here">${esc(m)}</button>`).join('')}</div><button class="ib" data-vmodemenu title="Add, rename or delete a mode, or copy the colours as CSS">${ICON.chev}</button></div>` : '')
+    + vars.map(([n, c0]) => { const c = constIn(n, am) || c0; return `<div class="varrow"><button class="swatch" data-var="${n}" title="Change --${n}${modes ? ` in ${esc(am)}` : ''}: every colour linked to it follows"><i style="background:${c}"></i><span>--${n}</span></button><button class="ib" data-delvar="${n}" title="Delete --${n} (colours linked to it keep its colour)">${ICON.trash}</button></div>`; }).join('')
+    + `<div class="btnrow"><button class="tb small" data-addvar>+ Add colour</button>${vars.length ? `<button class="tb small" data-addvmode title="Another set of values for the same colours, such as Dark">+ Add mode</button>` : ''}</div>`;
 }
 $('#avars')?.addEventListener('click', async e => {
   const t = e.target.closest('button'); if (!t) return;
   if (t.dataset.addvar !== undefined) { if (await newColorVar(PALETTE[Object.keys(S.vars || {}).length % PALETTE.length])) refresh(); }
-  else if (t.dataset.delvar) { const n = t.dataset.delvar; unlinkVar(n, S.vars[n]); delete S.vars[n]; refresh(); status(`Deleted --${n}`); }
-  else if (t.dataset.var) { const n = t.dataset.var;
-    UI.color(t, S.vars[n], c => { if (isColor(c)) { S.vars[n] = c; render(); renderVars(); renderPropsValues(); renderLayers(); } }); }
+  else if (t.dataset.delvar) { const n = t.dataset.delvar; unlinkVar(n, S.vars[n]); delete S.vars[n]; for (const m in S.vmodeVals || {}) delete S.vmodeVals[m][n]; refresh(); status(`Deleted --${n}`); }
+  else if (t.dataset.var) { const n = t.dataset.var, am = activeMode();
+    UI.color(t, constIn(n, am), c => { if (isColor(c)) { setConst(n, c, am); render(); renderVars(); renderPropsValues(); renderLayers(); } }); }
+  else if (t.dataset.vmode) { S.vmode = t.dataset.vmode; refresh(); status(`Showing the colours in ${S.vmode}`); }
+  else if (t.dataset.addvmode !== undefined) await addVMode();
+  else if (t.dataset.vmodemenu !== undefined) vmodeMenu(t);
 });
 $('#asize').onclick = e => UI.menu(e.currentTarget,
   [...SIZES.map(([g, l, w, h]) => ({ group: g, value: l, label: l, hint: `${w}×${h}` })),
@@ -3895,6 +4944,9 @@ function applyWorld(L, name, announce = true) {
 }
 
 function refresh(full = true, record = true) {
+  if (typeof Rates !== 'undefined') Rates.sync();           // the project's frame rate (rates.js)
+  if (typeof Split !== 'undefined') Split.follow();         // sounds split off a clip move with it (split.js)
+  if (typeof Blend !== 'undefined') Blend.sync();           // a blend's steps kept to its count (blend.js)
   render(); placeHead();
   if (full) { renderLayers(); renderAssets(); renderProps(); renderTracks(); renderBoard(); if (record) commit(); }
 }
@@ -3911,9 +4963,12 @@ async function serialize() {
   const P = JSON.parse(JSON.stringify(S));
   for (const [id, a] of Object.entries(P.assets || {})) if (a.kind === 'video' && VBLOB[id]) a.src = await readURL(VBLOB[id]);
   // embed the sounds that clips still use, drop the rest
-  const used = new Set((P.audioTracks || []).flatMap(T => T.clips.map(c => c.sound)));
-  for (const sid of Object.keys(P.sounds || {})) if (used.has(sid) && SND[sid]) P.sounds[sid].src = SND[sid]; else delete P.sounds[sid];
-  return JSON.stringify({ format: 'riptide', version: 3, project: P });
+  const used = new Set([...(P.audioTracks || []), ...(P.pages || []).flatMap(pg => pg.data?.audioTracks || [])].flatMap(T => T.clips.map(c => c.sound)));
+  for (const sid of Object.keys(P.sounds || {})) if (used.has(sid) && P.sounds[sid].video && P.assets?.[P.sounds[sid].video]) continue;   // split off a clip (split.js): its footage is saved already
+    else if (used.has(sid) && SND[sid]) P.sounds[sid].src = SND[sid]; else delete P.sounds[sid];
+  // the named versions (history.js), with what they need that the project no longer holds
+  const versions = typeof HistoryPanel !== 'undefined' ? await HistoryPanel.pack(true) : null;
+  return JSON.stringify({ format: 'riptide', version: 3, project: P, ...(versions ? { versions } : {}) });
 }
 function setDirty(d) { dirty = d; $('#docname').textContent = projectName + '.rip'; $('#docstate').textContent = d ? 'Edited' : fileHandle ? 'Saved' : ''; document.title = (d ? '• ' : '') + projectName + ' · Riptide'; }
 async function save(as = false) {
@@ -3934,7 +4989,8 @@ async function save(as = false) {
 function loadText(text, name, handle = null) {
   const d = JSON.parse(text), p = d.format === 'riptide' || d.format === 'wobble' ? d.project : d;
   if (!p || !Array.isArray(p.layers) || !(p.w > 0) || !(p.h > 0)) throw new Error('This file is not a Riptide project.');
-  p.layers = p.layers.filter(L => L.type !== 'fluid');   // fluid layers were removed: drop any a saved project still has
+  // the old fluid layers were removed: drop any a saved project still has (today's fluid layers carry flKind)
+  p.layers = p.layers.filter(L => L.type !== 'fluid' || L.p?.flKind != null);
   p.layers.forEach(L => { L.p = { ...DEFAULTS, ...L.p }; L.keys ||= {}; }); p.assets ||= {}; p.markers ||= []; p.vars ||= {};
   for (const [id, a] of Object.entries(p.assets)) if (a.kind === 'video' && a.src) {
     const src = a.src; delete a.src;
@@ -3942,8 +4998,8 @@ function loadText(text, name, handle = null) {
   }
   adoptAudio(p); selClip = null; Fonts.adopt(p.fonts);
   S = { dur: 5, bg: '#0b1026', ...p }; projectName = name.replace(/\.(rip|wob)$/i, ''); fileHandle = handle;
-  uid = Math.max(0, ...S.layers.map(l => l.id)) + 1; sel = null; selKey = null; selKeys = []; time = 0;
-  refresh(true, false); resetHistory(); setDirty(false); setMode(S.mode || 'video'); status('Opened ' + name);
+  uid = (typeof Pages !== 'undefined' ? Pages.maxId() : Math.max(0, ...S.layers.map(l => l.id))) + 1; sel = null; selKey = null; selKeys = []; time = 0;
+  refresh(true, false); resetHistory(); if (typeof HistoryPanel !== 'undefined') HistoryPanel.unpack(d.versions); setDirty(false); setMode(S.mode || 'video'); status('Opened ' + name);
 }
 async function confirmDiscard() { return !dirty || await UI.dialog({ title: 'Discard unsaved changes?', body: `${projectName}.rip has changes that are not saved.`, ok: 'Discard' }); }
 const picker = Object.assign(document.createElement('input'), { type: 'file', accept: '.rip,.wob,.swf,application/json' });
@@ -3958,7 +5014,7 @@ async function openFile() {
 async function newFile() {
   if (!await confirmDiscard()) return;
   S = { ...defaultSize(), bg: '#ffffff', dur: 5, layers: [], assets: {}, sounds: {}, audioTracks: [] }; selClip = null; projectName = 'Untitled'; fileHandle = null;
-  sel = null; selKey = null; selKeys = []; time = 0; refresh(true, false); resetHistory(); setDirty(false); setMode('video');
+  sel = null; selKey = null; selKeys = []; time = 0; refresh(true, false); resetHistory(); if (typeof HistoryPanel !== 'undefined') HistoryPanel.unpack(null); setDirty(false); setMode('video');
 }
 $('#new').onclick = newFile; $('#open').onclick = openFile; $('#save').onclick = () => save(false);
 // a reload or a swap that Riptide makes itself keeps the work first (Keep, below), so it asks nothing
@@ -3967,7 +5023,11 @@ addEventListener('beforeunload', e => { if (dirty && !leaving) { e.preventDefaul
 async function reloadKept(href) { try { await within(2000, Keep.save()); } catch { /* the last autosave stands */ } leaving = true; if (href) location.href = href; else location.reload(); }
 // drop files anywhere: images, video and audio are imported (placed where you drop them on the viewer), a .rip (or old .wob) opens.
 // Images dragged straight from another web page arrive as a URL and are fetched.
-const isMedia = f => /^(image|audio|video)\//.test(f.type) || !!R3D.modelFormat(f.name) || Swf.isSwf(f);
+// camera and broadcast footage a browser names oddly or not at all (MXF from broadcast cameras, AVCHD's .mts, Matroska,
+// AVI, DV, MPEG programme streams): taken as video by its name, and converted on the way in when it cannot be played
+const VIDEO_EXT = /\.(mxf|mts|m2ts|m2t|ts|mkv|avi|dv|mpg|mpeg|m2v|vob|flv|wmv|asf|3gp|3g2|y4m|mod|tod|m4v|mov|mp4|webm|ogv)$/i;
+const isVideoFile = f => f.type.startsWith('video/') || (VIDEO_EXT.test(f.name || '') && !f.type.startsWith('audio/') && !f.type.startsWith('image/'));
+const isMedia = f => /^(image|audio|video)\//.test(f.type) || isVideoFile(f) || !!R3D.modelFormat(f.name) || Swf.isSwf(f) || (typeof Raw !== 'undefined' && Raw.is(f)) || (window.ASSET_READERS || []).some(R => R.is(f));
 const dragKinds = e => [...e.dataTransfer.types];
 addEventListener('dragover', e => { const t = dragKinds(e); if (t.includes('Files') || t.includes('text/uri-list')) { e.preventDefault(); document.body.classList.add('dropping'); } });
 addEventListener('dragleave', e => { if (!e.relatedTarget) document.body.classList.remove('dropping'); });
@@ -3989,6 +5049,16 @@ addEventListener('drop', async e => {
   let files = [...e.dataTransfer.files];
   if (!files.length) files = await filesFromURL(e.dataTransfer);
   if (!files.length) return;
+  // a file kind a module opens itself (window.FILE_OPENERS: { takes(file), open(files) })
+  const opener = (window.FILE_OPENERS || []).find(O => files.some(O.takes)); if (opener) return opener.open(files);
+  // timelines and layered pictures from other programs, with any media dropped along with them
+  if (typeof Exchange !== 'undefined' && files.some(Exchange.takes)) return Exchange.open(files);
+  // a Lottie animation (a .json from a motion app) comes in as layers with their keys
+  if (typeof LottieIn !== 'undefined' && files.length === 1 && (/\.lottie$/i.test(files[0].name) || await LottieIn.isLottieFile(files[0])))
+    return LottieIn.open(files[0], time).catch(err => UI.alert('Could not bring in ' + files[0].name, err.message));
+  // an SVG drawing comes in as shapes (or as a picture, when it leans on what shapes cannot carry)
+  if (typeof SvgIn !== 'undefined' && files.length === 1 && SvgIn.isSvg(files[0])) { const r = cv.getBoundingClientRect(), k = S.w / r.width, inside = e.clientX >= r.left && e.clientX <= r.right && e.clientY >= r.top && e.clientY <= r.bottom;
+    return SvgIn.open(files[0], inside ? { x: (e.clientX - r.left) * k, y: (e.clientY - r.top) * k } : {}).catch(err => UI.alert('Could not bring in ' + files[0].name, err.message)); }
   if (files.some(isMedia)) return importAt(files, e);
   const f = files[0]; if (!await confirmDiscard()) return;
   try { loadText(await f.text(), f.name); } catch (err) { UI.alert('Could not open ' + f.name, err.message); }
@@ -4030,7 +5100,7 @@ function exportFrame(o) {
   const k = o.aspect === 'canvas' ? W / S.w : (o.fit === 'fit' ? Math.min : Math.max)(W / S.w, H / S.h);
   return { W, H, k, opt: { dx: (W - S.w * k) / 2, dy: (H - S.h * k) / 2, frame: true, transparent: !!o.alpha } };
 }
-const alphaOK = (o, still) => still ? o.img !== 'jpeg' : ['webm', 'mov', 'png'].includes(o.format);
+const alphaOK = (o, still) => still ? o.img !== 'jpeg' : ['webm', 'mov', 'png'].includes(o.format) || !!window.SEQ_WRITERS?.[o.format] || !!window.ANIM_WRITERS?.[o.format]?.alpha;
 // resolution presets set the short side of the frame (1080p = 1920×1080 landscape, 1080×1920 portrait, 1080×1080 square)
 const RES = [[0, 'Original'], [480, '480p'], [720, '720p'], [1080, '1080p'], [1440, '1440p'], [2160, '4K'], [4320, '8K']];
 const resScale = res => res ? res / Math.min(S.w, S.h) : 1;
@@ -4065,14 +5135,17 @@ function exportDialog() {
   return new Promise(res => {
     const o = { ...exportOpts }, mk = (S.markers || []).slice().sort((a, b) => a.t - b.t);
     const still = () => S.mode === 'image' || o.format === 'still';
-    const fields = () => [S.mode === 'image' ? null : ['format', 'Format', [['mp4', 'MP4'], ['webm', 'WebM'], ['mov', 'MOV'], ['gif', 'GIF'], ['png', 'PNG seq.'], ['still', 'Still']]],
-      still() ? ['img', 'Image type', [['png', 'PNG'], ['jpeg', 'JPEG'], ['webp', 'WebP']]] : null,
-      still() && o.img !== 'png' ? ['q', 'Quality', [[.7, 'Low'], [.85, 'Medium'], [.95, 'High'], [1, 'Max']]] : null,
-      still() ? null : ['fps', 'Frame rate', [[24, '24'], [25, '25'], [30, '30'], [60, '60']]],
+    // still and frame-sequence kinds a module writes itself (window.STILL_WRITERS, window.SEQ_WRITERS, keyed by kind)
+    // and moving pictures in one file a module writes itself (window.ANIM_WRITERS: label, ext, alpha, quality, begin)
+    const SW = Object.entries(window.STILL_WRITERS || {}), QW = Object.entries(window.SEQ_WRITERS || {}), AW = Object.entries(window.ANIM_WRITERS || {});
+    const fields = () => [S.mode === 'image' ? null : ['format', 'Format', [['mp4', 'MP4'], ['webm', 'WebM'], ['mov', 'MOV'], ['gif', 'GIF'], ['png', 'PNG seq.'], ...QW.map(([k, W]) => [k, W.label]), ...AW.map(([k, W]) => [k, W.label]), ['still', 'Still']]],
+      still() ? ['img', 'Image type', [['png', 'PNG'], ['jpeg', 'JPEG'], ['webp', 'WebP'], ...SW.map(([k, W]) => [k, W.label])]] : null,
+      still() && !['png', ...SW.map(([k]) => k)].includes(o.img) ? ['q', 'Quality', [[.7, 'Low'], [.85, 'Medium'], [.95, 'High'], [1, 'Max']]] : null,
+      still() ? null : ['fps', 'Frame rate', typeof Rates !== 'undefined' ? Rates.CHOICES : [[24, '24'], [25, '25'], [30, '30'], [60, '60']]],
       ['res', 'Resolution', RES],
       ['aspect', 'Frame', ASPECTS],
       o.aspect !== 'canvas' ? ['fit', 'Fit', [['fill', 'Fill (crop)'], ['fit', 'Fit (bars)']]] : null,
-      still() || o.format === 'gif' || o.format === 'png' || o.format === 'mov' ? null : ['quality', 'Quality', [['draft', 'Draft'], ['standard', 'Standard'], ['high', 'High'], ['max', 'Maximum']]],
+      still() || o.format === 'gif' || o.format === 'png' || o.format === 'mov' || window.SEQ_WRITERS?.[o.format] || (window.ANIM_WRITERS?.[o.format] && !window.ANIM_WRITERS[o.format].quality) ? null : ['quality', 'Quality', [['draft', 'Draft'], ['standard', 'Standard'], ['high', 'High'], ['max', 'Maximum']]],
       still() ? null : ['range', 'Range', [['all', 'Whole timeline'], ['markers', 'Between markers'], ['shot', 'Current shot']]]].filter(Boolean);
     const resolveRange = () => {
       if (o.range === 'shot') return currentExportShot(o.fps);
@@ -4095,10 +5168,13 @@ function exportDialog() {
         ${fields().map(([k, l, opts]) => `<div class="ff"><label>${l}</label><div class="seg">${opts.map(([v, t]) =>
         `<button data-k="${k}" data-v="${v}" class="${o[k] == v ? 'on' : ''}" ${k === 'range' && v === 'markers' && mk.length < 2 ? 'disabled title="Add two markers first"' : k === 'range' && v === 'shot' && !candidate ? 'disabled title="Put the playhead inside one 3D world, and select its layer if several are visible"' : ''}>${t}</button>`).join('')}</div></div>`).join('')}
         <div class="ff"><label>Background</label><button class="check ${alphaOK(o, still()) && o.alpha ? 'on' : ''}" data-alpha ${alphaOK(o, still()) ? '' : 'disabled title="MP4, GIF and JPEG cannot be transparent"'}><i></i>Transparent</button></div>
+        ${!still() && ['mp4', 'webm', 'mov'].includes(o.format) && mk.length ? `<div class="ff"><label>Chapters</label><button class="check ${o.chapters !== false ? 'on' : ''}" data-chapters title="Each marker starts a chapter, named by the marker; players list them"><i></i>From the markers</button></div>` : ''}
+        ${(window.EXPORT_ROWS || []).map(r => r.html(o, still()) || '').join('')}
         ${still() ? '' : `<div class="ff"><label>Audio</label><button class="check ${canAudio && o.audio ? 'on' : ''}" data-audio ${canAudio ? '' : 'disabled'}><i></i>${hasAudio() ? `Include audio (${nt} track${nt > 1 ? 's' : ''})` : hasSound() ? 'Include the clips\' sound' : 'No audio'}</button></div>`}
         ${canAudio && o.audio && typeof AudioFX !== 'undefined' ? `<div class="ff"><label>Loudness</label><button class="selectbtn" data-loud title="Bring the whole mix to the loudness a platform plays at. Every export is limited so it never clips."><span>${loudName}</span>${ICON.chev}</button></div>` : ''}</div>
         <p class="formnote">${still() ? `${s} px · frame at ${fmtTime(time)}` : `${s} px · ${fmtTime(a)} to ${fmtTime(b)} · ${frames} frames${number ? ` · Shot ${number} · ${esc(label)}` : ''}${o.format === 'png' ? ' · zipped' : ''}`}${big ? '<br>Large frames: rendering and uploading will take a while.' : ''}</p>
-        <div class="mbtns"><button class="btn" data-c>Cancel</button><button class="btn primary" data-ok ${!still() && !frames ? 'disabled title="This shot contains no frame at this frame rate"' : ''}>Export</button></div></div>`;
+        ${!still() && EXPORT_QUEUE.length ? `<div class="xq"><h4>Queue</h4>${EXPORT_QUEUE.map((q, i) => `<div class="xqi"><span class="xqn">${i + 1}</span><span class="xql">${esc(queueLabel(q.o))}</span><button class="ib" data-rmq="${q.id}" title="Take it out of the queue">${ICON.trash}</button></div>`).join('')}</div>` : ''}
+        <div class="mbtns">${still() ? '' : `<button class="btn" data-addq ${!frames ? 'disabled' : ''} title="Keep these settings as one version, then set up the next">Add to queue</button>`}<button class="btn" data-c>Cancel</button><button class="btn ${!still() && EXPORT_QUEUE.length ? '' : 'primary'}" data-ok ${!still() && !frames ? 'disabled title="This shot contains no frame at this frame rate"' : ''}>Export</button>${!still() && EXPORT_QUEUE.length ? `<button class="btn primary" data-runq>Export all ${EXPORT_QUEUE.length}</button>` : ''}</div></div>`;
     };
     draw(); document.body.appendChild(wrap);
     const close = v => { wrap.remove(); res(v); };
@@ -4109,6 +5185,8 @@ function exportDialog() {
       else if (b.dataset.loud !== undefined) UI.menu(b, AudioFX.MIX.map(([v, l]) => ({ value: String(v), label: l })), String(S.mix?.loud ?? null), v => {
         if (v === 'null') delete S.mix; else S.mix = { ...(S.mix || {}), loud: +v }; draw(); });
       else if (b.dataset.alpha !== undefined) { o.alpha = !o.alpha; o.preset = 'custom'; draw(); }
+      else if (b.dataset.chapters !== undefined) { o.chapters = o.chapters === false; draw(); }
+      else if (b.dataset.xrow !== undefined) (window.EXPORT_ROWS || []).find(r => r.key === b.dataset.xrow)?.click(b, o, draw);
       else if (b.dataset.presets !== undefined) {
         const mine = savedPresets();
         UI.menu(b, [...EXPORT_PRESETS.map(([value, label]) => ({ value, label, group: 'Presets' })), ...Object.keys(mine).map(n => ({ value: n, label: n, group: 'Yours' })),
@@ -4121,12 +5199,16 @@ function exportDialog() {
         });
       }
       else if (b.dataset.c !== undefined) close(null);
+      else if (b.dataset.addq !== undefined) { const span = resolveRange(); if (!span?.frames) return; exportOpts = o; const n = queueAdd({ ...o, ...span, still: false }); draw(); status(`Added to the export queue (${n} in it)`); }
+      else if (b.dataset.rmq !== undefined) { const k = EXPORT_QUEUE.findIndex(q => q.id === +b.dataset.rmq); if (k >= 0) EXPORT_QUEUE.splice(k, 1); draw(); }
+      else if (b.dataset.runq !== undefined) close({ queue: true });
       else if (b.dataset.ok !== undefined) {
         const span = resolveRange(); if (!still() && !span?.frames) return;
         exportOpts = o; close({ ...o, ...span, still: still() });
       }
     });
     const key = e => { if (!document.body.contains(wrap)) return removeEventListener('keydown', key, true);
+      if ([...document.querySelectorAll('.modal-wrap')].pop() !== wrap) return;    // a window opened over this one has the keys
       if (e.key === 'Escape') { e.stopPropagation(); close(null); } if (e.key === 'Enter') { e.stopPropagation(); wrap.querySelector('[data-ok]').click(); } };
     addEventListener('keydown', key, true);
   });
@@ -4135,47 +5217,122 @@ $('#export').onclick = async () => {
   if (S.mode === 'model' && typeof Modeler !== 'undefined') return Modeler.exportMenu($('#export'));
   if (playing) togglePlay();
   const o = await exportDialog(); if (!o) return;
+  if (o.queue) return runQueue();
   if (o.still) return exportStill(o);
-  const btn = $('#export'), lab = btn.querySelector('span'), keep = time, sel0 = sel;
-  const F = exportFrame(o), { W, H } = F, alpha = !!o.alpha && alphaOK(o, false);
-  const oc = document.createElement('canvas'); oc.width = W; oc.height = H; const octx = oc.getContext('2d');
-  const frames = o.frames, ext = { mp4: 'mp4', webm: 'webm', mov: 'mov', gif: 'gif', png: 'zip' }[o.format];
-  btn.disabled = true; btn.classList.add('busy'); sel = null;
+  const btn = $('#export'), lab = btn.querySelector('span');
+  btn.disabled = true; btn.classList.add('busy');
   try {
-    if (typeof Voices !== 'undefined') { lab.textContent = 'Saying the lines…'; await Voices.sync(); await Voices.idle(); }
-    if (typeof Reactive !== 'undefined') { lab.textContent = 'Listening to the music…'; await Reactive.ready(); }
-    lab.textContent = 'Loading fonts…'; await Fonts.ready(S.layers);
+    const r = await runExport(o, s => lab.textContent = s, p => btn.style.setProperty('--p', p * 100 + '%'));
+    save1(r.blob, r.name); status(`Exported ${r.name} · ${r.W}×${r.H} · ${o.fps} fps${r.alpha ? ' · transparent' : ''} · ${(r.blob.size / 1e6).toFixed(1)} MB`);
+  } catch (e) { UI.alert('Export failed', e.message); }
+  btn.disabled = false; btn.classList.remove('busy'); btn.style.removeProperty('--p'); lab.textContent = 'Export…';
+};
+const save1 = (blob, name) => { const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(blob), download: name }); a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 60000); };
+// One export, as the dialog set it up (O holds its span: start, end, frames, duration), into a file's bytes.
+// SAY gets each stage's words and PROGRESS the share of frames done.
+// what a module draws over every exported frame (window.EXPORT_OVER: each draws on the frame, given its number)
+function overExport(ctx, f, o, W, H) { for (const h of window.EXPORT_OVER || []) try { h(ctx, { t: time, frame: f, o, W, H }); } catch (e) { console.warn(e); } }
+async function runExport(o, say = () => {}, progress = () => {}) {
+  const keep = time, sel0 = sel, F = exportFrame(o), { W, H } = F, alpha = !!o.alpha && alphaOK(o, false);
+  const oc = document.createElement('canvas'); oc.width = W; oc.height = H; const octx = oc.getContext('2d');
+  const frames = o.frames, ext = { mp4: 'mp4', webm: 'webm', mov: 'mov', gif: 'gif', png: 'zip' }[o.format] || 'zip', SQ = window.SEQ_WRITERS?.[o.format], AQ = window.ANIM_WRITERS?.[o.format];
+  sel = null;
+  try {
+    // a moving picture in one file a module writes itself, frame by frame, no server needed
+    if (AQ) {
+      say('Loading fonts…'); await Fonts.ready(S.layers); const w = await AQ.begin({ W, H, fps: o.fps, alpha, quality: o.quality, loops: o.loops || 0 });
+      for (let f = 0; f < frames; f++) {
+        time = o.first == null ? o.start + f / o.fps : (o.first + f) / o.fps; await seekVideos(time); renderScene(octx, time, F.k, { ...F.opt, transparent: alpha, fps: o.fps }); overExport(octx, f, o, W, H);
+        await w.add(oc); const p = (f + 1) / frames; progress(p); say(`Rendering ${Math.round(p * 100)}%`); if (f % 10 === 0) { render(); placeHead(); }
+      }
+      say('Packing…'); const blob = await w.finish();
+      return { blob, name: `${projectName}${o.tag ? '-' + o.tag : ''}${o.number ? `-shot-${String(o.number).padStart(2, '0')}` : ''}.${AQ.ext}`, W, H, alpha, kept: w.frames };
+    }
+    // a kind of frame a module writes itself: every frame written here and packed into one zip, no server needed
+    if (SQ) {
+      say('Loading fonts…'); await Fonts.ready(S.layers); const files = [], pad = String(Math.max(1, frames - 1)).length;
+      for (let f = 0; f < frames; f++) {
+        time = o.first == null ? o.start + f / o.fps : (o.first + f) / o.fps; await seekVideos(time); renderScene(octx, time, F.k, { ...F.opt, transparent: alpha, fps: o.fps }); overExport(octx, f, o, W, H);
+        const b = await SQ.write(oc, { alpha }); files.push({ name: `${projectName}_${String(f).padStart(Math.max(4, pad), '0')}.${o.format}`, data: new Uint8Array(await b.arrayBuffer()) });
+        const p = (f + 1) / frames; progress(p); say(`Rendering ${Math.round(p * 100)}%`); if (f % 10 === 0) { render(); placeHead(); }
+      }
+      say('Packing…'); const blob = new Blob([Cad.zip(files.map(f => [f.name, f.data]))], { type: 'application/zip' });
+      return { blob, name: `${projectName}${o.tag ? '-' + o.tag : ''}${o.number ? `-shot-${String(o.number).padStart(2, '0')}` : ''}-${o.format}.zip`, W, H, alpha };
+    }
+    if (typeof Voices !== 'undefined') { say('Saying the lines…'); await Voices.sync(); await Voices.idle(); }
+    if (typeof Reactive !== 'undefined') { say('Listening to the music…'); await Reactive.ready(); }
+    say('Loading fonts…'); await Fonts.ready(S.layers);
     const { id } = await (await api('/api/export', { method: 'POST', headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ fps: o.fps, format: o.format, quality: o.quality, alpha }) })).json();
+      body: JSON.stringify({ fps: o.fps, format: o.format, quality: o.quality, alpha, ...(typeof Pano !== 'undefined' ? Pano.exportMeta() : {}), ...(o.chapters !== false && typeof Chapters !== 'undefined' ? { chapters: Chapters.list(o.first != null ? o.first / o.fps : o.start, o.duration) } : {}) }) })).json();
     for (let f = 0; f < frames; f++) {
-      time = o.first == null ? o.start + f / o.fps : (o.first + f) / o.fps; await seekVideos(time); renderScene(octx, time, F.k, { ...F.opt, transparent: alpha });
+      time = o.first == null ? o.start + f / o.fps : (o.first + f) / o.fps; await seekVideos(time); renderScene(octx, time, F.k, { ...F.opt, transparent: alpha, fps: o.fps }); overExport(octx, f, o, W, H);
       const blob = await new Promise(r => oc.toBlob(r, 'image/png'));
       await api(`/api/export/${id}/frame/${f}`, { method: 'POST', body: blob });
-      const p = (f + 1) / frames; btn.style.setProperty('--p', p * 100 + '%'); lab.textContent = `Rendering ${Math.round(p * 100)}%`;
+      const p = (f + 1) / frames; progress(p); say(`Rendering ${Math.round(p * 100)}%`);
       if (f % 10 === 0) { render(); placeHead(); }
     }
     if (o.audio && hasSound() && ['mp4', 'webm', 'mov'].includes(o.format)) {
-      lab.textContent = 'Mixing audio…';
+      say('Mixing audio…');
       const wav = await mixAudio(o.start, o.end);               // every track, fades and volumes, mixed in the browser
       if (wav) await api(`/api/export/${id}/audio?offset=0&volume=1`, { method: 'POST', body: wav });
     }
-    lab.textContent = o.format === 'png' ? 'Packing…' : 'Encoding…';
-    const out = await (await api(`/api/export/${id}/finish?duration=${o.duration}`, { method: 'POST' })).blob();
-    const name = `${projectName}${o.number ? `-shot-${String(o.number).padStart(2, '0')}` : ''}.${ext}`;
-    const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(out), download: name }); a.click();
-    status(`Exported ${name} · ${W}×${H} · ${o.fps} fps${alpha ? ' · transparent' : ''} · ${(out.size / 1e6).toFixed(1)} MB`);
-  } catch (e) { UI.alert('Export failed', e.message); }
-  btn.disabled = false; btn.classList.remove('busy'); btn.style.removeProperty('--p'); lab.textContent = 'Export…'; time = keep; sel = sel0; refresh(true, false);
-};
+    say(o.format === 'png' ? 'Packing…' : 'Encoding…');
+    const blob = await (await api(`/api/export/${id}/finish?duration=${o.duration}`, { method: 'POST' })).blob();
+    const name = `${projectName}${o.tag ? '-' + o.tag : ''}${o.number ? `-shot-${String(o.number).padStart(2, '0')}` : ''}.${ext}`;
+    return { blob, name, W, H, alpha };
+  } finally { time = keep; sel = sel0; refresh(true, false); }
+}
+
+// ---------- the export queue ----------
+// Several versions of the film (a 4K master, a vertical cut, a small web copy) set up one by one in the Export
+// dialog with Add to queue, then rendered one after another in one go, each to its own file. The queue lasts while
+// the window is open; each version keeps its settings and the stretch of film it was given when it was added.
+const EXPORT_QUEUE = [];
+const FORMAT_NAMES = { mp4: 'MP4', webm: 'WebM', mov: 'MOV', gif: 'GIF', png: 'PNG frames' };
+setTimeout(() => { for (const [k, W] of [...Object.entries(window.SEQ_WRITERS || {}), ...Object.entries(window.ANIM_WRITERS || {})]) FORMAT_NAMES[k] ||= W.name || k.toUpperCase(); });
+function queueLabel(o) {
+  const F = exportFrame(o), p = EXPORT_PRESETS.find(x => x[0] === o.preset)?.[1] || (o.preset && o.preset !== 'custom' ? o.preset : null);
+  const span = o.range === 'markers' ? 'between markers' : o.range === 'shot' ? `shot ${o.number}` : 'whole timeline';
+  return `${p ? p + ' · ' : ''}${FORMAT_NAMES[o.format] || o.format} ${F.W}×${F.H} · ${o.fps} fps · ${span}`;
+}
+// a short, file-safe word for each version, different from the others in the queue
+function queueTags() {
+  const seen = new Map();
+  return EXPORT_QUEUE.map(q => {
+    const F = exportFrame(q.o), base = (q.o.preset && q.o.preset !== 'custom' ? (EXPORT_PRESETS.find(x => x[0] === q.o.preset)?.[0] || q.o.preset) : `${F.W}x${F.H}`)
+      .toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'version';
+    const n = (seen.get(base) || 0) + 1; seen.set(base, n); return n > 1 ? `${base}-${n}` : base;
+  });
+}
+function queueAdd(o) { const span = { ...o }; EXPORT_QUEUE.push({ id: uid++, o: span }); return EXPORT_QUEUE.length; }
+async function runQueue() {
+  if (!EXPORT_QUEUE.length) return status('The export queue is empty: add versions to it in Export');
+  if (playing) togglePlay();
+  const btn = $('#export'), lab = btn.querySelector('span'), jobs = EXPORT_QUEUE.slice(), tags = queueTags(), done = [], failed = [];
+  btn.disabled = true; btn.classList.add('busy');
+  for (let i = 0; i < jobs.length; i++) {
+    const q = jobs[i], head = `${i + 1} of ${jobs.length}: `;
+    try {
+      const r = await runExport({ ...q.o, tag: tags[i] }, s => lab.textContent = head + s, p => btn.style.setProperty('--p', (i + p) / jobs.length * 100 + '%'));
+      save1(r.blob, r.name); done.push(r.name);
+      const k = EXPORT_QUEUE.indexOf(q); if (k >= 0) EXPORT_QUEUE.splice(k, 1);
+    } catch (e) { failed.push(`${queueLabel(q.o)}: ${e.message}`); }
+  }
+  btn.disabled = false; btn.classList.remove('busy'); btn.style.removeProperty('--p'); lab.textContent = 'Export…';
+  if (failed.length) UI.alert(`${failed.length} of ${jobs.length} could not be exported`, failed.join('\n') + (done.length ? `\n\nExported: ${done.join(', ')}` : '') + '\n\nThe ones that failed are still in the queue.');
+  else status(`Exported ${done.length} version${done.length > 1 ? 's' : ''}: ${done.join(', ')}`);
+  return { done, failed };
+}
 
 // still image export happens entirely in the browser (no server, no ffmpeg)
 async function exportStill(o) {
   const F = exportFrame(o), { W, H } = F;
   const oc = document.createElement('canvas'); oc.width = W; oc.height = H;
-  await Fonts.ready(S.layers); await seekVideos(time); renderScene(oc.getContext('2d'), time, F.k, { ...F.opt, transparent: !!o.alpha && alphaOK(o, true) });
-  const blob = await new Promise(r => oc.toBlob(r, 'image/' + o.img, o.q));
+  await Fonts.ready(S.layers); await seekVideos(time); renderScene(oc.getContext('2d'), time, F.k, { ...F.opt, transparent: !!o.alpha && alphaOK(o, true) }); overExport(oc.getContext('2d'), Math.round(time * FPS), { ...o, fps: o.fps || FPS }, oc.width, oc.height);
+  const writer = window.STILL_WRITERS?.[o.img];
+  const blob = writer ? await writer.write(oc, { alpha: !!o.alpha && alphaOK(o, true) }) : await new Promise(r => oc.toBlob(r, 'image/' + o.img, o.q));
   if (!blob) return UI.alert('Export failed', `This browser cannot encode ${o.img.toUpperCase()}.`);
-  const ext = o.img === 'jpeg' ? 'jpg' : o.img;
+  const ext = writer ? writer.ext : o.img === 'jpeg' ? 'jpg' : o.img;
   const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(blob), download: `${projectName}.${ext}` }); a.click();
   status(`Exported ${projectName}.${ext} · ${W}×${H} · ${(blob.size / 1e3).toFixed(0)} KB`);
 }
@@ -4193,7 +5350,7 @@ function pasteLayer() {
 // keys: 'mod' is ⌘ on Mac / Ctrl elsewhere; several bindings per command are separated by '|'.
 const isMac = /Mac|iPhone|iPad/.test(navigator.platform);
 function nudge(dx, dy) { for (const L of selLayers()) { if (L.locked) continue; const o = state(L, time);
-  if (dx) setProp(L, 'x', o.x + dx); if (dy) setProp(L, 'y', o.y + dy); } refresh(); }
+  moveWorld(L, dx ? o.x + dx : null, dy ? o.y + dy : null); } refresh(); }
 // Align: one layer lines up with the canvas; several line up with each other (their combined box), or with the canvas
 // when `toCanvas`. Centre moves the selection as a whole, keeping the layers' spacing. Distribute evens out the gaps.
 const ALIGN_NAMES = { left: 'left', right: 'right', top: 'top', bottom: 'bottom', hcenter: 'centre horizontally', vcenter: 'centre vertically' };
@@ -4203,14 +5360,14 @@ function alignLayer(how, toCanvas = false) {
   for (const L of ls) {
     const b = box(L, time), o = state(L, time);
     const to = { left: ['x', u.x - u.ex + b.ex], right: ['x', u.x + u.ex - b.ex], hcenter: ['x', u.x], top: ['y', u.y - u.ey + b.ey], bottom: ['y', u.y + u.ey - b.ey], vcenter: ['y', u.y] }[how];
-    setProp(L, to[0], Math.round(o[to[0]] + to[1] - b[to[0]]));
+    const v = Math.round(o[to[0]] + to[1] - b[to[0]]); moveWorld(L, to[0] === 'x' ? v : null, to[0] === 'y' ? v : null);
   }
   refresh(); status(`${ls.length > 1 ? ls.length + ' layers' : ls[0].name}: ${ALIGN_NAMES[how]}${ls.length > 1 && !toCanvas ? '' : ' on the canvas'}`);
 }
 function centerOnCanvas(axes = 'xy') {
   const ls = selLayers().filter(L => !L.locked && !L.fix?.pos); if (!ls.length) return status(selLayers().length ? 'Its position is locked' : 'Select a layer first');
   const u = unionBox(ls), dx = axes.includes('x') ? S.w / 2 - u.x : 0, dy = axes.includes('y') ? S.h / 2 - u.y : 0;
-  for (const L of ls) { const o = state(L, time); if (dx) setProp(L, 'x', Math.round(o.x + dx)); if (dy) setProp(L, 'y', Math.round(o.y + dy)); }
+  for (const L of ls) { const o = state(L, time); moveWorld(L, dx ? Math.round(o.x + dx) : null, dy ? Math.round(o.y + dy) : null); }
   refresh(); status(`Centred ${ls.length > 1 ? ls.length + ' layers' : ls[0].name} ${axes === 'xy' ? 'on the canvas' : axes === 'x' ? 'horizontally' : 'vertically'}`);
 }
 function distribute(axis) {
@@ -4221,6 +5378,28 @@ function distribute(axis) {
   let edge = first[axis] - first[e];
   for (const { L, b } of items) { const c = edge + b[e]; setProp(L, axis, Math.round(state(L, time)[axis] + c - b[axis])); edge += 2 * b[e] + gap; }
   refresh(); status(`Distributed ${ls.length} layers ${axis === 'x' ? 'horizontally' : 'vertically'}`);
+}
+// Tidy up: the picked layers set in an even grid, row by row as they roughly stand, each in the middle of its cell, the
+// gaps the ones they mostly have now (or the gap given), the whole starting where the pick's top left was
+function tidyUp(gap, ls = selLayers().filter(L => !L.locked && !L.fix?.pos)) {
+  if (ls.length < 2) { status('Select two or more layers whose position is not locked'); return null; }
+  const items = ls.map(L => ({ L, b: box(L, time) })).sort((p, q) => p.b.y - q.b.y), rows = [];
+  for (const it of items) { const r = rows.at(-1); if (r && Math.abs(it.b.y - r.y) <= Math.max(r.ey, it.b.ey) * .75) { r.items.push(it); r.y = r.items.reduce((s, q) => s + q.b.y, 0) / r.items.length; r.ey = Math.max(r.ey, it.b.ey); } else rows.push({ y: it.b.y, ey: it.b.ey, items: [it] }); }
+  for (const r of rows) r.items.sort((p, q) => p.b.x - q.b.x);
+  const nc = Math.max(...rows.map(r => r.items.length)), colW = Array(nc).fill(0), rowH = rows.map(r => Math.max(...r.items.map(q => 2 * q.b.ey)));
+  rows.forEach(r => r.items.forEach((q, j) => { colW[j] = Math.max(colW[j], 2 * q.b.ex); }));
+  // the gaps they mostly have now: between neighbours in a row, and between rows
+  const med = a => { if (!a.length) return null; const s = a.slice().sort((p, q) => p - q); return s[s.length >> 1]; };
+  const gx0 = med(rows.flatMap(r => r.items.slice(1).map((q, i) => (q.b.x - q.b.ex) - (r.items[i].b.x + r.items[i].b.ex)))), gy0 = med(rows.slice(1).map((r, i) => Math.min(...r.items.map(q => q.b.y - q.b.ey)) - Math.max(...rows[i].items.map(q => q.b.y + q.b.ey))));
+  const gx = Math.max(0, Math.round(gap != null ? +gap : gx0 ?? gy0 ?? 16)), gy = Math.max(0, Math.round(gap != null ? +gap : gy0 ?? gx));
+  const x0 = Math.min(...items.map(q => q.b.x - q.b.ex)), y0 = Math.min(...items.map(q => q.b.y - q.b.ey));
+  let y = y0;
+  rows.forEach((r, i) => { let x = x0;
+    r.items.forEach((q, j) => { const cx = x + colW[j] / 2, cy = y + rowH[i] / 2, o = state(q.L, time);
+      setProp(q.L, 'x', Math.round((o.x + cx - q.b.x) * 100) / 100); setProp(q.L, 'y', Math.round((o.y + cy - q.b.y) * 100) / 100); x += colW[j] + gx; });
+    y += rowH[i] + gy; });
+  refresh(); status(`Tidied ${ls.length} layers into ${rows.length} row${rows.length > 1 ? 's' : ''} of up to ${nc}, ${gx} px apart`);
+  return { layers: ls.length, rows: rows.length, columns: nc, gap_x: gx, gap_y: rows.length > 1 ? gy : null };
 }
 const selectAll = () => { setSelection(S.layers.filter(L => visibleAt(L, time) && !L.locked).map(L => L.id)); refresh(true, false);
   const n = selLayers().length; status(n ? `${n} layer${n > 1 ? 's' : ''} selected` : 'Nothing to select'); };
@@ -4261,9 +5440,11 @@ const COMMANDS = [
   ['File', 'Save', 'mod+s', () => save(false)],
   ['File', 'Save as…', 'mod+shift+s', () => save(true)],
   ['File', 'Open…', 'mod+o', () => openFile()],
-  ['File', 'Import media…', 'mod+i', () => assetInput.click()],
+  ['File', 'Import media…', 'mod+i', () => pickMedia()],
   ['File', 'Export…', 'mod+e', () => $('#export').click()],
   ['File', 'Save current frame as PNG', 'mod+shift+e', () => exportStill({ img: 'png', q: 1, scale: 1 })],
+  ['File', "Save the layer's look as a LUT (.cube)…", '', () => saveLookLUT()],
+  ['File', 'Export the queue', '', () => runQueue()],
   // Edit
   ['Edit', 'Undo', 'mod+z', () => undoRedo(-1)],
   ['Edit', 'Redo', 'mod+shift+z|mod+y', () => undoRedo(1)],
@@ -4273,6 +5454,7 @@ const COMMANDS = [
   ['Edit', 'Duplicate layer', 'mod+d', () => duplicate()],
   ['Edit', 'Group selected layers', 'mod+g', () => groupSelection()],
   ['Edit', 'Ungroup', 'mod+shift+g', () => ungroup()],
+  ...COMBINES.slice(1).map(([m, l]) => ['Edit', `${l} shapes (group the selected ones as one shape)`, '', () => combineSelection(m)]),
   ['Edit', 'Frame selection (a box that clips its layers)', 'mod+alt+g', () => frameSelection()],
   ['Edit', 'Auto layout (line them up in a row or column)', 'shift+a', () => autoLayout()],
   ['Edit', 'Delete layer, keyframe or audio clip', 'delete|backspace', () => { if (selKey) $('#delKey').click(); else if (selClip && !cur()) deleteClip(); else removeLayer(); }],
@@ -4289,6 +5471,7 @@ const COMMANDS = [
   ['Add', 'Hand-drawn line', '', () => newLayer('path')],
   ['Add', 'Blob', '', () => newLayer('blob')],
   ['Add', 'Speed lines', '', () => newLayer('speedlines')],
+  ['Add', 'Particles (confetti, sparks, snow, bubbles, dust, stars)', '', () => newLayer('particles')],
   ['Add', 'Shoot through (something out of focus in front)', '', () => newLayer('through')],
   ['Add', 'Star', 's', () => newLayer('star')],
   ['Add', 'Arc', 'a', () => newLayer('arc')],
@@ -4306,6 +5489,8 @@ const COMMANDS = [
   ['Layer', 'Bring to front', 'mod+shift+]', withL(L => arrange(L, 'front'))],
   ['Layer', 'Send to back', 'mod+shift+[', withL(L => arrange(L, 'back'))],
   ['Layer', 'Hide / show', 'h', withL(L => { L.hidden = !L.hidden; refresh(); })],
+  ['Layer', 'Solo / stop soloing (see only the picked layers while you work)', 'alt+shift+s', () => { const ls = selLayers(); if (!ls.length) return status('Pick a layer'); toggleSolo(ls); }],
+  ['Layer', 'Stop soloing everything', '', () => clearSolo()],
   ['Layer', 'Lock / unlock', 'l', withL(L => { L.locked = !L.locked; refresh(); status(L.locked ? 'Locked' : 'Unlocked'); })],
   ['Layer', 'Flip horizontal', 'shift+h', withL(L => { setProp(L, 'sx', -state(L, time).sx); refresh(); })],
   ['Layer', 'Flip vertical', 'shift+v', withL(L => { setProp(L, 'sy', -state(L, time).sy); refresh(); })],
@@ -4322,6 +5507,7 @@ const COMMANDS = [
   ['Align', 'Centre on canvas', 'alt+c', () => centerOnCanvas('xy')],
   ['Align', 'Distribute horizontally', 'alt+shift+h', () => distribute('x')],
   ['Align', 'Distribute vertically', 'alt+shift+v', () => distribute('y')],
+  ['Align', 'Tidy up into an even grid', 'mod+alt+t', () => { if (tidyUp()) commit(); }],
   ['Align', 'Nudge 1 px (Shift: 10 px)', 'arrowleft|arrowright|arrowup|arrowdown', null],
   // Keyframes
   ['Keyframes', 'Record changes as animation', 'alt+r', () => setRecording(!recording)],
@@ -4361,7 +5547,8 @@ const COMMANDS = [
   ['View', 'Keyboard shortcuts', '?', () => cheatSheet()],
   ['View', 'Scopes (waveform, parade, vectorscope, histogram)', 'shift+s', () => Scopes.toggle()],
   ['Edit', 'Remove pauses from the clip', '', withL(L => L.type === 'video' ? Cutter.menu(L)[0].act() : status('Select a video clip'))],
-  ['Edit', 'Split the clip at its scene cuts', '', withL(L => L.type === 'video' ? Cutter.menu(L)[1].act() : status('Select a video clip'))],
+  ['Edit', 'Remove pauses from the clip, smoothing the cuts', '', withL(L => L.type === 'video' ? Cutter.menu(L)[1].act() : status('Select a video clip'))],
+  ['Edit', 'Split the clip at its scene cuts', '', withL(L => L.type === 'video' ? Cutter.menu(L)[2].act() : status('Select a video clip'))],
   ['Edit', 'Ripple delete (close the gap)', '', () => Cutter.rippleDelete()],
   ['View', 'Guide library', 'f1', () => Guides.open()],
   ['View', 'Tutorial (the short tour)', '', () => Tutorial.resume()],
@@ -4394,7 +5581,7 @@ const ALWAYS = new Set(['mod+s', 'mod+shift+s', 'mod+o', 'mod+e', 'mod+shift+e',
 // The Mac app shows the bar's row of menus (New, Open, Save, Guides, Help, Settings, and Sound) in the Mac's own menu bar, which runs each
 // item here by name. Like the bar's buttons, none runs while one of Riptide's own windows is open over the editor.
 const MENU_ITEMS = { new: () => newFile(), open: () => openFile(), save: () => save(false), saveAs: () => save(true),
-  import: () => assetInput.click(), export: () => $('#export').click(), frame: () => exportStill({ img: 'png', q: 1, scale: 1 }),
+  import: () => pickMedia(), export: () => $('#export').click(), frame: () => exportStill({ img: 'png', q: 1, scale: 1 }),
   guides: () => Guides.open(), tutorial: () => Tutorial.resume(), keys: () => cheatSheet(), palette: () => palette(), updates: () => Updates.open(),
   settings: () => Settings.open(), voices: () => Voices.open(), sayAll: () => Settings.run('Say every line again'),
   cleanVoice: () => Settings.run('Clean up voice'), loudness: () => Settings.run('Measure loudness'),
@@ -4415,7 +5602,7 @@ addEventListener('keydown', e => {
   const sh = e.shiftKey, mod = e.metaKey || e.ctrlKey;
   if (!mod && !e.altKey && /^[0-9]$/.test(e.key) && cur()) { e.preventDefault(); return setOpacity(e.key === '0' ? 1 : +e.key / 10); }
   if (combo === ',' || combo === '.') return step(combo === ',' ? -1 : 1);
-  if (combo === 'shift+,' || combo === 'shift+.') { const L = cur(); if (L) { setProp(L, 'rotation', state(L, time).rotation + (combo === 'shift+,' ? -15 : 15)); refresh(); } return; }
+  if (combo === 'shift+,' || combo === 'shift+.') { const L = cur(); if (L) { setProp(L, 'rotation', keyState(L, kidT(L, time)).rotation + (combo === 'shift+,' ? -15 : 15)); refresh(); } return; }
   if (/arrow(left|right|up|down)$/.test(combo) && !e.altKey) {
     e.preventDefault(); const d = { left: [-1, 0], right: [1, 0], up: [0, -1], down: [0, 1] }[combo.split('arrow')[1]];
     if (mod) return d[0] && step(d[0] * FPS);                                 // ⌘←/→: one second
@@ -4571,13 +5758,22 @@ async function openSwf(f, quiet = false) {
   selClip = null; projectName = f.name.replace(/\.swf$/i, ''); fileHandle = null; sel = null; selKey = null; selKeys = []; time = 0;
   const L = makeLayer('video', { asset: got.id, x: got.w / 2, y: got.h / 2, w: got.w, h: got.h, radius: 0, strokeWidth: 0 }, projectName);
   L.in = 0; L.out = S.dur;
-  refresh(true, false); resetHistory(); setDirty(true); status(`Opened ${f.name}: ${got.w}×${got.h}, ${fmtTime(a.dur)}`);
+  refresh(true, false); resetHistory(); if (typeof HistoryPanel !== 'undefined') HistoryPanel.unpack(null); setDirty(true); status(`Opened ${f.name}: ${got.w}×${got.h}, ${fmtTime(a.dur)}`);
 }
 async function addVideoAsset(f) {
   if (f.size > 500e6) { status(`${f.name} is over 500 MB`); return null; }
   const url = URL.createObjectURL(f), v = document.createElement('video'); v.muted = true; v.preload = 'metadata'; v.src = url;
   const ok = await new Promise(r => { v.onloadedmetadata = () => r(true); v.onerror = () => r(false); setTimeout(() => r(false), 15000); });
-  if (!ok || !v.videoWidth) { URL.revokeObjectURL(url); status(`This browser cannot play ${f.name} (try MP4/H.264 or WebM)`); return null; }
+  if (!ok || !v.videoWidth) {
+    URL.revokeObjectURL(url);
+    // footage the browser can't play (ProRes, DNxHD, AVI...): a full-size copy it can, made on this computer
+    if (typeof Proxies !== 'undefined' && !f._copy) {
+      status(`This browser can't play ${f.name}: making a copy it can…`);
+      try { const c = await Proxies.playable(f); c._copy = true; const id = await addVideoAsset(c); if (id) { S.assets[id].name = f.name; S.assets[id].converted = true; status(`Made a playable copy of ${f.name}`); } return id; }
+      catch (e) { status(`This browser cannot play ${f.name}, and ${e.message}`); return null; }
+    }
+    status(`This browser cannot play ${f.name} (try MP4/H.264 or WebM)`); return null;
+  }
   const id = 'v' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
   VBLOB[id] = f; VURL[id] = url;
   S.assets[id] = { kind: 'video', name: f.name, w: v.videoWidth, h: v.videoHeight, dur: v.duration };
@@ -4604,25 +5800,35 @@ function srcTime(L, t) {
   const v = L.p.vin || 0, e = played(L, t);
   return L.p.reverse ? v + played(L, lout(L)) - e : v + e;
 }
-const clipT = (L, t) => Math.max(0, Math.min((S.assets[L.p.asset]?.dur || 0) - .04, srcTime(L, t)));
+// a millisecond past the moment: a clip's frame times are often rounded up to the millisecond (WebM keeps them so),
+// and a seek to just before a frame's time shows the frame before it
+const clipT = (L, t) => Math.max(0, Math.min((S.assets[L.p.asset]?.dur || 0) - .04, srcTime(L, kidT(L, t)) + .001));
 // a video layer's own sound at t: its volume (keyframed or not) and its fades in and out
 function clipVolume(L, t) {
-  const o = state(L, t), into = t - lin(L), left = lout(L) - t;
+  const o = state(L, t), u = kidT(L, t), into = u - lin(L), left = lout(L) - u;
   const fi = o.afadeIn > 0 ? Math.min(1, Math.max(0, into / o.afadeIn)) : 1, fo = o.afadeOut > 0 ? Math.min(1, Math.max(0, left / o.afadeOut)) : 1;
   return Math.max(0, (o.vol ?? 100) / 100) * fi * fo;
 }
 function videoEl(L) {
-  const url = VURL[L.p.asset]; if (!url) return null;
-  let v = VEL[L.id];
+  // while editing, a clip with a light copy (proxy.js) plays that; exports always use the footage itself
+  const light = !exporting && !fullFrames && typeof Proxies !== 'undefined' ? Proxies.url(L.p.asset) : null, url = light || VURL[L.p.asset]; if (!url) return null;
+  const key = light ? L.id + ':p' : L.id, other = VEL[light ? L.id : L.id + ':p'];
+  if (other && !other.paused) { other.pause(); other.muted = true; }
+  let v = VEL[key];
   if (!v || v._url !== url) {
     v = document.createElement('video'); v.muted = true; v.playsInline = true; v.preload = 'auto'; v._url = url; v.src = url;
     v.addEventListener('seeked', () => { if (!playing) render(); }); v.addEventListener('loadeddata', () => render());
-    VEL[L.id] = v;
+    VEL[key] = v;
   }
   return v;
 }
 // while paused, keep each video parked on the right frame (a seek re-renders when it lands)
 function videoFrame(L, t) {
+  // slowed down with Slow motion: the frame made between the clip's own two, once it is ready
+  const sc = typeof Tween !== 'undefined' ? Tween.cut(L, t) : null; if (sc) return sc;
+  const tw = typeof Tween !== 'undefined' ? Tween.frame(L, t) : null; if (tw) return tw;
+  // cleaned of grain by its neighbouring frames (timenr.js), once it is ready
+  const nr = typeof TimeNR !== 'undefined' ? TimeNR.frame(L, t) : null; if (nr) return nr;
   const v = videoEl(L); if (!v) return null;
   if (!playing && !exporting) { const ct = clipT(L, t); if (Math.abs(v.currentTime - ct) > .02 && !v.seeking) v.currentTime = ct; }
   return v;
@@ -4634,43 +5840,64 @@ function syncVideos() {
     if (L.type !== 'video') continue; const v = videoEl(L); if (!v) continue;
     const on = playing && visibleAt(L, time), ct = clipT(L, time);
     if (!on) { if (!v.paused) v.pause(); v.muted = true; continue; }
-    const o = state(L, time), sp = Math.max(0, o.speed ?? 100) / 100;
-    if (L.p.reverse || sp < .0625 || sp > 16) {
+    const o = state(L, time), gr = L.parent != null ? groupRate(groupOf(L), time) : 1, sp = Math.max(0, o.speed ?? 100) / 100 * Math.abs(gr);
+    if (L.p.reverse || gr < 0 || sp < .0625 || sp > 16) {
       if (!v.paused) v.pause(); v.muted = true;
       if (Math.abs(v.currentTime - ct) > .03 && !v.seeking) v.currentTime = ct;
       continue;
     }
-    // as the export plays it: faster is higher, slower is lower
-    v.preservesPitch = false; v.playbackRate = sp;
+    // as the export plays it: faster is higher, slower is lower, unless it keeps its pitch
+    v.preservesPitch = !!L.p.keepPitch; v.playbackRate = sp;
     const vv = Math.min(1, clipVolume(L, time));
-    v.muted = !!o.mute; if (!(typeof AudioFX !== 'undefined' && AudioFX.bind(v, 'v:' + L.id, L.afx, vv))) v.volume = vv;
+    v.muted = !!o.mute || hushAll || (soundSolo() && !L.solo); if (!(typeof AudioFX !== 'undefined' && AudioFX.bind(v, 'v:' + L.id, L.afx, vv, Math.max(-100, Math.min(100, +o.apan || 0)) / 100))) v.volume = vv;
     if (v.paused) { v.currentTime = ct; v.play().catch(() => {}); }
     else if (Math.abs(v.currentTime - ct) > .25) v.currentTime = ct;
   }
 }
 let exporting = false;
+// from a frame's seek until the frame has been drawn (every export draws right after its seek), footage is read at
+// full size, not from its light copy; FULLGEN keeps an earlier frame's end from cutting a later frame's seek short
+let fullFrames = false, FULLGEN = 0;
 async function seekVideos(t) {
-  exporting = true;
+  exporting = true; const gen = ++FULLGEN; fullFrames = true;
   await R3D.ready();
   await World.prepareFrame?.(t);
   await Promise.all(S.layers.filter(L => L.type === 'video' && visibleAt(L, t)).map(L => new Promise(res => {
     const v = videoEl(L); if (!v) return res(); v.pause();
     const ct = clipT(L, t); if (Math.abs(v.currentTime - ct) < .001 && v.readyState >= 2) return res();
+    if (v.readyState < 1) {   // a clip's element that has only just been made: seek once it knows its length
+      const go = () => { v.removeEventListener('loadedmetadata', go); clearTimeout(wait); v.addEventListener('seeked', done); v.currentTime = ct; },
+        done = () => { v.removeEventListener('seeked', done); clearTimeout(to); res(); }, wait = setTimeout(go, 5000), to = setTimeout(done, 8000);
+      return v.addEventListener('loadedmetadata', go);
+    }
     const done = () => { v.removeEventListener('seeked', done); clearTimeout(to); res(); }, to = setTimeout(done, 3000);
     v.addEventListener('seeked', done); v.currentTime = ct;
   })));
+  // the clips in pages placed in this one, on their own frames for this moment
+  if (typeof Nest !== 'undefined') await Nest.seek(t);
+  // slowed clips with Slow motion: the frames between their own are made before this one is filmed
+  if (typeof Tween !== 'undefined') await Tween.prepare(t);
+  // clips cleaned of grain over time: each frame is cleaned before it is filmed
+  if (typeof TimeNR !== 'undefined') await TimeNR.prepare(t);
   // people cut out of a picture or a video: each frame's cut-out is in before it is filmed
   await Cutout.ready(S.layers.filter(L => (L.type === 'video' || L.type === 'image') && L.p.cutout && visibleAt(L, t))
     .map(L => [L, L.type === 'video' ? videoFrame(L, t) : imageFor(L.p.asset)]));
-  exporting = false;
+  exporting = false; setTimeout(() => { if (FULLGEN === gen) fullFrames = false; }, 0);
 }
 async function addAssets(files) {
   S.assets ||= {}; const ids = [];
+  // files a module brings in together as one (window.ASSET_GROUPERS: async files gives { ids, rest }), such as a
+  // render's numbered frames as one clip; the rest come in one by one
+  for (const G of window.ASSET_GROUPERS || []) { const r = await G(files); ids.push(...r.ids); files = r.rest; }
   for (const f of files) {
     if (f.type.startsWith('audio/')) { if (f.size > 40e6) status(`${f.name} is over 40 MB`); else await addSound(f.name, await readURL(f)); continue; }
     if (Swf.isSwf(f)) { const got = await swfAsset(f); if (got) ids.push(got.id); continue; }
-    if (f.type.startsWith('video/')) { const id = await addVideoAsset(f); if (id) ids.push(id); continue; }
+    if (isVideoFile(f)) { const id = await addVideoAsset(f); if (id) ids.push(id); continue; }
     if (R3D.modelFormat(f.name)) { const id = await addModelAsset(f); if (id) ids.push(id); continue; }
+    // a camera's raw file (raw.js): developed from the sensor data, or the picture the camera stored in it
+    if (typeof Raw !== 'undefined' && Raw.is(f)) { const id = await Raw.add(f); if (id) ids.push(id); continue; }
+    // a picture kind a module reads itself (window.ASSET_READERS: { is(file), add(file) gives the asset id, note(id) })
+    const reader = (window.ASSET_READERS || []).find(R => R.is(f)); if (reader) { const id = await reader.add(f); if (id) ids.push(id); continue; }
     if (!f.type.startsWith('image/')) { status(`${f.name} is not an image, video or audio file`); continue; }
     if (f.size > 15e6) { status(`${f.name} is over 15 MB`); continue; }
     const src = await readURL(f), im = new Image(); im.src = src;
@@ -4679,13 +5906,14 @@ async function addAssets(files) {
     S.assets[id] = { name: f.name, src, w: im.naturalWidth || 512, h: im.naturalHeight || 512 };
     im._src = src; IMG[id] = im; ids.push(id);
   }
-  if (ids.length) { refresh(); status(ids.length === 1 ? `Imported ${S.assets[ids[0]].name}` : `Imported ${ids.length} files`); }
+  if (ids.length) { refresh(); const note = ids.length === 1 ? (typeof Raw !== 'undefined' && Raw.note(ids[0])) || (window.ASSET_READERS || []).map(R => R.note?.(ids[0])).find(Boolean) || null : null;
+    status(note || (ids.length === 1 ? `Imported ${S.assets[ids[0]].name}` : `Imported ${ids.length} files`)); }
   return ids;
 }
 // a 3D model: the file, kept in the project like an image, read by the 3D view when a layer needs it
 async function addModelAsset(f) {
   const format = R3D.modelFormat(f.name);
-  if (f.size > 50e6) { status(`${f.name} is over 50 MB`); return null; }
+  if (f.size > 150e6) { status(`${f.name} is over 150 MB`); return null; }
   if (format === 'gltf') {
     const text = await f.text();
     if (/"uri"\s*:\s*"(?!data:)/.test(text)) { status(`${f.name} keeps its data in other files: export it as one .glb and import that`); return null; }
@@ -4738,25 +5966,29 @@ function addImageLayer(id, x = S.w / 2, y = S.h / 2) {
 let assetSig = '';
 function renderAssets() {
   // 3D worlds' skies and materials live in their scene's library, not here
-  const ids = Object.keys(S.assets || {}).filter(id => !['hdri', 'material'].includes(S.assets[id].kind)), sids = Object.keys(S.sounds || {}).filter(k => SND[k]), usedS = new Set(allClips().map(([, c]) => c.sound));
+  const ids = Object.keys(S.assets || {}).filter(id => !['hdri', 'material', 'painted'].includes(S.assets[id].kind)), sids = Object.keys(S.sounds || {}).filter(k => SND[k]), usedS = new Set(allClips().map(([, c]) => c.sound));
   const sig = ids.join() + '|' + S.layers.filter(l => l.p.asset).map(l => l.p.asset).join() + '|' + sids.join() + '|' + [...usedS].join();
   if (sig === assetSig) return; assetSig = sig;
   $('#assetCount').textContent = ids.length + sids.length || '';
   const au = sids.map(k => { const s = S.sounds[k]; return `<div class="asset audio" data-sound="${k}" title="${esc(s.name)} · ${s.dur.toFixed(1)}s audio\nClick to add it at the playhead on a new track">${ICON.audio}<span>${esc(s.name)}</span>${usedS.has(k) ? '<i class="used"></i>' : ''}
       <button class="ib" data-rm-sound="${k}" title="Remove this audio and its clips">${ICON.trash}</button></div>`; }).join('');
-  $('#assetGrid').innerHTML = (ids.length || sids.length) ? au + ids.map(id => { const a = S.assets[id], used = S.layers.some(l => l.p.asset === id);
+  $('#assetGrid').innerHTML = (ids.length || sids.length) ? au + ids.map(id => { const a = S.assets[id], used = S.layers.some(l => l.p.asset === id || S.assets[l.p.asset]?.base === id);
     return `<div class="asset ${a.kind === 'video' ? 'video' : ''}" data-asset="${id}" title="${esc(a.name)} · ${a.kind === 'model' ? '3D model' : `${a.w}×${a.h}`}${a.dur ? ' · ' + fmtTime(a.dur) : ''}\nClick to add, or drag into the viewer">
       ${a.kind === 'video' ? `<video src="${VURL[id] || ''}#t=0.1" muted preload="metadata" playsinline></video><em class="dur">${fmtTime(a.dur)}</em>` : a.kind === 'model' ? `<span class="modelthumb">${ICON.model}</span>` : `<img src="${a.src}" alt="" draggable="false">`}<span>${esc(a.name)}</span>${used ? '<i class="used"></i>' : ''}
-      <button class="ib" data-rm="${id}" title="Remove asset">${ICON.trash}</button></div>`; }).join('')
+      ${a.kind === 'video' ? `<button class="ib srcopen" data-srcview="${id}" title="Open in the viewer: mark in and out, then insert or overwrite at the playhead">${ICON.expand}</button>` : ''}<button class="ib" data-rm="${id}" title="Remove asset">${ICON.trash}</button></div>`; }).join('')
     : `<button class="assetdrop" id="assetEmpty">${ICON.upload}<b>Import media</b><span>Images, video or audio. You can also drop or paste files.</span></button>`;
 }
-const assetInput = Object.assign(document.createElement('input'), { type: 'file', accept: 'image/*,video/*,audio/*,.glb,.gltf,.obj,.swf', multiple: true });
+const assetInput = Object.assign(document.createElement('input'), { type: 'file', accept: 'image/*,video/*,audio/*,.mxf,.mts,.m2ts,.mkv,.avi,.dv,.mpg,.mpeg,.vob,.wmv,.flv,.3gp,.mod,.tod,.glb,.gltf,.obj,.swf,.psd,.otio,.edl,.dng,.cr2,.cr3,.nef,.nrw,.arw,.raf,.orf,.rw2,.pef,.srw,.3fr,.iiq,.erf,.x3f', multiple: true });
+// the file picker, taking every kind a module opens itself too (window.FILE_OPENERS, each with its accept: '.ext')
+function pickMedia() { const more = [...(window.FILE_OPENERS || []), ...(window.ASSET_READERS || [])].map(O => O.accept).filter(a => a && !assetInput.accept.split(',').includes(a)); if (more.length) assetInput.accept += ',' + more.join(','); assetInput.click(); }
 const modelInput = Object.assign(document.createElement('input'), { type: 'file', accept: '.glb,.gltf,.obj' });
 modelInput.onchange = async () => { const fs = [...modelInput.files]; modelInput.value = ''; const ids = await addAssets(fs); ids.forEach(id => addImageLayer(id)); };
-assetInput.onchange = async () => { const fs = [...assetInput.files]; assetInput.value = ''; await addAssets(fs); };
-$('#assetUpload').onclick = () => assetInput.click();
+assetInput.onchange = async () => { const fs = [...assetInput.files]; assetInput.value = ''; const opener = (window.FILE_OPENERS || []).find(O => fs.some(O.takes)); if (opener) return opener.open(fs); if (typeof LottieIn !== 'undefined' && fs.length === 1 && await LottieIn.isLottieFile(fs[0])) return LottieIn.open(fs[0], time).catch(err => UI.alert('Could not bring in ' + fs[0].name, err.message)); if (typeof Exchange !== 'undefined' && fs.some(Exchange.takes)) return Exchange.open(fs); await addAssets(fs); };
+$('#assetUpload').onclick = () => pickMedia();
 $('#assetGrid').addEventListener('click', async e => {
-  if (e.target.closest('#assetEmpty')) return assetInput.click();
+  if (e.target.closest('#assetEmpty')) return pickMedia();
+  const sv = e.target.closest('[data-srcview]')?.dataset.srcview;
+  if (sv && typeof Source !== 'undefined') return Source.open(sv);
   const rm = e.target.closest('[data-rm]')?.dataset.rm;
   const rs = e.target.closest('[data-rm-sound]')?.dataset.rmSound;
   if (rs) { for (const T of tracks()) T.clips = T.clips.filter(c => c.sound !== rs); delete S.sounds[rs];
@@ -4764,7 +5996,8 @@ $('#assetGrid').addEventListener('click', async e => {
   const snd = e.target.closest('[data-sound]')?.dataset.sound;
   if (snd && S.sounds[snd]) return addClip(snd, time);
   if (rm) {
-    const users = S.layers.filter(l => l.p.asset === rm);
+    // a painted copy of the file goes with it
+    const users = S.layers.filter(l => l.p.asset === rm || S.assets[l.p.asset]?.base === rm);
     if (users.length && !await UI.dialog({ title: 'Remove this asset?', body: `${users.length} layer${users.length > 1 ? 's use' : ' uses'} it and will be deleted too.`, ok: 'Remove' })) return;
     // what is dressed or lit by it lets go of it, back to its own look: a block figure's skin goes back to the one
     // painted from its colours, a world's sky photo or ground finish back to its own
@@ -4773,12 +6006,13 @@ $('#assetGrid').addEventListener('click', async e => {
       for (const k of Object.keys(P)) if (typeof P[k] === 'string' && hit(P[k])) delete P[k]; unhook(P.children); } };
     for (const l of S.layers) { unhook(l.p?.objects); for (const k of ['hdri', 'floorFinish']) if (hit(l.p?.[k])) l.p[k] = ''; }
     if (typeof World !== 'undefined') World.version++;
+    for (const [pid, P] of Object.entries(S.assets)) if (P.base === rm) { S.layers = S.layers.filter(l => l.p.asset !== pid); delete S.assets[pid]; delete IMG[pid]; }
     S.layers = S.layers.filter(l => l.p.asset !== rm); delete S.assets[rm]; delete IMG[rm]; if (VURL[rm]) { URL.revokeObjectURL(VURL[rm]); delete VURL[rm]; delete VBLOB[rm]; } if (!cur()) sel = null; refresh(); return;
   }
 });
 // drag a thumbnail onto the canvas (or click it) to place the image
 $('#assetGrid').addEventListener('pointerdown', e => {
-  const t = e.target.closest('.asset'); if (!t || !t.dataset.asset || e.target.closest('[data-rm]') || e.button) return;
+  const t = e.target.closest('.asset'); if (!t || !t.dataset.asset || e.target.closest('[data-rm], [data-srcview]') || e.button) return;
   const id = t.dataset.asset, x0 = e.clientX, y0 = e.clientY; let ghost = null;
   const mv = ev => {
     if (!ghost) { if (Math.hypot(ev.clientX - x0, ev.clientY - y0) < 5) return;
@@ -5001,6 +6235,34 @@ function arrange(L, how) {
   const j = { front: a.length, back: 0, up: Math.min(a.length, i + 1), down: Math.max(0, i - 1) }[how]; a.splice(j, 0, L); refresh();
 }
 async function renameLayer(L) { const n = await UI.prompt('Rename layer', L.name, 'Rename'); if (n?.trim()) { L.name = n.trim(); refresh(); } }
+// a sound clip's own menu: where it sits between left and right, and the rest of what can be done to it
+function soundClipItems(T, c) {
+  selClip = c.id; sel = null; setSelection([]); refresh(true, false);
+  const name = S.sounds?.[c.sound]?.name || 'audio', setPan = v => { if (v) c.pan = v; else delete c.pan; delete c.pk; syncAudio(true); refresh(); status(`${name}: ${v ? `${v < 0 ? 'left' : 'right'} ${Math.abs(v)}` : 'in the middle'}`); };
+  const sweep = (a, b) => { c.pk = [{ s: c.in, v: a }, { s: c.in + c.len, v: b }]; delete c.pan; syncAudio(true); refresh(); status(`${name}: pans from ${a < 0 ? 'left' : 'right'} to ${b < 0 ? 'left' : 'right'} across the clip`); };
+  const now = c.pk?.length ? 'moves' : c.pan || 0;
+  return [
+    { head: name, note: fmtTime(c.len) },
+    { label: 'Pan', sub: [[-100, 'Left'], [-50, 'Left 50'], [0, 'Middle'], [50, 'Right 50'], [100, 'Right']].map(([v, l]) => ({ label: l, check: now === v, act: () => setPan(v) })).concat([
+      { label: 'Set pan…', act: async () => { const v = await UI.prompt('Pan, from -100 (left) to 100 (right)', String(typeof now === 'number' ? now : 0), 'Set'); if (v == null || !Number.isFinite(+v)) return; setPan(Math.max(-100, Math.min(100, Math.round(+v)))); } },
+      '-', { label: 'Left to right across the clip', check: now === 'moves' && c.pk[0].v < c.pk.at(-1).v, act: () => sweep(-1, 1) },
+      { label: 'Right to left across the clip', check: now === 'moves' && c.pk[0].v > c.pk.at(-1).v, act: () => sweep(1, -1) }]) },
+    ...(typeof Spectral !== 'undefined' ? [{ label: c.spec?.length ? `Frequencies… (${c.spec.length} quieted)` : 'Frequencies…', act: () => Spectral.show(T, c) }] : []),
+    ...(typeof Repair !== 'undefined' ? Repair.clipItems(T, c) : []),
+    ...(typeof Derev !== 'undefined' ? Derev.clipItems(T, c) : []),
+    ...(typeof Tune !== 'undefined' ? Tune.clipItems(T, c) : []),
+    ...(typeof Split !== 'undefined' ? Split.clipItems(T, c) : []),
+    // a module's own items for a sound clip (window.CLIP_MENU: each is given the track and the clip)
+    ...(window.CLIP_MENU || []).flatMap(f => { try { return f(T, c) || []; } catch (e) { console.warn('clip menu', e); return []; } }),
+    { label: 'Split at the playhead', kbd: 'S', disabled: time <= c.start || time >= c.start + c.len, act: () => splitAudio(c.id) },
+    ...(c.vk?.length ? [{ label: 'Remove level points', act: () => { delete c.vk; syncAudio(true); refresh(); } }] : []),
+    ...(typeof Crossfade !== 'undefined' ? Crossfade.clipItems(T, c) : []),
+    ...(typeof Spatial !== 'undefined' ? Spatial.clipItems(T, c) : []),
+    ...(c.fadeIn || c.fadeOut ? [{ label: 'Remove fades', act: () => { c.fadeIn = 0; c.fadeOut = 0; delete c.fiShape; delete c.foShape; syncAudio(true); refresh(); } }] : []),
+    '-',
+    { label: 'Delete', icon: ICON.trash, danger: true, act: () => deleteClip(c.id) },
+  ];
+}
 function layerItems(L) {
   if (!selIds().has(L.id)) setSelection([L.id]); else sel = L.id;     // right-clicking inside a selection keeps it
   refresh(true, false);
@@ -5011,12 +6273,31 @@ function layerItems(L) {
     { label: 'Copy', icon: ICON.dup, kbd: '⌘C', act: copyLayer },
     { label: 'Paste', kbd: '⌘V', disabled: !clip, act: pasteLayer },
     { label: 'Duplicate', kbd: '⌘D', act: duplicate },
+    ...(typeof Look !== 'undefined' ? [{ label: 'Copy look', kbd: '⌥⇧⌘C', act: () => Look.copy(L) }, { label: 'Paste look…', kbd: '⌥⌘V', disabled: !Look.held, act: () => Look.pasteDialog() }] : []),
+    ...(L.type === 'image' && typeof Batch !== 'undefined' ? [{ label: 'Process pictures like this one…', act: () => Batch.start(L) }] : []),
+    ...(typeof ColourMatch !== 'undefined' ? ColourMatch.items(L) : []),
+    ...(typeof SkyReplace !== 'undefined' ? SkyReplace.items(L) : []),
+    ...(typeof Carve !== 'undefined' ? Carve.items(L) : []),
+    ...(typeof Split !== 'undefined' ? Split.items(L) : []),
+    ...(typeof Deflicker !== 'undefined' ? Deflicker.items(L) : []),
+    ...(typeof Blend !== 'undefined' ? Blend.items(L) : []),
+    ...(typeof Counter !== 'undefined' ? Counter.items(L) : []),
+    ...(typeof SketchMove !== 'undefined' ? SketchMove.items(L) : []),
+    ...(typeof SceneCut !== 'undefined' ? SceneCut.items(L) : []),
+    ...(typeof Scramble !== 'undefined' ? Scramble.items(L) : []),
+    ...(typeof Trace !== 'undefined' ? Trace.items(L) : []),
+    ...(typeof Pathfinder !== 'undefined' ? Pathfinder.items(L) : []),
+    // a module's own items for a layer (window.LAYER_MENU: each gives items for the layer, or none)
+    ...(window.LAYER_MENU || []).flatMap(f => f(L) || []),
+    ...(typeof LiveCam !== 'undefined' ? LiveCam.items(L) : []),
+    ...(L.type === 'image' && typeof HDR !== 'undefined' && selLayers().filter(x => x.type === 'image').length >= 2 ? [{ label: 'Merge exposures (HDR)', act: () => HDR.run().catch(() => {}) }, { label: 'Focus stack', act: () => HDR.run(undefined, 'focus').catch(() => {}) }, ...(typeof Panorama !== 'undefined' ? [{ label: 'Panorama', act: () => Panorama.run().catch(() => {}) }] : [])] : []),
     { label: 'Group', kbd: '⌘G', disabled: L.type === 'group' || L.parent != null, act: groupSelection },
     ...(L.type === 'group' || L.parent != null ? [{ label: 'Ungroup', kbd: '⇧⌘G', act: ungroup }] : []),
     { label: L.type === 'group' && L.p.frame ? 'Auto layout' : 'Frame selection', kbd: L.type === 'group' && L.p.frame ? '⇧A' : '⌥⌘G', act: () => L.type === 'group' && L.p.frame ? autoLayout() : frameSelection() },
     ...(typeof Comp !== 'undefined' ? Comp.menu(L) : []),
     ...(typeof Proto !== 'undefined' ? Proto.menu(L) : []),
     ...(L.type === 'path' && typeof Design !== 'undefined' ? [{ label: 'Edit points', kbd: '↵', act: () => Design.editPoints(L) }] : []),
+    ...(typeof Widths !== 'undefined' ? Widths.items(L) : []),
     ...(L.type === 'blob' && typeof BlobEdit !== 'undefined' ? [{ label: 'Edit shape', kbd: '↵', act: () => BlobEdit.edit(L) }] : []),
     ...(typeof Design !== 'undefined' ? [{ label: 'Copy as SVG', kbd: '⇧⌘C', act: () => Design.copySVG() }, { label: 'Export selection as SVG', act: () => Design.exportSVG(true) }] : []),
     { label: 'Rename…', act: () => renameLayer(L) },
@@ -5029,29 +6310,29 @@ function layerItems(L) {
       { label: 'Centre horizontally', icon: ICON.alC, kbd: '⌥H', act: () => alignLayer('hcenter') }, { label: 'Centre vertically', icon: ICON.alM, kbd: '⌥V', act: () => alignLayer('vcenter') }, '-',
       { label: 'Align left', icon: ICON.alL, kbd: '⌥A', act: () => alignLayer('left') }, { label: 'Align right', icon: ICON.alR, kbd: '⌥D', act: () => alignLayer('right') },
       { label: 'Align top', icon: ICON.alT, kbd: '⌥W', act: () => alignLayer('top') }, { label: 'Align bottom', icon: ICON.alB, kbd: '⌥S', act: () => alignLayer('bottom') },
-      ...(selLayers().length > 2 ? ['-', { label: 'Distribute horizontally', icon: ICON.distH, act: () => distribute('x') }, { label: 'Distribute vertically', icon: ICON.distV, act: () => distribute('y') }] : [])] },
+      ...(selLayers().length > 2 ? ['-', { label: 'Distribute horizontally', icon: ICON.distH, act: () => distribute('x') }, { label: 'Distribute vertically', icon: ICON.distV, act: () => distribute('y') }, { label: 'Tidy up', act: () => { if (tidyUp()) commit(); } }] : [])] },
     { label: 'Arrange', sub: [
       { label: 'Bring to front', kbd: '', act: () => arrange(L, 'front') }, { label: 'Bring forward', act: () => arrange(L, 'up') },
       { label: 'Send backward', act: () => arrange(L, 'down') }, { label: 'Send to back', act: () => arrange(L, 'back') }] },
     '-',
     { label: 'Key all properties', icon: ICON.key, kbd: 'K', act: () => { for (const p of PROPS[L.type]) if (ANIM.includes(p)) setKey(L, p, time, val(L, p, time)); refresh(); status('Keyed every property at ' + fmtTime(time)); } },
     ...(L.p.phys === 'falls' ? [{ label: 'Bake physics to keyframes', act: () => { const n = bakePhysics(L); refresh(); status(n ? `${L.name}'s fall is keyframes now` : `${L.name} doesn't move: nothing to bake`); } }] : []),
-    { label: 'Transition in', sub: [...TRANSITIONS.map(([k, n]) => ({ label: n, check: L.tin?.kind === k,
+    { label: 'Transition in', sub: [...trFor(L).map(([k, n]) => ({ label: n, check: L.tin?.kind === k,
         sub: TR_DIRECTED.has(k) ? DIRS.map(([dv, dn]) => ({ label: dn, check: L.tin?.kind === k && L.tin.dir === dv, act: () => setTransition(L, 'in', k, dv) })) : undefined,
         act: TR_DIRECTED.has(k) ? undefined : () => setTransition(L, 'in', k) })), '-', { label: 'None', act: () => setTransition(L, 'in', 'none') }] },
-    { label: 'Transition out', sub: [...TRANSITIONS.map(([k, n]) => ({ label: n, check: L.tout?.kind === k,
+    { label: 'Transition out', sub: [...trFor(L).map(([k, n]) => ({ label: n, check: L.tout?.kind === k,
         sub: TR_DIRECTED.has(k) ? DIRS.map(([dv, dn]) => ({ label: dn.replace('From', 'To'), check: L.tout?.kind === k && L.tout.dir === dv, act: () => setTransition(L, 'out', k, dv) })) : undefined,
         act: TR_DIRECTED.has(k) ? undefined : () => setTransition(L, 'out', k) })), '-', { label: 'None', act: () => setTransition(L, 'out', 'none') }] },
-    { label: 'Transition to next clip', sub: TRANSITIONS.map(([k, n]) => ({ label: n, act: () => transitionToNext(L, k) })) },
+    { label: 'Transition to next clip', sub: trFor(L).map(([k, n]) => ({ label: n, act: () => transitionToNext(L, k, k === 'smooth' ? .4 : .6) })) },
     ...(L.type === 'video' ? [{ label: 'Speed', sub: [
       ...[25, 50, 100, 200, 400].map(v => ({ label: `${v}%`, check: !L.keys.speed?.length && (L.p.speed ?? 100) === v, act: () => setSpeed(L, v) })), '-',
       { label: 'Ramp up', act: () => setSpeed(L, 'up') }, { label: 'Ramp down', act: () => setSpeed(L, 'down') }, '-',
       { label: 'Reverse', check: !!L.p.reverse, act: () => { L.p.reverse = !L.p.reverse; refresh(); status(L.p.reverse ? `${L.name} plays backwards` : `${L.name} plays forwards`); } },
       { label: 'Hold this frame (2s)', act: () => holdFrame(L) }] },
-      { label: L.p.mute ? 'Unmute clip sound' : 'Mute clip sound', act: () => { L.p.mute = !L.p.mute; refresh(); } },
+      ...(typeof Split !== 'undefined' && Split.linked(L).length ? [] : [{ label: L.p.mute ? 'Unmute clip sound' : 'Mute clip sound', act: () => { L.p.mute = !L.p.mute; refresh(); } }]),
       ...(typeof Cutter !== 'undefined' ? Cutter.menu(L) : [])] : []),
     ...(L.type === 'shape3d' || L.type === 'model' ? [{ label: 'Export as 3D model…', icon: ICON.model, act: () => exportModelFile(L) }] : []),
-    ...(L.type === 'world' ? [{ label: 'Export Scene…', icon: ICON.model, act: () => exportWorldFile(L) }] : []),
+    ...(L.type === 'world' ? [{ label: 'Export Scene…', icon: ICON.model, act: () => exportWorldFile(L) }, { label: 'Export Scene as USDZ…', icon: ICON.model, act: () => exportWorldFile(L, 'usdz') }] : []),
     { label: 'Split at playhead', icon: ICON.blade, kbd: '⌘K', disabled: !(time > lin(L) && time < lout(L)), act: splitLayer },
     { label: 'Start here', kbd: '[', act: () => { Cutter.trimIn(L, Math.min(time, lout(L) - 1 / FPS)); refresh(); } },
     { label: 'End here', kbd: ']', act: () => { L.out = Math.max(time, lin(L) + 1 / FPS); refresh(); } },
@@ -5059,6 +6340,7 @@ function layerItems(L) {
     ...(L.type === 'text' ? [{ label: 'Edit text', kbd: '↵', act: () => editText(L) }] : []),
     '-',
     { label: L.hidden ? 'Show' : 'Hide', icon: L.hidden ? ICON.eye : ICON.eyeOff, act: () => { L.hidden = !L.hidden; refresh(); } },
+    { label: L.solo ? 'Stop soloing' : 'Solo', act: () => toggleSolo(selIds().has(L.id) ? selLayers() : [L]) },
     { label: L.locked ? 'Unlock' : 'Lock', icon: L.locked ? ICON.unlock : ICON.lock, act: () => { L.locked = !L.locked; refresh(); } },
     ...['pos', 'w', 'h'].map(which => ({ label: `${L.fix?.[which] ? 'Unlock' : 'Lock'} ${FIX_NAME[which].toLowerCase()}`, icon: L.fix?.[which] ? ICON.unlock : ICON.lock, act: () => toggleFix(L, which) })),
     { label: 'Delete', icon: ICON.trash, kbd: '⌫', danger: true, act: removeLayer },
@@ -5068,11 +6350,11 @@ function canvasItems(px, py) {
   const add = type => () => { setSelection([]); newLayer(type); const L = cur(); L.p.x = Math.round(px); L.p.y = Math.round(py); if (FRAMED_TYPES.has(type)) adopt([L]); refresh(); };
   return [
     { head: 'Canvas', note: `${S.w}×${S.h}` },
-    { label: 'Add here', icon: ICON.plus, sub: [['rect', 'Rectangle', 'R'], ['ellipse', 'Ellipse', 'O'], ['polygon', 'Polygon', 'P'], ['star', 'Star', ''], ['blob', 'Blob', ''], ['speedlines', 'Speed lines', ''], ['through', 'Shoot through', ''], ['path', 'Hand-drawn line', ''], ['arc', 'Arc', 'A'], ['text', 'Text', 'T']]
+    { label: 'Add here', icon: ICON.plus, sub: [['rect', 'Rectangle', 'R'], ['ellipse', 'Ellipse', 'O'], ['polygon', 'Polygon', 'P'], ['star', 'Star', ''], ['blob', 'Blob', ''], ['speedlines', 'Speed lines', ''], ['particles', 'Particles', ''], ['through', 'Shoot through', ''], ['path', 'Hand-drawn line', ''], ['arc', 'Arc', 'A'], ['text', 'Text', 'T']]
       .map(([t, l, k]) => ({ label: l, icon: ICON[t], kbd: k, act: add(t) })) },
     ...(typeof Proto !== 'undefined' ? Proto.canvasMenu(px, py) : []),
     { label: 'Paste', kbd: '⌘V', disabled: !clip, act: pasteLayer },
-    { label: 'Import media…', icon: ICON.upload, act: () => assetInput.click() },
+    { label: 'Import media…', icon: ICON.upload, act: () => pickMedia() },
     '-',
     { label: 'Background', sub: [{ swatches: ['#ffffff', '#ece8e1', '#151515', '#0b1026', '#ff5a36', '#4c8dff', '#2fbf71', '#ffb020'], current: S.bg, act: c => { S.bg = c; refresh(); } }] },
     { label: 'Safe areas', check: guidesOn, kbd: "'", act: () => $('#guides').click() },
@@ -5116,14 +6398,24 @@ function rulerItems(t) {
 addEventListener('contextmenu', e => {
   const t = e.target;
   if (t.closest('input,textarea,.ctx')) return;            // keep the native menu for text fields
+  // a module's own menu for what was right-clicked (window.CONTEXT_MENUS: each gives items, or nothing)
+  for (const f of window.CONTEXT_MENUS || []) { const items = f(e); if (items?.length) return ctxOpen(e, items); }
   const dia = t.closest('.dia'), lrow = t.closest('.layer, .trow.layer-row, .trow.prop-row'), asset = t.closest('.asset[data-asset]');
   if (dia) { const L = S.layers.find(l => l.id === +dia.closest('.trow').dataset.id); if (L) return ctxOpen(e, keyItems(L, +dia.dataset.t, dia.dataset.prop)); }
   if (t.closest('.trow.ruler')) { const ln = t.closest('.trow.ruler').querySelector('.tln'); return ctxOpen(e, rulerItems(frame(x2t(e.clientX - ln.getBoundingClientRect().left)))); }
   if (lrow) { const L = S.layers.find(l => l.id === +lrow.dataset.id); if (L) return ctxOpen(e, layerItems(L)); }
+  const aclip = t.closest('#tlc .clip[data-clip]');
+  if (aclip) { const [T, c] = findClip(aclip.dataset.clip); if (c) return ctxOpen(e, soundClipItems(T, c)); }
   if (asset) { const id = asset.dataset.asset, a = S.assets[id];
     return ctxOpen(e, [{ head: a.name, note: a.kind === 'video' ? fmtTime(a.dur) : `${a.w}×${a.h}` },
       { label: 'Add to canvas', icon: ICON.plus, act: () => addImageLayer(id) },
+      ...(typeof Bins !== 'undefined' ? Bins.menuFor('a:' + id) : []),
       { label: 'Remove from project', icon: ICON.trash, danger: true, act: () => asset.querySelector('[data-rm]').click() }]); }
+  const sndEl = t.closest('.asset[data-sound]');
+  if (sndEl) { const k = sndEl.dataset.sound, s = S.sounds?.[k]; if (s) return ctxOpen(e, [{ head: s.name, note: fmtTime(s.dur) },
+      { label: 'Add at the playhead', icon: ICON.plus, act: () => addClip(k, time) },
+      ...(typeof Bins !== 'undefined' ? Bins.menuFor('s:' + k) : []),
+      { label: 'Remove from project', icon: ICON.trash, danger: true, act: () => sndEl.querySelector('[data-rm-sound]').click() }]); }
   if (t === cv) {
     const [px, py] = toCanvas(e);
     for (let i = S.layers.length - 1; i >= 0; i--) { const L = S.layers[i]; if (!visibleAt(L, time)) continue;
@@ -5138,7 +6430,7 @@ addEventListener('contextmenu', e => {
 // A world's land, props, people and the 3D layers in it as one glTF binary (metres, y up, the ground at 0), with what
 // another program needs to light and dress it the same way inside it, in the root's extras as riptideScene: the
 // world's settings (sky, sun, fog, ground, water), the camera, and every prop by id, type, name and place.
-async function exportWorld(L, t) {
+async function exportWorld(L, t, kind = 'glb') {
   if (!L || L.type !== 'world') throw new Error('there is no 3D world to export: add_world first');
   if (!World.available) throw new Error('3D is not available in this window');
   const rnd = v => Math.round(v * 1000) / 1000;
@@ -5150,7 +6442,7 @@ async function exportWorld(L, t) {
   const o = state(L, t), { B, cam, ground } = World.stage(L, o, t);
   const byId = new Map(); (function walk(xs) { for (const P of Array.isArray(xs) ? xs : []) { if (P?.id) byId.set(P.id, P); walk(P?.children); } })(o.objects);
   B.props?.traverse(n => { const P = n.isGroup && byId.get(n.userData.partId);
-    if (P) { n.name = P.name || P.type; n.userData.prop = { id: P.id, type: P.type, name: P.name || P.type, move: P.move, body: P.body, count: P.count, size: P.size, say: P.say }; } });
+    if (P) { n.name = P.name || P.type; n.userData.prop = { id: P.id, type: P.type, name: P.name || P.type, move: P.move, body: P.body, count: P.count, size: P.size, say: P.say, act: P.act, rules: P.rules, mind: P.mind }; } });
   const M = World.M, eye = +o.eye || 1.7, T = window.RiptideThree;
   const pos = cam.position.clone().divideScalar(M); pos.y += eye;
   const dir = new T.Vector3(0, 0, -1).applyQuaternion(cam.quaternion);
@@ -5161,22 +6453,27 @@ async function exportWorld(L, t) {
     world, camera: { pos: pos.toArray().map(rnd), dir: dir.toArray().map(rnd), fov: rnd(cam.fov) }, objects: list(o.objects) };
   // what is only for the editor (camera guides, light beams, dust drawn as points, shader-drawn sky and sea) stays
   // out; the engine makes its own sky, water and air from the settings
-  const roots = [B.land, B.props, ...(B.members || [])].filter(Boolean), hidden = [];
-  for (const r of roots) r.traverse(n => { if (n.visible && (n.userData.guide || n.userData.bulb || n.isPoints || n.material?.isShaderMaterial)) { n.visible = false; hidden.push(n); } });
+  // and the ground a module lays down (shaped land: land.js), without what runs on past it to the horizon
+  const roots = [B.land, ...(B.solid || []), B.props, ...(B.members || [])].filter(Boolean), hidden = [];
+  for (const r of roots) r.traverse(n => { if (n.visible && (n.userData.guide || n.userData.bulb || n.userData.endless || n.isPoints || n.material?.isShaderMaterial)) { n.visible = false; hidden.push(n); } });
   if (B.land) B.land.name = 'Ground';
   if (B.props) B.props.name = 'Props';
   const wrap = new T.Group(); wrap.name = L.name || 'Scene'; wrap.scale.setScalar(1 / M); wrap.position.y = -ground / M;
   wrap.userData.riptideScene = scene;
   const parents = roots.map(r => r.parent); for (const r of roots) wrap.add(r);
-  try { return { scene, glb: new Uint8Array(await new T.GLTFExporter().parseAsync(wrap, { binary: true, onlyVisible: true })) }; }
-  finally { roots.forEach((r, i) => { parents[i]?.add(r); }); for (const n of hidden) n.visible = true; }
+  const back = kind !== 'usdz' && typeof Human !== 'undefined' && Human.plain ? Human.plain(wrap) : null;
+  try { if (kind === 'usdz') { const u = await Usd.usdz(wrap, { floor: false });
+      if (!u.meshes) throw new Error(u.floors ? 'there is nothing in this world to export but its endless floor, which a .usdz leaves out: add props or people first' : 'there is nothing in this world to export');
+      return { scene, usdz: u.bytes, meshes: u.meshes, materials: u.materials, textures: u.textures, floor_left_out: !!u.floors }; }
+    return { scene, glb: new Uint8Array(await new T.GLTFExporter().parseAsync(wrap, { binary: true, onlyVisible: true })) }; }
+  finally { back?.(); roots.forEach((r, i) => { parents[i]?.add(r); }); for (const n of hidden) n.visible = true; }
 }
 // from a world's right-click menu: the file, downloaded
-async function exportWorldFile(L) {
+async function exportWorldFile(L, kind = 'glb') {
   status('Exporting the world…');
-  try { const { glb } = await exportWorld(L, time);
-    const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(new Blob([glb], { type: 'model/gltf-binary' })), download: `${(L.name || 'world').replace(/[\\/:*?"<>|]+/g, '-')}.glb` });
-    a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 4000); status('Exported the scene as one file'); }
+  try { const out = await exportWorld(L, time, kind), u = kind === 'usdz';
+    const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(new Blob([u ? out.usdz : out.glb], { type: u ? 'model/vnd.usdz+zip' : 'model/gltf-binary' })), download: `${(L.name || 'world').replace(/[\\/:*?"<>|]+/g, '-')}.${u ? 'usdz' : 'glb'}` });
+    a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 4000); status(u ? `Exported the scene as a .usdz file: phones open it in their augmented reality view${out.floor_left_out ? ' (the endless floor stays out)' : ''}` : 'Exported the scene as one file'); }
   catch (e) { status('Could not export the world: ' + e.message); }
 }
 
@@ -5197,11 +6494,12 @@ const LIVE = (() => {
     const props = {}; for (const p of PROPS[L.type]) props[p] = round(L.keys[p]?.length ? val(L, p, time) : L.p[p]);
     if (L.p.asset) props.asset = S.assets[L.p.asset]?.name;
     const keyframes = {}; for (const [p, ks] of Object.entries(L.keys)) if (ks.length) keyframes[p] = full ? ks.map(k => ({ t: round(k.t), v: round(k.v), ease: k.ease === 'bezier' && k.bz ? `cubic-bezier(${k.bz.map(round).join(', ')})` : k.ease || 'easeInOut' })) : ks.length;
-    return { id: L.id, name: L.name, type: L.type, in: round(lin(L)), out: round(lout(L)), hidden: !!L.hidden, locked: !!L.locked,
+    return { id: L.id, name: L.name, type: L.type, in: round(lin(L)), out: round(lout(L)), hidden: !!L.hidden, locked: !!L.locked, ...(L.solo ? { solo: true } : {}),
       locked_position: !!L.fix?.pos, locked_width: !!L.fix?.w, locked_height: !!L.fix?.h,
       blend: L.blend || 'normal', ...(L.parent != null ? { group: L.parent } : {}),
       ...(L.comp ? { component: true } : {}), ...(L.inst != null ? { instance_of: L.inst } : {}), ...(L.src != null ? { stands_for: L.src } : {}),
       ...(L.over ? { own_changes: Object.keys(L.over).map(k => k.replace(/^@/, '')) } : {}),
+      ...(linkOf(L) ? { follows: { id: linkOf(L).id, name: linkOf(L).name, note: 'x, y, rotation and scale here are measured from the layer it follows' } } : {}),
       [full ? 'props' : 'props_at_playhead']: props, keyframes };
   };
   const summary = () => ({
@@ -5209,8 +6507,14 @@ const LIVE = (() => {
     tempo: S.bpm > 0 ? { bpm: S.bpm, downbeat: S.downbeat || 0, beats_per_bar: S.beatsPerBar || 4 } : null,
     playhead: round(time), selected: sel, markers: (S.markers || []).map(m => ({ t: round(m.t), label: m.label || '' })),
     ...(S.mix?.loud != null ? { mix_loudness: S.mix.loud } : {}),
-    audio_tracks: tracks().map(T => ({ id: T.id, name: T.name, volume: T.volume ?? 1, muted: !!T.muted, ...(T.fx && typeof AudioFX !== 'undefined' ? { clean_up: AudioFX.fxOut(T.fx) } : {}),
-      clips: T.clips.map(c => ({ id: c.id, file: S.sounds?.[c.sound]?.name, start: round(c.start), end: round(c.start + c.len), source_start: round(c.in), fade_in: round(c.fadeIn || 0), fade_out: round(c.fadeOut || 0) })) })),
+    ...(Object.keys(S.tstyles || {}).length ? { text_styles: Object.keys(S.tstyles) } : {}),
+    ...(S.pages?.length > 1 ? { pages: S.pages.map(pg => pg.name), page: S.pages.find(pg => pg.id === S.page)?.name } : {}),
+    ...(Object.keys(S.vars || {}).length ? { colour_constants: Object.keys(S.vars), ...(S.vmodes?.length > 1 ? { colour_modes: S.vmodes, colour_mode: activeMode() } : {}) } : {}),
+    audio_tracks: tracks().map(T => ({ id: T.id, name: T.name, volume: T.volume ?? 1, ...(T.pan ? { pan: T.pan } : {}), muted: !!T.muted, ...(T.solo ? { solo: true } : {}), ...(T.fx && typeof AudioFX !== 'undefined' ? { clean_up: AudioFX.fxOut(T.fx) } : {}),
+      clips: T.clips.map(c => ({ id: c.id, file: S.sounds?.[c.sound]?.name, start: round(c.start), end: round(c.start + c.len), source_start: round(c.in), fade_in: round(c.fadeIn || 0), fade_out: round(c.fadeOut || 0),
+        ...(c.vk?.length ? { volume_points: c.vk.map(q => [round(c.start + q.s - c.in), Math.round(q.v * 100)]) } : {}),
+        ...(c.spec?.length ? { quieted: c.spec.map(e => ({ start: round(c.start + e.t0 - c.in), end: round(c.start + e.t1 - c.in), low_hz: e.f0, high_hz: e.f1, reduce_db: e.db })) } : {}),
+        ...(c.pk?.length ? { pan_points: c.pk.map(q => [round(c.start + q.s - c.in), Math.round(q.v * 100)]) } : c.pan ? { pan: c.pan } : {}) })) })),
     layers: [...S.layers].reverse().map(L => layerInfo(L, false)),
     note: 'layers are listed top (front) first; coordinates are canvas pixels with x,y at the layer centre; times are seconds',
   });
@@ -5221,8 +6525,34 @@ const LIVE = (() => {
   };
   const done = (msg, extra = {}) => { refresh(); status('Agent: ' + msg); return { ok: true, message: msg, ...extra }; };
 
+  const constList = () => ({ modes: S.vmodes?.length > 1 ? S.vmodes : null, showing: activeMode(),
+    constants: Object.fromEntries(Object.keys(S.vars || {}).map(n => [n, S.vmodes?.length > 1 ? Object.fromEntries(S.vmodes.map(m => [m, constIn(n, m)])) : S.vars[n]])),
+    frames: S.layers.filter(L => L.p.vmode).map(L => ({ id: L.id, name: L.name, mode: L.p.vmode })) });
   const ops = {
     get_project: () => summary(),
+    // colour constants (link a colour to one with "var(--name)") and their modes
+    list_colour_constants: () => constList(),
+    set_colour_constant: a => {
+      const name = String(a.name || '').trim().replace(/^--/, '');
+      if (!varOk(name)) throw new Error('name: letters, digits and dashes, starting with a letter (used as --name)');
+      if (a.delete) { if (!S.vars?.[name]) throw new Error(`No constant --${name}`); unlinkVar(name, S.vars[name]); delete S.vars[name]; for (const m in S.vmodeVals || {}) delete S.vmodeVals[m][name]; refresh(); return { ok: true, message: `deleted --${name}; colours linked to it keep its colour`, ...constList() }; }
+      const c = String(a.colour ?? a.color ?? '').trim().toLowerCase(); if (!/^#[0-9a-f]{6}$/.test(c)) throw new Error('colour: a hex colour such as #ff5c8a');
+      const mode = a.mode ?? null; if (mode != null && !(S.vmodes || []).includes(mode)) throw new Error(`No mode ${JSON.stringify(mode)}. Modes: ${(S.vmodes || []).join(', ') || 'none yet (add one with colour_modes)'}`);
+      const fresh = !S.vars?.[name]; if (fresh) (S.vars ||= {})[name] = c;
+      setConst(name, c, mode ?? baseMode()); refresh();
+      return { ok: true, message: `--${name} is ${c}${mode ? ` in ${mode}` : ''}${fresh && mode && mode !== baseMode() ? ` (and in ${baseMode()} too, until it is set there)` : ''}`, ...constList() };
+    },
+    colour_modes: async a => {
+      if (a.add) { const m = String(a.add).trim(); if (!vmodeOk(m)) throw new Error('add: a mode name, up to 24 letters, digits and spaces'); if ((S.vmodes || []).includes(m)) throw new Error(`There is already a mode called ${m}`); if (!Object.keys(S.vars || {}).length) throw new Error('Make a colour constant first: modes are other values for the constants'); await addVMode(m); }
+      if (a.rename) { if (!(S.vmodes || []).includes(a.rename)) throw new Error(`No mode ${JSON.stringify(a.rename)}`); renameVMode(a.rename, a.to); }
+      if (a.delete) { if (!(S.vmodes || []).includes(a.delete)) throw new Error(`No mode ${JSON.stringify(a.delete)}`); deleteVMode(a.delete); }
+      if (a.show !== undefined) {
+        if (a.show && !(S.vmodes || []).includes(a.show)) throw new Error(`No mode ${JSON.stringify(a.show)}. Modes: ${(S.vmodes || []).join(', ') || 'none'}`);
+        if (a.layer != null) { const L = findL({ id: a.layer }); if (L.type !== 'group') throw new Error(`${L.name} is not a frame or group: a frame shows a mode for everything in it`); L.p.vmode = a.show || ''; }
+        else { if (!a.show) throw new Error('show: a mode for the document'); S.vmode = a.show; }
+      }
+      refresh(); return { ok: true, message: `modes: ${(S.vmodes || []).join(', ') || 'none'}; showing ${activeMode() || 'the constants as they are'}`, ...constList() };
+    },
     get_layer: a => layerInfo(findL(a), true),
     // widths in the real font, once it has loaded: for laying out text before it is drawn
     measure_text: async a => {
@@ -5238,9 +6568,10 @@ const LIVE = (() => {
     // at 0), with its settings (sky, sun, fog, ground, water), the camera and the props listed inside it.
     export_scene: async a => {
       const L = a.id != null ? findL(a) : S.layers.find(l => l.type === 'world');
-      const out = await exportWorld(L, Math.max(0, Math.min(S.dur, beatTime(a.time ?? 0))));
-      let bin = ''; for (let i = 0; i < out.glb.length; i += 0x8000) bin += String.fromCharCode.apply(null, out.glb.subarray(i, i + 0x8000));
-      return { ok: true, scene: out.scene, glb: btoa(bin), bytes: out.glb.length };
+      const usdz = a.format === 'usdz', out = await exportWorld(L, Math.max(0, Math.min(S.dur, beatTime(a.time ?? 0))), usdz ? 'usdz' : 'glb'), b = usdz ? out.usdz : out.glb;
+      let bin = ''; for (let i = 0; i < b.length; i += 0x8000) bin += String.fromCharCode.apply(null, b.subarray(i, i + 0x8000));
+      return usdz ? { ok: true, scene: out.scene, usdz: btoa(bin), bytes: b.length, meshes: out.meshes, materials: out.materials, textures: out.textures, floor_left_out: out.floor_left_out }
+        : { ok: true, scene: out.scene, glb: btoa(bin), bytes: b.length };
     },
     // a time in seconds from "bar:beat" with the project's tempo
     beat_time: a => ({ ok: true, times: [].concat(a.times ?? a.time).map(x => round(beatTime(x))) }),
@@ -5254,7 +6585,7 @@ const LIVE = (() => {
       blend_modes: BLENDS.map(b => b[0] === 'source-over' ? 'normal' : b[0]), looks: Object.keys(LOOKS),
       drawing: { doodles: Object.keys(Draw.DOODLES), marks: Draw.MARKS.map(m => m[0]), settings: Draw.SETTINGS.map(s => s[0]), palette: Draw.INK },
       components: 'make_component turns a group or frame into a component; add_instance copies it, and each instance follows every change to the component except props changed on that instance (its own text or colour). list_components shows them; reset_instance and detach_instance.',
-      transitions: { kinds: TRANSITIONS.map(t => t[0]), note: 'a layer\'s tin and tout: {kind, dur, dir}; dir left, right, up or down for wipe, slide and push' },
+      transitions: { kinds: TRANSITIONS.map(t => t[0]), note: 'a layer\'s tin and tout: {kind, dur, dir}; dir left, right, up or down for wipe, slide, push, barn, blinds and whip; smooth (video only) hides a jump cut inside one shot by flowing the picture across it, the clips back to back with no overlap' },
       product_shots: { products: Object.keys(Product.KINDS), plinths: Object.keys(Product.PODIUM), lights: Object.fromEntries(Object.entries(Product.RIGS).map(([k, r]) => [k, r.label])),
         note: 'product_studio builds a lit set round one product; studio_lights relights a world; parts cyc, softbox, podium and product' },
       photo: { develop: Photo.DEV, mixer_colours: Photo.BANDS.map(b => b[0]), local_fields: Photo.LOCAL_FIELDS, local_kinds: ['brush', 'radial', 'linear'],
@@ -5269,7 +6600,7 @@ const LIVE = (() => {
         beat: '{do: a pace, to: [x, z] m, speed?, act?: a gesture on the way, look?: [x,y,z] | "camera"} or {do: stand | turn | sit | dance | a gesture, for?: s, face?: degrees | [x, z] | "camera", look?}',
         figure_presets: Object.keys(PRESETS.Figure),
         moods: typeof People === 'undefined' ? undefined : Object.fromEntries(People.moodList()),
-        face: 'a real-looking person (body man, woman or rb-*) takes mood, moods [{t, mood}] and eyes ("camera", another person\'s id or name, or "ahead"); any beat takes mood; hands "still" keeps the hands down while talking',
+        face: 'a real-looking person (body human, man, woman or rb-*) takes mood, moods [{t, mood}] and eyes ("camera", another person\'s id or name, or "ahead"); any beat takes mood; hands "still" keeps the hands down while talking',
         note: 'direct_person gives a person, toon or blocky in a 3D world a plan of beats: no keyframes, feet planted at any pace; the 2D figure steps with its presets' },
     }),
     render_frame: async a => { const t = Math.max(0, Math.min(S.dur, beatTime(a.time ?? time))); await Reactive.ready(); await Fonts.ready(S.layers); await seekVideos(t);
@@ -5292,7 +6623,9 @@ const LIVE = (() => {
       const scene = Object.fromEntries(Object.entries(props).filter(([p]) => Physics.SCENE.includes(p)));
       for (const p in scene) delete props[p];
       const N = NEW_LAYER[a.type], { name: _, ...base } = (typeof N === 'function' ? N() : N) || {};
-      const L = makeLayer(a.type, { ...base, ...props }, a.name || _);
+      // particles of another kind start from that kind's own look and motion
+      const kindName = a.type === 'particles' && Particles.PRESETS[props.ptKind] ? (Object.assign(base, Particles.PRESETS[props.ptKind]), Particles.KINDS.find(k => k[0] === props.ptKind)[1]) : null;
+      const L = makeLayer(a.type, { ...base, ...props }, a.name || kindName || _);
       for (const [p, v] of Object.entries(scene)) S[p] = p === 'walls' ? String(v) : +v;
       if (a.in != null) L.in = beatTime(a.in); if (a.out != null) L.out = beatTime(a.out);
       sel = L.id; return done(`added ${L.type} "${L.name}"`, { id: L.id });
@@ -5370,6 +6703,16 @@ const LIVE = (() => {
       addImageLayer(got.id, a.x ?? undefined, a.y ?? undefined); const L = cur(); if (a.name) L.name = String(a.name);
       return done(`added the Flash file "${L.name}" as a video`, { id: L.id, dur: S.assets[got.id].dur });
     },
+    // follow another layer (parenting), or stop following: it keeps its place at the playhead either way
+    link_layer: a => {
+      const L = findL(a), to = a.to ?? a.follow ?? null, P = to == null || to === '' || to === false ? null : S.layers.find(l => String(l.id) === String(to)) || S.layers.find(l => l.name === String(to));
+      if (to != null && to !== '' && to !== false && !P) throw new Error(`No layer ${JSON.stringify(to)} to follow. Call get_project for ids.`);
+      if (!linkable(L)) throw new Error(`"${L.name}" cannot follow another layer (cameras and 3D things move on their own)`);
+      setLink(L, P, a.time != null ? beatTime(a.time) : time); refresh();
+      const o = state(L, time);
+      return done(P ? `"${L.name}" follows "${P.name}": it moves, turns and grows with it` : `"${L.name}" follows nothing now`,
+        { id: L.id, follows: P ? P.id : null, own: { x: round(L.p.x), y: round(L.p.y), rotation: round(L.p.rotation || 0), scale: round(L.p.scale ?? 1) }, on_canvas: { x: round(o.x), y: round(o.y), rotation: round(o.rotation || 0) } });
+    },
     update_layer: a => {
       const L = findL(a), t = a.time != null ? beatTime(a.time) : time, props = a.props || {};
       for (const [p, v] of Object.entries(props)) {
@@ -5378,12 +6721,16 @@ const LIVE = (() => {
         if (p === 'name') { L.name = String(v); continue; }
         if (Physics.SCENE.includes(p)) { S[p] = p === 'walls' ? String(v) : +v; continue; }
         if (p === 'phys' && v === 'falls' && props.physAt == null && !L.p.physAt) L.p.physAt = t;
-        if (a.keyframe || L.keys[p]?.length) setKey(L, p, t, v, easeOK(a.ease) || 'easeInOut'); else L.p[p] = keyValue(p, v);
+        if (a.keyframe || L.keys[p]?.length) setKey(L, p, t, v, easeOK(a.ease) || 'easeInOut');
+        else { if (p === 'text' && L.p.marks?.length && typeof Marks !== 'undefined') L.p.marks = Marks.shift(L.p.marks, L.p.text, String(v));
+          if (p === 'size' && L.p.marks?.some(m => +m.size > 0) && +L.p.size > 0 && +v > 0) { const f = +v / +L.p.size; for (const m of L.p.marks) if (+m.size > 0) m.size = Math.round(m.size * f * 100) / 100; }
+          L.p[p] = keyValue(p, v); }
       }
       if (a.name) L.name = String(a.name);
       if (a.in !== undefined) L.in = a.in == null ? undefined : beatTime(a.in);
       if (a.out !== undefined) L.out = a.out == null ? undefined : beatTime(a.out);
       if (a.hidden != null) L.hidden = !!a.hidden; if (a.locked != null) L.locked = !!a.locked;
+      if (a.solo != null) { if (a.solo) L.solo = true; else delete L.solo; syncAudio(); }
       for (const [arg, which] of [['lock_position', 'pos'], ['lock_width', 'w'], ['lock_height', 'h']])
         if (a[arg] != null && !!a[arg] !== !!L.fix?.[which]) { L.fix = { ...L.fix, [which]: !!a[arg] }; if (!Object.values(L.fix).some(Boolean)) delete L.fix; }
       if (a.blend) { const b = a.blend === 'normal' ? 'source-over' : a.blend; if (!BLENDS.some(x => x[0] === b)) throw new Error('unknown blend mode'); L.blend = b === 'source-over' ? undefined : b; }
@@ -5403,12 +6750,13 @@ const LIVE = (() => {
       checkProp(L, a.prop); if (!ANIM.includes(a.prop) || COLORS.includes(a.prop)) throw new Error(`"${a.prop}" is not a number that can follow the music`);
       if (!Reactive.BANDS.some(b => b[0] === a.band)) throw new Error(`band must be one of ${Reactive.BANDS.map(b => b[0]).join(', ')}`);
       let source = 'mix';
-      if (a.source && a.source !== 'mix') { const T = tracks().find((T, i) => T.id === a.source || T.name === a.source || String(i + 1) === String(a.source));
+      if (a.source === 'mic' || a.source === 'microphone') source = 'mic';
+      else if (a.source && a.source !== 'mix') { const T = tracks().find((T, i) => T.id === a.source || T.name === a.source || String(i + 1) === String(a.source));
         if (!T) throw new Error(`no audio track "${a.source}"`); source = T.id; }
       L.react = (L.react || []).filter(r => r.prop !== a.prop);
       Reactive.add(L, a.prop, a.band, +a.amount || 0, source, a.smooth == null ? undefined : +a.smooth);
       await Reactive.ready();
-      return done(`"${L.name}" ${a.prop} follows the ${a.band}${source !== 'mix' ? ` of ${tracks().find(T => T.id === source).name}` : ''}`);
+      return done(`"${L.name}" ${a.prop} follows the ${a.band}${source === 'mic' ? ' of the microphone, live' : source !== 'mix' ? ` of ${tracks().find(T => T.id === source).name}` : ''}`);
     },
     delete_keyframes: a => {
       const L = findL(a), props = a.prop ? [a.prop] : Object.keys(L.keys); let n = 0;
@@ -5455,6 +6803,20 @@ const LIVE = (() => {
       if (a.name) G.name = String(a.name); layoutFrames(time);
       return done(`${G.p.frame ? 'framed' : 'grouped'} ${groupKids(G).length} layers as ${G.name}`, { id: G.id, name: G.name, box: { x: round(G.p.x), y: round(G.p.y), w: round(G.p.w), h: round(G.p.h) } });
     },
+    // a group's own time: where its layers start, how fast and how often over they play, or keyed time
+    set_group_time: a => {
+      let G = findL({ id: a.group }); if (G.type !== 'group') G = groupOf(G) || G;
+      if (G.type !== 'group') throw new Error(`${G.name} is not a group: group its layers first (group_layers)`);
+      if (a.reset) { G.p.gstart = 0; G.p.gspeed = 100; G.p.gloop = 0; delete G.keys.gtime; }
+      if (a.start != null) G.p.gstart = +a.start;
+      if (a.speed != null) { if (!(+a.speed >= 0)) throw new Error('speed is a percent, 0 or more'); G.p.gspeed = +a.speed; }
+      if (a.loop != null) G.p.gloop = Math.max(0, +a.loop);
+      if (Array.isArray(a.time_keys)) { delete G.keys.gtime; for (const k of a.time_keys) setKey(G, 'gtime', beatTime(k.at ?? k.t), +k.time, k.ease); }
+      refresh();
+      const at = t => Math.round(innerTime(G, t) * 1000) / 1000;
+      return done(timedGroup(G) ? `${G.name} keeps its own time` : `${G.name} plays on the project's time`, { id: G.id, start: G.p.gstart || 0, speed: G.p.gspeed ?? 100, loop: G.p.gloop || 0,
+        keyed: !!G.keys.gtime?.length, inner_time_now: at(time), inner_time_at_out: at(lout(G)) });
+    },
     ungroup_layers: a => { setSelection([findL(a).id]); const n = selLayers()[0]; if (n.type !== 'group' && n.parent == null) throw new Error(`${n.name} is not in a group`); ungroup(); return done(`ungrouped: ${selLayers().map(l => l.name).join(', ')}`); },
     // beats (beat.js): markers on the kicks of the music, and a hit on every beat marker
     find_beats: async () => { await findBeats(); return { ok: true, beats: beatMarks().map(m => m.t) }; },
@@ -5480,6 +6842,16 @@ const LIVE = (() => {
       if (a.fade_in != null) c.fadeIn = Math.max(0, +a.fade_in);
       if (a.fade_out != null) c.fadeOut = Math.max(0, +a.fade_out);
       clampFades(c);
+      // the level line: [[time on the timeline, percent], ...] (an empty list takes it off), or one level for all of it
+      if (a.volume != null) c.vk = [{ s: c.in, v: Math.max(0, Math.min(1, +a.volume / 100)) }];
+      if (a.volume_points != null) { const pts = [].concat(a.volume_points);
+        if (!pts.every(q => Array.isArray(q) && q.length === 2 && q.every(Number.isFinite))) throw new Error('volume_points: a list of [seconds on the timeline, percent] pairs');
+        c.vk = pts.map(([t, v]) => ({ s: +(c.in + (t - c.start)).toFixed(3), v: Math.max(0, Math.min(1, v / 100)) })).sort((x, y) => x.s - y.s); if (!c.vk.length) delete c.vk; }
+      // its own pan, -100 (left) to 100 (right), or pan points [[time on the timeline, pan], ...] (an empty list takes them off)
+      if (a.pan != null) { if (!Number.isFinite(+a.pan)) throw new Error('pan: -100 (left) to 100 (right)'); c.pan = Math.max(-100, Math.min(100, +a.pan)); if (!c.pan) delete c.pan; delete c.pk; }
+      if (a.pan_points != null) { const pts = [].concat(a.pan_points);
+        if (!pts.every(q => Array.isArray(q) && q.length === 2 && q.every(Number.isFinite))) throw new Error('pan_points: a list of [seconds on the timeline, pan from -100 to 100] pairs');
+        c.pk = pts.map(([t, v]) => ({ s: +(c.in + (t - c.start)).toFixed(3), v: Math.max(-1, Math.min(1, v / 100)) })).sort((x, y) => x.s - y.s); if (!c.pk.length) delete c.pk; else delete c.pan; }
       if (a.track != null) { const NT = findTrack(a.track); if (NT !== T) { T.clips = T.clips.filter(x => x !== c); NT.clips.push(c); } }
       syncAudio(true);
       return done(`clip ${c.id}: ${round(c.start)}s to ${round(c.start + c.len)}s, fade in ${c.fadeIn}s, fade out ${c.fadeOut}s`);
@@ -5491,13 +6863,20 @@ const LIVE = (() => {
       return done(`split audio at ${round(time)}s`);
     },
     delete_audio_clip: a => { if (!findClip(String(a.clip))[1]) throw new Error(`no audio clip "${a.clip}"`); deleteClip(String(a.clip)); return done(`deleted clip ${a.clip}`); },
+    export_lut: a => {
+      const L = a?.id != null || a?.name != null ? findL(a) : cur(); if (!L) throw new Error('give id: the layer whose look to save (its id or name)');
+      const N = Math.round(+a?.size || 33); if (!(N >= 2 && N <= 65)) throw new Error('size: 2 to 65 points a side (33 is usual)');
+      const r = lookLUT(L, a?.time ?? time, N); return { ok: true, text: r.text, size: r.size, left_out: r.left_out };
+    },
     set_audio_track: a => {
       const T = findTrack(a.track);
       if (a.delete) { S.audioTracks = tracks().filter(x => x !== T); syncAudio(); return done(`deleted track ${T.name}`); }
       if (a.name != null) T.name = String(a.name);
       if (a.volume != null) T.volume = Math.max(0, Math.min(1, +a.volume));
       if (a.muted != null) T.muted = !!a.muted;
-      syncAudio(); return done(`track ${T.name}: volume ${T.volume ?? 1}${T.muted ? ', muted' : ''}`);
+      if (a.solo != null) { if (a.solo) T.solo = true; else delete T.solo; }
+      if (a.pan != null) { const v = Math.round(+a.pan); if (!Number.isFinite(v)) throw new Error('pan: -100 (all left) to 100 (all right)'); T.pan = Math.max(-100, Math.min(100, v)); if (!T.pan) delete T.pan; }
+      syncAudio(); return done(`track ${T.name}: volume ${T.volume ?? 1}${T.pan ? `, pan ${T.pan}` : ''}${T.muted ? ', muted' : ''}`);
     },
     insert_time: a => {
       // open a gap: everything at or after `at` moves later by `seconds` (keyframes, layer starts/ends, markers);
@@ -5525,7 +6904,7 @@ const LIVE = (() => {
     hand_over: async () => { await Keep.save(); setTimeout(() => { window.close();
       setTimeout(() => { location.href = `${location.pathname}?window=${crypto.randomUUID().slice(0, 8)}`; }, 300); }, 50);
       return { ok: true, handed: true }; },
-    new_project: a => { S = { w: +a.width || defaultSize().w, h: +a.height || defaultSize().h, bg: a.background || '#ffffff', dur: +a.duration || 5, layers: [], assets: {}, markers: [] };
+    new_project: a => { S = { w: +a.width || defaultSize().w, h: +a.height || defaultSize().h, bg: a.background || '#ffffff', dur: +a.duration || 5, layers: [], assets: {}, markers: [], ...(a.fps != null && typeof Rates !== 'undefined' ? { fps: Rates.name(Rates.exact(a.fps)) } : {}) };
       projectName = a.name || 'Untitled'; fileHandle = null; sel = null; selKey = null; selKeys = []; time = 0; return done('started a new project'); },
   };
 
@@ -5534,13 +6913,15 @@ const LIVE = (() => {
   // the server's own copy of the editor (static/remote.js) is not a window agents work in
   if (new URLSearchParams(location.search).get('renderhost') === '1') return { ops };
   const here = new URLSearchParams(location.search), windowId = (here.get('window') || crypto.randomUUID().slice(0, 8)).slice(0, 64);
+  // a link to a shared project (together.js) keeps its room in the address until the window has joined it
+  const keepQ = ['room', 'k'].filter(q => here.get(q)).map(q => `&${q}=${encodeURIComponent(here.get(q))}`).join('');
   if (here.get('window')) {
     if (here.has('name')) projectName = here.get('name') || 'Untitled';
     if (here.has('name') || here.has('width')) setTimeout(() => { ops.new_project({ name: here.get('name') || 'Untitled', width: here.get('width'),
       height: here.get('height'), duration: here.get('duration'), background: here.get('background') || undefined });
       // started: from now on this window's address is just its session, so a reload or a swap back keeps its work
       history.replaceState(null, '', `${location.pathname}?window=${encodeURIComponent(windowId)}${location.hash}`); });
-  } else history.replaceState(null, '', `${location.pathname}?window=${windowId}${location.hash}`);
+  } else history.replaceState(null, '', `${location.pathname}?window=${windowId}${keepQ}${location.hash}`);
   let saidName = null, saidLayers = -1;
   // its name, whether it is the one in use, and how many layers it has (none: an empty window, free for new work)
   const hello = used => { const layers = S.layers.length; if (!used && saidName === projectName && saidLayers === layers) return; saidName = projectName; saidLayers = layers;
@@ -5577,6 +6958,9 @@ const LIVE = (() => {
   addEventListener('focus', () => { if (es.readyState === EventSource.CLOSED) { retry = 0; connect(); } });
   return { ops };
 })();
+// Tidy up for agents (tidyUp is above)
+LIVE.ops.tidy_up = a => { const ids = a?.layers ? [].concat(a.layers) : null; const ls = ids ? ids.map(v => { const L = S.layers.find(l => l.id === +v) || S.layers.find(l => l.name === v); if (!L) throw new Error(`No layer ${v}`); return L; }) : undefined;
+  if (a?.gap != null && !(+a.gap >= 0)) throw new Error('gap is px, 0 or more'); const r = tidyUp(a?.gap, ls); if (!r) throw new Error('Give two or more layers to tidy up'); commit(); return { ok: true, message: `tidied ${r.layers} layers into ${r.rows} row(s) of up to ${r.columns}`, ...r }; };
 
 // ---------- start ----------
 // collapsible inspector sections (remembered per section name)
@@ -5608,12 +6992,18 @@ const Keep = (() => {
   }));
   const run = async (mode, fn) => { const d = await open(); return new Promise((ok, no) => {
     const t = d.transaction('windows', mode), r = fn(t.objectStore('windows'));
-    t.oncomplete = () => ok(r && r.result); t.onerror = () => no(t.error); }); };
+    t.oncomplete = () => ok(r && r.result); t.onerror = () => no(t.error);
+    t.onabort = () => no(t.error || new Error('IndexedDB transaction aborted')); }); };
   async function save() {
     if (!on || !ready) return;
     const sounds = {}; for (const sid of Object.keys(S.sounds || {})) if (SND[sid]) sounds[sid] = SND[sid];
     const videos = {}; for (const [vid, b] of Object.entries(VBLOB)) if (S.assets?.[vid]) videos[vid] = b;
-    try { await run('readwrite', st => st.put({ at: Date.now(), project: JSON.stringify(S), name: projectName, dirty, time, sounds, videos, layers: S.layers.length, step: stepSig(hist[hi]) }, id)); }
+    // Capture the real project before any asynchronous storage work. A guide
+    // may switch S to a demo while IndexedDB is opening or writing.
+    const record = { at: Date.now(), project: JSON.stringify(S), name: projectName, dirty, time, sounds, videos,
+      layers: S.layers.length, step: stepSig(hist[hi]) };
+    const versions = typeof HistoryPanel !== 'undefined' ? await HistoryPanel.pack(false) : null;
+    try { await run('readwrite', st => st.put({ ...record, versions }, id)); }
     catch (e) { console.warn('Could not keep this window\'s project', e); }
     keepSteps();
   }
@@ -5675,6 +7065,7 @@ const Keep = (() => {
       const p = JSON.parse(rec.project);
       for (const [sid, src] of Object.entries(rec.sounds || {})) if (p.sounds?.[sid]) p.sounds[sid].src = src;
       loadText(JSON.stringify({ format: 'riptide', version: 3, project: p }), (rec.name || 'Untitled') + '.rip');
+      if (rec.versions && typeof HistoryPanel !== 'undefined') HistoryPanel.unpack(rec.versions);
       if (quiet) { const st = $('#status'); st.textContent = ''; st.classList.remove('show'); }   // a reload says nothing
       for (const [vid, b] of Object.entries(rec.videos || {})) { VBLOB[vid] = b; VURL[vid] = URL.createObjectURL(b); }
       if (Object.keys(rec.videos || {}).length) { assetSig = ''; refresh(true, false); }
@@ -5691,7 +7082,7 @@ const Keep = (() => {
   addEventListener('pagehide', () => { clearTimeout(timer); keepSteps(true); const d = db; save().finally(() => { d?.then(x => x.close()).catch(() => {}); if (db === d) db = null; }); });
   document.addEventListener('visibilitychange', () => { if (document.hidden) { clearTimeout(timer); save(); } });
   return { later, save, restore, list, forget, start() { ready = true; },
-    stop() { ready = false; clearTimeout(timer); }, get on() { return on; } };
+    stop() { keepSteps(true); ready = false; clearTimeout(timer); clearTimeout(stepsT); }, get on() { return on; } };
 })();
 // a promise, or what to use instead if it takes longer than MS
 const within = (ms, p, instead) => Promise.race([Promise.resolve(p).catch(() => instead), new Promise(ok => setTimeout(() => ok(instead), ms))]);

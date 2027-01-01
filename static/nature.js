@@ -160,12 +160,18 @@ const Nature = (() => {
   // a stand of trees: COUNT of them over an area W by D, firs and broadleaves mixed by MIX (0 all broadleaf, 1 all fir)
   World.custom.forest = P => {
     const w = num(P.size?.[0], 60), d = num(P.size?.[2], 60), count = clamp(num(P.count, 40), 1, 4000), mix = clamp(num(P.mix, .7), 0, 1);
-    const r = rng(num(P.seed, 1)), g = new T.Group(), snow = !!P.snow, tall = num(P.tall, 1);
+    const r = rng(num(P.seed, 1)), tall = num(P.tall, 1);
     const spots = { fir: [], broad: [] };
     for (let i = 0; i < count; i++) {
       const kind = r() < mix ? 'fir' : 'broad', s = (kind === 'fir' ? .6 + r() * .7 : .6 + r() * .6) * tall;
       spots[kind].push([(r() - .5) * w, 0, (r() - .5) * d, s, r() * 6.28, r()]);
     }
+    return World.trees(spots, P);
+  };
+  // trees at given spots, for anything that places its own (shaped land: land.js): SPOTS.fir and SPOTS.broad are
+  // lists of [x, y, z (metres), size, turn, shade 0 to 1]
+  World.trees = (spots, P = {}) => {
+    const g = new T.Group(), snow = !!P.snow;
     const m4 = new T.Matrix4(), q = new T.Quaternion(), c = new T.Color();
     for (const kind of ['fir', 'broad']) {
       const list = spots[kind]; if (!list.length) continue;
@@ -219,14 +225,18 @@ const Nature = (() => {
   // a scatter of rocks over an area, sizes mostly small and now and then big
   World.custom.boulders = P => {
     const w = num(P.size?.[0], 20), d = num(P.size?.[2], 20), n = clamp(num(P.count, 30), 1, 600), r = rng(num(P.seed, 3)), big = num(P.big, 1.6);
-    const g = new T.Group(), groups = new Map();
-    for (let i = 0; i < n; i++) { const key = (r() * 12) | 0; if (!groups.has(key)) groups.set(key, []); const sz = (.25 + Math.pow(r(), 3) * big) ;
-      groups.get(key).push([(r() - .5) * w, (r() - .5) * d, sz, r() * 6.28, r()]); }
+    const list = [];
+    for (let i = 0; i < n; i++) { const key = (r() * 12) | 0, sz = (.25 + Math.pow(r(), 3) * big); list.push([(r() - .5) * w, 0, (r() - .5) * d, sz, r() * 6.28, r(), key]); }
+    return World.rocks(list, P);
+  };
+  // rocks at given spots, for anything that places its own: [x, y, z (metres), size, turn, shape 0 to 1, which of 12]
+  World.rocks = (list, P = {}) => {
+    const g = new T.Group(), groups = new Map(); for (const sp of list) { const key = sp[6] ?? 0; if (!groups.has(key)) groups.set(key, []); groups.get(key).push(sp); }
     const m4 = new T.Matrix4(), q = new T.Quaternion();
-    for (const [key, list] of groups) {
-      const mesh = new T.InstancedMesh(rockGeometry(key, 3, .65), rockMat(!!P.wet, P.color), list.length);
-      list.forEach(([x, z, s, a, h], i) => { q.setFromEuler(new T.Euler((h - .5) * .3, a, (h - .5) * .3));
-        m4.compose(new T.Vector3(x * M, (P.sink ?? -.2) * s * M, z * M), q, new T.Vector3(s * M, s * M * (.7 + h * .5), s * M * (.8 + h * .4))); mesh.setMatrixAt(i, m4); });
+    for (const [key, ls] of groups) {
+      const mesh = new T.InstancedMesh(rockGeometry(key, 3, .65), rockMat(!!P.wet, P.color), ls.length);
+      ls.forEach(([x, y, z, s, a, h], i) => { q.setFromEuler(new T.Euler((h - .5) * .3, a, (h - .5) * .3));
+        m4.compose(new T.Vector3(x * M, (y + (P.sink ?? -.2) * s) * M, z * M), q, new T.Vector3(s * M, s * M * (.7 + h * .5), s * M * (.8 + h * .4))); mesh.setMatrixAt(i, m4); });
       mesh.castShadow = mesh.receiveShadow = true; mesh.frustumCulled = false; g.add(mesh);
     }
     return g;

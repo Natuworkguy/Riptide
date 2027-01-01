@@ -10,6 +10,8 @@
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300..900&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="performance-sheet.css">
+<link rel="stylesheet" href="filmdesk.css">
 <script>
 // A reload, or this tab coming back to Riptide, skips the splash: the editor shows again as it was (app.js)
 (() => { try {
@@ -50,6 +52,7 @@
     <button class="tb" id="new" title="New project">New</button>
     <button class="tb" id="open" title="Open… (⌘O)">Open</button>
     <button class="tb" id="save" title="Save (⌘S) · Save as (⇧⌘S)">Save</button>
+    <button class="tb" id="filmDeskBtn" title="Build an editable narrated film">Film</button>
     <button class="tb" id="guideBtn" title="Guide library: step-by-step guides and demos (F1)">Guides</button>
     <button class="tb" id="help" title="Guides, tutorial and shortcuts">Help</button>
     <button class="tb" id="prefsBtn" title="Settings (⌘,)">Settings</button>
@@ -63,6 +66,7 @@
     <button class="tool" data-add="star" data-icon="star" data-tip="Star"></button>
     <button class="tool" data-add="arc" data-icon="arc" data-tip="Arc  A"></button>
     <button class="tool" data-add="text" data-icon="text" data-tip="Text  T"></button>
+    <button class="tool ts-tool" id="typeStudio" data-tip="Typography Studio: title cards and kinetic type" aria-label="Typography Studio">T<span>+</span></button>
     <button class="tool" id="drawTool" data-icon="pen" data-tip="Draw: the ink pad  D"></button>
     <button class="tool" data-add="figure" data-icon="figure" data-tip="Figure: a person you pose, animate or let fall"></button>
     <button class="tool" data-add="adjust" data-icon="adjust" data-tip="Adjustment layer: grades and masks everything under it"></button>
@@ -71,6 +75,7 @@
   <div class="spacer"></div>
   <button class="ib" id="undo" data-icon="undo" data-tip="Undo  ⌘Z"></button>
   <button class="ib" id="redo" data-icon="redo" data-tip="Redo  ⇧⌘Z"></button>
+  <button class="ib" id="history" data-icon="history" data-tip="History  ⌥⇧Z"></button>
   <button class="tb primary" id="export"><span>Export…</span></button>
   <button class="ib mob" id="tProps" data-icon="sliders" title="Inspector"></button>
 </header>
@@ -98,6 +103,7 @@
       <div class="row wide"><label>Background</label><button class="swatch" id="abg"></button></div>
       <div class="row wide colconst"><label title="Named colours, like CSS's --accent: link any colour to one, and change it here to change them all">Colours</label><div class="vars" id="avars"></div></div>
       <div class="row wide"><label data-scrub=".5">Duration</label><input id="adur" inputmode="decimal"><em class="unit">s</em></div>
+      <div class="row wide"><label>Frame rate</label><button class="selectbtn" id="afps"></button></div>
     </div>
   </div>
 </aside>
@@ -107,7 +113,7 @@
     <button class="ib" id="guides" data-icon="guides" data-tip="Safe areas  '"></button>
     <button class="ib" id="fullscreen" data-icon="expand" data-tip="Fullscreen preview  ⇧F"></button>
     <span id="stageinfo"></span>
-    <span class="spacer"></span><span id="live" class="live" title="Live link offline"><i></i>Live</span>
+    <span class="spacer"></span><button type="button" id="solopill" class="solopill" hidden title="Something is soloed; click to stop soloing everything">Solo</button><span id="live" class="live" title="Live link offline"><i></i>Live</span>
   </div>
   <div class="checker"><canvas id="c"></canvas></div>
   <div class="drophint"><span>Drop images or audio to import, or a .rip file to open it</span></div>
@@ -121,6 +127,7 @@
     <button class="ib" id="addMarker" data-icon="marker" data-tip="Add marker  M"></button>
     <button class="ib" id="split" data-icon="blade" data-tip="Split layer at playhead  ⌘K"></button>
     <button class="ib" id="beats" data-tip="Beats: find the beat in the music, and put a hit on every beat"></button>
+    <button class="tb small" id="psOpen" title="Performance sheet: 2D lip sync">Mouth</button>
     <button class="tb small" id="extend" data-icon="plus" data-tip="Extend or set the timeline length"><span>Length</span></button>
     <button class="ib on" id="snap" data-icon="magnet" data-tip="Snapping"></button>
     <button class="ib" id="graphBtn" data-icon="graph" data-tip="Graph editor: shape the animation curves  G"></button>
@@ -159,6 +166,7 @@
 <script src="vendor/three/fbx.min.js"></script>
 <script src="three3d.js"></script>
 <script src="world3d.js"></script>
+<script src="volume3d.js"></script>
 <script src="terrain.js"></script>
 <script src="vendor/matter/matter.min.js"></script>
 <script src="figure.js"></script>
@@ -169,22 +177,44 @@
 <script src="photo.js"></script>
 <script src="cutout.js"></script>
 <script src="swf.js"></script>
+<script src="styles.js"></script>
+<script src="marks.js"></script>
+<script src="letters.js"></script>
+<script src="caret.js"></script>
+<script src="particles.js"></script>
+<script src="bend.js"></script>
 <script src="app.js"></script>
+<script src="rates.js"></script>
+<script src="xfade.js"></script>
 <script src="draw.js"></script>
 <script src="edit.js"></script>
 <script src="scopes.js"></script>
 <script src="scene.js"></script>
+<script src="play.js"></script>
+<script src="rules.js"></script>
 <script src="library.js"></script>
+<script src="links.js"></script>
 <script src="autorig.js"></script>
 <script src="pose.js"></script>
 <script src="pathtrace.js"></script>
 <script src="mesh.js"></script>
 <script src="sketch.js"></script>
 <script src="shots.js"></script>
+<script src="human.js"></script>
+<script src="humanskin.js"></script>
+<script src="humanhair.js"></script>
+<script src="humanwear.js"></script>
+<script src="humancloth.js"></script>
+<script src="humanhairmove.js"></script>
+<script src="humanglasses.js"></script>
+<script src="humansolid.js"></script>
 <script src="actors.js"></script>
+<script src="drive.js"></script>
 <script src="pov.js"></script>
 <script src="fx.js"></script>
 <script src="creatures.js"></script>
+<script src="flock.js"></script>
+<script src="decals.js"></script>
 <script src="space.js"></script>
 <script src="city.js"></script>
 <script src="street.js"></script>
@@ -195,6 +225,8 @@
 <script src="toon.js"></script>
 <script src="motion.js"></script>
 <script src="people.js"></script>
+<script src="humanshape.js"></script>
+<script src="humanui.js"></script>
 <script src="filmlook.js"></script>
 <script src="blocks.js"></script>
 <script src="liquid.js"></script>
@@ -203,22 +235,54 @@
 <script src="remote.js"></script>
 <script src="native.js"></script>
 <script src="dynamics.js"></script>
+<script src="magnets.js"></script>
 <script src="simworld.js"></script>
+<script src="physcheck.js"></script>
 <script src="design.js"></script>
+<script src="svganim.js"></script>
 <script src="components.js"></script>
 <script src="proto.js"></script>
 <script src="blobedit.js"></script>
 <script src="calls.js"></script>
 <script src="captions.js"></script>
 <script src="agentedit.js"></script>
+<script src="interchange.js"></script>
+<script src="svgin.js"></script>
+<script src="morph.js"></script>
+<script src="lottiein.js"></script>
+<script src="rulers.js"></script>
+<script src="measure.js"></script>
+<script src="layoutgrid.js"></script>
+<script src="exportsets.js"></script>
+<script src="pdf.js"></script>
+<script src="pdfform.js"></script>
+<script src="animout.js"></script>
+<script src="source.js"></script>
+<script src="lottie.js"></script>
+<script src="expr.js"></script>
+<script src="multicam.js"></script>
+<script src="proxy.js"></script>
+<script src="puppet.js"></script>
+<script src="cornerpin.js"></script>
+<script src="along.js"></script>
 <script src="mathtype.js"></script>
 <script src="track.js"></script>
+<script src="tween.js"></script>
 <script src="collage.js"></script>
 <script src="product.js"></script>
 <script src="phototools.js"></script>
+<script src="inpaint.js"></script>
+<script src="livewire.js"></script>
+<script src="pixels.js"></script>
+<script src="brushes.js"></script>
+<script src="texpaint.js"></script>
 <script src="audiofx.js"></script>
+<script src="meter.js"></script>
+<script src="surround.js"></script>
+<script src="remix.js"></script>
 <script src="voices.js"></script>
 <script src="shorts.js"></script>
+<script src="filmdesk.js"></script>
 <script src="launch.js"></script>
 <script src="scores.js"></script>
 <script src="showcase.js"></script>
@@ -229,5 +293,237 @@
 <script src="modeler.js"></script>
 <script src="cad.js"></script>
 <script src="parts.js"></script>
+<script src="bandcore.js"></script>
+<script src="band.js"></script>
+<script src="history.js"></script>
+<script src="comments.js"></script>
+<script src="look.js"></script>
+<script src="batch.js"></script>
+<script src="match.js"></script>
+<script src="hdr.js"></script>
+<script src="panorama.js"></script>
+<script src="sky.js"></script>
+<script src="replace.js"></script>
+<script src="carve.js"></script>
+<script src="split.js"></script>
+<script src="widths.js"></script>
+<script src="lists.js"></script>
+<script src="tabs.js"></script>
+<script src="fields.js"></script>
+<script src="glyphs.js"></script>
+<script src="columns.js"></script>
+<script src="runaround.js"></script>
+<script src="corners.js"></script>
+<script src="flow.js"></script>
+<script src="comps.js"></script>
+<script src="view360.js"></script>
+<script src="rshutter.js"></script>
+<script src="upright.js"></script>
+<script src="pcrop.js"></script>
+<script src="parents.js"></script>
+<script src="dropcap.js"></script>
+<script src="hyph.js"></script>
+<script src="pdfin.js"></script>
+<script src="strokegrad.js"></script>
+<script src="strokealign.js"></script>
+<script src="dashes.js"></script>
+<script src="findreplace.js"></script>
+<script src="whitebal.js"></script>
+<script src="deflicker.js"></script>
+<script src="timenr.js"></script>
+<script src="blend.js"></script>
+<script src="fringe.js"></script>
+<script src="repair.js"></script>
+<script src="derev.js"></script>
+<script src="tune.js"></script>
+<script src="chart.js"></script>
+<script src="codes.js"></script>
+<script src="counter.js"></script>
+<script src="leader.js"></script>
+<script src="focusblur.js"></script>
+<script src="sketchmove.js"></script>
+<script src="relight.js"></script>
+<script src="scenecut.js"></script>
+<script src="subject.js"></script>
+<script src="shapekeys.js"></script>
+<script src="halftone.js"></script>
+<script src="kaleido.js"></script>
+<script src="skinsmooth.js"></script>
+<script src="sharpen.js"></script>
+<script src="scramble.js"></script>
+<script src="noise.js"></script>
+<script src="retro.js"></script>
+<script src="sprites.js"></script>
+<script src="dither.js"></script>
+<script src="lensblur.js"></script>
+<script src="blendif.js"></script>
+<script src="chanmix.js"></script>
+<script src="selcolour.js"></script>
+<script src="huecurves.js"></script>
+<script src="datamerge.js"></script>
+<script src="trace.js"></script>
+<script src="livecam.js"></script>
+<script src="perform.js"></script>
+<script src="midi.js"></script>
+<script src="shader.js"></script>
+<script src="pixelsort.js"></script>
+<script src="slitscan.js"></script>
+<script src="usd.js"></script>
+<script src="raw.js"></script>
+<script src="exr.js"></script>
+<script src="tiff.js"></script>
+<script src="seq.js"></script>
+<script src="soundviz.js"></script>
+<script src="gradients.js"></script>
+<script src="patterns.js"></script>
+<script src="pathfinder.js"></script>
+<script src="shapebuilder.js"></script>
+<script src="vcut.js"></script>
+<script src="simplify2d.js"></script>
+<script src="selcolours.js"></script>
+<script src="sizes.js"></script>
+<script src="css.js"></script>
+<script src="controls.js"></script>
+<script src="fluid.js"></script>
+<script src="zipread.js"></script>
+<script src="sheets.js"></script>
+<script src="slides.js"></script>
+<script src="slidesin.js"></script>
+<script src="docx.js"></script>
+<script src="pages.js"></script>
+<script src="nest.js"></script>
+<script src="bins.js"></script>
+<script src="rating.js"></script>
+<script src="displace.js"></script>
+<script src="camsolve.js"></script>
+<script src="spectral.js"></script>
+<script src="voiceover.js"></script>
+<script src="capture.js"></script>
+<script src="words.js"></script>
+<script src="textstyles.js"></script>
+<script src="typestudio.js"></script>
+<script src="motionpath.js"></script>
+<script src="cels.js"></script>
+<script src="stopmotion.js"></script>
+<script src="performance-sheet.js"></script>
+<script src="remake.js"></script>
+<script src="credits.js"></script>
+<script src="preflight.js"></script>
+<script src="spell.js"></script>
+<script src="actions.js"></script>
+<script src="spacing.js"></script>
+<script src="calc.js"></script>
+<script src="table.js"></script>
+<script src="together.js"></script>
+<script src="cstyles.js"></script>
+<script src="footnotes.js"></script>
+<script src="artbrush.js"></script>
+<script src="icc.js"></script>
+<script src="printcolour.js"></script>
+<script src="takeout.js"></script>
+<script src="swatches.js"></script>
+<script src="spatial.js"></script>
+<script src="align.js"></script>
+<script src="package.js"></script>
+<script src="trackchanges.js"></script>
+<script src="bookindex.js"></script>
+<script src="passes.js"></script>
+<script src="patternstyles.js"></script>
+<script src="baselinegrid.js"></script>
+<script src="patch.js"></script>
+<script src="livepic.js"></script>
+<script src="cdl.js"></script>
+<script src="chapters.js"></script>
+<script src="burnin.js"></script>
+<script src="enlarge.js"></script>
+<script src="webpage.js"></script>
+<script src="rotoclip.js"></script>
+<script src="steptime.js"></script>
+<script src="extend.js"></script>
+<script src="keyrefine.js"></script>
+<script src="prompter.js"></script>
+<script src="punchin.js"></script>
+<script src="inlinepics.js"></script>
+<script src="deblur.js"></script>
+<script src="weave.js"></script>
+<script src="stems.js"></script>
+<script src="focusarea.js"></script>
+<script src="distort.js"></script>
+<script src="compare.js"></script>
+<script src="keyassist.js"></script>
+<script src="chartlink.js"></script>
+<script src="jelly.js"></script>
+<script src="booklet.js"></script>
+<script src="otfeatures.js"></script>
+<script src="aids.js"></script>
+<script src="splitscreen.js"></script>
+<script src="blobbrush.js"></script>
+<script src="smartbins.js"></script>
+<script src="connectors.js"></script>
+<script src="sticky.js"></script>
+<script src="vote.js"></script>
+<script src="metronome.js"></script>
+<script src="recolor.js"></script>
+<script src="a11y.js"></script>
+<script src="soundbank.js"></script>
+<script src="beatmaker.js"></script>
+<script src="melody.js"></script>
+<script src="synth.js"></script>
+<script src="midifile.js"></script>
+<script src="musicxml.js"></script>
+<script src="photolayout.js"></script>
+<script src="levelit.js"></script>
+<script src="behind.js"></script>
+<script src="seamless.js"></script>
+<script src="slideshow.js"></script>
+<script src="zoomaction.js"></script>
+<script src="surface.js"></script>
+<script src="spinblur.js"></script>
+<script src="pump.js"></script>
+<script src="tempo.js"></script>
+<script src="songkey.js"></script>
+<script src="transitions.js"></script>
+<script src="skyclip.js"></script>
+<script src="bgremove.js"></script>
+<script src="highlights.js"></script>
+<script src="flare.js"></script>
+<script src="vocoder.js"></script>
+<script src="shake.js"></script>
+<script src="colourwarp.js"></script>
+<script src="pathblur.js"></script>
+<script src="shatter.js"></script>
+<script src="stack.js"></script>
+<script src="turns.js"></script>
+<script src="bloom.js"></script>
+<script src="roughwipes.js"></script>
+<script src="soundtricks.js"></script>
+<script src="crystal.js"></script>
+<script src="karaoke.js"></script>
+<script src="stylize.js"></script>
+<script src="scribble.js"></script>
+<script src="pano.js"></script>
+<script src="stereo.js"></script>
+<script src="lumawipe.js"></script>
+<script src="longshadow.js"></script>
+<script src="texturize.js"></script>
+<script src="oldfilm.js"></script>
+<script src="caustics.js"></script>
+<script src="spotlight.js"></script>
+<script src="weather.js"></script>
+<script src="timeofday.js"></script>
+<script src="audionotes.js"></script>
+<script src="drumnotes.js"></script>
+<script src="lensfix.js"></script>
+<script src="paintlook.js"></script>
+<script src="perspgrid.js"></script>
+<script src="epub.js"></script>
+<script src="land.js"></script>
+<script src="ink3d.js"></script>
+<script src="game.js"></script>
+<script src="patternmaker.js"></script>
+<script src="ostyles.js"></script>
+<script src="vertical.js"></script>
+<script src="warp.js"></script>
+<script src="shortcuts.js"></script>
 </body>
 </html>

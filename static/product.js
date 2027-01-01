@@ -68,7 +68,9 @@ const Product = (() => {
     // the light itself, from just in front of the panel, metered at what it aims at (scene units are centimetres)
     const spread = clamp(num(P.spread, 50), 10, 85), c = lin(P.color || '#ffffff');
     const l = new T.SpotLight(c, power / 100 * 1.8 * (dist * M) ** 2, 0, deg(spread), 1, 2);
-    l.position.z = .01; l.target.position.set(0, 0, dist); face.add(l); face.add(l.target);
+    l.userData.panel = { size: [w, h], shape };
+    // (a spot light starts a metre up: put it at the panel)
+    l.position.set(0, 0, .01); l.target.position.set(0, 0, dist); face.add(l); face.add(l.target);
     // its shadows are drawn for the area round what it aims at (about a third of its distance either way), sharp
     // enough for a small product, and blurred as wide as the panel is big
     l.castShadow = P.shadows !== false && P.shadows !== 'false'; l.shadow.mapSize.set(1024, 1024); l.shadow.bias = -.0004; l.shadow.normalBias = .4;
@@ -384,10 +386,21 @@ const Product = (() => {
         g.bezierCurveTo(W * .3, y - H * .35 * rnd(), W * .7, y + H * .4 * rnd(), W * 1.1, y - H * .2 * rnd()); g.stroke();
       }
       g.filter = 'none'; g.globalAlpha = 1;
-      const lines = String(text || '').split(/\n|\\n/), font = 'Inter', big = H * (where === 'cover' ? .2 : .15);
+      const lines = String(text || '').split(/\n|\\n/), font = 'Inter', nominal = H * (where === 'cover' ? .2 : .15);
+      const fit = (text, size, weight) => {
+        g.font = `${weight} ${size}px "${font}", sans-serif`;
+        // A narrow cover or a longer label should never clip at the screen's
+        // rounded edges. Measure its actual font, then reserve 11% per side.
+        const measured = g.measureText(text).width;
+        if (measured > W * .78) size *= W * .78 / measured;
+        g.font = `${weight} ${size}px "${font}", sans-serif`;
+        return size;
+      };
       g.fillStyle = ink || '#ffffff'; g.textAlign = 'center'; g.textBaseline = 'alphabetic';
-      if (lines[0]) { g.font = `600 ${big}px "${font}", sans-serif`; g.fillText(lines[0], W / 2, H * .3); }
-      if (lines[1]) { g.font = `500 ${big * .22}px "${font}", sans-serif`; g.globalAlpha = .85; g.fillText(lines.slice(1).join('  '), W / 2, H * .3 - big * 1.02); g.globalAlpha = 1; }
+      const big = lines[0] ? fit(lines[0], nominal, 600) : nominal;
+      if (lines[0]) g.fillText(lines[0], W / 2, H * .3);
+      const sub = lines.slice(1).join('  ');
+      if (sub) { fit(sub, Math.max(nominal * .18, big * .22), 500); g.globalAlpha = .85; g.fillText(sub, W / 2, H * .3 - big * 1.16); g.globalAlpha = 1; }
       const tx = new T.CanvasTexture(cv); tx.colorSpace = T.SRGBColorSpace; tx.anisotropy = 8; return tx;
     });
   }
@@ -794,6 +807,129 @@ const Product = (() => {
         cam('cam', [0, .3, 1.4], 'hero', .02, 50, 30, [{ t: 0, v: [-.24, .29, 1.42], ease: 'sineInOut' }, { t: d, v: [.24, .31, 1.36] }])];
       list.push(lightsFor(list, 'window')); return list; } };
 
+  // ----- floating hero shot -----
+  // A real articulated shot, not a video texture: the product is parented
+  // below its centre, so pitch/yaw/roll all turn about its middle. The strip
+  // lights are held still while the camera and product move, making a real
+  // moving specular line instead of a fake graphic painted over the frame.
+  const HERO_LOOKS = {
+    midnight: { label: 'Midnight', backdrop: '#11151c', rig: 'rim', tint: '#e5edff', exposure: .12 },
+    daylight: { label: 'Daylight', backdrop: '#dbe0e5', rig: 'soft', tint: '#ffffff', exposure: -.18 },
+    warm: { label: 'Warm metal', backdrop: '#211b18', rig: 'strips', tint: '#fff0d6', exposure: .08 },
+  };
+  const HERO_MOTION = {
+    twist: { label: 'Float and settle', turns: [[-12, -105, -14], [-7, -48, 9], [8, 36, -8], [0, 0, 0], [0, 0, 0]] },
+    turn: { label: 'Full turn and settle', turns: [[-9, -25, -8], [6, 65, 8], [10, 205, -8], [0, 360, 0], [0, 360, 0]] },
+  };
+  const heroNumber = (value, fallback, min, max, field) => {
+    if (value == null) return fallback;
+    const n = +value;
+    if (!Number.isFinite(n) || n < min || n > max) throw new Error(field + ' must be between ' + min + ' and ' + max);
+    return n;
+  };
+  const heroColor = (value, field) => {
+    if (typeof value !== 'string' || !/^#[0-9a-f]{6}$/i.test(value)) throw new Error(field + ' must be a six-digit hex colour');
+    return value;
+  };
+  function heroSpec(a = {}, aspect = S.w / S.h) {
+    const kind = a.product ?? 'handset', look = HERO_LOOKS[a.look ?? 'midnight'], motion = HERO_MOTION[a.motion ?? 'twist'];
+    if (!Object.hasOwn(KINDS, kind)) throw new Error('Choose a supported product: ' + Object.keys(KINDS).join(', '));
+    if (!look || !Object.hasOwn(HERO_LOOKS, a.look ?? 'midnight')) throw new Error('Choose Midnight, Daylight or Warm metal');
+    if (!motion || !Object.hasOwn(HERO_MOTION, a.motion ?? 'twist')) throw new Error('Choose Float and settle or Full turn and settle');
+    const d = heroNumber(a.duration, 6, 2, 20, 'Duration'), g = heroNumber(a.glare, 32, 0, 100, 'Glare');
+    const lens = heroNumber(a.lens, 65, 35, 110, 'Lens');
+    const item = { id: 'hero', type: 'product', kind, name: KINDS[kind].label };
+    for (const k of ['color', 'cap', 'ink']) if (a[k] != null) item[k] = heroColor(a[k], k);
+    if (a.paper != null) item.paper = a.paper === '' ? '' : heroColor(a.paper, 'Paper');
+    for (const k of ['finish', 'capFinish']) if (a[k] != null) {
+      if (!World.FINISHES.includes(a[k])) throw new Error(k + ': choose a studio material'); item[k] = a[k];
+    }
+    if (a.text != null) {
+      if (typeof a.text !== 'string' || a.text.length > 240) throw new Error('Label or screen text must be at most 240 characters');
+      item.text = a.text;
+    }
+    if (a.size != null) {
+      if (!Array.isArray(a.size) || a.size.length < 2 || a.size.length > 3 || a.size.some(v => typeof v !== 'number' || !Number.isFinite(v) || v < .004 || v > .75))
+        throw new Error('Size must be two or three numbers in metres (.004–.75)');
+      item.size = [...a.size];
+    }
+    if (kind === 'handset') Object.assign(item, { color: item.color || '#aeb6c2', cap: item.cap || '#c5d0da',
+      capFinish: item.capFinish || 'chrome', text: item.text ?? '08:24\nFIELD NOTES', paper: item.paper ?? '#213d55' });
+    const [w, h, dep] = prodSize(item), width = kind === 'phone' ? w * 2 : w;
+    // The diagonal gives headroom during a twist. In tall frames also allow
+    // width, so a wide phone or console never clips its corners.
+    const ext = Math.max(Math.hypot(width, h, dep), Math.hypot(width, dep) / clamp(aspect, .3, 1));
+    const back = ext / .66 * lens / 24 + .035, lift = Math.max(.27, ext * 1.45);
+    const phases = [0, .25, .56, .82, 1];
+    const times = phases.map(f => +(f * d).toFixed(4));
+    const keyList = (values, ps = times) => values.map((v, i) => ({ t: ps[i], v, ease: 'sineInOut' }));
+    const pivot = { id: 'hero-pivot', type: 'group', name: 'Motion rig • rotate here', at: [0, lift, 0],
+      keys: { turn: keyList(motion.turns.map(v => [...v])),
+        at: keyList([[-ext * .04, lift - ext * .05, 0], [ext * .015, lift + ext * .04, 0], [0, lift, 0]], [0, d * .56, d * .82]) },
+      children: [{ ...item, at: [0, -h / 2, 0] }] };
+    const pos = (angle, distance, y) => [distance * Math.sin(deg(angle)), lift + y, distance * Math.cos(deg(angle))];
+    // Hold on the final readable front for the last 18% of the shot.
+    const travel = cam('hero-camera', pos(-9, back * 1.1, ext * .05), pivot.id, 0, lens, 12);
+    travel.name = 'Hero camera • soft orbit'; travel.focusOn = pivot.id;
+    travel.keys = { at: keyList([travel.at, pos(-14, back * 1.04, ext * .15), pos(8, back, ext * .065), pos(0, back * .96, 0), pos(0, back * .96, 0)]) };
+    const list = [
+      { id: 'hero-backdrop', type: 'cyc', name: 'Seamless studio', at: [0, 0, -ext * 3], size: [6, 3, 5], color: look.backdrop },
+      pivot, travel,
+    ];
+    const rig = lightsFor(list, look.rig, look.tint);
+    rig.id = 'hero-lights'; rig.name = 'Studio lights • reflected highlights';
+    list.push(rig);
+    const p = { ...P0, exposure: look.exposure, bloom: 4 + g * .38, streaks: g * .15, flare: 0, grain: 0, fringe: 0, ao: 12, dof: 12 };
+    // Only a restrained bloom pulse around the wide turn, then a clean hold.
+    // Streaks come from bright rendered pixels, not a simulated sun indoors.
+    const keys = { bloom: [[0, p.bloom], [d * .56, p.bloom + g * .12], [d * .82, p.bloom], [d, p.bloom]] };
+    return { p, objects: list, keys, duration: d, kind, motion: a.motion ?? 'twist', look: a.look ?? 'midnight' };
+  }
+  World.PRESETS.hero_float = { label: 'Hero reveal: floating product', hint: 'An editable product twists about its centre, glints in strip lights and settles into a clean hero frame',
+    p: { ...P0, ...heroSpec({}, 16 / 9).p }, objects: d => heroSpec({ duration: clamp(d, 2, 20) }).objects,
+    keys: d => heroSpec({ duration: clamp(d, 2, 20) }).keys };
+  function heroShot(a = {}) {
+    const spec = heroSpec(a), start = a.at == null ? 0 : heroNumber(a.at, 0, 0, S.dur, 'Start time');
+    if (a.name != null && (typeof a.name !== 'string' || !a.name.trim() || a.name.length > 100)) throw new Error('Give the shot a name (1–100 characters)');
+    // Validate everything before touching the composition. Add only a new
+    // editable world and extend the end if necessary; never replace a project.
+    const L = makeLayer('world', { ...NEW_LAYER.world(), ...spec.p, clock: 0, objects: World.ensureIds(spec.objects),
+      shots: [{ t: 0, cam: 'hero-camera' }] }, a.name || KINDS[spec.kind].label + ' • Hero reveal');
+    L.in = start; L.out = start + spec.duration; S.dur = Math.max(S.dur, L.out);
+    for (const [prop, keys] of Object.entries(spec.keys)) for (const [t, v] of keys) setKey(L, prop, start + t, v, 'sineInOut');
+    sel = L.id; time = start; refresh();
+    status('Hero reveal added: open Edit scene to change the motion rig, camera, product or lighting');
+    return { ok: true, id: L.id, product: 'hero', rig: 'hero-pivot', camera: 'hero-camera', lights: 'hero-lights',
+      start, end: L.out, duration: spec.duration, look: spec.look, motion: spec.motion, message: 'Added an editable product hero shot' };
+  }
+  function heroDialog() {
+    const wrap = document.createElement('div'); wrap.className = 'modal-wrap';
+    wrap.innerHTML = `<div class="modal shorts hero-shot" role="dialog" aria-modal="true" aria-labelledby="hero-title">
+      <h3 id="hero-title">Create a product hero shot</h3>
+      <p class="formnote">A floating product, studio reflections and an eased camera. Each part stays editable in the 3D scene. The shot is added at the playhead; existing layers stay in your project.</p>
+      <label class="shlab" for="hero-kind">Product</label><select class="mfield" id="hero-kind">${KIND_LIST.map(([k,l]) => `<option value="${k}"${k === 'handset' ? ' selected' : ''}>${l}</option>`).join('')}</select>
+      <label class="shlab" for="hero-look">Studio look</label><select class="mfield" id="hero-look">${Object.entries(HERO_LOOKS).map(([k,l]) => `<option value="${k}">${l.label}</option>`).join('')}</select>
+      <label class="shlab" for="hero-motion">Movement</label><select class="mfield" id="hero-motion">${Object.entries(HERO_MOTION).map(([k,l]) => `<option value="${k}">${l.label}</option>`).join('')}</select>
+      <label class="shlab" for="hero-label">Label or screen (optional)</label><textarea class="mfield" id="hero-label" rows="2" maxlength="240" placeholder="Leave empty for the product’s original label"></textarea>
+      <label class="shlab" for="hero-duration">Duration (seconds)</label><input class="mfield" id="hero-duration" type="number" min="2" max="20" step=".5" value="6">
+      <label class="shlab" for="hero-glare">Highlight glow <output id="hero-glare-value">32%</output></label><input id="hero-glare" type="range" min="0" max="100" value="32">
+      <p class="formnote" id="hero-note" role="status"></p>
+      <div class="mbtns"><button class="btn" data-c>Cancel</button><button class="btn primary" data-make>Create shot</button></div></div>`;
+    const $ = id => wrap.querySelector('#hero-' + id);
+    $('glare').oninput = () => { $('glare-value').textContent = $('glare').value + '%'; };
+    const close = () => { wrap.remove(); document.removeEventListener('keydown', cancel, true); };
+    const cancel = e => { if (e.key === 'Escape' && wrap.isConnected) { e.stopImmediatePropagation(); close(); } };
+    document.addEventListener('keydown', cancel, true); document.body.appendChild(wrap); $('kind').focus();
+    wrap.addEventListener('click', e => {
+      if (e.target === wrap || e.target.closest('[data-c]')) return close();
+      if (!e.target.closest('[data-make]')) return;
+      const label = $('label').value;
+      try { heroShot({ product: $('kind').value, look: $('look').value, motion: $('motion').value, duration: +$('duration').value,
+        glare: +$('glare').value, ...(label.trim() ? { text: label } : {}), at: Math.max(0, Math.min(S.dur, time)) }); close(); }
+      catch (error) { $('note').textContent = error.message; }
+    });
+  }
+
   // ----- in the scene editor -----
   SceneEd.add('cyc', { type: 'cyc', size: [...CYC], color: '#efede8' }, 'Studio backdrop (cyc)');
   for (const [k, l] of SHAPES) SceneEd.add('softbox-' + k, { type: 'softbox', shape: k, power: 100, aim: [...AIM] }, `Soft light: ${l}`);
@@ -912,7 +1048,9 @@ const Product = (() => {
     L.p.objects = World.ensureIds(list); L.p.shots = [{ t: 0, cam: 'cam' }];
     return L;
   }
+  addCmd('3D', 'Create a product hero shot…', heroDialog);
   Object.assign(LIVE.ops, {
+    product_hero_shot: a => heroShot(a || {}),
     product_studio: a => { const L = studio(a || {}); sel = L.id; refresh(); status(`Agent: added ${L.name}`); return { ok: true, message: `added "${L.name}": a ${KINDS[(a || {}).product || 'perfume'].label.toLowerCase()} in a lit studio, filmed by its own camera`, id: L.id }; },
     studio_lights: a => {
       const L = a?.layer ? S.layers.find(x => x.id === a.layer || x.name === a.layer) : worldLayer();
@@ -921,5 +1059,5 @@ const Product = (() => {
     },
   });
 
-  return { KINDS, RIGS, PODIUM, PARTS_IN, rigLights, lightsFor, light, studio, labelTexture, cycGeometry, topOf, prodSize, faceSize, foldAt, PHONE_SPOTS, KIND_SPOTS, phoneSpot, spotFor, STUDIO: P0 };
+  return { KINDS, RIGS, PODIUM, PARTS_IN, heroShot, heroSpec, HERO_LOOKS, HERO_MOTION, rigLights, lightsFor, light, studio, labelTexture, cycGeometry, topOf, prodSize, faceSize, foldAt, PHONE_SPOTS, KIND_SPOTS, phoneSpot, spotFor, STUDIO: P0 };
 })();

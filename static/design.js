@@ -4,7 +4,7 @@
 const Design = (() => {
   const ACC = '#4c8dff', r2 = v => Math.round(v * 100) / 100;
   const escA = s => String(s).replace(/&/g, '&amp;').replace(/"/g, '&quot;').replace(/</g, '&lt;');
-  const escT = s => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  const escT = s => String(s).replace(/\u00AD/g, '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 
   // ---------- path data and points ----------
   // A line is a list of subpaths { closed, nodes }; a node is [ax, ay, ix, iy, ox, oy]: the point, the handle coming
@@ -83,7 +83,12 @@ const Design = (() => {
   }
   const tp = (M, x, y) => { const q = M.transformPoint({ x, y }); return [q.x, q.y]; };
   // after its points have moved, a path layer's box is fitted round them again without the line moving
+  // a line whose path is keyed changes shape over time: its points are the shape at the playhead, and an edit is a key
+  const dNow = L => L.keys?.pathd?.length ? state(L, time).pathd : L.p.pathd;
+  const putD = (L, d) => { if (L.keys?.pathd?.length) setProp(L, 'pathd', d); else L.p.pathd = d; };
   function rebox(L) {
+    // a line that changes shape keeps its box, so every key's points stay in the same units
+    if (L.keys?.pathd?.length) return;
     const subs = parse(L.p.pathd), b = boxOf(subs); if (!b) return;
     const o = state(L, time), [vx, vy, vw, vh] = viewBox(o.vb), kx = o.w / vw, ky = o.h / vh, nw = Math.max(1, b.w), nh = Math.max(1, b.h);
     const lx = (b.x + nw / 2 - vx) * kx - o.w / 2, ly = (b.y + nh / 2 - vy) * ky - o.h / 2, a = o.rotation * Math.PI / 180, sx = o.scale * o.sx, sy = o.scale * o.sy;
@@ -91,6 +96,20 @@ const Design = (() => {
     L.p.x += dx; L.p.y += dy; (L.keys.x || []).forEach(k => k.v += dx); (L.keys.y || []).forEach(k => k.v += dy);
     const fw = nw / vw, fh = nh / vh; L.p.w *= fw; L.p.h *= fh; (L.keys.w || []).forEach(k => k.v *= fw); (L.keys.h || []).forEach(k => k.v *= fh);
     L.p.vb = `${r2(b.x)} ${r2(b.y)} ${r2(nw)} ${r2(nh)}`; for (const k of ['x', 'y', 'w', 'h']) L.p[k] = r2(L.p[k]);
+  }
+  // A keyed from its own shape at AT to B's (seen from A's box) DUR later, its fill and stroke too; B is hidden
+  function morphInto(A, B, { at = time, dur = 1, ease = 'easeInOut', hide = true } = {}) {
+    if (A === B) throw new Error('pick two different lines');
+    const M = matOf(A, at).inverse().multiply(matOf(B, at)), q = (x, y) => tp(M, x, y);
+    const subs = parse(state(B, at).pathd).map(s => ({ closed: s.closed, nodes: s.nodes.map(n => [...q(n[0], n[1]), ...q(n[2], n[3]), ...q(n[4], n[5])]) }));
+    if (!subs.length) throw new Error(`${B.name} has no points`);
+    const t1 = Math.min(S.dur, at + dur), oa = state(A, at), ob = state(B, at);
+    setKey(A, 'pathd', at, oa.pathd, ease); setKey(A, 'pathd', t1, dOf(subs), ease);
+    for (const k of ['fill', 'stroke']) if (oa[k] !== ob[k]) { setKey(A, k, at, oa[k], ease); setKey(A, k, t1, ob[k], ease); }
+    if (Math.abs(oa.strokeWidth - ob.strokeWidth) > .01) { setKey(A, 'strokeWidth', at, oa.strokeWidth, ease); setKey(A, 'strokeWidth', t1, ob.strokeWidth, ease); }
+    if (!oa.pfill && ob.pfill) A.p.pfill = true;
+    if (hide) B.hidden = true;
+    return { from: at, to: t1 };
   }
   // a new path layer from points on the canvas
   function makePath(subs, o = {}) {
@@ -203,17 +222,17 @@ const Design = (() => {
     if (!L || L.type !== 'path') return status('Select a drawn line or a pen shape to edit its points');
     if (L.locked) return status(`${L.name} is locked`);
     if (pen) togglePen(false); if (typeof Draw !== 'undefined' && Draw.on) Draw.toggle(false);
-    const subs = parse(L.p.pathd); if (!subs.length) return status(`${L.name} has no points to edit`);
-    edit = { id: L.id, subs, d: L.p.pathd, at: null, drag: null, changed: false };
+    const subs = parse(dNow(L)); if (!subs.length) return status(`${L.name} has no points to edit`);
+    edit = { id: L.id, subs, d: dNow(L), at: null, drag: null, changed: false };
     setSelection([L.id]); over.hidden = false; place(); refresh(true, false);
-    status(`Editing ${L.name}: drag points and handles, click the line to add a point, ⌥-click a point for a curve or a corner, ⌫ deletes, Esc when done`);
+    status(`Editing ${L.name}: drag points and handles, click the line to add a point, ⌥-click a point for a curve or a corner, ⌫ deletes, C cuts at a point, J joins an end, Esc when done`);
   }
   function leaveEdit() {
     const L = layer(), changed = edit?.changed; edit = null; over.hidden = true; paint();
     if (L && changed) { rebox(L); refresh(); } else render();
     if (L) status(`Done editing ${L.name}`);
   }
-  function write() { const L = layer(); if (!L) return; L.p.pathd = dOf(edit.subs); edit.d = L.p.pathd; edit.changed = true; }
+  function write() { const L = layer(); if (!L) return; putD(L, dOf(edit.subs)); edit.d = dNow(L); edit.changed = true; }
   function toggleCorner(si, ni) {
     const s = edit.subs[si], n = s.nodes, p = n[ni], N = n.length;
     const corner = p[2] === p[0] && p[3] === p[1] && p[4] === p[0] && p[5] === p[1];
@@ -236,6 +255,70 @@ const Design = (() => {
     if (s.nodes.length <= 2) { if (edit.subs.length < 2) return status('A line keeps two points at least'); edit.subs.splice(si, 1); }
     else s.nodes.splice(ni, 1);
     edit.at = null; write(); refresh(); paint();
+  }
+  // ----- cutting a line at a point, joining two ends, and parting the pieces (as with scissors and Join) -----
+  // a point copied with one of its handles folded back onto it ('in' keeps the handle coming in, 'out' the one going out)
+  const half = (p, keep) => keep === 'in' ? [p[0], p[1], p[2], p[3], p[0], p[1]] : [p[0], p[1], p[0], p[1], p[4], p[5]];
+  const reversed = s => ({ ...s, nodes: s.nodes.slice().reverse().map(p => [p[0], p[1], p[4], p[5], p[2], p[3]]) });
+  // cut piece si at its point ni: a closed outline opens there, an open line becomes two
+  function cutSubs(subs, si, ni) {
+    const s = subs[si], n = s.nodes;
+    if (s.closed) { const p = n[ni]; s.nodes = [half(p, 'out'), ...n.slice(ni + 1), ...n.slice(0, ni), half(p, 'in')]; s.closed = false; return 'opened'; }
+    if (ni === 0 || ni === n.length - 1) return null;
+    const A = { ...s, nodes: [...n.slice(0, ni), half(n[ni], 'in')] }, B = { ...s, nodes: [half(n[ni], 'out'), ...n.slice(ni + 1)] };
+    subs.splice(si, 1, A, B); return 'split';
+  }
+  // join end e ('start' or 'end') of open piece si to end e2 of open piece sj; sj === si closes it. Ends that sit
+  // together become one point
+  function joinSubs(subs, si, e, sj, e2, tol) {
+    const near = (p, q) => Math.hypot(p[0] - q[0], p[1] - q[1]) <= tol;
+    if (si === sj) { const s = subs[si], n = s.nodes; if (s.closed || n.length < 2) return null;
+      if (n.length > 2 && near(n[0], n[n.length - 1])) { const last = n.pop(); n[0] = [n[0][0], n[0][1], last[2], last[3], n[0][4], n[0][5]]; }
+      s.closed = true; return 'closed'; }
+    let A = subs[si], B = subs[sj]; if (A.closed || B.closed) return null;
+    if (e === 'start') A = reversed(A); if (e2 === 'end') B = reversed(B);
+    const a = A.nodes[A.nodes.length - 1], b = B.nodes[0], nodes = [...A.nodes];
+    if (near(a, b)) nodes[nodes.length - 1] = [a[0], a[1], a[2], a[3], b[4], b[5]], nodes.push(...B.nodes.slice(1)); else nodes.push(...B.nodes);
+    const out = { ...A, nodes }; subs.splice(Math.max(si, sj), 1); subs.splice(Math.min(si, sj), 1, out); return 'joined';
+  }
+  const endOf = (s, ni) => s.closed ? null : ni === 0 ? 'start' : ni === s.nodes.length - 1 ? 'end' : null;
+  function cutHere() {
+    if (!edit.at) return status('Click a point first, then C cuts the line there');
+    const r = cutSubs(edit.subs, ...edit.at); if (!r) return status('That point is an end already; cut at a point between');
+    edit.at = null; write(); refresh(); paint(); status(r === 'opened' ? 'Opened the outline at that point' : 'Cut the line in two at that point');
+  }
+  function joinHere() {
+    if (!edit.at) return status('Click an end of a line first, then J joins it');
+    const [si, ni] = edit.at, s = edit.subs[si], e = endOf(s, ni); if (!e) return status('Pick an end of an open line to join');
+    // the nearest end of another open line, or this line's own other end
+    const p = s.nodes[ni]; let best = null;
+    edit.subs.forEach((q, j) => { if (j === si || q.closed) return; for (const [k, e2] of [[0, 'start'], [q.nodes.length - 1, 'end']]) { const d = Math.hypot(q.nodes[k][0] - p[0], q.nodes[k][1] - p[1]); if (!best || d < best.d) best = { j, e2, d }; } });
+    const L = layer(), [vx, vy, vw] = viewBox(state(L, time).vb), tol = vw / Math.max(1, state(L, time).w) * 2;
+    const r = best ? joinSubs(edit.subs, si, e, best.j, best.e2, tol) : joinSubs(edit.subs, si, e, si, null, tol);
+    if (!r) return status('Nothing to join that end to'); edit.at = null; write(); refresh(); paint();
+    status(r === 'closed' ? 'Closed the line into an outline' : 'Joined the two lines into one');
+  }
+  // each piece of a drawn shape as its own layer, in the same look and place
+  function separate(L) {
+    if (!L || L.type !== 'path') throw new Error('Pick a drawn shape or line'); const subs = parse(dNow(L)); if (subs.length < 2) throw new Error(`${L.name} is one piece already`);
+    commit(); const h0 = hi, at = S.layers.indexOf(L), made = subs.map((sb, i) => { const N = JSON.parse(JSON.stringify(L)); N.id = uid++; N.name = `${L.name} ${i + 1}`; N.p.pathd = dOf([sb]); delete N.keys.pathd; return N; });
+    S.layers.splice(at, 1, ...made); for (const N of made) rebox(N); setSelection(made.map(N => N.id)); refresh(true); commit();
+    if (hi > h0 + 1) { hist.splice(h0 + 1, hi - h0 - 1); hi = h0 + 1; updateHistoryButtons(); }
+    status(`${L.name}: ${made.length} layers, one for each piece`); return made;
+  }
+  // for agents: the pieces of a drawn shape, and cut, join, close and part them by number
+  function pieces(L, a) {
+    if (!L || L.type !== 'path') throw new Error('Pick a drawn shape or line (a path layer)');
+    const subs = parse(dNow(L)), list = () => parse(dNow(L)).map((sb, i) => ({ piece: i, points: sb.nodes.length, closed: !!sb.closed, start: sb.nodes[0].slice(0, 2).map(r2), end: sb.nodes[sb.nodes.length - 1].slice(0, 2).map(r2) }));
+    const at = (k, what) => { if (!(k >= 0 && k < subs.length)) throw new Error(`${what}: pieces are 0 to ${subs.length - 1}`); return k; };
+    let r = null;
+    if (a.cut) { const [k, ni] = a.cut; at(k, 'cut'); if (!(ni >= 0 && ni < subs[k].nodes.length)) throw new Error(`cut: piece ${k} has points 0 to ${subs[k].nodes.length - 1}`); r = cutSubs(subs, k, ni); if (!r) throw new Error('cut: that point is an end already; cut at a point between'); }
+    else if (a.close != null) { r = joinSubs(subs, at(+a.close, 'close'), 'end', +a.close, null, .5); if (!r) throw new Error('close: that piece is closed already'); }
+    else if (a.join) { const [[k1, e1], [k2, e2]] = a.join; at(k1, 'join'); at(k2, 'join'); if (![e1, e2].every(e => e === 'start' || e === 'end')) throw new Error('join: each end is "start" or "end"');
+      r = joinSubs(subs, k1, e1, k2, e2, .5); if (!r) throw new Error('join: closed pieces have no ends'); }
+    else if (a.separate) { const made = separate(L); return { separated: made.map(N => ({ layer: N.id, name: N.name })) }; }
+    else return { pieces: list() };
+    commit(); putD(L, dOf(subs)); rebox(L); refresh(true); commit(); return { did: r, pieces: list() };
   }
   // a press while editing: a handle, a point or the line; anywhere else is done editing
   function editDown(e) {
@@ -312,6 +395,8 @@ const Design = (() => {
     }
     if (k === 'Escape' || k === 'Enter') { stop(); return leaveEdit(); }
     if (k === 'Backspace' || k === 'Delete') { stop(); return removePoint(); }
+    if (!e.metaKey && !e.ctrlKey && !e.altKey && (k === 'c' || k === 'C')) { stop(); return cutHere(); }
+    if (!e.metaKey && !e.ctrlKey && !e.altKey && (k === 'j' || k === 'J')) { stop(); return joinHere(); }
     if (/^Arrow/.test(k) && edit.at) { stop(); const s = e.shiftKey ? 10 : 1; return nudgePoint(k === 'ArrowLeft' ? -s : k === 'ArrowRight' ? s : 0, k === 'ArrowUp' ? -s : k === 'ArrowDown' ? s : 0); }
     if ((e.metaKey || e.ctrlKey) && k.toLowerCase() === 'z') { stop(); const L = layer(); undoRedo(e.shiftKey ? 1 : -1);
       const M = S.layers.find(l => l.id === L?.id); if (!M) return leaveEdit(); edit.subs = parse(M.p.pathd); edit.d = M.p.pathd; edit.at = null; paint(); }
@@ -319,7 +404,7 @@ const Design = (() => {
   // something else changed the line (undo, the inspector, an agent): pick up its points again
   const rendered2 = render;
   // eslint-disable-next-line no-global-assign
-  render = function (...a) { if (edit) { const L = layer(); if (!L) { edit = null; over.hidden = true; } else if (L.p.pathd !== edit.d) { edit.subs = parse(L.p.pathd); edit.d = L.p.pathd; edit.at = null; } }
+  render = function (...a) { if (edit) { const L = layer(); if (!L) { edit = null; over.hidden = true; } else if (dNow(L) !== edit.d) { edit.subs = parse(dNow(L)); edit.d = dNow(L); edit.at = null; } }
     return rendered2.apply(this, a); };
 
   // ---------- SVG export ----------
@@ -332,7 +417,7 @@ const Design = (() => {
       get d() { return d.trim(); }, beginPath() { d = ''; }, moveTo(x, y) { d += ` M${f(x)} ${f(y)}`; }, lineTo(x, y) { d += `${at()}${f(x)} ${f(y)}`; },
       bezierCurveTo(...a) { d += ` C${a.map(f).join(' ')}`; }, quadraticCurveTo(...a) { d += ` Q${a.map(f).join(' ')}`; }, closePath() { d += ' Z'; },
       rect(x, y, w, h) { d += ` M${f(x)} ${f(y)} h${f(w)} v${f(h)} h${f(-w)} Z`; },
-      roundRect(x, y, w, h, r) { if (w < 0) { x += w; w = -w; } if (h < 0) { y += h; h = -h; } r = Math.max(0, Math.min(+r || 0, w / 2, h / 2)); if (!r) return R.rect(x, y, w, h);
+      roundRect(x, y, w, h, r) { if (Array.isArray(r)) return Corners.path(R, x, y, w, h, r); if (w < 0) { x += w; w = -w; } if (h < 0) { y += h; h = -h; } r = Math.max(0, Math.min(+r || 0, w / 2, h / 2)); if (!r) return R.rect(x, y, w, h);
         const A = (ex, ey) => ` A${f(r)} ${f(r)} 0 0 1 ${f(ex)} ${f(ey)}`;
         d += ` M${f(x + r)} ${f(y)} H${f(x + w - r)}${A(x + w, y + r)} V${f(y + h - r)}${A(x + w - r, y + h)} H${f(x + r)}${A(x, y + h - r)} V${f(y + r)}${A(x + r, y)} Z`; },
       ellipse(cx, cy, rx, ry, rot, a0, a1) { const p = a => [cx + rx * Math.cos(a), cy + ry * Math.sin(a)], s = p(a0), sweep = a1 - a0;
@@ -343,14 +428,22 @@ const Design = (() => {
     };
     return R;
   }
-  function svgOf({ ids = null, t = time, transparent = false } = {}) {
+  // PARTS, when given, gets each piece of the drawing in order, keyed by what it is (bg, a frame's start or end, a
+  // layer), so a moving picture can be made of several of these (svganim.js)
+  function svgOf({ ids = null, t = time, transparent = false, parts = null } = {}) {
     const defs = [], body = [], skipped = []; let n = 0, vec = 0, pics = 0;
+    const put = (k, el) => { body.push(el); parts?.push({ k, s: el }); };
     const fm = m => `matrix(${[m.a, m.b, m.c, m.d, m.e, m.f].map(v => Math.round(v * 1e4) / 1e4).join(' ')})`;
     const groupM = G => { const g = groupScale(G, t); return new DOMMatrix().translate(g.o.x, g.o.y).rotate(g.a * 180 / Math.PI).scale(g.kx, g.ky).translate(-G.p.ax, -G.p.ay); };
     const frameM = G => { const o = state(G, t); return new DOMMatrix().translate(o.x, o.y).rotate(o.rotation).scale(o.scale * o.sx, o.scale * o.sy); };
     const layerM = (L, o) => { const G = groupOf(L); return (G ? groupM(G) : new DOMMatrix()).translate(o.x, o.y).rotate(o.rotation).scale(o.scale * o.sx, o.scale * o.sy); };
     const col = v => { const c = resolveColor(v); return isColor(c) ? c : 'none'; };
     function paintOf(o, w, h) {
+      // angular, diamond and mesh fills, and any fill kind a module draws as a picture (window.FILL_PICTURE), have no
+      // SVG form: a picture of the fill, in a pattern the size of the box
+      const picOf = window.FILL_PICTURE?.[o.grad] || (typeof Gradients !== 'undefined' && (o.grad === 'mesh' || (['conic', 'diamond'].includes(o.grad) && isColor(o.fill2))) ? Gradients.url : null);
+      if (picOf) { const id = 'g' + ++n;
+        defs.push(`<pattern id="${id}" patternUnits="userSpaceOnUse" x="${r2(-w / 2)}" y="${r2(-h / 2)}" width="${r2(w)}" height="${r2(h)}"><image href="${picOf(o, w, h, t)}" width="${r2(w)}" height="${r2(h)}" preserveAspectRatio="none"/></pattern>`); return `url(#${id})`; }
       if ((o.grad !== 'linear' && o.grad !== 'radial') || !isColor(o.fill2)) return col(o.fill);
       const m = Math.max(0, Math.min(1, (+o.gradMorph || 0) / 100)), round = o.grad === 'radial' ? 1 - m : m;
       const a = (o.gradAngle || 0) * Math.PI / 180, dx = Math.cos(a), dy = Math.sin(a);
@@ -363,31 +456,78 @@ const Design = (() => {
       return `url(#${id})`;
     }
     const blendOf = L => L.blend && L.blend !== 'source-over' && /^(multiply|screen|overlay|darken|lighten|color-dodge|color-burn|hard-light|soft-light|difference|exclusion|hue|saturation|color|luminosity)$/.test(L.blend) ? ` style="mix-blend-mode:${L.blend}"` : '';
-    const vectorable = (L, o) => VECTOR.has(L.type) && !finishes(L) && !filterOf(o) && !(o.shadow > 0) && !transitionAt(L, t) && !(o.vapor > .05) && !R3D.wants(L)
-      && !(L.type === 'text' && (o.words || o.wordGap > 0)) && !(L.type === 'path' && (o.ink > 0 || o.reveal < .999 || +o.erase > 0))
-      && !((L.type === 'wave' || L.type === 'arc') && (o.reveal < .999 || +o.erase > 0));
+    // a module's own kind of drawing SVG cannot say as itself goes in as a picture too (window.NOT_VECTOR)
+    const vectorable = (L, o) => VECTOR.has(L.type) && !(window.NOT_VECTOR || []).some(f => f(L, o)) && !finishes(L) && !filterOf(o) && !(o.shadow > 0) && !transitionAt(L, t) && !(o.vapor > .05) && !R3D.wants(L)
+      && !(L.type === 'text' && (o.words || o.wordGap > 0 || o._drop)) && !(L.type === 'path' && (o.ink > 0 || o.reveal < .999 || +o.erase > 0))
+      && !((L.type === 'wave' || L.type === 'arc') && (o.reveal < .999 || +o.erase > 0)) && !(typeof StrokeGrad !== 'undefined' && StrokeGrad.along(L, o));
     function vector(L, o, alpha) {
+      if (L.type === 'path' && typeof ArtBrush !== 'undefined') o = ArtBrush.look(L, o, t);
       const tr = fm(layerM(L, o)), op = alpha < .999 ? ` opacity="${r2(alpha)}"` : '', bl = blendOf(L);
-      const strokeA = (w, extra = '') => o.strokeWidth > 0 ? ` stroke="${escA(col(o.stroke))}" stroke-width="${r2(w)}" stroke-linejoin="round" stroke-linecap="round"${extra}` : '';
+      // a line in two colours (strokegrad.js) is a gradient in the space its shape is written in
+      const SG = typeof StrokeGrad !== 'undefined' && StrokeGrad.on(o), sp = (w2, h2, cx = 0, cy = 0) => SG ? StrokeGrad.svgPaint(o, w2, h2, defs, cx, cy) : null;
+      const strokeA = (w, extra = '', paint = null) => o.strokeWidth > 0 ? ` stroke="${paint || escA(col(o.stroke))}" stroke-width="${r2(w)}" stroke-linejoin="round" stroke-linecap="round"${extra}` : '';
       if (L.type === 'text') {
+        o = textLayout(L, o, t);
         const c = document.createElement('canvas').getContext('2d'); setFont(c, o);
         // the canvas sets lines on the middle of the letters' em box: the same line, as an offset from the baseline
         c.textBaseline = 'middle'; const mid = c.measureText('H').actualBoundingBoxAscent; c.textBaseline = 'alphabetic'; const off = c.measureText('H').actualBoundingBoxAscent - mid;
         const full = caseText(o).split('\n'), shown = textOf(o).split('\n'), lh = lineH(o), y0 = -(full.length - 1) * lh / 2;
-        const widest = Math.max(10, ...full.map(s => c.measureText(s).width)), fill = paintOf(o, widest, lh * full.length);
-        const spans = shown.map((ln, i) => { const w = c.measureText(full[i] || '').width, x = o.align === 'left' ? -widest / 2 : o.align === 'right' ? widest / 2 - w : -c.measureText(ln).width / 2;
-          return `<tspan x="${r2(x)}" y="${r2(y0 + i * lh + off)}">${escT(ln)}</tspan>`; }).join('');
+        // a list (lists.js): the words in by the indent, each paragraph's mark hanging in front of it
+        const LI = typeof Lists !== 'undefined' && Lists.on(o) ? Lists.info(o, full) : null, ind = LI ? LI.indent : 0;
+        const YS = lineYs(o, full);
+        const fws = lineWidths(c, o, full), widest = Math.max(10, +o.wrapW || 0, ...fws.map(w => w + ind)), fill = paintOf(o, YS.w || widest, YS.h);
+        const soft = o.align === 'justify' ? softEnds(o) : null, mk = typeof Marks !== 'undefined' && Marks.on(o) ? Marks.starts(full) : null, f0 = c.font;
+        // styled words: each stretch a tspan in its own look, at the place the editor draws it
+        const looks = st => !st ? '' : `${Marks.RISE[st.pos] || +st.size > 0 ? ` font-size="${r2(Marks.sizeOf(o, st) * (Marks.RISE[st.pos] ? Marks.SMALL : 1))}"` : ''}${st.weight != null ? ` font-weight="${Math.round(st.weight)}"` : ''}${st.italic != null ? ` font-style="${st.italic ? 'italic' : 'normal'}"` : ''}${st.fill ? ` fill="${escA(col(st.fill))}"` : ''}`
+          + `${st.font ? ` font-family="${escA(typeof Fonts !== 'undefined' && Fonts.stack ? Fonts.stack(st.font) : st.font)}"` : ''}${st.underline || st.strike ? ` text-decoration="${[st.underline && 'underline', st.strike && 'line-through'].filter(Boolean).join(' ')}"` : ''}${st.track != null ? ` letter-spacing="${r2(+st.track)}"` : ''}`;
+        // small capitals: the small letters as capitals at 0.7 of the size, as the canvas and office programs draw them
+        // (a font's own small capitals, which an SVG reader would pick, are another shape)
+        const scT = (t, sz = o.size) => o.tcase !== 'small' ? escT(t) : t.split(/(\p{Ll}+)/u).map((q, j) => !q ? '' : j % 2 ? `<tspan font-size="${r2(sz * .7)}">${escT(q.toUpperCase())}</tspan>` : escT(q)).join('');
+        const hls = [];
+        const spans = shown.map((ln, i) => { const F = full[i] || '', w = fws[i], x = (YS.cx?.[i] || 0) + (o.align === 'left' || o.align === 'justify' ? -widest / 2 + ind : o.align === 'right' ? widest / 2 - w : ind / 2 - (typeof Tabs !== 'undefined' && Tabs.on(o, F) ? Tabs.width(c, o, ln, mk ? mk[i] : 0) : mk ? Marks.width(c, o, ln, mk[i]) : c.measureText(ln).width) / 2);
+          const g = soft ? justGap(c, o, F, i, (YS.lw?.[i] ?? widest) - ind, soft, w) : 0, yy = r2(YS.ys[i] + off);
+          const bullet = LI?.mark[i] && ln.length ? `<tspan x="${r2(x - ind)}" y="${yy}">${escT(LI.mark[i])}</tspan>` : '';
+          return bullet + (() => {
+          // styled words from px: each stretch a tspan in its own look (start: where these letters start in the text)
+          const styled = (ln, start, px, g) => { const out = Marks.segs(o, start, ln.length).map(sg => { const text = ln.slice(sg.a, sg.b); c.font = f0; const lm = Marks.lineScale(o, F, mk[i]), y2 = r2(yy + Marks.baseShift(c, o, sg.st, lm)), x0 = px; c.font = sg.st ? Marks.fontOf(o, sg.st) : f0; if ('letterSpacing' in c) c.letterSpacing = (sg.st?.track != null ? +sg.st.track : +o.spacing || 0) + 'px';
+            // a picture in the words (marks.js, inlinepics.js): an image standing on the line, drawn with the highlights
+            if (sg.st?.pic && text.includes(Marks.PIC)) { const P = Marks.picSize(o, sg.st), src = S.assets?.[sg.st.pic]?.src;
+              for (const ch of text) { if (ch === Marks.PIC) { if (src) hls.push(`<image x="${r2(px)}" y="${r2(+y2 - P.h)}" width="${r2(P.w)}" height="${r2(P.h)}" preserveAspectRatio="none" href="${escA(src)}"/>`); px += P.w; } else px += c.measureText(ch).width + (ch === ' ' ? g : 0); }
+              return ''; }
+            const t2 = (g ? text.split(/( )/) : [text]).map(piece => { if (!piece) return ''; const at = px; px += c.measureText(piece).width + (piece === ' ' ? g : 0);
+              return piece === ' ' && g ? '' : `<tspan x="${r2(at)}" y="${y2}"${looks(sg.st)}>${scT(piece, sg.st ? Marks.sizeOf(o, sg.st) * (Marks.RISE[sg.st.pos] ? Marks.SMALL : 1) : o.size)}</tspan>`; }).join('');
+            // a highlight: a box behind the stretch, as the editor draws it
+            if (sg.st?.highlight) { const hw = px - x0 - (/ $/.test(text) ? c.measureText(' ').width + g : 0); if (hw > 0) hls.push(`<rect x="${r2(x0)}" y="${r2(YS.ys[i] - Marks.hlH(o) / 2)}" width="${r2(hw)}" height="${r2(Marks.hlH(o))}" fill="${escA(col(sg.st.highlight))}"/>`); }
+            return t2; }).join(''); c.font = f0; return out; };
+          // a line with tabs: each piece between them at its tab stop (tabs.js)
+          if (typeof Tabs !== 'undefined' && Tabs.on(o, F)) return Tabs.runs(c, o, F, mk ? mk[i] : 0).parts.map(P => { if (P.a > ln.length) return '';
+            const dots = P.fill ? Tabs.leaders(c, o, P).map(lx => `<tspan x="${r2(x + lx)}" y="${yy}">${escT(P.fill.ch)}</tspan>`).join('') : '';
+            const piece = ln.slice(P.a, Math.min(P.b, ln.length)); if (!piece) return dots;
+            return dots + (mk ? styled(piece, mk[i] + P.a, x + P.x, 0) : `<tspan x="${r2(x + P.x)}" y="${yy}">${scT(piece)}</tspan>`); }).join('');
+          if (mk) return styled(ln, mk[i], x, g);
+          // a justified line goes word by word, each where the editor puts it, so any reader shows the same spread
+          if (g) { let at = 0; return ln.split(' ').map(wd => { const pre = F.slice(0, at); at += wd.length + 1; return wd ? `<tspan x="${r2(x + c.measureText(pre).width + g * (pre.match(/ /g) || []).length)}" y="${yy}">${scT(wd)}</tspan>` : ''; }).join(''); }
+          return `<tspan x="${r2(x)}" y="${yy}">${scT(ln)}</tspan>`; })(); }).join('');
         const fam = typeof Fonts !== 'undefined' && Fonts.stack ? Fonts.stack(o.font) : o.font;
-        return `<text transform="${tr}"${op}${bl} font-family="${escA(fam)}" font-size="${r2(o.size)}" font-weight="${o.weight || 400}"${o.italic ? ' font-style="italic"' : ''}${o.spacing ? ` letter-spacing="${r2(o.spacing)}"` : ''} xml:space="preserve" fill="${escA(fill)}"${strokeA(o.strokeWidth, ' paint-order="stroke"')}>${spans}</text>`;
+        return `${hls.length ? `<g transform="${tr}"${op}${bl}>${hls.join('')}</g>` : ''}<text transform="${tr}"${op}${bl} font-family="${escA(fam)}" font-size="${r2(o.size)}" font-weight="${o.weight || 400}"${o.italic ? ' font-style="italic"' : ''}${o.spacing ? ` letter-spacing="${r2(o.spacing)}"` : ''} xml:space="preserve" fill="${escA(fill)}"${strokeA(o.strokeWidth, ' paint-order="stroke"', sp(widest, YS.h))}>${spans}</text>`;
       }
       if (L.type === 'path') {
         const [vx, vy, vw, vh] = viewBox(o.vb), kx = o.w / vw, ky = o.h / vh;
         const m = layerM(L, o).translate(-o.w / 2, -o.h / 2).scale(kx, ky).translate(-vx, -vy);
-        return `<path transform="${fm(m)}"${op}${bl} d="${escA(o.pathd)}" fill="${o.pfill ? escA(paintOf(o, vw, vh)) : 'none'}"${strokeA(o.strokeWidth / Math.sqrt(Math.abs(kx * ky) || 1))}/>`;
+        const pd = typeof Bend !== 'undefined' && Bend.on(o) ? Bend.pathd(o.pathd, o, L.id || 1, kx, ky) : o.pathd;
+        // dashes and line ends (dashes.js): the dash list on the line, the ends as shapes of their own in the layer's pixels
+        const DS = typeof Dashes !== 'undefined' && o.strokeWidth > 0, ku = Math.sqrt(Math.abs(kx * ky)) || 1;
+        const dsh = DS ? Dashes.svgDash(o, pd, ku, 'round', Dashes.ends(L, o), L) : '', heads = DS ? Dashes.svgHeads(L, o, tr, sp(Math.abs(o.w), Math.abs(o.h)) || escA(col(o.stroke)), (x, y) => [(x - vx) * kx - o.w / 2, (y - vy) * ky - o.h / 2]) : '';
+        if (typeof StrokeAlign !== 'undefined' && StrokeAlign.on(L, o)) return `<g transform="${fm(m)}"${op}${bl}>` + StrokeAlign.svg(o, escA(pd), defs, `<path d="${escA(pd)}" fill="${o.pfill ? escA(paintOf(o, vw, vh)) : 'none'}"${o.prule === 'evenodd' ? ' fill-rule="evenodd"' : ''}/>`, `<path d="${escA(pd)}" fill="none"${strokeA(o.strokeWidth / ku * 2, '', sp(vw, vh, vx + vw / 2, vy + vh / 2))}${dsh}/>`) + '</g>';
+        return `<path transform="${fm(m)}"${op}${bl} d="${escA(pd)}" fill="${o.pfill ? escA(paintOf(o, vw, vh)) : 'none'}"${strokeA(o.strokeWidth / ku, '', sp(vw, vh, vx + vw / 2, vy + vh / 2))}${dsh}/>` + (heads ? `<g${op}${bl}>${heads}</g>` : '');
       }
       const R = recorder(); shapePath(R, L, o); if (!R.d) return '';
       const fill = L.type === 'arc' || L.type === 'wave' ? 'none' : escA(paintOf(o, Math.abs(o.w), Math.abs(o.h)));
-      return `<path transform="${tr}"${op}${bl} d="${R.d}" fill="${fill}"${strokeA(o.strokeWidth)}/>`;
+      const DS = typeof Dashes !== 'undefined' && o.strokeWidth > 0, lined = L.type === 'arc' || L.type === 'wave';
+      const ld = DS && lined && Dashes.wants(L, o) ? Dashes.lineD(L, o) : null, dsh = DS ? Dashes.svgDash(o, ld || R.d, 1, 'round', lined, L) : '', paint = sp(Math.abs(o.w), Math.abs(o.h)), heads = DS ? Dashes.svgHeads(L, o, tr, paint || escA(col(o.stroke))) : '';
+      // the line inside or outside the outline (strokealign.js): fill and line apart, the line twice as wide and cut
+      if (typeof StrokeAlign !== 'undefined' && StrokeAlign.on(L, o)) return `<g transform="${tr}"${op}${bl}>` + StrokeAlign.svg(o, R.d, defs, `<path d="${R.d}" fill="${fill}"/>`, `<path d="${R.d}" fill="none"${strokeA(o.strokeWidth * 2, '', paint)}${dsh}/>`) + '</g>';
+      return `<path transform="${tr}"${op}${bl} d="${ld || R.d}" fill="${fill}"${strokeA(o.strokeWidth, '', paint)}${dsh}/>` + (heads ? `<g${op}${bl}>${heads}</g>` : '');
     }
     // what SVG cannot say: the layer alone, drawn into a picture and cropped to what it covers
     function picture(L, i) {
@@ -402,7 +542,7 @@ const Design = (() => {
       return `<image x="${r2(l / K)}" y="${r2(tp_ / K)}" width="${r2(w / K)}" height="${r2(h / K)}" preserveAspectRatio="none" href="${cut.toDataURL('image/png')}"${blendOf(L)}/>`;
     }
     const want = ids ? new Set([...ids].flatMap(id => { const L = S.layers.find(l => l.id === id); return L ? [id, ...(L.type === 'group' ? groupKids(L).map(k => k.id) : [])] : []; })) : null;
-    if (!transparent && !want) body.push(`<rect x="0" y="0" width="${S.w}" height="${S.h}" fill="${escA(col(S.bg))}"/>`);
+    if (!transparent && !want) put('bg', `<rect x="0" y="0" width="${S.w}" height="${S.h}" fill="${escA(col(S.bg))}"/>`);
     layoutFrames(t);
     const open = new Map(), first = new Map(); S.layers.forEach((L, i) => { const G = groupOf(L); if (G?.p.frame && (!want || want.has(G.id)) && !first.has(G.id)) first.set(G.id, i); });
     S.layers.forEach((L, i) => { if (L.type === 'group' && L.p.frame && (!want || want.has(L.id)) && !first.has(L.id)) first.set(L.id, i); });
@@ -411,25 +551,32 @@ const Design = (() => {
       if (B && first.get(B.id) === i && visibleAt(B, t)) { const G = B;
         const o = state(G, t), R = recorder(); R.roundRect(-o.w / 2, -o.h / 2, o.w, o.h, Math.max(0, Math.min(+o.fradius || 0, Math.abs(o.w) / 2, Math.abs(o.h) / 2)));
         const tr = fm(frameM(G)), a = Math.max(0, Math.min(1, o.opacity));
-        if (isColor(o.ffill) || isColor(o.fstroke)) body.push(`<path transform="${tr}" d="${R.d}"${a < .999 ? ` opacity="${r2(a)}"` : ''} fill="${isColor(o.ffill) ? escA(col(o.ffill)) : 'none'}"${isColor(o.ffill) && fillAlpha(o) < .999 ? ` fill-opacity="${r2(fillAlpha(o))}"` : ''}${isColor(o.fstroke) ? ` stroke="${escA(col(o.fstroke))}" stroke-width="2"` : ''}/>`);
-        if (G.p.clip !== false) { const id = 'c' + ++n; defs.push(`<clipPath id="${id}"><path transform="${tr}" d="${R.d}"/></clipPath>`); body.push(`<g clip-path="url(#${id})">`); open.set(G.id, true); }
+        if (isColor(o.ffill) || isColor(o.fstroke)) put('fill:' + G.id, `<path transform="${tr}" d="${R.d}"${a < .999 ? ` opacity="${r2(a)}"` : ''} fill="${isColor(o.ffill) ? escA(col(o.ffill)) : 'none'}"${isColor(o.ffill) && fillAlpha(o) < .999 ? ` fill-opacity="${r2(fillAlpha(o))}"` : ''}${isColor(o.fstroke) ? ` stroke="${escA(col(o.fstroke))}" stroke-width="2"` : ''}/>`);
+        if (G.p.clip !== false) { const id = 'c' + ++n; defs.push(`<clipPath id="${id}"><path transform="${tr}" d="${R.d}"/></clipPath>`); put('open:' + G.id, `<g clip-path="url(#${id})">`); open.set(G.id, true); }
         else open.set(G.id, false);
       }
-      if (L.type === 'group') { if (open.get(L.id)) body.push('</g>'); open.delete(L.id); return; }
+      if (L.type === 'group') {
+        // a woven group (weave.js): each crossing's layer once more on top, inside the crossing's mask
+        if (typeof Weave !== 'undefined' && Weave.zonesOf(L).length && visibleAt(L, t) && (!want || want.has(L.id))) Weave.zonesOf(L).forEach((z, j) => {
+          const ki = S.layers.findIndex(l => l.id === z.kid), K = S.layers[ki]; if (!K || K.parent !== L.id || !visibleAt(K, t)) return; const ko = state(K, t);
+          const el = vectorable(K, ko) ? vector(K, ko, Math.min(1, ko.opacity) * Math.max(0, Math.min(1, state(L, t).opacity))) : picture(K, ki); if (!el) return;
+          const id = 'w' + ++n; defs.push(`<mask id="${id}" maskUnits="userSpaceOnUse" x="0" y="0" width="${S.w}" height="${S.h}"><image transform="${fm(Weave.gm(L, t))}" x="${r2(z.x)}" y="${r2(z.y)}" width="${r2(z.w)}" height="${r2(z.h)}" preserveAspectRatio="none" href="${z.mask}"/></mask>`);
+          put('weave:' + L.id + ':' + j, `<g mask="url(#${id})">${el}</g>`); });
+        if (open.get(L.id)) put('close:' + L.id, '</g>'); open.delete(L.id); return; }
       if (want && !want.has(L.id)) return;
       if (!visibleAt(L, t) || isMatte(i) || L.type === 'camera') return;
       if (L.type === 'adjust') { skipped.push(L.name); return; }
       const o = state(L, t); if (o.opacity <= 0) return;
       const ga = G ? (visibleAt(G, t) ? Math.max(0, Math.min(1, state(G, t).opacity)) : 0) : 1; if (!ga) return;
-      if (vectorable(L, o)) { const el = vector(L, o, Math.min(1, o.opacity) * ga); if (el) { body.push(el); vec++; } }
-      else { const el = picture(L, i); if (el) { body.push(el); pics++; } }
+      if (vectorable(L, o)) { const el = vector(L, o, Math.min(1, o.opacity) * ga); if (el) { put('L' + L.id, el); vec++; } }
+      else { const el = picture(L, i); if (el) { put('L' + L.id, el); pics++; } }
     });
-    for (const [, clip] of open) if (clip) body.push('</g>');
+    for (const [id, clip] of open) if (clip) put('close:' + id, '</g>');
     let x = 0, y = 0, w = S.w, h = S.h;
     if (want) { const ls = S.layers.filter(L => want.has(L.id) && L.type !== 'camera'); if (ls.length) { const u = unionBox(ls); x = u.x - u.ex; y = u.y - u.ey; w = u.ex * 2; h = u.ey * 2; } }
     const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${r2(w)}" height="${r2(h)}" viewBox="${r2(x)} ${r2(y)} ${r2(w)} ${r2(h)}">`
       + (defs.length ? `<defs>${defs.join('')}</defs>` : '') + body.join('') + '</svg>';
-    return { svg, vectors: vec, pictures: pics, left_out: skipped };
+    return { svg, vectors: vec, pictures: pics, left_out: skipped, defs, box: [x, y, w, h] };
   }
   const selection = () => { const ls = selLayers(); return ls.length ? ls.map(L => L.id) : null; };
   async function exportSVG(sel) {
@@ -452,6 +599,11 @@ const Design = (() => {
   const addCmd = (group, label, keys, run) => { const c = { group, label, keys: keys ? keys.split('|') : [], run }; COMMANDS.push(c); for (const k of c.keys) BINDINGS.set(k, c); };
   addCmd('Add', 'Pen: shapes and curves point by point', 'shift+p', () => togglePen());
   addCmd('Edit', 'Edit points of a line or pen shape', '', withL(L => editPoints(L)));
+  addCmd('Layer', 'Separate the pieces of a drawn shape (each outline its own layer)', '', withL(L => { try { separate(L); } catch (e) { status(e.message); } }));
+  addCmd('Animate', 'Morph into: the first selected line becomes the second', '', () => {
+    const two = selLayers(); if (two.length !== 2 || two.some(L => L.type !== 'path')) return status('Select two drawn lines or pen shapes: the one to change, then the shape it becomes (Shift-click)');
+    try { commit(); const r = morphInto(two[0], two[1], { at: time, dur: 1 }); refresh(); status(`${two[0].name} becomes ${two[1].name}'s shape from ${r2(r.from)} s to ${r2(r.to)} s; ${two[1].name} is hidden`); } catch (e) { status(e.message); }
+  });
   addCmd('File', 'Export as SVG', 'mod+alt+e', () => exportSVG(false));
   addCmd('File', 'Export selection as SVG', '', () => exportSVG(true));
   addCmd('Edit', 'Copy as SVG', 'mod+shift+c', () => copySVG());
@@ -469,6 +621,7 @@ const Design = (() => {
   const findPath = a => { const L = S.layers.find(l => l.id === +a.id) || S.layers.find(l => l.name === a.id); if (!L) throw new Error(`No layer ${JSON.stringify(a.id)}. Call get_project for ids.`);
     if (L.type !== 'path') throw new Error(`${L.name} is a ${L.type} layer; points belong to path layers (pen shapes and drawn lines)`); return L; };
   Object.assign(LIVE.ops, {
+    path_pieces: a => ({ ok: true, ...pieces(findPath(a), a) }),
     pen_path: a => {
       const subs = (Array.isArray(a.subpaths) ? a.subpaths : [{ points: a.points, closed: a.closed, smooth: a.smooth }])
         .map(s => ({ closed: !!(s.closed ?? a.closed), nodes: nodesIn(s.points, !!(s.closed ?? a.closed), !!(s.smooth ?? a.smooth)) }));
@@ -476,15 +629,22 @@ const Design = (() => {
       setSelection([L.id]);
       return said(`pen: ${L.name}, ${subs.reduce((n, s) => n + s.nodes.length, 0)} points`, { id: L.id, name: L.name, box: { x: r2(L.p.x), y: r2(L.p.y), w: r2(L.p.w), h: r2(L.p.h) } });
     },
+    morph_path: a => {
+      const A = findPath({ id: a.layer ?? a.id }), B = findPath({ id: a.into });
+      commit(); const r = morphInto(A, B, { at: a.at != null ? +a.at : time, dur: a.duration != null ? +a.duration : 1, ease: a.ease || 'easeInOut', hide: a.hide_target !== false }); refresh();
+      return said(`${A.name} becomes ${B.name}'s shape from ${r2(r.from)} s to ${r2(r.to)} s`, { id: A.id, from: r.from, to: r.to, hidden: a.hide_target !== false ? B.name : null });
+    },
     get_path_points: a => {
       const L = findPath(a), T = matOf(L), P = (x, y) => tp(T, x, y).map(r2);
       return { ok: true, id: L.id, name: L.name, note: 'canvas pixels at the playhead; in and out are the curve handles (equal to the point at a corner)',
-        subpaths: parse(L.p.pathd).map(s => ({ closed: s.closed, points: s.nodes.map(n => ({ x: P(n[0], n[1])[0], y: P(n[0], n[1])[1], in: P(n[2], n[3]), out: P(n[4], n[5]) })) })) };
+        subpaths: parse(dNow(L)).map(s => ({ closed: s.closed, points: s.nodes.map(n => ({ x: P(n[0], n[1])[0], y: P(n[0], n[1])[1], in: P(n[2], n[3]), out: P(n[4], n[5]) })) })) };
     },
     set_path_points: a => {
       const L = findPath(a), inv = matOf(L).inverse(), V = (x, y) => tp(inv, x, y);
       if (!Array.isArray(a.subpaths) || !a.subpaths.length) throw new Error('give subpaths: [{closed, points: [{x, y, in, out}]}]');
       const subs = a.subpaths.map(s => ({ closed: !!s.closed, nodes: nodesIn(s.points, !!s.closed, !!s.smooth).map(n => [...V(n[0], n[1]), ...V(n[2], n[3]), ...V(n[4], n[5])]) }));
+      // at a time, or on a line that changes shape: a key there
+      if (a.at != null || L.keys?.pathd?.length) { setKey(L, 'pathd', a.at != null ? +a.at : time, dOf(subs), a.ease || 'easeInOut'); refresh(); return said(`${L.name}: its shape at ${r2(a.at ?? time)} s`, { id: L.id, keys: L.keys.pathd.length }); }
       L.p.pathd = dOf(subs); rebox(L);
       return said(`${L.name}: new points`, { id: L.id });
     },
@@ -496,5 +656,5 @@ const Design = (() => {
     },
   });
 
-  return { togglePen, editPoints, leaveEdit, svgOf, exportSVG, copySVG, parse, dOf, rebox, makePath, get pen() { return !!pen; }, get editing() { return edit?.id ?? null; } };
+  return { cutSubs, joinSubs, separate, pieces, togglePen, editPoints, leaveEdit, svgOf, exportSVG, copySVG, parse, dOf, rebox, makePath, get pen() { return !!pen; }, get editing() { return edit?.id ?? null; } };
 })();

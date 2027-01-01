@@ -63,8 +63,56 @@ const Grade = (() => {
   // keeping one colour (below): how much, which hue, how wide either side of it, how soft its edge
   const KEEP = ['keep', 'keepHue', 'keepRange', 'keepSoft'];
   const KEEP_NEUTRAL = { keep: 0, keepHue: 0, keepRange: 20, keepSoft: 15 };
+  // Tone: a gradient map (the picture's light from dark to light laid on two colours of one's own, Gradient map % of
+  // the way), posterize (Posterize levels a channel, 2 to 32; 0 is off) and threshold (black below Threshold, white
+  // above; 0 is off), each after the grade and any LUT, as adjustments stacked on top
+  const TONE = ['gmap', 'gmapLo', 'gmapHi', 'poster', 'thresh'];
+  const TONE_NEUTRAL = { gmap: 0, gmapLo: '#000000', gmapHi: '#ffffff', poster: 0, thresh: 0 };
+  const toneOn = o => +o.gmap > 0 || +o.poster >= 2 || +o.thresh > 0;
+  function tone(d, o) {
+    const gm = clamp((+o.gmap || 0) / 100, 0, 1), lo = hexRGB(o.gmapLo || '#000000'), hi = hexRGB(o.gmapHi || '#ffffff'), lv = Math.round(+o.poster || 0), th = +o.thresh || 0;
+    const P = lv >= 2 ? new Uint8Array(256).map((_, v) => Math.round(Math.round(v / 255 * (Math.min(32, lv) - 1)) * 255 / (Math.min(32, lv) - 1))) : null;
+    for (let i = 0; i < d.length; i += 4) {
+      if (!d[i + 3]) continue;
+      if (gm > 0) { const y = (.2126 * d[i] + .7152 * d[i + 1] + .0722 * d[i + 2]) / 255; for (let c = 0; c < 3; c++) d[i + c] += (lo[c] + (hi[c] - lo[c]) * y - d[i + c]) * gm; }
+      if (P) { d[i] = P[d[i]]; d[i + 1] = P[d[i + 1]]; d[i + 2] = P[d[i + 2]]; }
+      if (th > 0) { const v = .2126 * d[i] + .7152 * d[i + 1] + .0722 * d[i + 2] >= th ? 255 : 0; d[i] = d[i + 1] = d[i + 2] = v; }
+    }
+  }
+  // Change one colour (a qualifier, what colourists call a secondary): the pixels near one hue (Hue°, Hue width° either
+  // side, at least Min sat % saturated, fading out over Soft°) are picked out, and only they are turned (Shift hue°),
+  // made richer or greyer (Saturation %) and lighter or darker (Lightness): a red shirt made blue, a sky made deeper,
+  // the grass greener, nothing else touched. Invert changes everything but that colour; Show selection shows what is
+  // picked in white and the rest in black, to set the edges by.
+  const QUAL = ['qual', 'qHue', 'qWidth', 'qSatMin', 'qSoft', 'qShift', 'qSat', 'qLum', 'qInvert', 'qShow'];
+  const QUAL_NEUTRAL = { qual: false, qHue: 0, qWidth: 25, qSatMin: 15, qSoft: 15, qShift: 0, qSat: 100, qLum: 0, qInvert: false, qShow: false };
+  const qualOn = o => !!o.qual && (!!o.qShow || Math.abs(+o.qShift || 0) > 1e-3 || Math.abs((o.qSat ?? 100) - 100) > 1e-3 || Math.abs(+o.qLum || 0) > 1e-3);
+  // how much of a colour is picked: 0 to 1, by its hue's distance from Hue° and its saturation
+  function qualPick(o) {
+    const hue = (((+o.qHue || 0) % 360) + 360) % 360, wd = clamp(+(o.qWidth ?? 25), 0, 180), soft = Math.max(1, clamp(+(o.qSoft ?? 15), 0, 180));
+    const smin = clamp(+(o.qSatMin ?? 15), 0, 100) / 100, sSoft = Math.max(.02, soft / 360), inv = !!o.qInvert;
+    const T = new Float32Array(360);
+    for (let h = 0; h < 360; h++) { const dd = Math.abs(((h - hue + 540) % 360) - 180); T[h] = clamp(1 - (dd - wd) / soft, 0, 1); }
+    return (h, sat) => { let m = T[h | 0] * clamp((sat - smin) / sSoft + .5, 0, 1); m = m * m * (3 - 2 * m); return inv ? 1 - m : m; };
+  }
+  function qualify(d, o) {
+    const pick = qualPick(o), show = !!o.qShow, shift = +o.qShift || 0, sk = Math.max(0, (o.qSat ?? 100) / 100), lk = clamp(+o.qLum || 0, -100, 100) / 100;
+    for (let i = 0; i < d.length; i += 4) {
+      if (!d[i + 3]) continue;
+      const r = d[i] / 255, g = d[i + 1] / 255, b = d[i + 2] / 255, mx = Math.max(r, g, b), mn = Math.min(r, g, b), ch = mx - mn;
+      let h = 0; if (ch > 1e-6) { h = mx === r ? (g - b) / ch : mx === g ? 2 + (b - r) / ch : 4 + (r - g) / ch; h *= 60; if (h < 0) h += 360; }
+      const l = (mx + mn) / 2, sat = ch < 1e-6 ? 0 : ch / (1 - Math.abs(2 * l - 1) || 1e-6), m = pick(h, mx > 0 ? ch / mx : 0);
+      if (show) { d[i] = d[i + 1] = d[i + 2] = m * 255; continue; }
+      if (m < 1e-3) continue;
+      // the colour turned, its saturation and lightness changed, in HSL, then mixed in by how much it was picked
+      const H = ((h + shift) % 360 + 360) % 360, S2 = clamp(sat * sk, 0, 1), L2 = clamp(lk >= 0 ? l + (1 - l) * lk : l * (1 + lk), 0, 1);
+      const C = (1 - Math.abs(2 * L2 - 1)) * S2, X = C * (1 - Math.abs((H / 60) % 2 - 1)), M = L2 - C / 2, sx = (H / 60) | 0;
+      const [rr, gg, bb] = sx === 0 ? [C, X, 0] : sx === 1 ? [X, C, 0] : sx === 2 ? [0, C, X] : sx === 3 ? [0, X, C] : sx === 4 ? [X, 0, C] : [C, 0, X];
+      d[i] += ((rr + M) * 255 - d[i]) * m; d[i + 1] += ((gg + M) * 255 - d[i + 1]) * m; d[i + 2] += ((bb + M) * 255 - d[i + 2]) * m;
+    }
+  }
   // whether the grade changes anything: a layer left neutral is drawn straight, with no pixel work
-  const graded = (o, curves) => GRADE.some(k => Math.abs((+o[k] || 0) - NEUTRAL[k]) > 1e-4 && o[k] != null) || wheelsOn(o) || curvesOn(curves) || +o.keep > 0;
+  const graded = (o, curves) => GRADE.some(k => Math.abs((+o[k] || 0) - NEUTRAL[k]) > 1e-4 && o[k] != null) || wheelsOn(o) || curvesOn(curves) || +o.keep > 0 || toneOn(o) || qualOn(o);
   // The grade, as one table per channel: white balance and exposure, then levels, then the colour wheels, then the
   // channel's own curve, then the RGB curve. Built once per change, so grading a frame is three lookups a pixel.
   const tableCache = new Map();
@@ -167,10 +215,22 @@ const Grade = (() => {
     }
   }
 
+  // Luma key: pixels darker than Level % (or, keying the brights, lighter than 100 − Level %) go, fading in over Softness %
+  function lumaKey(d, o) {
+    const cut = clamp(+o.lumaCut || 0, 0, 100) / 100 * 255, soft = Math.max(1, clamp(+o.lumaSoft || 0, 0, 100) / 100 * 255), dark = o.lumaKey !== 'light';
+    for (let i = 0; i < d.length; i += 4) {
+      if (!d[i + 3]) continue;
+      const l = .2126 * d[i] + .7152 * d[i + 1] + .0722 * d[i + 2], a = dark ? clamp((l - cut) / soft, 0, 1) : clamp((255 - cut - l) / soft, 0, 1);
+      if (a < 1) d[i + 3] = d[i + 3] * a;
+    }
+  }
+
   // Everything, in order, over one layer's pixels: key, grade, LUT.
   function apply(d, o, curves, lut) {
     if (o.chroma) key(d, o);
-    if (GRADE.some(k => Math.abs((+o[k] || 0) - NEUTRAL[k]) > 1e-4 && o[k] != null) || curvesOn(curves)) {
+    if (o.lumaKey && o.lumaKey !== 'none') lumaKey(d, o);
+    // the colour wheels are in the same tables: on their own they need them too
+    if (GRADE.some(k => Math.abs((+o[k] || 0) - NEUTRAL[k]) > 1e-4 && o[k] != null) || wheelsOn(o) || curvesOn(curves)) {
       const [R, G, B] = tables(o, curves);
       for (let i = 0; i < d.length; i += 4) { if (!d[i + 3]) continue; d[i] = R[d[i]]; d[i + 1] = G[d[i + 1]]; d[i + 2] = B[d[i + 2]]; }
     }
@@ -194,7 +254,9 @@ const Grade = (() => {
         }
       }
     }
+    if (qualOn(o)) qualify(d, o);
+    if (toneOn(o)) tone(d, o);
   }
 
-  return { GRADE, NEUTRAL, WHEELS, WHEELS_NEUTRAL, WHEEL_NAMES, wheelsOn, wheelParts, huePush, KEEP, KEEP_NEUTRAL, keepOne, IDENTITY, graded, curvesOn, isIdentity, curveTable, sample, parseCube, apply, key, tables };
+  return { QUAL, QUAL_NEUTRAL, qualOn, qualPick, TONE, TONE_NEUTRAL, toneOn, GRADE, NEUTRAL, WHEELS, WHEELS_NEUTRAL, WHEEL_NAMES, wheelsOn, wheelParts, huePush, KEEP, KEEP_NEUTRAL, keepOne, IDENTITY, graded, curvesOn, isIdentity, curveTable, sample, parseCube, apply, key, tables };
 })();

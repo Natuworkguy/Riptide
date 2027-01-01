@@ -45,11 +45,49 @@ const SimWorld = (() => {
     const t = P.type || 'group';
     if (OWN.includes(t)) return t;
     if (NEVER.includes(t) || P.phys === 'none') return null;
-    if (['falls', 'fixed', 'driven'].includes(P.phys)) return P.phys;
+    if (['falls', 'fixed', 'driven', 'breaks'].includes(P.phys)) return P.phys;
     if (!BASIC.includes(t)) return null;
     return moves(P) ? 'driven' : 'fixed';
   }
-  const simulates = o => (Array.isArray(o?.objects) ? o.objects : []).some(P => { const r = roleOf(P); return r === 'falls' || OWN.includes(r); });
+  // a prop's size in metres (its size times its scale), and as a magnet: a disc for a cylinder, a block otherwise
+  const sizeOf = P => { const s = (P.size || [1, 1, 1]).map(v => Math.abs(+v || 1)), k = scale3(World.keyed(P, 'scale', 0, P.scale ?? 1)); return [s[0] * k[0], s[1] * k[1], s[2] * k[2]]; };
+  const magnetShape = P => { const [w, h, d] = sizeOf(P); return P.type === 'cylinder' ? { kind: 'disc', d: w, t: h } : { kind: 'block', w, d, t: h }; };
+  const halfOf = P => sizeOf(P).map(v => v / 2);
+  // every magnet and steel prop, those inside groups and models' parts too (a magnet in a case's lid): the top prop it
+  // moves with, and where it sits in that prop's own frame (metres), with its size there
+  function magneticIn(list) {
+    const out = [];
+    const walk = (P, m, top) => { for (const C of Array.isArray(P.children) ? P.children : []) { if (!C || C.hidden) continue; const mc = m.clone().multiply(localMatrix(C));
+      if (C.magnet || C.steel) { const f = frameOf(mc), s = (C.size || [1, 1, 1]).map((v, i) => Math.abs(+v || 1) * Math.abs(f.s[i])); out.push({ P: C, top, p: f.p, q: f.q, size: s }); }
+      walk(C, mc, top); } };
+    for (const P of list) { if (!P || P.hidden) continue; const k = scale3(World.keyed(P, 'scale', 0, P.scale ?? 1));
+      if (P.magnet || P.steel) out.push({ P, top: P, p: [0, 0, 0], q: [0, 0, 0, 1], size: sizeOf(P) });
+      walk(P, new T.Matrix4().makeScale(...k), P); }
+    return out;
+  }
+  const shapeFrom = (P, s) => P.type === 'cylinder' ? { kind: 'disc', d: s[0], t: s[1] } : { kind: 'block', w: s[0], d: s[2], t: s[1] };
+  const worldOfItem = (e, t) => { const pose = propPose(e.top, t); return { x: D.add(pose.x, D.qrot(pose.q, e.p)), q: D.qmul(pose.q, e.q) }; };
+  // what pulls on magnet P at time T from the world's other magnets and steel, as it stands (newtons), with the range
+  // the grades' spread of strength allows
+  function pullOn(P, t, list) {
+    if (typeof Magnets === 'undefined' || !P?.magnet) return null;
+    const items = magneticIn(list), mine = items.find(e => e.P === P); if (!mine) return null;
+    const place = e => { const w = worldOfItem(e, t), shape = shapeFrom(e.P, e.size), J = Magnets.brOf(e.P.magnet); return { faces: Magnets.placeFaces(Magnets.faces(shape, 3), w.x, w.q), x: w.x, q: w.q, J, shape }; };
+    const me = place(mine), r = Magnets.GRADES[P.magnet] || Magnets.GRADES.N42;
+    let F = [0, 0, 0], lo = 0, hi = 0; const from = [];
+    // the pull from everything but what it moves with (magnets in the same lid hold together, they do not pull it)
+    for (const e of items) { if (e === mine || e.top === mine.top) continue; const Q = e.P;
+      if (Q.magnet) { const o = place(e), f = Magnets.pair(o, me).F, m = D.len(f), r2 = Magnets.GRADES[Q.magnet] || Magnets.GRADES.N42; F = D.add(F, f);
+        lo += m * r[0] * r2[0] / (me.J * o.J); hi += m * r[1] * r2[1] / (me.J * o.J); from.push([Q.name || Q.type, m]); }
+      if (Q.steel) { const w = worldOfItem(e, t), half = e.size.map(v => v / 2), d = D.qrot(D.qconj(w.q), D.sub(me.x, w.x)); let best = null;
+        for (let k = 0; k < 3; k++) { const out = Math.abs(d[k]) - half[k]; if (!best || out > best.out) best = { k, out, s: Math.sign(d[k]) || 1 }; }
+        if (best.out > 10 * Math.max(me.shape.t, me.shape.w || me.shape.d) || [0, 1, 2].some(k => k !== best.k && Math.abs(d[k]) > half[k])) continue;
+        const nl = [0, 0, 0]; nl[best.k] = best.s; const n = D.qrot(w.q, nl), pt = D.add(w.x, D.qrot(w.q, D.mul(nl, half[best.k])));
+        const f = Magnets.steel(me, pt, n).F, m = D.len(f); F = D.add(F, f); lo += m * (r[0] / me.J) ** 2; hi += m * (r[1] / me.J) ** 2; from.push([Q.name || Q.type, m]); }
+    }
+    return { F, N: D.len(F), lo, hi, from };
+  }
+  const simulates = o => (Array.isArray(o?.objects) ? o.objects : []).some(P => { const r = roleOf(P); return r === 'falls' || r === 'breaks' || OWN.includes(r); });
 
   // ----- a prop's solid shape, as the solver's shapes, in its own frame (metres) -----
   const V = (m, p) => { const v = new T.Vector3(p[0], p[1], p[2]).applyMatrix4(m); return [v.x, v.y, v.z]; };
@@ -113,22 +151,81 @@ const SimWorld = (() => {
     else for (const c of meshClouds(P, m, how === 'parts')) push(hull(c));
     return out;
   }
-  const densityOf = P => +P.density > 0 ? +P.density : D.DENSITY[P.finish] || (BASIC.includes(P.type || 'group') ? 800 : 600);
+  const densityOf = P => +P.density > 0 ? +P.density : P.magnet ? ({ Ferrite: 4900, 'Samarium cobalt': 8400 }[P.magnet] || 7500) : P.steel ? 7850 : D.DENSITY[P.finish] || (BASIC.includes(P.type || 'group') ? 800 : 600);
   const feelOf = P => { const f = FEEL[P.finish] || [.5, .2]; return { friction: num(P.friction, f[0] * 100) / 100, bounce: clamp(num(P.bounce, f[1] * 100), 0, 100) / 100 }; };
   // a prop's key: its id, or where it stands in the world's list
   let listNow = null;
   const kid = P => P?.id || '#' + (listNow || []).indexOf(P);
   const byName = list => { const m = new Map(); for (const P of list) { if (P?.name) m.set(P.name, P); } for (const P of list) if (P?.id) m.set(P.id, P); return m; };
 
+  // ----- breaking: a prop cut into pieces round seed points, each piece the part of it nearer its seed than any other -----
+  const rnd = seed => { let s = (seed >>> 0) || 1; return () => (s = (Math.imul(s, 1664525) + 1013904223) >>> 0) / 4294967296; };
+  const hashOf = str => { let h = 2166136261; for (const ch of String(str)) h = Math.imul(h ^ ch.charCodeAt(0), 16777619); return h >>> 0; };
+  function fracture(pts, n, seed) {
+    const whole = D.poly(pts), inside = p => whole.faces.every(f => D.dot(f.n, p) <= f.d - 1e-6), r = rnd(seed);
+    const lo = [0, 1, 2].map(i => Math.min(...whole.verts.map(v => v[i]))), hi = [0, 1, 2].map(i => Math.max(...whole.verts.map(v => v[i]))), seeds = [];
+    for (let tries = 0; seeds.length < n && tries < n * 80; tries++) { const p = lo.map((v, i) => v + (hi[i] - v) * r()); if (inside(p)) seeds.push(p); }
+    const cells = [];
+    for (let i = 0; i < seeds.length; i++) {
+      let cell = whole.verts.map(v => v.slice());
+      for (let j = 0; j < seeds.length && cell; j++) { if (i === j) continue;
+        const nrm = D.norm(D.sub(seeds[j], seeds[i])), off = D.dot(nrm, D.mul(D.add(seeds[i], seeds[j]), .5)), dist = cell.map(p => D.dot(nrm, p) - off);
+        if (dist.every(d => d <= 1e-9)) continue; if (dist.every(d => d > -1e-9)) { cell = null; break; }
+        const inn = cell.filter((_, k) => dist[k] <= 1e-9), next = inn.slice();
+        cell.forEach((a, k) => { if (dist[k] > 1e-9) return; cell.forEach((b, m) => { if (dist[m] <= 1e-9) return; const u = dist[k] / (dist[k] - dist[m]); next.push(D.add(a, D.mul(D.sub(b, a), u))); }); });
+        try { cell = D.poly(next).verts; } catch { cell = null; } }
+      if (!cell || cell.length < 4) continue;
+      // each piece a hair smaller than its share, so the pieces do not start inside each other
+      const c = cell.reduce((t, p) => D.add(t, p), [0, 0, 0]).map(v => v / cell.length); cells.push({ pts: cell.map(p => D.add(c, D.mul(D.sub(p, c), .97))), c });
+    }
+    return { cells, centre: whole.verts.reduce((t, p) => D.add(t, p), [0, 0, 0]).map(v => v / whole.verts.length) };
+  }
+  const breakAtOf = P => P.breakAt === '' || P.breakAt == null || P.breakAt === 'hit' || !isFinite(+P.breakAt) ? Infinity : Math.max(0, +P.breakAt);
+  function addBreaking(sim, P, shapes, feel) {
+    // its pieces stand in for it when it breaks, so it needs its own id to be found by
+    if (!P.id) World.ensureIds([P]);
+    const pts = shapes.flatMap(s => s.kind === 'poly' ? s.poly.verts : sphereCloud(s.r, s.r + (s.h || 0), s.r).map(p => D.add(p, s.p || [0, 0, 0])));
+    if (pts.length < 4) return false;
+    const { cells, centre } = fracture(pts, clamp(Math.round(num(P.breakPieces, 12)), 2, 40), hashOf(kid(P))); if (cells.length < 2) return false;
+    const at0 = breakAtOf(P), force = clamp(num(P.breakForce, 1.5), 0, 30), r = rnd(hashOf(kid(P)) ^ 0x9e3779b9), pieces = [];
+    for (const c of cells) {
+      const sh = { kind: 'poly', poly: D.poly(c.pts), r: 0 }, pose = propPose(P, 0);
+      const b = sim.W.addBody({ shapes: [sh], x: pose.x, q: pose.q, ...feel, density: densityOf(P), keyed: t => propPose(P, t), free: at0, user: { id: kid(P), piece: pieces.length } });
+      const rad = Math.max(...c.pts.map(p => D.len(D.sub(p, c.c))));
+      pieces.push({ b, s: sh, c: c.c, rad }); sim.track.push(b);
+    }
+    const k = { P, id: kid(P), pieces, at: at0, hit: at0 === Infinity, force, need: clamp(num(P.breakHit, 3), .2, 50), centre, set: new Set(pieces.map(p => p.b)), brokeAt: at0 === Infinity ? null : at0 };
+    // set to break at a time: each piece flies out from the middle, with a little spin
+    if (!k.hit) { const q = propPose(P, at0).q; for (const pc of pieces) burst(pc, D.qrot(q, D.norm(D.sub(pc.c, centre))), force, r); }
+    sim.breaks.push(k); sim.bodies.set(kid(P), { b: pieces[0].b, P, role: 'breaks' });
+    return true;
+  }
+  function burst(pc, dir, force, r) { pc.b.kick = D.add(D.mul(dir, force * (.7 + .6 * r())), [0, force * .3 * r(), 0]); pc.b.spinKick = [0, 1, 2].map(() => (r() - .5) * 6); }
+  // set to break when hit: something moving hard enough that reaches a piece breaks it, the pieces thrown on from where it hit
+  function checkBreaks(sim) {
+    const t = sim.W.time;
+    for (const k of sim.breaks) {
+      if (!k.hit || k.brokeAt != null) continue;
+      const pose = propPose(k.P, t), r = rnd(hashOf(k.id) ^ 0x51ed27), wc = pc => D.add(pose.x, D.qrot(pose.q, pc.c));
+      for (const b of sim.track) {
+        if (k.set.has(b) || D.len(b.v) < k.need) continue;
+        if (!k.pieces.some(pc => D.len(D.sub(b.x, wc(pc))) <= pc.rad + (b.size || .3) + .02)) continue;
+        k.brokeAt = t;
+        for (const pc of k.pieces) { pc.b.free = t + DT * .5; const away = D.norm(D.sub(wc(pc), b.x)); burst(pc, away, k.force, r); pc.b.kick = D.add(pc.b.kick, D.mul(b.v, .3)); }
+        break;
+      }
+    }
+  }
+
   // ----- the whole simulation of a world, made once for what is in it -----
   // (indoors, under a studio sky, no wind blows)
-  function windOf(o) { const s = o.sky === 'studio' ? 0 : Math.max(0, num(o.wind, 4)), d = [1, 0, .4], l = Math.hypot(...d); return d.map(v => v / l * s); }
+  function windOf(o) { const s = o.sky === 'studio' ? 0 : clamp(num(o.wind, 4), 0, 60), d = [1, 0, .4], l = Math.hypot(...d); return d.map(v => v / l * s); }
   const groundOf = o => o.ground === 'none' ? null : o.ground === 'ocean' ? -30 : 0;
   function make(o) {
     listNow = o.objects;
     const list = (Array.isArray(o.objects) ? o.objects : []).filter(P => P && typeof P === 'object' && !P.hidden), names = byName(list);
     const W = D.world({ ground: groundOf(o), water: o.ground === 'ocean' ? 0 : null, gravity: [0, -Math.max(0, num(o.gravity, 9.81)), 0], wind: windOf(o), gust: .35 });
-    const sim = { W, rec: [], track: [], bodies: new Map(), cloths: new Map(), joints: new Map(), arms: new Map(), drawn: [] };
+    const sim = { W, rec: [], track: [], bodies: new Map(), cloths: new Map(), joints: new Map(), arms: new Map(), drawn: [], breaks: [] };
     // a prop a joint holds moves (unless it is set to stay put or to be driven)
     const held = new Set(); for (const J of list) if (J.type === 'joint') for (const k of ['a', 'b']) { const Q = names.get(J[k]); if (Q) held.add(Q); }
     for (const P of list) {
@@ -136,6 +233,7 @@ const SimWorld = (() => {
       if (held.has(P) && !P.phys && role === 'fixed') role = 'falls';
       const shapes = shapesOf(P, new T.Matrix4().makeScale(...scale3(World.keyed(P, 'scale', 0, P.scale ?? 1))), [], role !== 'fixed' || !BASIC.includes(P.type || 'group')).filter(Boolean);
       if (!shapes.length) continue;
+      if (role === 'breaks') { if (addBreaking(sim, P, shapes, feelOf(P))) continue; role = 'fixed'; }
       const pose = propPose(P, 0), feel = feelOf(P), opt = { shapes, x: pose.x, q: pose.q, ...feel, user: { id: kid(P) } };
       if (role === 'fixed') opt.fixed = true;
       else {
@@ -148,7 +246,7 @@ const SimWorld = (() => {
       sim.bodies.set(kid(P), { b, P, role });
       if (role === 'falls') sim.track.push(b);
     }
-    for (const C of list) if (C.type === 'cloth') addCloth(sim, C);
+    for (const C of list) if (C.type === 'cloth') addCloth(sim, C, names);
     for (const R of list) if (R.type === 'robot') {
       const pose = propPose(R, 0), k = scale3(R.scale ?? 1)[1], home = D.add(pose.x, D.qrot(pose.q, [0, .3 * k, .5 * k]));
       const arm = D.arm(W, { x: pose.x, q: pose.q, size: k, user: kid(R),
@@ -157,20 +255,58 @@ const SimWorld = (() => {
       sim.arms.set(kid(R), arm); for (const b of Object.values(arm.bodies)) if (!b.fixed) sim.track.push(b);
     }
     for (const J of list) if (J.type === 'joint') addJoint(sim, J, names);
+    // magnets and steel: a prop's Magnet (its grade) makes it a magnet magnetized along its own up; Magnetic steel makes it
+    // something magnets pull on
+    if (typeof Magnets !== 'undefined' && magneticIn(list).length) {
+      Magnets.attach(W, D); sim.magnets = new Map();
+      for (const e of magneticIn(list)) { const P = e.P;
+        const b = sim.bodies.get(kid(e.top))?.b || null, w = b ? { x: e.p, q: e.q } : worldOfItem(e, 0);
+        if (P.magnet) sim.magnets.set(P.id || kid(P), W.addMagnet({ body: b, shape: shapeFrom(P, e.size), grade: P.magnet, p: w.x, q: w.q, user: P.id || kid(P) }));
+        if (P.steel) W.addSteel({ body: b, half: e.size.map(v => v / 2), p: w.x, q: w.q, user: P.id || kid(P) }); }
+    }
     sim.track = [...new Set(sim.track)];
     sim.index = new Map(sim.track.map((b, i) => [b, i]));
     keep(sim);
     return sim;
   }
-  function addCloth(sim, C) {
-    const sz = C.size || [1.6, 1.2], sc = scale3(C.scale ?? 1), w = Math.max(.05, +sz[0] || 1.6) * sc[0], h = Math.max(.05, +sz[1] || 1.2) * sc[1], det = clamp(num(C.detail, 24), 4, 60);
+  // A cut garment panel uses the same rest points for physics and preview. It is not a
+  // rectangular flag scaled after solving: link lengths include the drape and cut.
+  function clothPoint(P, i, j, nx, ny, w, h) {
+    const u = i / (nx - 1), v = j / (ny - 1);
+    if (P.clothPattern !== 'cape') return [(u - .5) * w, (.5 - v) * h, 0];
+    const spread = .57 + .43 * Math.pow(v, .65), pleat = Math.sin(u * Math.PI * 8 + v * 1.3);
+    const rag = (.025 + .055 * Math.abs(Math.sin(u * 29 + .6))) * Math.pow(v, 8);
+    return [(u - .5) * w * spread, (.5 - v) * h + h * rag,
+      -.035 * h * (1 - v) + .055 * w * pleat * (.4 + .6 * v)];
+  }
+  function addCloth(sim, C, names) {
+    const sz = C.size || [1.6, 1.2], sc = scale3(C.scale ?? 1), w = clamp(Math.abs((+sz[0] || 1.6) * sc[0]), .05, 100),
+      h = clamp(Math.abs((+sz[1] || 1.2) * sc[1]), .05, 100), det = clamp(num(C.detail, 24), 4, 60);
     const nx = clamp(Math.round(w * det) + 1, 4, 48), ny = clamp(Math.round(h * det) + 1, 4, 48), hang = C.hang || 'top';
-    const local = (i, j) => [(i / (nx - 1) - .5) * w, (.5 - j / (ny - 1)) * h, 0], put = (pose, p) => D.add(pose.x, D.qrot(pose.q, p)), p0 = propPose(C, 0);
+    const local = (i, j) => clothPoint(C, i, j, nx, ny, w, h), put = (pose, p) => D.add(pose.x, D.qrot(pose.q, p)), p0 = propPose(C, 0);
     const edge = (i, j) => hang === 'top' ? j === 0 : hang === 'top-corners' ? j === 0 && (i === 0 || i === nx - 1) : hang === 'left' ? i === 0
       : hang === 'corners' ? (i === 0 || i === nx - 1) && (j === 0 || j === ny - 1) : false;
-    const c = sim.W.addCloth({ cols: nx, rows: ny, points: (i, j) => put(p0, local(i, j)), mass: w * h * Math.max(10, num(C.weight, 250)) / 1000, pinned: edge,
-      pin: moves(C) ? (i, j, t) => put(propPose(C, t), local(i, j)) : null, stretch: .97, bend: clamp(num(C.stiff, 30), 0, 100) / 100, thick: .006,
-      friction: feelOf(C).friction, user: { id: kid(C) } });
+    // An attachment preserves the cloth's starting world placement relative to another root prop.
+    // A driven prop, a moving person/model's root, or a falling rigid body can carry its pinned corners.
+    const A = C.pinTo ? names?.get(C.pinTo) : null, anchor = A && A !== C && !OWN.includes(A.type) ? A : null;
+    let pin = moves(C) ? (i, j, t) => put(propPose(C, t), local(i, j)) : null;
+    if (anchor) {
+      const b = sim.bodies.get(kid(anchor))?.b, a0 = propPose(anchor, 0), inv = D.qconj(a0.q);
+      // Precompute attachment offsets rather than evaluating the model's pose for every point.
+      const offsets = Array.from({ length: nx * ny }, (_, k) => D.qrot(inv, D.sub(put(p0, local(k % nx, Math.floor(k / nx))), a0.x)));
+      let lastT = -1, ap;
+      pin = (i, j, t) => {
+        if (lastT !== t) { lastT = t; ap = b ? propOf(b, { x: b.x, q: b.q }) : propPose(anchor, t); }
+        return D.add(ap.x, D.qrot(ap.q, offsets[j * nx + i]));
+      };
+    }
+    const c = sim.W.addCloth({ cols: nx, rows: ny, points: (i, j) => put(p0, local(i, j)), mass: w * h * clamp(num(C.weight, 250), 10, 5000) / 1000, pinned: edge,
+      pin,
+      stretch: clamp(num(C.stretch, 97), 0, 100) / 100, bend: clamp(num(C.stiff, 30), 0, 100) / 100,
+      thick: clamp(num(C.thickness, 6), .5, 40) / 1000, friction: clamp(num(C.friction, feelOf(C).friction * 100), 0, 100) / 100,
+      drag: clamp(num(C.airDrag, 100), 0, 400) / 100, turbulence: clamp(num(C.turbulence, 0), 0, 100) / 100, damping: clamp(num(C.damping, .48012), 0, 8),
+      passes: clamp(num(C.passes, 1), 1, 4), selfCollision: C.selfCollision === true || C.selfCollision === 'on',
+      user: { id: kid(C) } });
     sim.cloths.set(kid(C), { c, nx, ny, w, h });
   }
   function addJoint(sim, J, names) {
@@ -214,7 +350,7 @@ const SimWorld = (() => {
       if (runs.size > 6) runs.delete(runs.keys().next().value); }
     if (sim.broken) return null;
     const want = Math.max(0, t) / DT, f = Math.floor(want + 1e-9), end = Date.now() + (Date.now() < full ? 1e9 : 150);
-    while (sim.rec.length < f + 2 && Date.now() < end) { sim.W.step(); keep(sim); }
+    while (sim.rec.length < f + 2 && Date.now() < end) { sim.W.step(); if (sim.breaks.length) checkBreaks(sim); keep(sim); }
     const last = sim.rec.length - 1, use = Math.min(f, last), u = use < f ? 0 : want - f;
     if (use < f && !ask) { ask = true; setTimeout(() => { ask = false; SceneEd.redraw?.(); if (typeof render === 'function') render(); }, 0); }
     return { sim, f: use, u: use + 1 <= last ? u : 0, tag: `~${t}|${use}` };
@@ -234,7 +370,9 @@ const SimWorld = (() => {
     o = o || World.stageCtx?.o; if (!P || !o) return null;
     const S = now?.o === o && now.t === t ? now.S : at(o, t); if (!S) return null;
     listNow = o.objects; const id = kid(P);
-    if (P.type === 'cloth') return S.sim.cloths.has(id) ? IDENT : null;
+    // Cloth is solved in world metres, but displayed in its original prop frame (see the mesh below).
+    // This keeps the transform gizmo at the attachment rather than the origin of the entire set.
+    if (P.type === 'cloth') return null;
     if (P.type === 'robot') return S.sim.arms.has(id) ? IDENT : null;
     if (P.type === 'joint') return S.sim.joints.has(id) ? IDENT : null;
     const e = S.sim.bodies.get(id); if (!e || e.role !== 'falls') return null;
@@ -245,20 +383,66 @@ const SimWorld = (() => {
   World.simPose = pose;
 
   // ----- drawing: cloth, a rope or a spring, a joint's marker, a robot arm -----
-  const clothGeo = new Map(), mats = new Map(), live = t => now && now.t === t && now.o === World.stageCtx?.o ? now.S : null;
+  const clothGeo = new WeakMap(), mats = new Map(), live = t => now && now.t === t && now.o === World.stageCtx?.o ? now.S : null;
   function matOf(P, fin, color, side) { const key = [fin, color, P.glow || 0, side].join('|'); if (mats.has(key)) return mats.get(key);
     const m = World.finish(fin, color, P.glow, P).clone(); if (side) m.side = T.DoubleSide; mats.set(key, m); return m; }
+  // A weave is a real repeating colour/height texture in the standard PBR material, not
+  // a screen-space effect. It follows the same UVs as the simulated fabric in every shot.
+  const FABRICS = {
+    cotton: { label: 'Cotton', rough: .84, sheen: .45, bump: .025, yarns: 480, weight: 180, stiff: 30, stretch: 96, thickness: 2, friction: 60, airDrag: 100, damping: .6 },
+    silk: { label: 'Silk', rough: .27, sheen: .9, bump: .009, yarns: 850, weight: 65, stiff: 9, stretch: 91, thickness: 1, friction: 26, airDrag: 100, damping: .35 },
+    canvas: { label: 'Canvas', rough: .92, sheen: .25, bump: .065, yarns: 240, weight: 420, stiff: 69, stretch: 99, thickness: 4, friction: 72, airDrag: 80, damping: .8 },
+    denim: { label: 'Denim', rough: .87, sheen: .35, bump: .045, yarns: 340, weight: 390, stiff: 52, stretch: 98, thickness: 3, friction: 66, airDrag: 90, damping: .7 },
+    wool: { label: 'Wool', rough: .95, sheen: .8, bump: .05, yarns: 230, weight: 300, stiff: 38, stretch: 84, thickness: 5, friction: 75, airDrag: 100, damping: .9 }
+  };
+  const fabricMats = new Map(), fabricTile = new Map();
+  function fabricTexture(name, colour, rx, ry) {
+    const key = name + '|' + colour; let tile = fabricTile.get(key);
+    if (!tile) {
+      const size = 256, count = 16, cv = document.createElement('canvas'); cv.width = cv.height = size;
+      const ctx = cv.getContext('2d'), image = ctx.createImageData(size, size), random = World.rng(109);
+      for (let y = 0, p = 0; y < size; y++) for (let x = 0; x < size; x++, p += 4) {
+        const u = x / size * count, v = y / size * count, i = Math.floor(u), j = Math.floor(v);
+        const a = Math.sin(Math.PI * (u - i)), b = Math.sin(Math.PI * (v - j));
+        const over = name === 'denim' ? (i - j + count) % 4 < 2 : name === 'silk' ? (i + j) % 4 !== 0 : (i + j) % 2 === 0;
+        const ridge = over ? .76 * a + .24 * b : .76 * b + .24 * a;
+        const shade = colour ? Math.round(224 + 25 * ridge + random() * 6) : Math.round(60 + 170 * ridge + random() * 8);
+        image.data[p] = image.data[p + 1] = image.data[p + 2] = shade; image.data[p + 3] = 255;
+      }
+      ctx.putImageData(image, 0, 0); tile = cv; fabricTile.set(key, tile);
+    }
+    const tex = new T.CanvasTexture(tile); tex.wrapS = tex.wrapT = T.RepeatWrapping; tex.repeat.set(rx, ry);
+    if (colour) tex.colorSpace = T.SRGBColorSpace;
+    tex.anisotropy = 8; return tex;
+  }
+  function clothMaterial(P) {
+    const spec = FABRICS[P.fabric]; if (!spec) return matOf(P, P.finish || 'velvet', P.color || '#8a1f2b', true);
+    const sc = scale3(P.scale ?? 1), w = Math.abs((+P.size?.[0] || 1.6) * sc[0]), h = Math.abs((+P.size?.[1] || 1.2) * sc[1]);
+    const rx = Math.max(1, Math.round(w * spec.yarns / 16)), ry = Math.max(1, Math.round(h * spec.yarns / 16)), color = P.color || '#8a1f2b';
+    const key = [P.fabric, rx, ry, color].join('|'); if (fabricMats.has(key)) return fabricMats.get(key);
+    const col = World.lin(color), mat = new T.MeshPhysicalMaterial({ color: col, roughness: spec.rough, metalness: 0,
+      sheen: spec.sheen, sheenColor: col.clone().lerp(new T.Color(1, 1, 1), .25), sheenRoughness: spec.rough,
+      side: T.DoubleSide, map: fabricTexture(P.fabric, true, rx, ry), bumpMap: fabricTexture(P.fabric, false, rx, ry), bumpScale: spec.bump });
+    fabricMats.set(key, mat);
+    if (fabricMats.size > 64) { const old = fabricMats.keys().next().value, m = fabricMats.get(old); m.map.dispose(); m.bumpMap.dispose(); m.dispose(); fabricMats.delete(old); }
+    return mat;
+  }
   World.custom.cloth = (P, t) => {
     const S = live(t); listNow = World.stageCtx?.o?.objects; const id = kid(P), e = S?.sim.cloths.get(id);
-    const nx = e?.nx || 17, ny = e?.ny || 13, sz = P.size || [1.6, 1.2], key = id + '|' + nx + 'x' + ny;
-    let g = clothGeo.get(key);
-    if (!g) { g = new T.PlaneGeometry(1, 1, nx - 1, ny - 1); clothGeo.set(key, g); if (clothGeo.size > 64) clothGeo.delete(clothGeo.keys().next().value); }
-    const pos = g.attributes.position;
+    const nx = e?.nx || 17, ny = e?.ny || 13, sz = P.size || [1.6, 1.2], key = nx + 'x' + ny;
+    let entry = clothGeo.get(P);
+    if (!entry || entry.key !== key) { entry?.g.dispose(); entry = { key, g: new T.PlaneGeometry(1, 1, nx - 1, ny - 1) }; clothGeo.set(P, entry); }
+    const g = entry.g, pos = g.attributes.position;
     if (e) { const i = [...S.sim.cloths.keys()].indexOf(id), A = S.sim.rec[S.f].cloth[i], B = S.sim.rec[Math.min(S.f + 1, S.sim.rec.length - 1)].cloth[i];
-      for (let k = 0; k < nx * ny; k++) pos.setXYZ(k, (A[k * 3] + (B[k * 3] - A[k * 3]) * S.u) * M, (A[k * 3 + 1] + (B[k * 3 + 1] - A[k * 3 + 1]) * S.u) * M, (A[k * 3 + 2] + (B[k * 3 + 2] - A[k * 3 + 2]) * S.u) * M); }
-    else for (let k = 0; k < nx * ny; k++) { const i = k % nx, j = Math.floor(k / nx); pos.setXYZ(k, (i / (nx - 1) - .5) * (+sz[0] || 1.6) * M, (.5 - j / (ny - 1)) * (+sz[1] || 1.2) * M, 0); }
-    pos.needsUpdate = true; g.computeVertexNormals(); g.computeBoundingSphere();
-    const mesh = new T.Mesh(g, matOf(P, P.finish || 'velvet', P.color || '#8a1f2b', true)); mesh.frustumCulled = false;
+      const pose = propPose(P, t), q = new T.Quaternion(...pose.q).invert(), v = new T.Vector3(), sc = scale3(World.keyed(P, 'scale', t, P.scale ?? 1));
+      for (let k = 0; k < nx * ny; k++) {
+        const p = k * 3;
+        v.set(A[p] + (B[p] - A[p]) * S.u - pose.x[0], A[p + 1] + (B[p + 1] - A[p + 1]) * S.u - pose.x[1], A[p + 2] + (B[p + 2] - A[p + 2]) * S.u - pose.x[2]).applyQuaternion(q);
+        pos.setXYZ(k, v.x * M / sc[0], v.y * M / sc[1], v.z * M / sc[2]);
+      } }
+    else for (let k = 0; k < nx * ny; k++) { const i = k % nx, j = Math.floor(k / nx); const p = clothPoint(P, i, j, nx, ny, +sz[0] || 1.6, +sz[1] || 1.2); pos.setXYZ(k, p[0] * M, p[1] * M, p[2] * M); }
+    pos.needsUpdate = true; g.computeVertexNormals(); g.computeBoundingSphere(); g.computeBoundingBox();
+    const mesh = new T.Mesh(g, clothMaterial(P)); mesh.frustumCulled = false;
     const grp = new T.Group(); grp.add(mesh); return grp;
   };
   // a rope sags when it is slack and runs straight when it is pulled; a spring is a coil from end to end
@@ -326,7 +510,27 @@ const SimWorld = (() => {
   World.PARTS.push('cloth', 'joint', 'robot');
 
   // ----- the scene editor: Add Cloth, Joint and Robot arm; a Physics section for each prop -----
-  SceneEd.add('cloth', { type: 'cloth', size: [1.6, 1.2], hang: 'top', weight: 250, stiff: 30, finish: 'velvet', color: '#8a1f2b' }, 'Cloth');
+  SceneEd.add('cloth', { type: 'cloth', size: [1.6, 1.2], hang: 'top', fabric: 'cotton', weight: 180, stiff: 30,
+    stretch: 96, thickness: 2, friction: 60, airDrag: 100, turbulence: 25, damping: .6, passes: 2, detail: 14, selfCollision: 'on', finish: 'velvet', color: '#8a1f2b' }, 'Cloth');
+  SceneEd.add('cloth-flag', { type: 'cloth', name: 'Flag', size: [1.5, .9], hang: 'left', fabric: 'canvas', weight: 220, stiff: 24,
+    stretch: 98, thickness: 3, friction: 60, airDrag: 100, turbulence: 45, damping: .6, passes: 2, detail: 14, selfCollision: 'off', color: '#9b3226' }, 'Cloth flag');
+  // a broken prop: its pieces where the simulation has them, and the prop itself gone, from the moment it breaks
+  World.stageHooks.push(({ B, o, t }) => {
+    if (B.breakBits) { B.breakBits.parent?.remove(B.breakBits); B.breakBits = null; }
+    if (!B.props || !o || !simulates(o)) return; let S = at(o, t); if (!S?.sim.breaks?.length) return;
+    // a prop that has just been given its id is worked out again under it
+    if (S.sim.breaks.some(k => k.P.id && !String(S.sim.key).includes(k.P.id))) { S = at(o, t); if (!S?.sim.breaks?.length) return; }
+    const g = new T.Group(); g.name = 'Pieces';
+    for (const k of S.sim.breaks) {
+      const broken = k.brokeAt != null && t >= k.brokeAt - 1e-6;
+      if (k.P.id) B.props.traverse(n => { if (n.userData.partId === k.P.id && !n.isMesh && n.parent === B.props) n.visible = !broken; });
+      if (!broken) continue;
+      const mat = matOf(k.P, k.P.finish, k.P.color);
+      for (const pc of k.pieces) { const f = bodyAt(S, pc.b); if (!f) continue; const p = propOf(pc.b, f), m = new T.Mesh(shapeMesh(pc.s), mat);
+        m.position.set(p.x[0] * M, p.x[1] * M, p.x[2] * M); m.quaternion.set(...p.q); m.castShadow = m.receiveShadow = true; m.userData.partId = k.P.id; g.add(m); }
+    }
+    if (g.children.length) { B.props.add(g); B.breakBits = g; }
+  });
   SceneEd.add('joint', { type: 'joint', kind: 'hinge', a: '', b: '' }, 'Joint');
   SceneEd.add('robot', { type: 'robot', grip: 0, color: '#e8762b' }, 'Robot arm');
   const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -334,17 +538,32 @@ const SimWorld = (() => {
   const numIn = (k, v, step, label) => `<label class="f"><span>${label}</span><input type="number" step="${step}" data-k="${k}" value="${v ?? ''}"></label>`;
   const vecIn = (k, v, step, label) => `<div class="vec"><div class="vh"><span>${label}</span><button class="key" data-key="${k}" title="Key it at the playhead">◆</button></div>
     <div class="v3">${[0, 1, 2].map(i => `<input data-k="${k}" data-i="${i}" type="number" step="${step}" value="${+(v?.[i] ?? 0)}">`).join('')}</div></div>`;
-  const PHYS = [['', 'As it is'], ['falls', 'Falls and tumbles'], ['driven', 'Moves as keyed, and pushes'], ['fixed', 'Stays put, things land on it'], ['none', 'Takes no part']];
+  const PHYS = [['', 'As it is'], ['falls', 'Falls and tumbles'], ['breaks', 'Breaks into pieces'], ['driven', 'Moves as keyed, and pushes'], ['fixed', 'Stays put, things land on it'], ['none', 'Takes no part']];
   const props = () => SceneEd.layer?.p?.objects;
   SceneEd.extras.push({
-    rerender: (P, k) => ['phys', 'kind', 'hang', 'motor', 'limit', 'shape'].includes(k) && (OWN.includes(P.type) || 'phys' === k || k === 'shape'),
+    rerender: (P, k) => (['phys', 'kind', 'hang', 'motor', 'limit', 'shape', 'fabric', 'clothPattern'].includes(k) && (OWN.includes(P.type) || 'phys' === k || k === 'shape')) || k === 'magnet' || k === 'steel',
+    click(b) {
+      if (b.dataset.clothPreset == null) return false; const P = SceneEd.selected, spec = FABRICS[P?.fabric]; if (P?.type !== 'cloth' || !spec) return false;
+      for (const k of ['weight', 'stiff', 'stretch', 'thickness', 'friction', 'airDrag', 'damping']) P[k] = spec[k];
+      P.passes = 2; SceneEd.record(); return true;
+    },
     inspector(P) {
       const t = P.type || 'group';
       if (t === 'cloth') return `<div class="hd">Cloth</div>
         <div class="vec"><div class="vh"><span>Size m</span></div><div class="v3"><input data-k="size" data-i="0" type="number" step=".05" title="Width" value="${+(P.size?.[0] ?? 1.6)}"><input data-k="size" data-i="1" type="number" step=".05" title="Height" value="${+(P.size?.[1] ?? 1.2)}"><span></span></div></div>
+        <label class="f wide"><span>Cut</span>${opt('clothPattern', P.clothPattern || 'rectangle', [['rectangle', 'Rectangle'], ['cape', 'Tapered pleated cape']])}</label>
         <label class="f wide"><span>Held</span>${opt('hang', P.hang || 'top', HANGS)}</label>
-        ${numIn('weight', num(P.weight, 250), 10, 'Weight g/m²')}${numIn('stiff', num(P.stiff, 30), 5, 'Stiffness %')}${numIn('detail', num(P.detail, 24), 1, 'Detail per m')}
-        <p class="note">It hangs from where it is held, falls and drapes over what is under it, and the world's wind blows it (none blows under a studio sky). Key its place to carry it.</p>`;
+        <label class="f wide"><span>Pin to root prop</span><select data-k="pinTo"><option value="">Own transform</option>
+          ${(props() || []).filter(x => x !== P && !x.hidden && !OWN.includes(x.type)).map(x =>
+            `<option value="${esc(x.id || x.name || '')}"${P.pinTo === (x.id || x.name) || P.pinTo === x.name ? ' selected' : ''}>${esc(x.name || x.type)}</option>`).join('')}</select></label>
+        <label class="f wide"><span>Fabric surface</span>${opt('fabric', P.fabric || '', [['', 'Use chosen Finish'], ...Object.entries(FABRICS).map(([k, f]) => [k, f.label])])}</label>
+        ${FABRICS[P.fabric] ? '<button class="tb small" data-cloth-preset>Apply fabric physics preset</button>' : ''}
+        ${numIn('weight', num(P.weight, 250), 10, 'Weight g/m²')}${numIn('stiff', num(P.stiff, 30), 5, 'Bend stiffness %')}${numIn('stretch', num(P.stretch, 97), 1, 'Stretch resistance %')}
+        ${numIn('thickness', num(P.thickness, 6), .5, 'Collision radius mm')}${numIn('friction', num(P.friction, feelOf(P).friction * 100), 5, 'Contact friction %')}
+        ${numIn('airDrag', num(P.airDrag, 100), 5, 'Air resistance %')}${numIn('turbulence', num(P.turbulence, 0), 5, 'Turbulent wind %')}${numIn('damping', num(P.damping, .48012), .1, 'Damping / s')}
+        ${numIn('detail', num(P.detail, 24), 1, 'Detail per m')}${numIn('passes', num(P.passes, 1), 1, 'Constraint passes')}
+        <label class="f wide"><span>Fold contacts</span>${opt('selfCollision', P.selfCollision === true ? 'on' : P.selfCollision || 'off', [['off', 'Off: faster'], ['on', 'On: vertex self-contact']])}</label>
+        <p class="note">Pins move with keyed position and rotation, or follow a selected rigid prop's root (not individual bones). Gravity and wind drive the actual cloth mesh. It collides with the floor and nearby physical props. More detail and passes improve folds but cost playback time. Fold contacts are approximate; thin or coarse cloth can still clip. Place cloth at the root of the scene.</p>`;
       if (t === 'joint') { const kind = P.kind || 'hinge', hinge = kind === 'hinge', slide = kind === 'slider';
         return `<div class="hd">Joint</div>
         <label class="f wide"><span>Kind</span>${opt('kind', kind, JOINTS)}</label>
@@ -357,6 +576,7 @@ const SimWorld = (() => {
           ${P.motor === 'speed' ? numIn('speed', num(P.speed, hinge ? 90 : .2), hinge ? 10 : .05, hinge ? 'Speed °/s' : 'Speed m/s') : ''}` : ''}
         ${kind === 'spring' || kind === 'rope' ? vecIn('to', P.to || [0, 0, 0], .05, 'Other end m') + numIn('length', P.length ?? '', .05, 'Length m') + (kind === 'spring' ? numIn('k', num(P.k, 400), 50, 'Stiffness N/m') : '') : ''}
         ${numIn('damping', num(P.damping, 0), .5, 'Damping')}
+        <label class="f wide"><span>The two</span>${opt('collide', P.collide ? 'on' : '', [['', 'Pass through each other'], ['on', 'Bump into each other (a lid on its case)']])}</label>
         <p class="note">${kind === 'spring' || kind === 'rope' ? 'One end is where the joint is, on the first prop; the other end is on the second prop, or held in the world.' : 'It works where it is placed; turn it to point its red arrow.'} Props a joint holds move, unless their Physics says they stay put. Its marker shows only here.</p>`; }
       if (t === 'robot') return `<div class="hd">Robot arm</div>
         ${vecIn('reach', P.reach || [0, .3, .5], .01, 'Reaches for m')}${numIn('grip', num(P.grip, 0), .1, 'Grip 0 to 1')}
@@ -369,9 +589,36 @@ const SimWorld = (() => {
         <label class="f wide"><span>Physics</span>${opt('phys', phys, PHYS)}</label>
         ${role === 'falls' ? `${numIn('mass', +P.mass > 0 ? +P.mass : '', .1, 'Mass kg')}${numIn('bounce', Math.round(feel.bounce * 100), 5, 'Bounce %')}${numIn('friction', Math.round(feel.friction * 100), 5, 'Friction %')}
           ${numIn('physAt', num(P.physAt, 0), .1, 'Falls at s')}${vecIn('vel', P.vel || [0, 0, 0], .1, 'Starts moving m/s')}${vecIn('spinVel', P.spinVel || [0, 0, 0], 10, 'Starts spinning °/s')}` : ''}
+        ${role === 'breaks' ? `<label class="f"><span>Breaks at s</span><input type="text" inputmode="decimal" data-k="breakAt" value="${esc(P.breakAt ?? '')}" placeholder="when hit"></label>${numIn('breakPieces', num(P.breakPieces, 12), 1, 'Pieces')}${numIn('breakForce', num(P.breakForce, 1.5), .5, 'Burst m/s')}${numIn('breakHit', num(P.breakHit, 3), .5, 'Hit to break m/s')}` : ''}
         ${role && role !== 'none' && !BASIC.includes(t) ? `<label class="f wide"><span>Shape</span>${opt('shape', P.shape || 'auto', [['auto', 'Its mesh'], ['parts', 'Each part of its mesh'], ['box', 'A box round it'], ['sphere', 'A ball']])}</label>` : ''}
-        <p class="note">${role === 'falls' ? 'It falls from where it is, lands, tumbles and stacks. Leave Mass empty to weigh it by its finish.' : !phys && BASIC.includes(t) ? 'Once something in the world falls, this stays put for it to land on, or pushes it if it moves.' : 'Set it to fall to drop it, or to stay put for things to land on.'}</p>`;
+        <label class="f wide"><span>Magnet</span>${opt('magnet', P.magnet || '', [['', 'Not a magnet'], ...Object.keys(typeof Magnets !== 'undefined' ? Magnets.GRADES : {}).map(g => [g, g])])}</label>
+        <label class="f wide"><span>Magnetic steel</span>${opt('steel', P.steel ? 'on' : '', [['', 'No'], ['on', 'Yes, magnets pull on it']])}</label>
+        ${P.magnet ? (() => { const r = pullOn(P, SceneEd.time ?? 0, props() || []); if (!r) return ''; const f = v => v < .1 ? v.toFixed(3) : v < 10 ? v.toFixed(2) : v.toFixed(1);
+          return `<p class="note">Magnetized along its own up. ${r.from.length ? `Pull on it now: ${f(r.N)} N, ${f(r.lo)} to ${f(r.hi)} N for the grades' spread. Thin, rough or painted steel pulls less.` : 'Nothing magnetic near it yet.'}</p>`; })() : ''}
+        <p class="note">${role === 'breaks' ? 'It stands as it is, then breaks into pieces that fly apart and fall: at the time given, or, with Breaks at empty, when something moving at least as fast as Hit to break reaches it.' : role === 'falls' ? 'It falls from where it is, lands, tumbles and stacks. Leave Mass empty to weigh it by its finish.' : !phys && BASIC.includes(t) ? 'Once something in the world falls, this stays put for it to land on, or pushes it if it moves.' : 'Set it to fall to drop it, or to stay put for things to land on.'}</p>`;
     },
   });
-  return { make, at, pose, propPose, roleOf, simulates, shapesOf, runs };
+  // agents: a prop that is a magnet, or steel magnets pull on; and the pull on a magnet now
+  LIVE.ops.set_magnet = a => {
+    if (!SceneEd.layer) throw new Error('Open a 3D world first (its layer, then the 3D view)');
+    const find = (xs, q) => { for (const P of xs || []) { if (P.id === q || P.name === q) return P; const c = find(P.children, q); if (c) return c; } return null; };
+    const P = find(props(), a?.prop); if (!P) throw new Error(`No prop ${JSON.stringify(a?.prop)} in this world`);
+    if (a.grade !== undefined) { if (a.grade && !Magnets.GRADES[a.grade]) throw new Error(`grade: one of ${Object.keys(Magnets.GRADES).join(', ')}, or null`); if (a.grade) P.magnet = a.grade; else delete P.magnet; }
+    if (a.steel !== undefined) { if (a.steel) P.steel = 'on'; else delete P.steel; }
+    SceneEd.record();
+    const r = pullOn(P, SceneEd.time ?? 0, props());
+    return { ok: true, prop: P.id, name: P.name || P.type, magnet: P.magnet || null, steel: !!P.steel, pull: r ? { newtons: +r.N.toFixed(4), low: +r.lo.toFixed(4), high: +r.hi.toFixed(4), from: r.from.map(([n, f]) => ({ from: n, newtons: +f.toFixed(4) })) } : null };
+  };
+  // agents: a prop that breaks
+  LIVE.ops.break_prop = a => {
+    const L = S.layers.find(l => l.type === 'world' && (a?.layer == null || String(l.id) === String(a.layer) || l.name === a.layer)); if (!L) throw new Error('There is no 3D world');
+    const P = (L.p.objects || []).find(q => String(q.id) === String(a?.prop) || q.name === a?.prop); if (!P) throw new Error(`No prop ${JSON.stringify(a?.prop)} at the top of ${L.name}`);
+    if (NEVER.includes(P.type) || OWN.includes(P.type)) throw new Error(`${P.name || P.type} cannot break`);
+    if (a.off) { delete P.phys; for (const k of ['breakAt', 'breakPieces', 'breakForce', 'breakHit']) delete P[k]; }
+    else { P.phys = 'breaks'; if (a.at === 'hit' || a.at === null) P.breakAt = ''; else if (a.at != null) { if (!(+a.at >= 0)) throw new Error('at is seconds, or "hit"'); P.breakAt = +a.at; }
+      if (a.pieces != null) P.breakPieces = clamp(Math.round(+a.pieces || 12), 2, 40); if (a.force != null) P.breakForce = clamp(+a.force || 0, 0, 30); if (a.hit_speed != null) P.breakHit = clamp(+a.hit_speed || 3, .2, 50); }
+    commit(); refresh(true); if (SceneEd.open_) SceneEd.refreshUI();
+    return { ok: true, prop: P.id, name: P.name || P.type, breaks: P.phys === 'breaks', at: P.phys === 'breaks' ? (breakAtOf(P) === Infinity ? 'hit' : breakAtOf(P)) : null, pieces: P.phys === 'breaks' ? clamp(Math.round(num(P.breakPieces, 12)), 2, 40) : null };
+  };
+  return { make, at, pose, propPose, roleOf, simulates, shapesOf, runs, fracture };
 })();

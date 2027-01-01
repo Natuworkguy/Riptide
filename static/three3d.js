@@ -276,5 +276,5 @@ const R3D = (() => {
   return { SHAPES, MATERIALS, MODEL_TYPES, modelFormat, ok, is3d, solid, wants, draw, hull, inside, isFlat, ready, forget, cameraLayer, model, loadFont, exportModel,
     get available() { return !!T; },
     // for 3D worlds (world3d.js), which put shapes and models into a world of their own
-    _: { object, cameraState, CAMERA0, deg } };
+    _: { object, cameraState, cameraAt, CAMERA0, deg } };
 })();

@@ -350,6 +350,18 @@ const GUIDEBOOK = (() => {
       { hl: true, demo: () => { S.bg = '#121110'; const t = write('Riptide', cx(), cy() - u(30), { size: u(220), font: 'Fraunces', weight: 700, fill: '#faf9f5' });
         const s = write('a short film', cx(), cy() + u(130), { size: u(56), font: 'Inter', weight: 500, fill: '#d97757' });
         preset(t, 'Set in', .2); preset(s, 'Tracking settle', .8); } }),
+    G('typography-studio', 'text', 'Typography Studio: editorial titles and kinetic films', 'Compose a typographic system, preview real motion, then edit every beat and keyframe.', 7, 2, 'typography studio font hierarchy kinetic typography motion titles advertising product poster editorial swiss timing safe area text composer',
+      [['In Video or Image mode click the <b>T+</b> tool in the toolbar (or search for Typography Studio in the command palette).', '#typeStudio', () => !!document.querySelector('.typestudio'), () => TypeStudio.open()],
+       ['Choose <b>Title card / poster</b> for a visual hierarchy: a short kicker, the main headline and a supporting detail. Use a short, confident headline rather than a paragraph. In Image mode it becomes a still.', '#typeStudio'],
+       ['Choose <b>Type and colour</b> to keep one coherent system. Product and Signal are sans-led, Editorial uses a serif headline, Poster is strong and high-contrast. Pick <b>Left aligned</b> for an editorial layout or centered for a statement. The composer fits the copy inside safe margins at your project size.', '#typeStudio'],
+       ['Switch to <b>Kinetic type sequence</b> in Video mode. Write one short phrase per line. Put a star at the start of the phrase that deserves the accent. Try three beats: <i>Look closer.</i>, <i>*Every detail matters.</i>, <i>Made to move.</i> The accent should be rare, not on every word.', '#typeStudio'],
+       ['Set <b>Seconds per beat</b>: try 1.6–2.2 seconds so it has time to land, stay legible and cut to the next phrase. Lift & settle uses a subtle vertical move with easing; Tracking settle animates letter spacing; Quick scale is punchier; Hard cut gives a clean change. The final beat holds.', '#typeStudio'],
+       ['Click <b>Play preview</b>, scrub its time slider or click a beat chip. The preview uses Riptide’s own text engine and keyframe easing, and does not change your composition. Shorten copy if it gets too small. Uncheck the background when layering over existing footage.', '#typeStudio'],
+       ['Choose <b>Start</b> in seconds (normally the playhead), and Add to project. The title roles or beats are regular text layers with ordinary keyframes. Nothing else is replaced; Undo removes the whole addition.', '#layerList'],
+       ['Pick a beat, double-click its words to edit and use the Text inspector for font, size, spacing or the named text styles. In the timeline drag its ends, open the keyframes, and ease the entrance with a cubic or quartic out. Play the actual composition, checking for a readable hold before the next cut.', '#tl'],
+       ['Keep the same two or three text roles throughout a film. Save reusable text styles, align repeated captions with safe guides, and check contrast against moving backgrounds. In the final shot, use less motion and a longer hold.', '#stage']],
+      { hl: true, demo: () => { TypeStudio.insert({ kind: 'sequence', theme: 'product', motion: 'tracking', align: 'center', start: 0, background: true,
+        beats: [{ text: 'Look closer.', duration: 1.7 }, { text: 'Every detail matters.', duration: 1.9, accent: true }, { text: 'Made to move.', duration: 2.4 }] }); } }),
     G('fonts', 'text', 'Fonts', 'The system\'s own, 55 web fonts, or your own file.', 1, 1, 'font fonts typeface google web font typography family weight',
       [['Select a text layer and open the Font menu in <b>Text</b>: each font is shown in itself.', sec('Text'), null, () => { one('text'); designTab(); }],
        ['Web fonts load only when used, and exports wait for them.', sec('Text')],
@@ -628,6 +640,27 @@ const GUIDEBOOK = (() => {
       { hl: true }),
     G('beat-hits', 'audio', 'A hit on every beat', 'Zoom punch, shake, glitch, strobe and more, in one go.', 1, 2, 'beat sync cut to the beat music video punch shake strobe',
       [['After Find the beats, the same menu puts a hit on every beat: Zoom punch, Shake, Glitch, Blur hit, Strobe, Slam, Spin hit or a Flash.', '#beats']]),
+    G('performance-sheet', 'animate', 'Animate a singing or speaking character', 'A reusable mouth palette, an exposure sheet and independent vocal timing for 2D animation.', 8, 2, '2d cartoon animation music video singing vocals lips lip sync viseme exposure sheet animatic anime mouth drawing performance',
+      [['Start in Video mode. Import a character illustration without a mouth, or draw the head on its own layer. Keep the eyes and head separate from the mouth so a new expression never distorts the rest of the face.', '#stage'],
+       ['Import an isolated vocal recording to the timeline, then click <b>Mouth</b> beside the beats button. In the Performance sheet, choose the recording and enter the words of the phrase. Set Start and End to that phrase inside the recording.', '#psOpen'],
+       ['Choose On twos for a hand-animated 15-drawing-per-second cadence on the 30 fps timeline, On ones for quick lip movements, or On threes for held drawings. Generate drawing cues. Timing is an English spelling and loudness estimate, not exact phoneme recognition; singing especially needs an animator’s pass.', '#psOpen'],
+       ['Draw or import seven transparent mouth pictures of equal canvas size and registration: Rest, closed M/B/P, open A, wide E, rounded O, lower lip F/V, and small consonants. Assign them in Mouth art, or practice with the original starter mouths.', '#psOpen'],
+       ['In the exposure sheet, adjust each cue’s frame number, switch to a different mouth, add a cue or remove one. The first cue starts with the phrase. The drawing holds until the next cue. Leave deliberate pauses at Rest and check sustained notes by ear.', '#psOpen'],
+       ['Add editable mouth layer. Move and scale it over the face with the Transform inspector. The mouth is a normal frame-by-frame picture layer; the timeline gains drawing ticks. Parent it to a moving head after finishing the phrase, so both move together.', '#tl'],
+       ['Scrub the phrase and inspect the actual mouth changes. Select the ungrouped mouth layer and reopen Mouth to revise its cue sheet without replacing the rest of the character. To paint an individual drawing use Frame by frame in the inspector. Save as .rip to keep the editable artwork and sounds; export a video only at the end.', '#props']],
+      { demo: () => PerformanceSheet.demo() }),
+    G('beat-montage', 'audio', 'Storyboard a music video on the beat', 'Cut original illustrations into an editable animatic before finishing the animation.', 5, 2, 'montage storyboard animatic music video animation timing beat picture cuts',
+      [['Import your original storyboards or animation artwork and the authorized music or vocal recording. Find the beats, or add markers yourself in the timeline.', '#beats'],
+       ['Choose Beats → <b>Picture montage on the beat</b>. Tick the pictures in the order you want to present them. Use the arrows to rearrange them; the order repeats when there are more beats than pictures.', '#beats'],
+       ['Enter the range in seconds and cut every four or eight beats. Choose Fill for a full-frame cropped image or Fit to show the complete illustration. Build montage.', '#beats'],
+       ['The shots are separate ordinary image layers above your existing work. Drag their ends, change their order, replace their pictures, draw on them or animate them with transform keys and puppet pins. Add performance-sheet mouths and effects over the shots as needed.', '#tl'],
+       ['Scrub and watch the full edit. A rough animatic gives you a timing and shot-continuity check before expensive final animation. Export when it works; the .rip remains editable.', '#tl']]),
+    G('beat-cameras', 'audio', 'Edit camera angles to music', 'A real camera cut list follows your beat markers without flattening the animated scene.', 6, 2, 'music video camera cuts rhythm beat edit shot sequence film',
+      [['Import your own music, then find the beats using the bars button or place markers yourself. Listen and correct markers before cutting.', '#beats'],
+       ['Select a world layer. Add at least two camera props in its scene editor: start with a wide shot, a medium shot and a close-up. Return to the timeline.', '#stage'],
+       ['Choose Beats → <b>Cut cameras to the beat</b>. Reorder the cameras using the arrows, and uncheck any angles you want to omit. Pick every four or eight beats for a readable performance; cut more often only for accents.', '#beats'],
+       ['Apply. The result is ordinary editable camera cuts at timeline beats, independent of the world’s animation speed. Existing camera cuts inside the world range are replaced in one undo step; edits outside a specified range are preserved.', '#tl'],
+       ['Scrub each transition, check continuity and give the viewer time to read an expression. Use the scene’s shot controls to adjust a cut manually, then use preview or Photoreal final rendering as appropriate.', '#stage']]),
     G('follow', 'audio', 'Follow the music', 'Any number follows the kick, snare, hats, bass or vocals.', 2, 2, 'audio reactive music visualizer sync react kick bass',
       [['Select a layer and pick a <b>Music</b> preset: Pulse to the kick, Shake on the snare, Glow with the vocals.', chip('Pulse to the kick'), null, usePreset('Pulse to the kick', 'any')],
        ['Or link any number from its Design panel, by how much and how fast it eases back.', '#props']]),
@@ -717,6 +750,18 @@ const GUIDEBOOK = (() => {
        ['A long lens (85 to 100 mm) keeps the bottle true; a little depth of field softens the backdrop.', '#props'],
        ['Key its place for a push, an orbit or a slide; slow and steady reads as expensive.', '#props']],
       { demo: () => { LIVE.ops.product_studio({ product: 'wine', lights: 'dramatic', backdrop: '#1b1512', move: 'orbit' }); } }),
+    G('heroreveal', 'three', 'A floating product hero reveal', 'Turn a real 3D product through reflected strip lights, then hold on a clean hero frame.', 4, 2, 'product hero reveal commercial premium technology product ad floating rotation glare bloom streaks specular twist motion rig studio camera',
+
+      [['Open <b>Search commands</b> and choose <b>Create a product hero shot…</b>. Pick a phone, bottle, gadget or another product, then a studio look. Midnight gives thin reflected edges; Daylight shows its shape; Warm metal picks out a warmer finish.', '#stage', () => !!document.querySelector('.hero-shot'), cmd('Create a product hero shot')],
+       ['<b>Float and settle</b> reveals the product from an angle; <b>Full turn and settle</b> makes a complete revolution. Choose 6 seconds to start. Keep <b>Highlight glow</b> near 32%: glow should pick out bright surfaces, not fog the entire image.', '.hero-shot'],
+       ['Choose <b>Create shot</b>. This adds one editable world at the playhead, extending the end if needed. The old project layers are not removed. Watch it with Play. If you want to try safely first, use the demo above.', '#transport'],
+       ['Select the hero world in Layers and open <b>Edit scene</b>. Expand <b>Motion rig • rotate here</b>. Pick its child product to change the label, finish or colours. The parent rig rotates around the centre; the child sits half its height below it, so the corners do not sweep around the floor.', '#stage'],
+       ['Select the Motion rig. Its Turn keyframes animate pitch, yaw and roll (X, Y, Z). Its Place keys make a tiny floating drift. Read the movement in the timeline: exaggerate the first angle a little, then let the product settle straight for the last 18% of the shot.', '#props'],
+       ['Select <b>Hero camera • soft orbit</b>. The camera looks at and focuses on the rig. Its Place keys travel on a shallow arc, using a real lens. Change the key at the middle of the shot, or adjust Lens and Aim; check all corners still fit at the fastest turn.', '#props'],
+       ['Expand <b>Studio lights • reflected highlights</b>. Move a strip light sideways, adjust its Aim and Power and watch the highlight slide across the metal or glass as the product turns. Keep the softboxes outside the camera view. The light panels are reflected by glossy materials.', '#stage'],
+       ['In the world’s <b>Lens</b> section, adjust Bloom and Light streaks. These respond to rendered bright pixels. Keep the label legible, avoid white clipping, and use fewer streaks on a white set. Compare the first frame, widest angle and final hold before exporting.', '#props'],
+       ['Add type or a small logo as separate editable text layers above this world. Cut to a macro/detail shot only after the hero movement reads clearly. Use the film exporter when ready.', '#export']],
+      { hl: true, demo: () => { LIVE.ops.product_hero_shot({ product: 'handset', motion: 'twist', duration: 6, glare: 32 }); } }),
     G('luxury3d', 'three', 'A dark luxury shot', 'Near-black backdrop, black steps, strip lights and a glow.', 2, 2, 'luxury dark premium perfume fragrance black gold strip lights moody commercial',
       [['Cube button, World, <b>Luxury</b>.', '#add3d', has('world'), () => addWorld('luxury')],
        ['Strips at the sides draw the bottle\'s edges; the dark backdrop keeps everything else away.', '#props'],
@@ -755,6 +800,16 @@ const GUIDEBOOK = (() => {
       [['Make a prop an editable mesh; ' + k('Tab') + ' enters Edit mesh.', '#stage'],
        [k('E') + ' extrude, ' + k('I') + ' inset, ' + k('Ctrl', 'B') + ' bevel, ' + k('Ctrl', 'R') + ' loop cut. Subdivide rounds it off.', '#stage'],
        ['Sculpt shapes it with brushes: Draw, Smooth, Grab, Inflate, Flatten.', '#stage']]),
+    G('cloth-motion', 'three', 'Simulate real fabric', 'Cloth that hangs, billows, and collides with the set.', 4, 2, 'cloth fabric physics garment flag curtain cape drape simulation collision rigid wind silk cotton canvas',
+      [['Open a World, Edit scene → + Add → <b>Cloth</b> or <b>Cloth flag</b>. Place the fabric upright or turn it flat above a prop.', '#stage', has('world'), () => addWorld('studio')],
+       ['In the cloth inspector pick its <b>Fabric surface</b>, then use Apply fabric physics preset to set the weight, stretch and bend. A close-up shows the weave in the light.', '#props'],
+       ['Held selects its pinned edge or corners. Pin to root prop makes those pins travel with a prop’s movement; leave it on Own transform to key the cloth itself. It is not bone skinning.', '#props'],
+       ['Set a non-studio sky and wind, then play or scrub the film. Free cloth can drape on physical props and the floor. Turn on approximate fold contacts for dense draping. Increase Detail and Constraint passes cautiously.', '#stage'],
+       ['Scrub backward and play again: the same scene time gives the same physical pose. The rendered frame uses the same mesh, including on export.', '#stage']],
+      { demo: () => { const L = addWorld('studio'); Object.assign(L.p, {sky:'haze', wind:8, sunAz:35, eye:1.5, pitch:1, lens:42, ground:'floor', objects:[
+          {id:'flagpole',name:'Pole',type:'cylinder',at:[-.8,1.3,-4],size:[.05,2.6,1],finish:'steel'},
+          {id:'cloth-demo',name:'Canvas flag',type:'cloth',at:[0,2.1,-4],size:[1.6,.9],hang:'left',pinTo:'flagpole',fabric:'canvas',
+           color:'#9c382a',weight:160,stiff:24,stretch:98,thickness:3,detail:12,passes:2,airDrag:100,selfCollision:'off'}]}); } }),
     G('shots', 'three', 'Cut between cameras', 'Several cameras in a world, cut like an edit.', 2, 2, 'multicam cameras shots cut angles coverage',
       [['In the scene editor, + Add, Camera, as many as you like.', '#stage'],
        ['Move the playhead and choose <b>Cut to it here</b> on a camera; the World inspector lists the cuts.', '#props']]),
@@ -806,10 +861,19 @@ const GUIDEBOOK = (() => {
        ['<b>+ Stand</b> adds a pause, and its <b>Does</b> picks a gesture (wave, phone, talk, shrug and more). <b>Faces</b> turns them, or Face the camera at the end.', '#props'],
        ['Play it. Move a stop or change a speed and the timing works itself out again.', '#play']],
       { hl: true, demo: () => { S.dur = 15; const w = world('studio'), L = lay(w); L.p.objects = (L.p.objects || []).filter(o => o.type !== 'person' && o.type !== 'camera');
-        const { id } = LIVE.ops.direct_person({ layer: w, person: 'Ana', add: { body: 'woman', height: 1.7 }, at: [-4, 0, 1], face: 90, beats: [
+        // The camera must exist before a direction says “face the camera”.
+        // Follow the actor at a medium-wide distance so gestures remain readable.
+        const camera = { type: 'camera', name: 'Follow Ana', at: [0, 1.5, 6], aim: .9, lens: 42 };
+        L.p.objects.push(camera); World.ensureIds(L.p.objects); L.p.shots = [{ t: 0, cam: camera.id }];
+        const directed = LIVE.ops.direct_person({ layer: w, person: 'Ana', add: { body: 'woman', height: 1.7 }, at: [-4, 0, 1], face: 90, beats: [
           { do: 'walk', to: [-.5, 1.5] }, { do: 'wave', face: 'camera' }, { do: 'stroll', to: [1.5, -.5] }, { do: 'phone', for: 2 }, { do: 'run', to: [5, -3] }] });
-        L.p.objects.push({ type: 'camera', name: 'Camera', at: [0, 1.5, 9], lookAt: id, aim: 1, lens: 40 }); World.ensureIds(L.p.objects);
-        L.p.shots = [{ t: 0, cam: L.p.objects.at(-1).id }]; refresh(); } }),
+        if (!directed.ok) throw new Error(directed.error);
+        Object.assign(camera, { lookAt: directed.id, follow: directed.id, offset: [0, 1.45, 5.8], lag: .3 });
+        // Show where the route stops, so the follow camera does not make the
+        // real walking motion look like a treadmill on a featureless floor.
+        for (const [x, z] of [[-4, 1], [-.5, 1.5], [1.5, -.5], [5, -3]])
+          L.p.objects.push({ type: 'box', name: 'Direction mark', at: [x, .025, z], size: [.6, .05, .6], color: '#64a0b8', finish: 'paint' });
+        World.ensureIds(L.p.objects); L.out = Math.max(L.out || 0, directed.end + .8); S.dur = Math.max(S.dur, L.out); refresh(); } }),
     G('faces', 'people', 'Faces, eye contact and gestures', 'Expressions, eyes that look back and hands that talk.', 2, 1, 'face facial expression emotion smile sad angry surprised laugh eyes eye contact look at camera gaze stare gesture thumbs up yawn talking hands lifelike realistic person',
       [['In the scene editor, + Add, Person, and select them. Pick a real-looking <b>Body</b> (man, woman or one of the others).', '#stage'],
        ['Under <b>Face and eyes</b>, pick an <b>Expression</b>: a smile, surprise, thinking, sad, angry and more.', '#props'],
@@ -821,6 +885,19 @@ const GUIDEBOOK = (() => {
           mood: 'interested', eyes: 'camera', beats: [{ do: 'stand', for: 1.2, mood: 'surprised' }, { do: 'stand', for: 3.4, mood: 'grin' }, { do: 'thumbsup', mood: 'grin' }, { do: 'laugh' }] });
         L.p.objects.push({ type: 'camera', name: 'Camera', at: [.3, 1.45, 2], lookAt: id, aim: 1.3, lens: 40 }); World.ensureIds(L.p.objects);
         L.p.shots = [{ t: 0, cam: L.p.objects.at(-1).id }]; refresh(); } }),
+    G('make-person', 'people', 'Make a person', 'Any face, hair and clothes, from scans of real people.', 3, 1, 'character creator generator realistic human face sliders avatar hair strands clothes skin portrait actor custom person',
+      [['In the scene editor, + Add, <b>Person: any face, hair and clothes</b>, and select them.', '#stage'],
+       ['<b>Start from</b>: press <b>Someone new</b> until a face suits, or pick one from the list. Someone like them keeps the person and nudges the face.', '#props'],
+       ['Move the sliders under <b>Face</b>, <b>Build</b>, <b>Skin</b> and <b>Eyes</b>. The rest of the face moves with each one, the way real faces do.', '#props'],
+       ['Or press <b>Drag points on the face</b> and pull a dot on the nose, lips, jaw or brows. Hold Alt to move one side only.', '#stage'],
+       ['<b>Hair</b> sets the cut, colour, length, volume and wave. <b>Beard</b> and <b>Make-up and nails</b> are under it.', '#props'],
+       ['<b>Brush the hair</b> to comb it, cut it, lift it or paint in a second colour.', '#stage'],
+       ['<b>Clothes</b> has tops, trousers, skirts, jackets, coats, knits, shoes and glasses, each in any colour or pattern. Set <b>Cloth</b> to <b>Moves live</b> and skirts swing and sleeves settle as they move. <b>Drag the hems</b> to shorten them, or use the sliders for a closer fit.', '#props'],
+       ['Film them with a long lens: a camera 1.2 m away at 85 mm, and two soft lights. Expressions, lines and gestures work as on anyone else.', '#stage']],
+      { hl: true, demo: () => { S.dur = 6; const w = world('studio'), L = lay(w); L.p.objects = (L.p.objects || []).filter(o => o.type !== 'person' && o.type !== 'camera');
+        const { id } = LIVE.ops.make_person({ layer: w, person: 'Ana', who: Human.ui.PRESETS[0][1], at: [0, 0, 0], mood: 'smile', eyes: 'camera' });
+        L.p.objects.push({ type: 'camera', name: 'Portrait', at: [.15, 1.58, 1.5], lookAt: id, aim: 1.5, lens: 75 }, { type: 'softbox', name: 'Key', at: [1.9, 2.2, 1.2], aim: [0, 1.5, 0], size: [1.1, 1.1], power: 110 }, { type: 'softbox', name: 'Fill', at: [-1.9, 1.7, 1.2], aim: [0, 1.5, 0], size: [1.2, 1.6], power: 28 }); World.ensureIds(L.p.objects);
+        L.p.shots = [{ t: 0, cam: L.p.objects.find(o => o.name === 'Portrait').id }]; refresh(); } }),
     G('presenter', 'people', 'A talking-head video', 'A real-looking person telling a story to the camera.', 2, 1, 'talking head presenter vlog story to camera person speaking lip sync face cam host interview',
       [['Make the canvas tall: in <b>Composition</b>, Preset, Story / Reel (1080 × 1920).', '#asize', () => S.h > S.w, () => resizeComp(1080, 1920)],
        ['Cube button, World, <b>Presenter</b>: a woman talking to a hand-held camera in a living room, the room soft behind her.', '#add3d', has('world'), () => addWorld('presenter')],
@@ -1150,6 +1227,11 @@ const GUIDEBOOK = (() => {
        ['Stand it flat on the floor: pick it and click <b>Drop to floor</b>. A flat bottom prints without supports.', q('.sced .msize [data-m="floor"]')],
        ['Keep walls at least 2 mm thick, and <b>Join</b> parts that touch, so it prints as one piece.', mb('join')],
        ['Click <b>Export</b>, then <b>STL</b>. It saves in millimetres with Z up, the way slicers expect.', '#export']]),
+    G('model-band', 'model', 'A watch band that fits a wrist', 'Made to a scan or a girth, then printed flat.', 3, 1, 'watch band strap wrist scan girth fit bracelet lug print soft tpu',
+      [['Click <b>Precise parts</b>, then <b>Watch band</b>. With a scanned arm on the grid it goes round that; without one, round a girth you type.', mb('part'), () => (S.model?.p.objects || []).some(P => P.type === 'band'), () => { toModel(); Band.make(); }],
+       ['Pick your watch, how it closes and what its ends are, on the right. Room is the air between it and the skin.', q('.sced .insp [data-bandk="watch"]')],
+       ['Turn on <b>Stripes</b> and look round it: lines that run on unbroken mean a surface with no bump or crease.', q('.sced .insp [data-band="stripes"]')],
+       ['<b>Try an end first</b> saves one short end, to test in the watch. Then <b>Save 3MF</b> for the whole band, laid flat.', q('.sced .insp [data-band="end"]')]]),
     G('model-video', 'model', 'Put your model in a video', 'Light it, film it and animate it in a 3D world.', 1, 1, 'model video film animate scene world use place',
       [['Click <b>Put in my video</b>. You go back to Video, with your model in a 3D world as one group.', q('.sced .mstrip [data-m="video"]'),
          () => !inModel() && S.layers.some(L => L.type === 'world' && (L.p.objects || []).some(P => P.name === 'Model')), () => { toModel(); MD().toVideo(); }],
@@ -1168,11 +1250,11 @@ const GUIDEBOOK = (() => {
     { id: 'social', t: 'A social post that moves', d: 'Square or vertical, made to stop the scroll.', g: ['canvas', 'gradient', 'title', 'presets', 'social', 'export-vertical'] },
     { id: 'comedy', t: 'A 3D comedy sketch', d: 'Low-poly characters, deadpan lines, one colour kept, pop captions.', g: ['sketch3d', 'mannequin', 'shots', 'keep-colour', 'captions-pop', 'export-vertical'] },
     { id: 'cartoon', t: 'A cartoon short', d: 'Characters acting in a world, cut between cameras.', g: ['character', 'scene-editor', 'shots', 'filmlook', 'follow-cam', 'export'] },
-    { id: 'music', t: 'A music video on the beat', d: 'Everything moving with the song.', g: ['audio-in', 'beats', 'beat-hits', 'follow', 'stems', 'export'] },
+    { id: 'music', t: 'A music video on the beat', d: 'Everything moving with the song.', g: ['audio-in', 'beats', 'performance-sheet', 'beat-montage', 'beat-cameras', 'beat-hits', 'follow', 'stems', 'export'] },
     { id: 'photo', t: 'Edit a photo', d: 'From a flat picture to a finished one, in the order photographers use.', g: ['image-mode', 'photo-crop', 'photo-auto', 'photo-light', 'photo-heal', 'photo-mixer', 'photo-sky', 'photo-brush', 'export-image'] },
     { id: 'design', t: 'Design a thumbnail or poster', d: 'A still that reads at a glance.', g: ['image-mode', 'canvas', 'align', 'gradient', 'colour-vars', 'thumbnail', 'export-image'] },
     { id: 'ui', t: 'Design a card or a screen', d: 'Frames, auto layout, components and the pen, out as SVG.', g: ['canvas', 'frames', 'auto-layout', 'components', 'pen', 'edit-points', 'colour-vars', 'svg-export'] },
-    { id: 'world', t: 'Build a 3D world', d: 'A place, props, light and weather, filmed.', g: ['world', 'scene-editor', 'sketch', 'mesh', 'weather', 'lens', 'shots'] },
+    { id: 'world', t: 'Build a 3D world', d: 'A place, props, light and weather, filmed.', g: ['world', 'scene-editor', 'sketch', 'mesh', 'weather', 'cloth-motion', 'lens', 'shots'] },
     { id: 'model', t: 'Model in 3D', d: 'From a first shape to a 3D print or a video, in plain steps.', g: ['model-first', 'model-exact', 'model-views', 'model-keys', 'model-mirror', 'model-combine', 'model-shape', 'model-sculpt', 'model-sketch', 'model-print', 'model-video'] },
     { id: 'model-play', t: 'Build what you see', d: 'See-through goals to fill: a table, a snowman and a rocket. Three stars each, with no help.', g: ['play-table', 'play-snowman', 'play-rocket'] },
   ];
@@ -1189,5 +1271,34 @@ const GUIDEBOOK = (() => {
     ['Shift S', 'Scopes. Alt C centres. G opens the graph editor.'],
   ];
 
+  // Film desk: scene-first films, cast continuity and editorial finishing.
+  GUIDES.push(
+    G('film-desk', 'people', 'Direct an editable narrated film', 'A storyboard becomes real 3D shots, cameras, directions, captions and audio tracks.', 7, 1, 'narrated film storyboard director ai video generator cast scene shot timeline mcp edit narration',
+      [['In Video mode, pause the timeline. Click <b>Film</b> in the top bar (or search Film desk in the command palette). The Film desk appends shots after existing work; it never replaces the original timeline.', '#filmDeskBtn', () => !!document.querySelector('.fd-modal'), () => FilmDesk.open()],
+       ['Give the film a title and its lead a name. Choose the <b>Body</b> from the rigged library and set Height in metres. This is one recurring identity, not a new generated face in every shot.', q('.fd-modal [data-f="body"]')],
+       ['Choose <b>Reuse a prop</b> to put the same object in each shot. Import a GLB model first to choose your own asset, or use the built-in object. The prop is a normal editable scene object.', q('.fd-modal [data-f="prop"]')],
+       ['Click <b>+ Add shot</b> in Storyboard. Give each shot a name and a location. Choose Wide to establish the place, Medium for action, Close for an expression. The arrows reorder cuts before building.', q('.fd-modal [data-fd="add"]')],
+       ['Set <b>Direction</b> to stand, wave, point, talk, walk or run. These use the actual rig and joint animation. The default movement stays inside the set’s marked area; refine place and destination in the Scene Editor later.', q('.fd-shot [data-s="action"]')],
+       ['Write the narration for each shot. Choose an already downloaded narration voice, an existing recording for that shot, or Captions only. The shot length grows to fit speech and motion rather than chopping them off.', q('.fd-shot [data-s="say"]')],
+       ['Click <b>Build editable film</b>. The timeline gains named world clips, title-safe plain text captions and a narration track when audio was supplied. Click Play to see it. In Film desk, the project shot list jumps to a shot.', q('.fd-modal [data-fd="build"]'), () => FilmDesk.list().shots.length > 0],
+       ['Select a world from the layers; open its Scene Editor to change the camera or the person’s Directions. Use the ordinary timeline to trim, move, add sound effects, mix narration and export. The construction is not a flat video.', '#stage']],
+      {hl:true,demo:()=>FilmDesk.build(FilmDesk.EXAMPLE)}),
+    G('film-continuity','people','Keep the same cast across shots','Update a linked character or prop once, keeping the local motion in each shot.',5,2,'consistent character identity same person cast continuity reusable prop asset film shot',
+      [['Build a film with Film desk, then reopen it using <b>Film</b>. Under Shots in this project, jump to a shot, select its world, and open the Scene Editor.', '#filmDeskBtn', () => !!document.querySelector('.fd-modal'), () => FilmDesk.open()],
+       ['For close shots, change the camera’s target and lens, not the character’s scale or the whole body. Each shot has its own camera and direction plan. The same Body and Height settings on the cast object are the reusable appearance.','#stage'],
+       ['Reopen Film desk. <b>Cast continuity</b> counts the shots linked to a cast member. If local body, height or name differs it flags that difference instead of silently covering it up.',q('.fd-modal .fd-cast')],
+       ['Choose the Body and Height, then press <b>Apply appearance to every linked shot</b>. One undo reverses the change. Transforms, gestures, directions and camera keys remain local to their shots.',q('.fd-modal [data-fd="cast"]')],
+       ['In Reusable props, pick an imported model or change the built-in prop’s colour. Apply it to every linked shot. All model copies reference the same imported file, so you can work with real consistent geometry.',q('.fd-modal [data-fd="prop"]')],
+       ['For a different costume or a different actor, create another cast identity rather than changing one local shot accidentally. AI tools <b>film_list</b>, <b>film_update_cast</b>, <b>film_update_prop</b> link those identities to the actual scene part IDs. Direct a particular shot with direct_person.', '#stage']],
+      {hl:true,demo:()=>FilmDesk.build(FilmDesk.EXAMPLE)}),
+    G('film-voice-edit','audio','Narrate, edit and finish a film','Work with editable shots, real narration and sound rather than a baked clip.',5,2,'film narration voice over recording audio track captions sound edit mix export',
+      [['Choose a shot from Film desk. In the timeline, put the playhead at its start marker and inspect the world and caption layers. The matching narration clip is independent of the image.', '#transport'],
+       ['If a scene needs a new take, record using the microphone button in the timeline, or import an audio file through Media. Film desk can use existing project recordings when building new shots. Keep the old take muted until the new one works.', '#transport'],
+       ['Trim narration with the audio clip edges. If it needs a longer shot, extend its world clip and captions together and move the following clips. Markers name the current edit; review their positions after changing the timing.', '#transport'],
+       ['Add a separate sound-effects or music track from an audio file you have permission to use, and lower it below the voice. Independent tracks allow changes without re-rendering your scene.', '#transport'],
+       ['Review the cut at every shot boundary, then use <b>Export</b> to render the timeline. Save the .rip as well: that is the project containing your editable worlds, actors, camera cuts and sound.', '#export']])
+  );
+  PATHS.push({id:'film-desk',t:'Make a narrated film',d:'Build a storyboard, direct one cast, keep visual continuity and finish the audio.',
+    g:['film-desk','film-continuity','directions','shots','film-voice-edit','export']});
   return { GUIDES, PATHS, TIPS, CATS };
 })();

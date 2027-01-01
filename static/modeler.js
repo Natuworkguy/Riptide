@@ -331,7 +331,7 @@ const Modeler = (() => {
       <div class="mgrp"><em>Shape it</em><div class="mrow">${b('edit', 'Points and faces', 'Pick faces or points and pull them  Tab')}${b('sculpt', 'Sculpt', 'Push and pull it like clay with a brush')}</div></div>
       <div class="mgrp"><em>Combine</em><div class="mrow">${b('join', 'Join', 'Make two shapes one: pick one, Join, click the other  J')}${b('cut', 'Cut', 'Cut one shape out of another: pick the one to keep, Cut, click the one to cut away  K')}${b('overlap', 'Overlap', 'Keep only where two shapes overlap  O')}</div></div>
       <div class="mgrp"><em>Copy</em><div class="mrow">${b('mirror', 'Mirror', 'A mirrored copy on the other side of the middle line  M')}${b('dup', 'Duplicate', 'A copy beside it  ⌘D, or ⇧D for a copy you move by typing')}${b('del', 'Delete', 'Delete  X')}</div></div>
-      <div class="mgrp"><em>Make a part</em><div class="mrow">${b('part', 'Precise parts', 'Parts made to the millimetre, ready to drop test and print: a sliding box')}</div></div>
+      <div class="mgrp"><em>Make a part</em><div class="mrow">${b('part', 'Precise parts', 'Parts made to the millimetre, ready to drop test and print: a sliding box, a watch band made to a wrist')}</div></div>
       <div class="mgrp mex"><em>Sketch and pull</em><div class="mrow msketch"></div></div>
       <div class="mgrp mex"><em>Import and look</em><div class="mrow mextras"></div></div>
       <span class="msp"></span>
@@ -523,20 +523,23 @@ const Modeler = (() => {
     for (let i = 0; i < tris.length; i++) lines.push(`f ${i * 3 + 1} ${i * 3 + 2} ${i * 3 + 3}`);
     return new Blob([lines.join('\n') + '\n'], { type: 'text/plain' });
   }
-  async function glb() {
+  async function glb(kind) {
     const L = S.model; stage();
     const { B, ground: g } = World.stage(L, state(L, time), time);
     const hidden = []; B.props.traverse(n => { if (n.visible && (n.userData.guide || n.userData.bulb || n.isPoints || n.material?.isShaderMaterial)) { n.visible = false; hidden.push(n); } });
     const wrap = new T.Group(); wrap.name = 'Model'; wrap.scale.setScalar(1 / M); wrap.position.y = -g / M;
     const parent = B.props.parent; wrap.add(B.props);
-    try { return new Blob([await new T.GLTFExporter().parseAsync(wrap, { binary: true, onlyVisible: true })], { type: 'model/gltf-binary' }); }
-    finally { parent?.add(B.props); for (const n of hidden) n.visible = true; }
+    const back = kind !== 'usdz' && typeof Human !== 'undefined' && Human.plain ? Human.plain(wrap) : null;
+    try { if (kind === 'usdz') return new Blob([(await Usd.usdz(wrap)).bytes], { type: 'model/vnd.usdz+zip' });
+      return new Blob([await new T.GLTFExporter().parseAsync(wrap, { binary: true, onlyVisible: true })], { type: 'model/gltf-binary' }); }
+    finally { back?.(); parent?.add(B.props); for (const n of hidden) n.visible = true; }
   }
   async function save(kind) {
     if (!parts().some(P => !P.hidden)) return say('Nothing to export yet: add a shape first');
     say('Exporting…');
     try {
       if (kind === 'glb') { const b = await glb(); download(b, fileName('glb')); return say(`Saved ${fileName('glb')}: for other 3D apps and game engines`); }
+      if (kind === 'usdz') { const b = await glb('usdz'); download(b, fileName('usdz')); return say(`Saved ${fileName('usdz')}: phones open it in their augmented reality view, and 3D apps read it`); }
       const tris = await triangles(); if (!tris.length) return say('There is nothing solid to export');
       if (kind === 'stl') { download(stl(tris), fileName('stl')); return say(`Saved ${fileName('stl')} in millimetres: open it in your 3D printer's slicer`); }
       download(obj(tris), fileName('obj')); say(`Saved ${fileName('obj')} in metres`);
@@ -546,7 +549,7 @@ const Modeler = (() => {
     const P = typeof Parts !== 'undefined' && Parts.on;
     UI.menu(anchor, [{ value: 'stl', label: 'STL, to 3D print', hint: 'mm' }, ...(P ? [{ value: '3mf', label: '3MF, to 3D print, each part apart', hint: 'mm' }, { value: 'check', label: 'Check it prints', hint: '' }] : []),
       { value: 'obj', label: 'OBJ, for other 3D apps', hint: 'm' },
-      { value: 'glb', label: 'GLB, with colours and finishes', hint: 'm' }, { value: 'image', label: 'Put it in my image', hint: '' }, { value: 'video', label: 'Put it in my video', hint: '' }], null,
+      { value: 'glb', label: 'GLB, with colours and finishes', hint: 'm' }, { value: 'usdz', label: 'USDZ, for augmented reality on phones', hint: 'm' }, { value: 'image', label: 'Put it in my image', hint: '' }, { value: 'video', label: 'Put it in my video', hint: '' }], null,
       v => v === 'video' ? toVideo() : v === 'image' ? toImage() : P && (v === 'stl' || v === '3mf') ? Parts.save(v) : P && v === 'check' ? Parts.check() : save(v));
   }
   // into the video: a copy of what is made, as one group in the 3D world (a studio when there is none)
@@ -715,7 +718,7 @@ const Modeler = (() => {
     },
   });
   // the guides' own words for what they watch
-  const api = { enter, leave, relink, exportMenu, add, dims, place, mirror, combine, look, save, toVideo, toImage, snapTo, edit, sculpt, box, stage,
+  const api = { enter, leave, relink, hideWelcome, exportMenu, add, dims, place, mirror, combine, look, save, toVideo, toImage, snapTo, edit, sculpt, box, stage,
     ghosts, keySheet, repeat, orbit, show: m => `${fmt(m)} ${UNITS[unit][1]}`, get typing() { return typing ? { op: typing.op, axis: typing.axis, num: typing.num } : null; }, get sheet() { return !!sheet; }, get last() { return last; },
     parts, get on() { return on; }, get unit() { return unit; }, setUnit(u) { if (UNITS[u]) { unit = u; keep('unit', u); const s = strip?.querySelector('[data-mo="unit"]'); if (s) s.value = u; SceneEd.refreshUI(); } },
     get snap() { return step; }, get view() { return view; }, get selected() { return sel(); }, get unitM() { return UNITS[unit][0]; }, get unitName() { return UNITS[unit][1]; },

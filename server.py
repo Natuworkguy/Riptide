@@ -38,16 +38,22 @@ from pathlib import Path
 from flask import Flask, Response, abort, jsonify, request, send_file, send_from_directory
 
 import calls
+import chapters
+import spherical
 import cutout
 import footage
+import links
 import music
 import ruffle
+import rooms
 import native
+import transcribe as speech
 import updater
 import voices
 from launch import fingerprint, open_link
 import render_host as render_host_module
 from render_host import RenderError, RenderHost
+import copies
 
 ROOT = Path(__file__).parent
 STATIC = ROOT / "static"
@@ -159,6 +165,19 @@ def cors(r):
 app.config["MAX_CONTENT_LENGTH"] = 400 * 1024 * 1024  # an 8K PNG frame can be tens of MB
 sessions: dict[str, dict] = {}
 # quality -> (x264 crf, x264 preset, vp9 crf); lower crf = better quality, bigger file
+
+def frame_rate(v) -> str:
+    """The frame rate for ffmpeg: the NTSC rates exact (30000/1001 for 29.97), others whole, 1 to 60."""
+    try:
+        r = float(v)
+    except (TypeError, ValueError):
+        r = 30.0
+    r = max(1.0, min(r, 60.0))
+    for whole in (24, 30, 60):
+        if abs(r - whole * 1000 / 1001) < 0.006:
+            return f"{whole * 1000}/1001"
+    return str(int(round(r)))
+
 QUALITY = {"draft": (28, "veryfast", 42), "standard": (22, "medium", 33), "high": (17, "slow", 26), "max": (12, "slow", 18)}
 FORMATS = {
     "mp4": ("video/mp4", ["-c:v", "libx264", "-pix_fmt", "yuv420p", "-movflags", "+faststart"], ["-c:a", "aac", "-b:a", "192k"]),
@@ -462,6 +481,55 @@ def call_page_file(name):
     return _guest_page(send_from_directory(STATIC, name))
 
 
+# ---------- working together (rooms.py): several people editing one project at once ----------
+# A room is reached only with its key, on top of this server's own password or token.
+def _room_answer(fn, *a, **k):
+    try:
+        return jsonify(ok=True, **fn(*a, **k))
+    except rooms.RoomError as exc:
+        return jsonify(ok=False, error=str(exc)), 404
+    except (TypeError, ValueError):
+        abort(400, "That is not a room request")
+
+
+@app.post("/api/room")
+def room_new():
+    """A new room holding the project sent ({shared, pages}): its id and key."""
+    body = request.get_json(silent=True) or {}
+    return _room_answer(rooms.create, body.get("project"), str(body.get("name") or ""))
+
+
+@app.post("/api/room/<rid>/<what>")
+def room_post(rid, what):
+    body = request.get_json(silent=True) or {}
+    key, client = str(body.get("key") or ""), body.get("client")
+    if what == "join":
+        return _room_answer(rooms.join, rid, key, str(body.get("name") or ""))
+    if what == "push":
+        return _room_answer(rooms.push, rid, key, int(client or 0), body.get("change"))
+    if what == "here":
+        return _room_answer(rooms.here, rid, key, int(client or 0), body.get("cursor"), body.get("sel"), body.get("page"))
+    if what == "leave":
+        return _room_answer(rooms.leave, rid, key, int(client or 0))
+    abort(404)
+
+
+@app.get("/api/room/<rid>/pull")
+def room_pull(rid):
+    q = request.args
+    try:
+        client, after, seen = int(q.get("client", 0)), int(q.get("after", 0)), int(q.get("seen", -1))
+        wait = float(q.get("wait", rooms.WAIT_MOST))
+    except ValueError:
+        abort(400, "client, after, seen and wait are numbers")
+    return _room_answer(rooms.pull, rid, str(q.get("k") or ""), client, after, seen, wait)
+
+
+@app.get("/api/room/<rid>")
+def room_info(rid):
+    return _room_answer(rooms.info, rid, str(request.args.get("k") or ""))
+
+
 # ---------- MCP over HTTP at /mcp ----------
 # mcp_server.py's streamable-HTTP app runs on a private port inside this process; /mcp forwards to it, so agents
 # connect with the plain URL http://127.0.0.1:5173/mcp. It is stateless with JSON responses, so every call is
@@ -608,6 +676,23 @@ def cutout_mask():
         return jsonify({"error": str(exc)}), 400
 
 
+@app.get("/api/speech/status")
+def speech_status():
+    # whether a speech to text command is set up (transcribe.py, RIPTIDE_TRANSCRIBER) for Edit by words
+    return jsonify({"ready": bool(speech.command())})
+
+
+@app.post("/api/speech/words")
+def speech_words():
+    # the words said in the 16 kHz mono WAV sent, each with its times, from the speech to text command set up
+    try:
+        return jsonify({"words": speech.transcribe(request.get_data(), request.args.get("language") or None)})
+    except speech.NoEngine as exc:
+        return jsonify({"error": str(exc), "engine": False}), 409
+    except RuntimeError as exc:
+        return jsonify({"error": str(exc)}), 502
+
+
 @app.get("/api/cutout/status")
 def cutout_status():
     cutout.ready()
@@ -718,6 +803,26 @@ def footage_file():
 MEDIA_NAME = re.compile(r"^[0-9a-f]{32}\.[a-z0-9]{1,5}$")
 
 
+@app.get("/api/link")
+def link_state():
+    # whether a linked model's file changed (links.py)
+    try:
+        return jsonify(links.state(request.args.get("path", "")))
+    except (ValueError, OSError) as e:
+        return jsonify(ok=False, error=str(e)), 404
+
+
+@app.get("/api/link/file")
+def link_file():
+    try:
+        path = links.resolve(request.args.get("path", ""))
+    except (ValueError, OSError) as e:
+        return jsonify(ok=False, error=str(e)), 404
+    r = send_file(path, mimetype=links.KINDS[path.suffix.lower()], max_age=0)
+    r.headers["X-Content-Type-Options"] = "nosniff"
+    return r
+
+
 @app.post("/api/live/media")
 def live_media_in():
     # a video file sent by the MCP server, from the computer it runs on; the editor then fetches it from here
@@ -741,6 +846,33 @@ def live_media_out(name):
     if not MEDIA_NAME.match(name) or not (MEDIA / name).is_file():
         abort(404, "No such file")
     return send_file(MEDIA / name, mimetype=mimetypes.guess_type(name)[0] or "application/octet-stream", conditional=True)
+
+
+@app.post("/api/transcode")
+def transcode():
+    """A copy of the footage sent (copies.py): kind=proxy, a light one to edit with; kind=playable, a full-size one
+    the browser can play, for footage it can't."""
+    kind = request.args.get("kind", "proxy")
+    if kind not in copies.KINDS:
+        abort(400, "kind is proxy or playable")
+    data = request.get_data()
+    if not data:
+        abort(400, "No footage sent")
+    try:
+        out, alpha, cached = copies.make(data, kind, request.args.get("name", ""))
+    except copies.NoFfmpeg as exc:
+        return jsonify(ok=False, error=str(exc)), 501
+    except copies.CopyError as exc:
+        return jsonify(ok=False, error=str(exc)), 422
+    return jsonify(ok=True, url=f"/api/transcode/{out.name}", alpha=alpha, cached=cached)
+
+
+@app.get("/api/transcode/<name>")
+def transcode_out(name):
+    path = copies.path(name)
+    if not path:
+        abort(404, "No such copy")
+    return send_file(path, mimetype="video/webm" if name.endswith(".webm") else "video/mp4", conditional=True, max_age=86400)
 
 
 def _kept(data: bytes, ext: str) -> "Response":
@@ -776,8 +908,12 @@ def start_export():
     quality = cfg.get("quality", "high")
     if quality not in QUALITY:
         abort(400, f"Unknown quality {quality!r}")
-    sessions[sid] = {"dir": folder, "fps": max(1, min(int(cfg.get("fps", 30)), 60)), "format": fmt, "quality": quality, "audio": None,
-                     "alpha": bool(cfg.get("alpha")) and fmt in ALPHA}
+    sessions[sid] = {"dir": folder, "fps": frame_rate(cfg.get("fps", 30)), "format": fmt, "quality": quality, "audio": None,
+                     "alpha": bool(cfg.get("alpha")) and fmt in ALPHA,
+                     # the markers as the video's own chapters (chapters.py)
+                     "chapters": cfg.get("chapters") if isinstance(cfg.get("chapters"), list) else None,
+                     # a world filmed all round (or VR180) fills the frame: the MP4 is marked as such (spherical.py)
+                     "spherical": cfg.get("spherical") if cfg.get("spherical") in ("equirect", "vr180") else None}
     return jsonify(id=sid)
 
 
@@ -844,12 +980,14 @@ def finish_export(sid):
         cmd += ["-vf", "split[a][b];[a]palettegen=stats_mode=diff[p];[b][p]paletteuse=dither=sierra2_4a", "-loop", "0"]
     else:
         a = s["audio"]
+        meta_in, meta_out = chapters.args(s.get("chapters"), duration, folder, 2 if a else 1)
         if a:
             # positive offset delays the audio, negative skips into it
             if a["offset"] >= 0:
                 cmd += ["-itsoffset", f"{a['offset']:.3f}", "-i", str(a["path"])]
             else:
                 cmd += ["-ss", f"{-a['offset']:.3f}", "-i", str(a["path"])]
+            cmd += meta_in
             # volume with the fades, evaluated per frame on the output timeline (t = seconds into the exported video):
             # fade in from where the audio starts, fade out into `end` (the audio's end or the export's, whichever is first)
             gain = f"{a['volume']}"
@@ -858,6 +996,9 @@ def finish_export(sid):
             if a["fadeout"] > 0 and a["end"] > 0:
                 gain += f"*min(1,max(0,({a['end']:.4f}-t)/{a['fadeout']:.4f}))"
             cmd += ["-map", "0:v", "-map", "1:a", "-af", f"volume='{gain}':eval=frame,apad"] + aargs
+        else:
+            cmd += meta_in
+        cmd += meta_out
         crf, preset, vp9 = QUALITY[s["quality"]]
         # ProRes has its own fixed quality per profile
         vargs = vargs + (["-crf", str(crf), "-preset", preset] if fmt == "mp4" else ["-crf", str(vp9)] if fmt == "webm" else [])
@@ -869,6 +1010,11 @@ def finish_export(sid):
     if r.returncode != 0:
         fail(s, "ffmpeg failed: " + r.stderr[-600:])
     data = out.read_bytes()
+    if s.get("spherical") and fmt == "mp4":
+        try:
+            data = spherical.inject(data, s["spherical"])
+        except ValueError:
+            pass  # left as a flat video: still plays, only not turned into a view you look about in
     shutil.rmtree(folder, ignore_errors=True)
     if request.args.get("keep"):
         return _kept(data, fmt)
@@ -902,6 +1048,8 @@ if __name__ == "__main__":
     render_host.url = f"http://{opt.host if opt.host not in ('0.0.0.0', '::', '') else '127.0.0.1'}:{PORT}"
     MCP_PORT = PORT + 1
     start_mcp()
+    if local:
+        links.announce(PORT)
     from version import __version__
     print(f" * Riptide {__version__}")
     print(f" * MCP endpoint: http://127.0.0.1:{PORT}/mcp")

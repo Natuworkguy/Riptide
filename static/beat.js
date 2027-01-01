@@ -17,13 +17,13 @@ function beatClip() {
   return (all.find(([, c]) => c.id === selClip) || all.sort((a, b) => b[1].len - a[1].len)[0] || [])[1];
 }
 
-async function findBeats() {
-  const c = beatClip(); if (!c) return status('Add some music first: drop an audio file on the timeline');
-  status('Listening for the beat…');
-  const buf = await decodeSound(c.sound), SR = buf.sampleRate, len = Math.min(c.len, buf.duration - c.in);
-  // the low end only, where the kick is
+// the kicks in BUF from FROM for LEN seconds, as times from FROM: the low end, a hundredth of a second at a time,
+// and every sharp rise that stands out from the second around it, at least a fifth of a second after the last
+async function beatsIn(buf, from, len) {
+  const SR = buf.sampleRate; len = Math.min(len, buf.duration - from);
+  if (!(len > .05)) return [];
   const off = new OfflineAudioContext(1, Math.max(1, Math.ceil(len * SR)), SR), src = off.createBufferSource(), lp = off.createBiquadFilter();
-  src.buffer = buf; lp.type = 'lowpass'; lp.frequency.value = 160; src.connect(lp).connect(off.destination); src.start(0, c.in, len);
+  src.buffer = buf; lp.type = 'lowpass'; lp.frequency.value = 160; src.connect(lp).connect(off.destination); src.start(0, from, len);
   const low = (await off.startRendering()).getChannelData(0);
   const hop = Math.round(SR * BEAT_HOP), n = Math.floor(low.length / hop), loud = new Float32Array(n), rise = new Float32Array(n);
   for (let i = 0; i < n; i++) { let e = 0; for (let j = i * hop; j < (i + 1) * hop; j++) e += low[j] * low[j]; loud[i] = Math.log(1e-9 + e / hop); }
@@ -39,6 +39,13 @@ async function findBeats() {
     if (lastAt >= 0 && t - lastAt < BEAT_MIN_GAP) continue;
     found.push(t); lastAt = t;
   }
+  return found;
+}
+
+async function findBeats() {
+  const c = beatClip(); if (!c) return status('Add some music first: drop an audio file on the timeline');
+  status('Listening for the beat…');
+  const buf = await decodeSound(c.sound), found = await beatsIn(buf, c.in, c.len);
   if (!found.length) return status('No clear beat found in that clip');
   S.markers = (S.markers || []).filter(m => !m.beat);
   for (const t of found) { const at = c.start + t; if (at <= S.dur) S.markers.push({ t: frame(at), label: '', beat: true }); }
@@ -87,7 +94,9 @@ function hitBeats(name) {
 
 $('#beats').onclick = e => UI.menu(e.currentTarget, [
   { value: 'find', label: 'Find the beats in the music', hint: hasAudio() ? '' : 'needs audio', group: 'Beats' },
+  { value: 'cameras', label: 'Cut cameras to the beat…', group: 'Editing' },
+  { value: 'pictures', label: 'Picture montage on the beat…', group: 'Editing' },
   { value: 'clear', label: 'Clear beat markers', hint: beatMarks().length ? String(beatMarks().length) : '', group: 'Beats' },
   ...Object.keys(HITS).map(n => ({ value: n, label: n, group: 'On every beat, on the selected layer' })),
   { value: 'Flash', label: 'Flash', hint: 'white', group: 'On every beat, over the whole frame' },
-], null, v => v === 'find' ? findBeats() : v === 'clear' ? clearBeats() : hitBeats(v));
+], null, v => v === 'find' ? findBeats() : v === 'clear' ? clearBeats() : v === 'cameras' ? PerformanceSheet.cameraMenu() : v === 'pictures' ? PerformanceSheet.pictureMenu() : hitBeats(v));

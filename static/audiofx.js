@@ -1,6 +1,7 @@
 // Cleaning up sound, on an audio track or on a video clip's own sound: noise reduction that learns the noise from the
 // recording's quiet moments, hum removal (50 or 60 Hz and its harmonics), a low cut, a four-band EQ with presets, level
-// (a compressor that evens loud and quiet words out), de-essing and gain. "Clean up voice" sets all of it from the
+// (a compressor that evens loud and quiet words out), de-essing and gain, and colour and movement: drive, lo-fi,
+// chorus, flanger, phaser and stereo width. "Clean up voice" sets all of it from the
 // recording itself. Loudness is measured the broadcast way (LUFS: K-weighted and gated), a track can be matched to a
 // loudness, and the export brings the whole mix to the loudness a platform plays at, with a limiter so it never clips.
 // The preview plays through the same chain as the export. Settings live on the track (T.fx) or the video layer
@@ -22,16 +23,20 @@ const AudioFX = (() => {
 #props .btnrow.afxbtns{flex-wrap:wrap;row-gap:4px}
 #props .btnrow.afxbtns .tb{flex:1 1 auto}
 ` }));
-  const DEF = { nr: 0, hum: 0, lowcut: 0, low: 0, mid: 0, midF: 1000, pres: 0, high: 0, level: 0, deess: 0, gain: 0 };
+  const DEF = { nr: 0, hum: 0, lowcut: 0, low: 0, mid: 0, midF: 1000, pres: 0, high: 0, level: 0, deess: 0, gain: 0, verb: 0, verbSize: 40, echo: 0, echoMs: 350, echoFb: 35, pitch: 0, gate: 0, gateRange: 30, drive: 0, crush: 0, chorus: 0, flanger: 0, phaser: 0, phaserRate: .5, width: 100 };
   const FIELDS = Object.keys(DEF);
-  const LIMITS = { nr: [0, 100], hum: [0, 60], lowcut: [0, 500], low: [-18, 18], mid: [-18, 18], midF: [150, 6000], pres: [-18, 18], high: [-18, 18], level: [0, 100], deess: [0, 100], gain: [-30, 30] };
-  const LABELS = { nr: 'Noise', hum: 'Hum', lowcut: 'Low cut', low: 'Low', mid: 'Mid', midF: 'Mid at', pres: 'Presence', high: 'High', level: 'Level', deess: 'De-ess', gain: 'Gain' };
-  const TIPS = { nr: 'Noise reduction: how much of the steady background (hiss, fans, air, room tone) to take away',
+  const LIMITS = { drive: [0, 100], crush: [0, 100], chorus: [0, 100], flanger: [0, 100], phaser: [0, 100], phaserRate: [.05, 8], width: [0, 200], gate: [-80, 0], gateRange: [6, 80], pitch: [-12, 12], verb: [0, 100], verbSize: [0, 100], echo: [0, 100], echoMs: [20, 2000], echoFb: [0, 90], nr: [0, 100], hum: [0, 60], lowcut: [0, 500], low: [-18, 18], mid: [-18, 18], midF: [150, 6000], pres: [-18, 18], high: [-18, 18], level: [0, 100], deess: [0, 100], gain: [-30, 30] };
+  const LABELS = { drive: 'Drive', crush: 'Lo-fi', chorus: 'Chorus', flanger: 'Flanger', phaser: 'Phaser', phaserRate: 'Sweep', width: 'Width', gate: 'Gate below', gateRange: 'Gate depth', pitch: 'Pitch', verb: 'Reverb', verbSize: 'Room', echo: 'Echo', echoMs: 'Echo every', echoFb: 'Repeats', nr: 'Noise', hum: 'Hum', lowcut: 'Low cut', low: 'Low', mid: 'Mid', midF: 'Mid at', pres: 'Presence', high: 'High', level: 'Level', deess: 'De-ess', gain: 'Gain' };
+  const TIPS = { drive: 'Overdrive: pushed into a warm, then gritty, then fuzzy distortion, as a valve amp or a pedal does', crush: 'Lo-fi: fewer bits and a lower sample rate, from an old sampler to a toy',
+    chorus: 'Chorus: copies slightly late and slightly out of tune, spread left and right, so one voice or guitar sounds like several', flanger: 'Flanger: a very short sweeping echo, the jet-plane whoosh',
+    phaser: 'Phaser: notches swept up and down the sound, the swirl of a phase pedal', phaserRate: 'How many times a second the phaser sweeps up and down', width: 'Stereo width: 0 is mono, 100 as it was, up to 200 wider than it was',
+    gate: 'A noise gate: quieter than this (dB) and it is turned down, so the room, breaths and the other mic go quiet between words. 0 is off; −45 to −35 suits a close voice', gateRange: 'How far down it goes while the gate is shut: 20 dB keeps a little room, 60 dB is near silence', pitch: 'Higher or lower without changing the speed, in semitones: 12 is an octave. Big moves sound like a cartoon or a monster', verb: 'How much of the room it sounds in: the sound with its reflections, mixed in', verbSize: 'How big the room is: a small booth at 0, a hall at 70, a cathedral at 100',
+    echo: 'How loud the echoes are, mixed in', echoMs: 'The time between echoes: 100 to 200 ms is a slap off a wall, 300 to 600 ms a canyon', echoFb: 'How much of each echo comes back again: more makes a longer trail', nr: 'Noise reduction: how much of the steady background (hiss, fans, air, room tone) to take away',
     lowcut: 'Cuts the rumble below this: handling noise, traffic, wind. 80 to 100 Hz suits most voices', low: 'Body, at 120 Hz and below',
     mid: 'Boxiness or honk, around Mid at', midF: 'Where Mid works: 250 to 500 Hz for a boxy room, 1 to 2 kHz for honk', pres: 'Clarity and closeness, at 4 kHz',
     high: 'Air and sparkle, at 9 kHz and up', level: 'Evens out loud and quiet words, like a compressor', deess: 'Softens harsh s and sh sounds', gain: 'Louder or quieter, after the rest' };
-  const UNITS = { nr: '%', lowcut: 'Hz', low: 'dB', mid: 'dB', midF: 'Hz', pres: 'dB', high: 'dB', level: '%', deess: '%', gain: 'dB' };
-  const STEPS = { nr: 1, lowcut: 5, low: .5, mid: .5, midF: 10, pres: .5, high: .5, level: 1, deess: 1, gain: .5 };
+  const UNITS = { drive: '%', crush: '%', chorus: '%', flanger: '%', phaser: '%', phaserRate: 'Hz', width: '%', gate: 'dB', gateRange: 'dB', pitch: 'st', verb: '%', verbSize: '%', echo: '%', echoMs: 'ms', echoFb: '%', nr: '%', lowcut: 'Hz', low: 'dB', mid: 'dB', midF: 'Hz', pres: 'dB', high: 'dB', level: '%', deess: '%', gain: 'dB' };
+  const STEPS = { drive: 1, crush: 1, chorus: 1, flanger: 1, phaser: 1, phaserRate: .05, width: 1, gate: 1, gateRange: 1, pitch: .5, verb: 1, verbSize: 1, echo: 1, echoMs: 10, echoFb: 1, nr: 1, lowcut: 5, low: .5, mid: .5, midF: 10, pres: .5, high: .5, level: 1, deess: 1, gain: .5 };
   const EQS = [
     ['flat', 'Flat', { lowcut: 0, low: 0, mid: 0, midF: 1000, pres: 0, high: 0 }],
     ['voice', 'Voice: clear and close', { lowcut: 90, low: 1, mid: -2.5, midF: 350, pres: 3, high: 2 }],
@@ -47,8 +52,9 @@ const AudioFX = (() => {
   const CEIL = Math.pow(10, -1.5 / 20);                 // the limiter's ceiling: −1.5 dB, so the peaks between samples stay under −1
   const clampF = (k, v) => { const [a, b] = LIMITS[k]; v = +v; return !isFinite(v) ? DEF[k] : Math.max(a, Math.min(b, v)); };
   const norm = f => { const o = { ...DEF }; if (f) for (const k of FIELDS) if (f[k] != null) o[k] = k === 'hum' ? (+f[k] === 50 || +f[k] === 60 ? +f[k] : 0) : clampF(k, f[k]); return o; };
-  const on = f => !!f && FIELDS.some(k => k !== 'midF' && +f[k]);
-  const cleans = f => !!f && (+f.nr > 0 || +f.deess > 0);
+  const SHAPE = new Set(['midF', 'verbSize', 'echoMs', 'echoFb', 'gateRange', 'phaserRate', 'width']);           // settings that only say how, not how much
+  const on = f => !!f && (FIELDS.some(k => !SHAPE.has(k) && +f[k]) || (f.width != null && Math.abs(+f.width - 100) > .5));
+  const cleans = f => !!f && (+f.nr > 0 || +f.deess > 0 || +f.gate < 0);
   const db = v => v > 0 ? 20 * Math.log10(v) : -Infinity;
   const r1 = v => Math.round(v * 10) / 10;
   const sgn = v => (v > 0 ? '+' : v < 0 ? '−' : '') + Math.abs(r1(v));
@@ -94,11 +100,14 @@ const AudioFX = (() => {
         this.re = new Float64Array(N); this.im = new Float64Array(N); this.P = new Float64Array(BINS); this.G = new Float64Array(BINS);
         this.gp = new Float64Array(BINS).fill(1); this.gam = new Float64Array(BINS).fill(1); this.dg = 1;
         this.ps = new Float64Array(BINS); this.sub = new Float64Array(BINS).fill(Infinity); this.mins = []; this.nf = 0; this.noise = null; this.prof = null;
+        this.gt = 0; this.gr = 30; this.gdb = 0; this.gopen = false; this.ghold = 0;
         this.set(o);
       }
       set(o) {
         if (o.nr != null) this.nr = Math.max(0, Math.min(1, +o.nr / 100 || 0));
         if (o.deess != null) this.de = Math.max(0, Math.min(1, +o.deess / 100 || 0));
+        if (o.gate != null) this.gt = Math.max(-80, Math.min(0, +o.gate || 0));
+        if (o.gateRange != null) this.gr = Math.max(6, Math.min(80, +o.gateRange || 30));
         if (o.profile) {                                   // the profile's slices, read at this sample rate
           const p = o.profile, k2 = (o.psr || this.sr) ? this.sr / (o.psr || this.sr) : 1, q = new Float64Array(BINS);
           for (let k = 0; k < BINS; k++) { const x = Math.min(BINS - 1, k * k2), i = Math.floor(x), t = x - i; q[k] = p[i] * (1 - t) + (p[Math.min(BINS - 1, i + 1)] || p[i]) * t; }
@@ -129,7 +138,7 @@ const AudioFX = (() => {
       }
       frame() {
         const { re, im, P, G, ib, acc, ob } = this;
-        if (!(this.nr > 0 || this.de > 0)) { for (let j = 0; j < HOP; j++) ob[j] = ib[j]; acc.fill(0); return; }
+        if (!(this.nr > 0 || this.de > 0 || this.gt < 0)) { for (let j = 0; j < HOP; j++) ob[j] = ib[j]; acc.fill(0); return; }
         for (let j = 0; j < N; j++) { re[j] = ib[j] * win[j]; im[j] = 0; }
         fft(re, im, false);
         for (let k = 0; k < BINS; k++) P[k] = re[k] * re[k] + im[k] * im[k];
@@ -154,6 +163,19 @@ const AudioFX = (() => {
           this.dg = want < this.dg ? want : this.dg + (want - this.dg) * .35;
           if (this.dg < .999) { const ramp = Math.max(1, Math.round(1000 / bw)); for (let k = Math.max(0, lo - ramp); k < BINS; k++) G[k] *= 1 - Math.min(1, (k - lo + ramp) / ramp) * (1 - this.dg); }
         }
+        if (this.gt < 0) {
+          // the gate: this slice's level (after the rest, from its spectrum: a full-scale sine is −3 dB) against Gate below.
+          // It opens at once, stays open while the sound is within 6 dB under the line or for 80 ms after, then closes
+          // evenly (in dB) over 100 ms to Gate depth down. A slice is 23 ms long, so a word's start opens it in time
+          let e = 0; for (let k = 1; k < BINS - 1; k++) e += P[k] * G[k] * G[k];
+          const lvl = 10 * Math.log10(16 * e / (3 * N * N) + 1e-30), holdN = Math.round(.08 * this.sr / HOP);
+          if (lvl > this.gt) { this.gopen = true; this.ghold = holdN; }
+          else if (lvl > this.gt - 6 && this.gopen) this.ghold = holdN;
+          else if (this.ghold > 0) this.ghold--;
+          else this.gopen = false;
+          this.gdb = this.gopen ? 0 : Math.max(-this.gr, this.gdb - this.gr * HOP / (this.sr * .1));
+          if (this.gdb < -.001) { const gg = Math.pow(10, this.gdb / 20); for (let k = 0; k < BINS; k++) G[k] *= gg; }
+        }
         for (let k = 0; k < BINS; k++) { const g = G[k]; re[k] *= g; im[k] *= g; if (k > 0 && k < N / 2) { re[N - k] *= g; im[N - k] *= g; } }
         fft(re, im, true);
         const sc = 1 / (N * 1.5);                            // Hann in and out, a quarter apart, add up to 1.5
@@ -165,6 +187,31 @@ const AudioFX = (() => {
     return { Cleaner, profile, N, HOP };
   }
   const CL = cleanerCode();
+  // Pitch without speed: the sound written into a ring and read back by two heads that move at the new pitch's pace,
+  // each sliding over a 60 ms window and faded in and out so one is always full as the other jumps back, the way
+  // studio pitch shifters have long worked. Latency is half a window; at no change it passes straight through.
+  function shifterCode() {
+    class Shifter {
+      constructor(sr, o) { this.W = Math.round(.06 * sr); let n = 1; while (n < this.W * 3) n <<= 1; this.b = new Float32Array(n); this.m = n - 1; this.w = 0; this.ph = 0; this.r = 1; this.set(o || {}); }
+      set(o) { if (o.pitch != null) this.r = Math.pow(2, Math.max(-24, Math.min(24, +o.pitch || 0)) / 12); if (o.ratio > 0) this.r = Math.max(1 / 16, Math.min(16, o.ratio)); }
+      read(d) { const p = this.w - d, i = Math.floor(p), f = p - i, b = this.b, m = this.m; return b[i & m] + (b[(i + 1) & m] - b[i & m]) * f; }
+      process(x, y) {
+        const W = this.W, r = this.r;
+        for (let i = 0; i < y.length; i++) {
+          this.b[this.w & this.m] = x[i] || 0;
+          if (Math.abs(r - 1) < 1e-6) y[i] = x[i] || 0;
+          else {
+            const p1 = this.ph, p2 = (this.ph + .5) % 1, g = Math.sin(Math.PI * p1);
+            y[i] = this.read(p1 * W + 1) * g * g + this.read(p2 * W + 1) * (1 - g * g);
+            this.ph += (1 - r) / W; this.ph -= Math.floor(this.ph);
+          }
+          this.w++;
+        }
+      }
+    }
+    return { Shifter, LATENCY: .03 };
+  }
+  const SH = shifterCode();
   const WORKLET = `const { Cleaner } = (${cleanerCode.toString()})();
 class RiptideClean extends AudioWorkletProcessor {
   constructor(o) { super(); this.o = { ...(o.processorOptions || {}) }; this.c = []; this.z = new Float32Array(128);
@@ -175,7 +222,29 @@ class RiptideClean extends AudioWorkletProcessor {
     return true;
   }
 }
-registerProcessor('riptide-clean', RiptideClean);`;
+registerProcessor('riptide-clean', RiptideClean);
+const { Shifter } = (${shifterCode.toString()})();
+class RiptidePitch extends AudioWorkletProcessor {
+  constructor(o) { super(); this.o = { ...(o.processorOptions || {}) }; this.s = []; this.z = new Float32Array(128);
+    this.port.onmessage = e => { Object.assign(this.o, e.data); for (const s of this.s) s.set(e.data); }; }
+  process(ins, outs) {
+    const x = ins[0] || [], y = outs[0];
+    for (let ch = 0; ch < y.length; ch++) { const s = this.s[ch] ||= new Shifter(sampleRate, this.o); s.process(x[ch] || x[0] || this.z.subarray(0, y[ch].length), y[ch]); }
+    return true;
+  }
+}
+registerProcessor('riptide-pitch', RiptidePitch);
+// lo-fi: each sample held for a few (a lower sample rate, its aliasing kept) and rounded to fewer levels
+class RiptideCrush extends AudioWorkletProcessor {
+  constructor(o) { super(); this.c = +(o.processorOptions || {}).crush || 0; this.h = [0, 0]; this.n = [0, 0]; this.port.onmessage = e => { if (e.data.crush != null) this.c = +e.data.crush; }; }
+  process(ins, outs) {
+    const x = ins[0] || [], y = outs[0], d = Math.max(0, Math.min(100, this.c)) / 100, hold = Math.max(1, Math.round(1 + d * d * 23)), q = Math.pow(2, 15 - d * 13);
+    for (let ch = 0; ch < y.length; ch++) { const a = x[ch] || x[0], o = y[ch]; if (!a) { o.fill(0); continue; }
+      for (let i = 0; i < o.length; i++) { if (this.n[ch] <= 0) { this.h[ch] = Math.round(a[i] * q) / q; this.n[ch] = hold; } this.n[ch]--; o[i] = d > 0 ? this.h[ch] : a[i]; } }
+    return true;
+  }
+}
+registerProcessor('riptide-crush', RiptideCrush);`;
   let wkURL = null;
   const workletURL = () => wkURL ||= URL.createObjectURL(new Blob([WORKLET], { type: 'application/javascript' }));
   async function addWorklet(ctx) { if (!ctx.audioWorklet) return false; try { await ctx.audioWorklet.addModule(workletURL()); return true; } catch (e) { console.warn('noise reduction preview unavailable', e); return false; } }
@@ -205,15 +274,22 @@ registerProcessor('riptide-clean', RiptideClean);`;
     return ANA.get(skey);
   }
 
-  // ---------- owners: an audio track, or a video layer's own sound ----------
+  // ---------- owners: an audio track, a video layer's own sound, or a bus ----------
+  // A bus (S.buses) is where several tracks go before the mix: they play through its own level, mute, EQ, level
+  // control, reverb and echo, all together. Clean-up that works on recordings (noise reduction, de-essing, the gate,
+  // pitch) stays on each track, since a bus has none of its own.
+  const isBus = o => !!o && o.kind === 'bus';
   const isTrack = o => !!o && Array.isArray(o.clips);
-  const keyOf = o => isTrack(o) ? 't:' + o.id : 'v:' + o.id;
-  const ownerBy = key => !key ? null : key[0] === 't' ? tracks().find(T => 't:' + T.id === key) : S.layers.find(L => L.type === 'video' && 'v:' + L.id === key);
-  const fxGet = o => isTrack(o) ? o.fx : o?.afx;
-  const fxPut = (o, f) => { const v = f && on(f) ? norm(f) : null; if (isTrack(o)) { if (v) o.fx = v; else delete o.fx; } else if (v) o.afx = v; else delete o.afx; };
-  const nameOf = o => isTrack(o) ? o.name : `${o.name}'s sound`;
+  const keyOf = o => isBus(o) ? 'b:' + o.id : isTrack(o) ? 't:' + o.id : 'v:' + o.id;
+  const ownerBy = key => !key ? null : key[0] === 'b' ? (S.buses || []).find(B => 'b:' + B.id === key) : key[0] === 't' ? tracks().find(T => 't:' + T.id === key) : S.layers.find(L => L.type === 'video' && 'v:' + L.id === key);
+  const fxGet = o => isTrack(o) || isBus(o) ? o.fx : o?.afx;
+  const BUS_OFF = ['nr', 'deess', 'gate', 'pitch'];
+  const fxPut = (o, f) => { if (f && isBus(o)) { f = { ...f }; for (const k of BUS_OFF) f[k] = DEF[k]; } const v = f && on(f) ? norm(f) : null; if (isTrack(o) || isBus(o)) { if (v) o.fx = v; else delete o.fx; } else if (v) o.afx = v; else delete o.afx; };
+  const nameOf = o => isBus(o) ? `the ${o.name} bus` : isTrack(o) ? o.name : `${o.name}'s sound`;
+  const busFor = o => { if (!o || isBus(o)) return null; const id = isTrack(o) ? o.bus : o.p?.bus; return id ? (S.buses || []).find(B => B.id === id) || null : null; };
   // each recording an owner plays, as [key, how to get its decoded sound]
   function sourcesOf(o) {
+    if (isBus(o)) return [];
     if (isTrack(o)) return [...new Set(o.clips.map(c => c.sound))].filter(s => SND[s]).map(s => ['s:' + s, () => decodeSound(s)]);
     return o?.p?.asset ? [['v:' + o.p.asset, () => clipSound(o.p.asset)]] : [];
   }
@@ -228,12 +304,73 @@ registerProcessor('riptide-clean', RiptideClean);`;
   // ---------- the chain: cleaner (noise and esses), low cut, hum, EQ, level, gain ----------
   function chain(ctx, fx, wk) {
     const n = { ctx }; n.in = ctx.createGain(); let x = n.in;
-    if (wk) { n.wk = new AudioWorkletNode(ctx, 'riptide-clean', { numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [2], channelCount: 2, channelCountMode: 'explicit', channelInterpretation: 'speakers', processorOptions: { nr: fx?.nr || 0, deess: fx?.deess || 0 } }); x.connect(n.wk); x = n.wk; }
+    if (wk) { n.wk = new AudioWorkletNode(ctx, 'riptide-clean', { numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [2], channelCount: 2, channelCountMode: 'explicit', channelInterpretation: 'speakers', processorOptions: { nr: fx?.nr || 0, deess: fx?.deess || 0 , gate: fx?.gate || 0, gateRange: fx?.gateRange || 30 } }); x.connect(n.wk); x = n.wk;
+      n.pk = new AudioWorkletNode(ctx, 'riptide-pitch', { numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [2], channelCount: 2, channelCountMode: 'explicit', channelInterpretation: 'speakers', processorOptions: { pitch: fx?.pitch || 0 } }); x.connect(n.pk); x = n.pk; }
     const bq = (type, f, q) => { const b = ctx.createBiquadFilter(); b.type = type; b.frequency.value = f; if (q) b.Q.value = q; x.connect(b); x = b; return b; };
     n.hp = bq('highpass', 10, .7071); n.hum = [1, 2, 3, 4].map(() => bq('peaking', 1000, 1));
     n.low = bq('lowshelf', 120); n.mid = bq('peaking', 1000, .9); n.pres = bq('peaking', 4200, 1.1); n.high = bq('highshelf', 9000);
-    n.comp = ctx.createDynamicsCompressor(); x.connect(n.comp); n.out = ctx.createGain(); n.comp.connect(n.out);
+    n.comp = ctx.createDynamicsCompressor(); x.connect(n.comp); n.out = ctx.createGain();
+    // colour and movement after the level control: drive, lo-fi, phaser, chorus, flanger, then the stereo width
+    const post = colour(ctx, n, n.comp, wk); post.connect(n.out);
+    // echo: a delay that feeds back into itself; reverb: the sound in a room made of decaying noise; both mixed in
+    n.dl = ctx.createDelay(2.5); n.fb = ctx.createGain(); n.echo = ctx.createGain(); post.connect(n.dl); n.dl.connect(n.fb); n.fb.connect(n.dl); n.dl.connect(n.echo); n.echo.connect(n.out);
+    n.conv = ctx.createConvolver(); n.verb = ctx.createGain(); post.connect(n.conv); n.conv.connect(n.verb); n.verb.connect(n.out);
     setChain(n, fx); return n;
+  }
+  // ----- colour and movement: each a dry path and a wet one summed, the wet one silent while it is off -----
+  function colour(ctx, n, src, wk) {
+    const G = v => { const g = ctx.createGain(); g.gain.value = v; return g; }, osc = hz => { const o = ctx.createOscillator(); o.type = 'sine'; o.frequency.value = hz; o.start(); return o; };
+    // made two channels first (a mono recording to both sides), as the chorus and the width work on left and right
+    const up = G(1); up.channelCount = 2; up.channelCountMode = 'explicit'; up.channelInterpretation = 'speakers'; src.connect(up); src = up;
+    const stage = (from, build) => { const dry = G(1), wet = G(0), sum = G(1); from.connect(dry); dry.connect(sum); build(from).connect(wet); wet.connect(sum); return { dry, wet, sum }; };
+    // drive: a soft clipper; lo-fi: a staircase of fewer levels and the top cut as a lower sample rate would
+    n.drv = stage(src, i => { n.shaper = ctx.createWaveShaper(); n.shaper.oversample = '4x'; i.connect(n.shaper); n.drvOut = G(1); n.shaper.connect(n.drvOut); return n.drvOut; });
+    // (where the sound's own small programs can run, the samples are held too, as a lower sample rate does)
+    n.lofi = stage(n.drv.sum, i => { if (wk) { n.crk = new AudioWorkletNode(ctx, 'riptide-crush', { numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [2], channelCount: 2, channelCountMode: 'explicit', channelInterpretation: 'speakers', processorOptions: { crush: 0 } }); i.connect(n.crk); return n.crk; }
+      n.steps = ctx.createWaveShaper(); i.connect(n.steps); n.lofiLp = ctx.createBiquadFilter(); n.lofiLp.type = 'lowpass'; n.lofiLp.Q.value = .5; n.steps.connect(n.lofiLp); return n.lofiLp; });
+    // phaser: four all-pass filters swept together by a slow wave, mixed with the dry sound to make moving notches
+    n.pha = stage(n.lofi.sum, i => { let y = i; n.aps = [0, 1, 2, 3].map(() => { const b = ctx.createBiquadFilter(); b.type = 'allpass'; b.frequency.value = 900; b.Q.value = .7; y.connect(b); y = b; return b; });
+      n.phLfo = osc(.5); n.phDepth = G(700); n.phLfo.connect(n.phDepth); for (const b of n.aps) n.phDepth.connect(b.frequency); return y; });
+    // chorus: left and right each a copy about 18 ms late, its delay wavering the other way to the other side's
+    n.cho = stage(n.pha.sum, i => { const sp = ctx.createChannelSplitter(2), mg = ctx.createChannelMerger(2); i.connect(sp); n.choLfo = osc(.8);
+      for (const ch of [0, 1]) { const d = ctx.createDelay(.1); d.delayTime.value = .018 + ch * .004; const dep = G(ch ? -.0035 : .0035); n.choLfo.connect(dep); dep.connect(d.delayTime); sp.connect(d, ch); d.connect(mg, 0, ch); }
+      return mg; });
+    // flanger: a 1 to 5 ms delay swept slowly, fed back into itself
+    n.fla = stage(n.cho.sum, i => { const d = ctx.createDelay(.05); d.delayTime.value = .003; n.flaLfo = osc(.25); const dep = G(.0022); n.flaLfo.connect(dep); dep.connect(d.delayTime); const fb = G(.55); i.connect(d); d.connect(fb); fb.connect(d); return d; });
+    // width: the side (left minus right) turned up or down against the middle
+    const sp = ctx.createChannelSplitter(2), mg = ctx.createChannelMerger(2); n.fla.sum.connect(sp); n.wLL = G(1); n.wRR = G(1); n.wLR = G(0); n.wRL = G(0);
+    sp.connect(n.wLL, 0); sp.connect(n.wRL, 0); sp.connect(n.wRR, 1); sp.connect(n.wLR, 1); n.wLL.connect(mg, 0, 0); n.wLR.connect(mg, 0, 0); n.wRR.connect(mg, 0, 1); n.wRL.connect(mg, 0, 1);
+    return mg;
+  }
+  const CURVES = new Map();
+  function curveOf(kind, v) {
+    const key = kind + ':' + Math.round(v); if (CURVES.has(key)) return CURVES.get(key); const N = 4096, c = new Float32Array(N);
+    // drive: pushed K times harder into a soft clip, brought back down by the root of K, so a little drive is a little
+    // louder and a lot is no louder than the sound was
+    if (kind === 'drive') { const k = 1 + v / 100 * 24, b = Math.sqrt(k); for (let i = 0; i < N; i++) { const x = i / (N - 1) * 2 - 1; c[i] = Math.tanh(k * x) / b; } }
+    else { const bits = 16 - v / 100 * 14, q = Math.pow(2, bits - 1); for (let i = 0; i < N; i++) { const x = i / (N - 1) * 2 - 1; c[i] = Math.round(x * q) / q; } }
+    if (CURVES.size > 64) CURVES.clear(); CURVES.set(key, c); return c;
+  }
+  function setColour(n, f, put) {
+    const mix = (st, on, w = 1, d = 1) => { put(st.wet.gain, on ? w : 0); put(st.dry.gain, on ? d : 1); };
+    if (f.drive > 0) n.shaper.curve = curveOf('drive', f.drive); mix(n.drv, f.drive > 0, 1, 0);
+    if (n.crk) n.crk.port.postMessage({ crush: f.crush }); else if (f.crush > 0) { n.steps.curve = curveOf('crush', f.crush); put(n.lofiLp.frequency, 18000 * Math.pow(.25, f.crush / 100)); }
+    mix(n.lofi, f.crush > 0, 1, 0);
+    put(n.phLfo.frequency, f.phaserRate); mix(n.pha, f.phaser > 0, f.phaser / 100, 1 - f.phaser / 200);
+    mix(n.cho, f.chorus > 0, f.chorus / 100 * .8, 1 - f.chorus / 400);
+    mix(n.fla, f.flanger > 0, f.flanger / 100 * .7, 1 - f.flanger / 300);
+    const w = f.width / 100, a = (1 + w) / 2, b = (1 - w) / 2; put(n.wLL.gain, a); put(n.wRR.gain, a); put(n.wLR.gain, b); put(n.wRL.gain, b);
+  }
+  // a room: two channels of noise dying away over its reverb time (60 dB down), the same noise every time so the
+  // preview and the export sound alike; the first 8 ms left out as the sound's own way to the walls
+  const ROOMS = new Map();
+  function room(ctx, size) {
+    const key = ctx.sampleRate + ':' + Math.round(size); if (ROOMS.has(key)) return ROOMS.get(key);
+    const T = .25 + 5.75 * Math.pow(Math.max(0, Math.min(100, size)) / 100, 1.6), sr = ctx.sampleRate, n = Math.max(1, Math.ceil(T * sr)), pre = Math.round(.008 * sr);
+    const b = ctx.createBuffer(2, n + pre, sr); let seed = 12345;
+    const rnd = () => (seed = (seed * 1664525 + 1013904223) >>> 0) / 4294967296 * 2 - 1;
+    for (let c = 0; c < 2; c++) { const d = b.getChannelData(c); for (let i = 0; i < n; i++) d[i + pre] = rnd() * Math.exp(-6.9 * i / n); }
+    if (ROOMS.size > 24) ROOMS.clear(); ROOMS.set(key, b); return b;
   }
   function setChain(n, fx0, zeroGain) {
     const f = norm(fx0), ctx = n.ctx, live = !(ctx instanceof OfflineAudioContext), t = ctx.currentTime;
@@ -244,11 +381,15 @@ registerProcessor('riptide-clean', RiptideClean);`;
     const L = f.level / 100;
     put(n.comp.threshold, L > 0 ? -6 - 30 * L : 0); put(n.comp.ratio, 1 + 5 * L); put(n.comp.knee, L > 0 ? 8 : 0); put(n.comp.attack, .005); put(n.comp.release, .2);
     put(n.out.gain, zeroGain ? 1 : Math.pow(10, f.gain / 20));
-    n.wk?.port.postMessage({ nr: f.nr, deess: f.deess });
+    put(n.dl.delayTime, f.echoMs / 1000); put(n.fb.gain, f.echoFb / 100); put(n.echo.gain, f.echo / 100 * .8);
+    if (f.verb > 0 && n.room !== f.verbSize) { n.room = f.verbSize; n.conv.buffer = room(ctx, f.verbSize); }
+    put(n.verb.gain, f.verb > 0 ? f.verb / 100 * 1.2 : 0);
+    if (n.drv) setColour(n, f, put);
+    n.wk?.port.postMessage({ nr: f.nr, deess: f.deess, gate: f.gate, gateRange: f.gateRange }); n.pk?.port.postMessage({ pitch: f.pitch });
   }
 
   // ---------- the preview: each playing element whose owner has clean-up on goes through its owner's chain ----------
-  const LV = { ac: null, wk: null, wkOK: false, master: null, chains: new Map(), routes: new Map() };
+  const LV = { ac: null, wk: null, wkOK: false, master: null, chains: new Map(), routes: new Map(), buses: new Map() };
   function liveCtx() {
     if (!LV.ac) {
       LV.ac = new (window.AudioContext || window.webkitAudioContext)();
@@ -260,10 +401,22 @@ registerProcessor('riptide-clean', RiptideClean);`;
     if (LV.ac.state === 'suspended') LV.ac.resume().catch(() => {});
     return LV.ac;
   }
+  // a bus in the preview: its level, then its own chain when it has one, into the master
+  function liveBus(B) {
+    const ac = liveCtx(); let b = LV.buses.get(B.id);
+    if (!b) { b = { g: ac.createGain(), ch: null }; b.g.connect(LV.master); LV.buses.set(B.id, b); }
+    const want = on(B.fx);
+    if (want && !b.ch) { b.ch = chain(ac, B.fx, false); try { b.g.disconnect(); } catch (_) {} b.g.connect(b.ch.in); b.ch.out.connect(LV.master); }
+    else if (!want && b.ch) { try { b.g.disconnect(); b.ch.out.disconnect(); } catch (_) {} b.ch = null; b.g.connect(LV.master); }
+    if (b.ch) setChain(b.ch, B.fx);
+    b.g.gain.setTargetAtTime(B.muted ? 0 : Math.max(0, Math.min(1, B.volume ?? 1)), ac.currentTime, .015);
+    return b.g;
+  }
+  const liveOut = o => { const B = busFor(o); return B ? liveBus(B) : LV.master; };
   function liveChain(key, o, fx) {
     let ch = LV.chains.get(key);
-    if (!ch) { ch = chain(liveCtx(), fx, LV.wkOK); ch.out.connect(LV.master); LV.chains.set(key, ch); }
-    else setChain(ch, fx);
+    if (!ch) { ch = chain(liveCtx(), fx, LV.wkOK); ch.dest = liveOut(o); ch.out.connect(ch.dest); LV.chains.set(key, ch); }
+    else { setChain(ch, fx); const d = liveOut(o); if (ch.dest !== d) { try { ch.out.disconnect(); } catch (_) {} ch.out.connect(d); ch.dest = d; } }
     // noise reduction learns from the owner's recordings once they are read
     const sig = sourcesOf(o).map(s => s[0]).join();
     if (ch.wk && cleans(fx) && ch.sig !== sig) { ch.sig = sig; analyseOwner(o).then(a => { if (a && LV.chains.get(key) === ch) ch.wk.port.postMessage({ profile: a.profile, psr: a.psr }); }); }
@@ -275,39 +428,94 @@ registerProcessor('riptide-clean', RiptideClean);`;
     if (!o) return; const ch = liveChain(key, o, fxGet(o));
     for (const r of LV.routes.values()) if (r.key === key) { try { r.g.disconnect(); } catch (_) {} r.g.connect(ch.in); }
   }
-  // returns true when the element plays through a chain (and its volume is set there, not on the element)
-  function bind(el, key, fx, vol) {
+  // Left and right, as a balance: a sound panned left keeps its left side as it is and turns its right side down, so
+  // the middle is as loud as no panning at all (a one-channel recording plays on both sides, as it always has) and all
+  // the way left is the left side alone. PAN goes from -1 (all left) to 1 (all right). The preview and the export
+  // use the same one.
+  function balance(ctx) {
+    const inp = ctx.createGain(); inp.channelCount = 2; inp.channelCountMode = 'explicit'; inp.channelInterpretation = 'speakers';
+    const sp = ctx.createChannelSplitter(2), gl = ctx.createGain(), gr = ctx.createGain(), mg = ctx.createChannelMerger(2);
+    inp.connect(sp); sp.connect(gl, 0); sp.connect(gr, 1); gl.connect(mg, 0, 0); gr.connect(mg, 0, 1);
+    const cl = p => Math.max(-1, Math.min(1, +p || 0)), lr = p => [p > 0 ? 1 - p : 1, p < 0 ? 1 + p : 1];
+    return { in: inp, out: mg,
+      set(p, t = null) { const [l, r] = lr(cl(p)); if (t == null) { gl.gain.value = l; gr.gain.value = r; } else { gl.gain.setTargetAtTime(l, t, .015); gr.gain.setTargetAtTime(r, t, .015); } },
+      // a pan that changes: P, pan values evenly over DUR seconds from START
+      curve(P, start, dur) { const L = new Float32Array(P.length), R = new Float32Array(P.length); P.forEach((p, i) => { [L[i], R[i]] = lr(cl(p)); }); gl.gain.setValueCurveAtTime(L, start, dur); gr.gain.setValueCurveAtTime(R, start, dur); },
+      disconnect() { try { inp.disconnect(); mg.disconnect(); } catch (_) {} } };
+  }
+  // returns true when the element plays through a chain (and its volume is set there, not on the element). PAN (-1
+  // all left to 1 all right) puts it through the balance too
+  function bind(el, key, fx, vol, pan = 0) {
     let r = LV.routes.get(el);
-    if (!r && !on(fx)) return false;
-    const o = ownerBy(key); if (!o) return false;
-    const ac = liveCtx(), ch = liveChain(key, o, fx);
-    if (!r) { const src = ac.createMediaElementSource(el), g = ac.createGain(); src.connect(g).connect(ch.in); r = { src, g, key }; LV.routes.set(el, r); }
-    else if (r.key !== key) { try { r.g.disconnect(); } catch (_) {} r.g.connect(ch.in); r.key = key; }
-    r.g.gain.setTargetAtTime(Math.max(0, vol), ac.currentTime, .015);
+    const o = ownerBy(key);
+    if (!r && !on(fx) && !pan && !busFor(o)) return false;
+    if (!o) return false;
+    const ac = liveCtx(), dest = on(fx) ? liveChain(key, o, fx).in : liveOut(o);
+    if (!r) { const src = ac.createMediaElementSource(el), g = ac.createGain(), p = balance(ac); src.connect(g).connect(p.in); p.out.connect(dest); r = { src, g, p, key, dest }; LV.routes.set(el, r); }
+    else if (r.key !== key || r.dest !== dest) { try { r.p.out.disconnect(); } catch (_) {} r.p.out.connect(dest); r.key = key; r.dest = dest; }
+    r.g.gain.setTargetAtTime(Math.max(0, vol), ac.currentTime, .015); r.p.set(pan, ac.currentTime);
     if (el.volume !== 1) el.volume = 1;
     return true;
   }
-  function unbind(el) { const r = LV.routes.get(el); if (!r) return; try { r.src.disconnect(); r.g.disconnect(); } catch (_) {} LV.routes.delete(el); }
-  function liveSet(o) { const key = keyOf(o), ch = LV.chains.get(key); if (ch) liveChain(key, o, fxGet(o)); }
+  function unbind(el) { const r = LV.routes.get(el); if (!r) return; try { r.src.disconnect(); r.g.disconnect(); r.p?.disconnect(); } catch (_) {} LV.routes.delete(el); }
+  function liveSet(o) { if (isBus(o)) { if (LV.ac) liveBus(o); return; } const key = keyOf(o), ch = LV.chains.get(key); if (ch) liveChain(key, o, fxGet(o)); }
 
   // ---------- the export: each owner's chain in the offline mix; noise reduction done on the recordings first ----------
   const OFF = new WeakMap();
+  // where a sound leaves for the mix: its place in the surround speakers (surround.js), or straight in
+  const toMix = (ctx, o) => typeof Surround !== 'undefined' ? Surround.toMix(ctx, o) : ctx.destination;
+  function busIn(ctx, B) {
+    let m = OFF.get(ctx); if (!m) OFF.set(ctx, m = new Map()); const key = 'b:' + B.id;
+    if (!m.has(key)) { const g = ctx.createGain(); g.gain.value = B.muted ? 0 : Math.max(0, Math.min(1, B.volume ?? 1));
+      if (on(B.fx)) { const ch = chain(ctx, B.fx, false); setChain(ch, B.fx, false); g.connect(ch.in); ch.out.connect(toMix(ctx, B)); } else g.connect(toMix(ctx, B));
+      m.set(key, { in: g }); }
+    return m.get(key).in;
+  }
   async function input(ctx, o, zeroGain) {
-    const fx = fxGet(o); if (!on(fx)) return ctx.destination;
+    const fx = fxGet(o), B = busFor(o), dest = B ? busIn(ctx, B) : toMix(ctx, o); if (!on(fx)) return dest;
     let m = OFF.get(ctx); if (!m) OFF.set(ctx, m = new Map());
-    const key = keyOf(o); if (!m.has(key)) { const ch = chain(ctx, fx, false); setChain(ch, fx, zeroGain); ch.out.connect(ctx.destination); m.set(key, ch); }
+    const key = keyOf(o); if (!m.has(key)) { const ch = chain(ctx, fx, false); setChain(ch, fx, zeroGain); ch.out.connect(dest); m.set(key, ch); }
     return m.get(key).in;
   }
   const CLEANED = new WeakMap();
   // a recording with the owner's noise reduction and de-essing done, lined up with the original
   async function sourceBuffer(o, buf) {
-    const fx = norm(fxGet(o)); if (!buf || !cleans(fx)) return buf;
-    const a = await analyseOwner(o), sig = `${fx.nr}|${fx.deess}|${a?.sig || ''}`;
+    const fx = norm(fxGet(o)); if (!buf) return buf;
+    const cleaned = cleans(fx) ? await cleanBuffer(o, buf, fx) : buf;
+    return fx.pitch ? shiftBuffer(cleaned, fx.pitch) : cleaned;
+  }
+  const SHIFTED = new WeakMap();
+  // a recording at another pitch, the same length, lined up with the original
+  function shiftBuffer(buf, pitch) {
+    let m = SHIFTED.get(buf); if (!m) SHIFTED.set(buf, m = new Map()); if (m.has(pitch)) return m.get(pitch);
+    const out = new AudioBuffer({ length: buf.length, numberOfChannels: buf.numberOfChannels, sampleRate: buf.sampleRate }), lag = Math.round(SH.LATENCY * buf.sampleRate);
+    for (let ch = 0; ch < buf.numberOfChannels; ch++) {
+      const s = new SH.Shifter(buf.sampleRate, { pitch }), x = new Float32Array(buf.length + lag), y = new Float32Array(buf.length + lag);
+      x.set(buf.getChannelData(ch)); s.process(x, y); out.getChannelData(ch).set(y.subarray(lag, lag + buf.length));
+    }
+    m.set(pitch, out); return out;
+  }
+  // A clip sped up or slowed down plays its sound faster or slower, higher or lower. Keep pitch moves the recording the
+  // other way first, by how fast it will play at each moment (SPEED(s): the speed when the clip plays S seconds into
+  // this buffer), so it comes out at its own pitch at the new pace.
+  const KEPT = new WeakMap();
+  function keepPitch(buf, speed, sig) {
+    let m = KEPT.get(buf); if (!m) KEPT.set(buf, m = new Map()); if (m.has(sig)) return m.get(sig);
+    const sr = buf.sampleRate, out = new AudioBuffer({ length: buf.length, numberOfChannels: buf.numberOfChannels, sampleRate: sr }), lag = Math.round(SH.LATENCY * sr), B = 256;
+    for (let ch = 0; ch < buf.numberOfChannels; ch++) {
+      const sh = new SH.Shifter(sr, {}), x = new Float32Array(buf.length + lag), y = new Float32Array(buf.length + lag); x.set(buf.getChannelData(ch));
+      for (let i = 0; i < x.length; i += B) { const sp = speed(Math.min(buf.length - 1, i) / sr); sh.set({ ratio: sp > .01 ? 1 / sp : 1 }); sh.process(x.subarray(i, i + B), y.subarray(i, i + B)); }
+      out.getChannelData(ch).set(y.subarray(lag, lag + buf.length));
+    }
+    if (m.size > 6) m.clear(); m.set(sig, out); return out;
+  }
+  async function cleanBuffer(o, buf, fx) {
+    const a = fx.nr > 0 ? await analyseOwner(o) : null, sig = `${fx.nr}|${fx.deess}|${fx.gate}|${fx.gateRange}|${a?.sig || ''}`;
     let m = CLEANED.get(buf); if (!m) CLEANED.set(buf, m = new Map());
     if (!m.has(sig)) m.set(sig, (async () => {
       const out = new AudioBuffer({ length: buf.length, numberOfChannels: buf.numberOfChannels, sampleRate: buf.sampleRate }), N = CL.N, B = 32768;
       for (let ch = 0; ch < buf.numberOfChannels; ch++) {
-        const c = new CL.Cleaner(buf.sampleRate, { nr: fx.nr, deess: fx.deess, profile: a?.profile, psr: a?.psr }), x = buf.getChannelData(ch), y = out.getChannelData(ch);
+        const c = new CL.Cleaner(buf.sampleRate, { nr: fx.nr, deess: fx.deess, gate: fx.gate, gateRange: fx.gateRange, profile: a?.profile, psr: a?.psr }), x = buf.getChannelData(ch), y = out.getChannelData(ch);
         const tin = new Float32Array(B), tout = new Float32Array(B);
         for (let i = 0, k = 0; i < x.length + N; i += B, k++) {
           const len = Math.min(B, x.length + N - i); tin.fill(0); tin.set(x.subarray(i, Math.min(x.length, i + len)));
@@ -334,12 +542,12 @@ registerProcessor('riptide-clean', RiptideClean);`;
     const sr = buf.sampleRate, n = buf.length, step = Math.round(sr * .1), S100 = Math.floor(n / step); let peak = 0;
     const z = new Float64Array(S100), [s1, s2] = kw(sr);
     for (let c = 0; c < buf.numberOfChannels; c++) {
-      const x = buf.getChannelData(c); let x1 = 0, x2 = 0, y1 = 0, y2 = 0, u1 = 0, u2 = 0, w1 = 0, w2 = 0, acc = 0;
+      const x = buf.getChannelData(c), G = typeof Surround !== 'undefined' ? Surround.weight(buf, c) : 1; let x1 = 0, x2 = 0, y1 = 0, y2 = 0, u1 = 0, u2 = 0, w1 = 0, w2 = 0, acc = 0;
       for (let i = 0; i < S100 * step; i++) {
         const v = x[i], a = Math.abs(v); if (a > peak) peak = a;
         const y = s1[0] * v + s1[1] * x1 + s1[2] * x2 - s1[3] * y1 - s1[4] * y2; x2 = x1; x1 = v; y2 = y1; y1 = y;
         const w = y - 2 * u1 + u2 - s2[3] * w1 - s2[4] * w2; u2 = u1; u1 = y; w2 = w1; w1 = w;
-        acc += w * w; if ((i + 1) % step === 0) { z[(i + 1) / step - 1] += acc / step; acc = 0; }
+        acc += w * w; if ((i + 1) % step === 0) { z[(i + 1) / step - 1] += acc / step * G; acc = 0; }
       }
       for (let i = S100 * step; i < n; i++) { const a = Math.abs(x[i]); if (a > peak) peak = a; }
     }
@@ -422,9 +630,10 @@ registerProcessor('riptide-clean', RiptideClean);`;
     const key = keyOf(o), f = norm(fxGet(o)), eq = EQS.find(([, , v]) => Object.keys(v).every(k => Math.abs(f[k] - v[k]) < .01));
     const row = k => `<div class="row afx" title="${TIPS[k] || ''}"><label data-scrub="${STEPS[k]}">${LABELS[k]}</label><input data-afxp="${k}" data-owner="${key}" value="${fv(k, f[k])}" inputmode="decimal" spellcheck="false"><em class="unit">${UNITS[k]}</em></div>`;
     const m = MEAS.get(key);
-    return `<div class="sec afxsec" data-owner="${key}"><div class="sech">Clean up sound</div><div class="grid">
+    const sur = typeof Surround !== 'undefined' ? Surround.sectionHTML(o) : '';
+    return `${sur}<div class="sec afxsec" data-owner="${key}"><div class="sech">Clean up sound</div><div class="grid">
       <div class="btnrow wide afxbtns"><button class="tb small" data-afx="voice" data-owner="${key}" title="Noise reduction, hum, a voice EQ, level and de-essing chosen from the recording, then matched to −18 LUFS">Clean up voice</button><button class="tb small" data-afx="bed" data-owner="${key}" title="Make room for a voice: the middle scooped out, evened out and set at −28 LUFS">Music under a voice</button>${on(f) ? `<button class="tb small" data-afx="reset" data-owner="${key}">Reset</button>` : ''}</div>
-      ${row('nr')}${row('lowcut')}
+      ${row('nr')}${row('lowcut')}${row('gate')}${f.gate < 0 ? row('gateRange') : ''}
       <div class="row wide afx"><label>Hum</label><div class="seg afxseg">${[[0, 'Off'], [50, '50 Hz'], [60, '60 Hz']].map(([v, l]) => `<button data-afx="hum" data-v="${v}" data-owner="${key}" class="${f.hum === v ? 'on' : ''}">${l}</button>`).join('')}</div></div>
       </div></div>
       <div class="sec afxsec" data-owner="${key}"><div class="sech">EQ</div><div class="grid">
@@ -437,6 +646,28 @@ registerProcessor('riptide-clean', RiptideClean);`;
       <div class="row wide afx"><label>Match</label><button class="selectbtn" data-afxmenu="match" data-owner="${key}"><span>Make it as loud as…</span>${ICON.chev}</button></div>
       <p class="pnote afxnote" data-meas="${key}">${m && isFinite(m.lufs) ? `${lu(m.lufs)} LUFS, peaks at ${sgn(m.peak)} dB` : 'Measure it to see how loud it is, the way broadcasters do'}</p>
       <div class="btnrow wide"><button class="tb small" data-afx="measure" data-owner="${key}">Measure</button></div>
+      </div></div>
+      <div class="sec afxsec" data-owner="${key}"><div class="sech">Space</div><div class="grid">
+      ${row('pitch')}${row('verb')}${row('verbSize')}${row('echo')}${row('echoMs')}${row('echoFb')}
+      </div></div>
+      <div class="sec afxsec" data-owner="${key}"><div class="sech">Colour and movement</div><div class="grid">
+      ${row('drive')}${row('crush')}${row('chorus')}${row('flanger')}${row('phaser')}${row('phaserRate')}${row('width')}
+      </div></div>`;
+  }
+  // a bus's own settings: its level and mute, then the parts of clean-up that work on a mix of tracks
+  function busHTML(B) {
+    const key = keyOf(B), f = norm(fxGet(B)), eq = EQS.find(([, , v]) => Object.keys(v).every(k => Math.abs(f[k] - v[k]) < .01)), n = tracks().filter(T => T.bus === B.id).length;
+    const row = k => `<div class="row afx" title="${TIPS[k] || ''}"><label data-scrub="${STEPS[k]}">${LABELS[k]}</label><input data-afxp="${k}" data-owner="${key}" value="${fv(k, f[k])}" inputmode="decimal" spellcheck="false"><em class="unit">${UNITS[k]}</em></div>`;
+    return `<div class="sec afxsec" data-owner="${key}"><div class="sech">Bus: ${esc(B.name)}</div><div class="grid">
+      <p class="pnote">${n} track${n === 1 ? '' : 's'} play${n === 1 ? 's' : ''} through it before the mix.</p>
+      <div class="row afx"><label data-scrub="1">Volume</label><input data-afxv="vol" data-owner="${key}" value="${Math.round((B.volume ?? 1) * 100)}" inputmode="decimal" spellcheck="false"><em class="unit">%</em></div>
+      <div class="btnrow wide"><button class="tb small${B.muted ? ' on' : ''}" data-afx="mute" data-owner="${key}">${B.muted ? 'Muted' : 'Mute'}</button><button class="tb small" data-afx="busrename" data-owner="${key}">Rename</button><button class="tb small" data-afx="busdelete" data-owner="${key}">Delete bus</button></div>
+      ${typeof Surround !== 'undefined' ? Surround.rowsHTML(B) : ''}
+      <div class="row wide afx"><label>EQ</label><button class="selectbtn" data-afxmenu="eq" data-owner="${key}"><span>${eq ? eq[1] : 'Your own'}</span>${ICON.chev}</button></div>
+      <div class="wide afxeqwrap"><canvas class="afxeq" data-owner="${key}"></canvas></div>
+      ${row('lowcut')}${row('low')}${row('mid')}${row('midF')}${row('pres')}${row('high')}${row('level')}${row('gain')}
+      ${row('verb')}${row('verbSize')}${row('echo')}${row('echoMs')}${row('echoFb')}
+      ${row('drive')}${row('crush')}${row('chorus')}${row('flanger')}${row('phaser')}${row('phaserRate')}${row('width')}
       </div></div>`;
   }
   function mixNote(m) {
@@ -447,6 +678,7 @@ registerProcessor('riptide-clean', RiptideClean);`;
   function mixHTML() {
     const cur0 = MIX.find(x => x[0] === (S.mix?.loud ?? null)) || MIX[0], m = MEAS.get('mix');
     return `<div class="sec afxsec"><div class="sech">The whole mix</div><div class="grid">
+      ${typeof Surround !== 'undefined' ? Surround.mixRowHTML() : ''}
       <div class="row wide afx"><label>On export</label><button class="selectbtn" data-afxmenu="mix"><span>${cur0[1]}</span>${ICON.chev}</button></div>
       <p class="pnote afxnote" data-meas="mix">${m && isFinite(m.lufs) ? mixNote(m) : 'Every export is limited so it never clips. Pick a loudness to bring the whole mix to it.'}</p>
       <div class="btnrow wide"><button class="tb small" data-afx="measure">Measure the mix</button></div></div></div>`;
@@ -457,8 +689,11 @@ registerProcessor('riptide-clean', RiptideClean);`;
       <div class="sec"><div class="sech">Track</div><div class="grid">
       <p class="pnote">On ${esc(T.name)}, ${fmtTime(c.start)} to ${fmtTime(c.start + c.len)}${c.fadeIn || c.fadeOut ? ', with fades' : ''}. Clean-up works on the whole track.</p>
       <div class="row afx"><label data-scrub="1">Volume</label><input data-afxv="vol" data-owner="t:${T.id}" value="${Math.round((T.volume ?? 1) * 100)}" inputmode="decimal" spellcheck="false"><em class="unit">%</em></div>
+      <div class="row afx"><label data-scrub="1" title="Left or right: -100 is all left, 100 all right, 0 the middle">Pan</label><input data-afxv="pan" data-owner="t:${T.id}" value="${Math.round(T.pan || 0)}" inputmode="decimal" spellcheck="false"><em class="unit">${(T.pan || 0) < 0 ? 'L' : (T.pan || 0) > 0 ? 'R' : ''}</em></div>
+      <div class="row wide afx"><label title="Tracks on a bus play through its own level and sound together before the mix">Bus</label><button class="selectbtn" data-afxmenu="bus" data-owner="t:${T.id}"><span>${busFor(T) ? esc(busFor(T).name) : 'None: straight to the mix'}</span>${ICON.chev}</button></div>
+      ${typeof Surround !== 'undefined' ? Surround.rowsHTML(T) : ''}
       <div class="btnrow wide"><button class="tb small${T.muted ? ' on' : ''}" data-afx="mute" data-owner="t:${T.id}">${T.muted ? 'Muted' : 'Mute'}</button><button class="tb small${T.duck ? ' on' : ''}" data-afx="duck" data-owner="t:${T.id}" title="Dip this track while a video clip's own sound is loud, like someone talking">${T.duck ? 'Ducks under voices' : 'Duck under voices'}</button></div>
-      </div></div>${sectionsHTML(T)}${mixHTML()}`;
+      </div></div>${sectionsHTML(T)}${busFor(T) ? busHTML(busFor(T)) : ''}${mixHTML()}`;
   }
   // the EQ's curve, as the filters really shape it, from 20 Hz to 20 kHz
   let EQCTX = null;
@@ -511,7 +746,9 @@ registerProcessor('riptide-clean', RiptideClean);`;
     if (act === 'bed') { const r = await busy(b, 'Listening…', () => musicBed(o)); refresh(); return status(`${nameOf(o)} sits under a voice: the middle scooped out, evened out${r.loud ? ', at −28 LUFS' : ''}`); }
     if (act === 'reset') { fxPut(o, null); MEAS.delete(keyOf(o)); liveSet(o); refresh(); return status(`${nameOf(o)} plays as recorded`); }
     if (act === 'hum') { const f = norm(fxGet(o)); f.hum = +b.dataset.v; fxPut(o, f); liveSet(o); refresh(); return status(f.hum ? `Taking out ${f.hum} Hz hum and its harmonics` : 'Hum removal off'); }
-    if (act === 'mute') { o.muted = !o.muted; syncAudio(); return refresh(); }
+    if (act === 'mute') { o.muted = !o.muted; if (isBus(o)) liveSet(o); syncAudio(); return refresh(); }
+    if (act === 'busrename') { const to = (await UI.prompt('Rename the bus', o.name, 'Rename'))?.trim(); if (!to) return; commit(); o.name = to; refresh(); return status(`The bus is ${to} now`); }
+    if (act === 'busdelete') { commit(); removeBus(o); syncAudio(); refresh(); return status(`Deleted the ${o.name} bus: its tracks go straight to the mix`); }
     if (act === 'duck') { o.duck = !o.duck; syncAudio(); return refresh(); }
   });
   Pn.addEventListener('click', e => {
@@ -519,15 +756,22 @@ registerProcessor('riptide-clean', RiptideClean);`;
     if (which === 'mix') return UI.menu(b, MIX.map(([v, l]) => ({ value: String(v), label: l })), String(S.mix?.loud ?? null), v => {
       if (v === 'null') delete S.mix; else S.mix = { ...(S.mix || {}), loud: +v }; refresh(); status(v === 'null' ? 'The export plays the mix as it is, limited so it never clips' : `The export brings the whole mix to ${lu(+v)} LUFS`); });
     if (!o) return;
+    if (which === 'bus') return UI.menu(b, [{ value: '', label: 'None: straight to the mix' }, ...(S.buses || []).map(B => ({ value: B.id, label: B.name })), { value: '__new', label: 'New bus…', group: 'More' }], o.bus || '', async v => {
+      if (v === '__new') { const name = (await UI.prompt('Name the bus', freeBus(), 'Make'))?.trim(); if (!name) return; commit(); const B = newBus(name); o.bus = B.id; }
+      else { commit(); if (v) o.bus = v; else delete o.bus; }
+      syncAudio(); refresh(); status(o.bus ? `${o.name} plays through the ${busFor(o).name} bus` : `${o.name} goes straight to the mix`); });
     if (which === 'eq') return UI.menu(b, EQS.map(([v, l]) => ({ value: v, label: l })), null, v => {
       const f = norm(fxGet(o)); Object.assign(f, EQS.find(x => x[0] === v)[2]); fxPut(o, f); liveSet(o); refresh(); status(`EQ: ${EQS.find(x => x[0] === v)[1]}`); });
     if (which === 'match') return UI.menu(b, TARGETS.map(([v, , l]) => ({ value: String(v), label: l })), null, async v => {
       const r = await busy(b, 'Measuring…', () => match(o, +v)); if (!r) return status(`${nameOf(o)} has nothing to measure yet`);
       refresh(); status(`${nameOf(o)} now measures ${lu(+v)} LUFS (gain ${sgn(r.gain)} dB)`); });
   });
+  // a typed or dragged volume or pan is a step of its own, once it is set
+  Pn.addEventListener('change', e => { if (e.target.dataset?.afxv) commit(); });
   Pn.addEventListener('input', e => {
     const t = e.target, k = t.dataset?.afxp, v = parseFloat(t.value);
-    if (t.dataset?.afxv === 'vol') { const T = ownerAt(t.dataset.owner); if (T && !isNaN(v)) { T.volume = Math.max(0, Math.min(1, v / 100)); syncAudio(); } return; }
+    if (t.dataset?.afxv === 'vol') { const T = ownerAt(t.dataset.owner); if (T && !isNaN(v)) { T.volume = Math.max(0, Math.min(1, v / 100)); if (isBus(T)) liveSet(T); syncAudio(); } return; }
+    if (t.dataset?.afxv === 'pan') { const T = ownerAt(t.dataset.owner); if (T && !isNaN(v)) { T.pan = Math.max(-100, Math.min(100, Math.round(v))); if (!T.pan) delete T.pan; syncAudio(); const u = t.parentElement.querySelector('.unit'); if (u) u.textContent = v < 0 ? 'L' : v > 0 ? 'R' : ''; } return; }
     if (!k || isNaN(v)) return; const o = ownerAt(t.dataset.owner); if (!o) return;
     const f = norm(fxGet(o)); f[k] = clampF(k, v); fxPut(o, f); liveSet(o);
     Pn.querySelectorAll(`canvas.afxeq[data-owner="${t.dataset.owner}"]`).forEach(drawEQ);
@@ -568,16 +812,23 @@ registerProcessor('riptide-clean', RiptideClean);`;
   addCmd('Sound', 'Measure loudness of the mix', '', async () => { status('Measuring…'); const m = await measure(null); if (!m) return status('Nothing to measure: add some sound first'); MEAS.set('mix', m); renderProps(); status(`The mix measures ${lu(m.lufs)} LUFS, loudest moment ${lu(m.short)} LUFS, peaks at ${sgn(m.peak)} dB`); });
 
   // ---------- for agents ----------
-  const AKEY = { noise_reduction: 'nr', hum: 'hum', low_cut: 'lowcut', low: 'low', mid: 'mid', mid_hz: 'midF', presence: 'pres', high: 'high', level: 'level', de_ess: 'deess', gain: 'gain' };
+  const AKEY = { gate: 'gate', gate_depth: 'gateRange', noise_reduction: 'nr', hum: 'hum', low_cut: 'lowcut', low: 'low', mid: 'mid', mid_hz: 'midF', presence: 'pres', high: 'high', level: 'level', de_ess: 'deess', gain: 'gain',
+    reverb: 'verb', room: 'verbSize', echo: 'echo', echo_ms: 'echoMs', echo_repeats: 'echoFb', pitch: 'pitch',
+    drive: 'drive', lo_fi: 'crush', chorus: 'chorus', flanger: 'flanger', phaser: 'phaser', phaser_hz: 'phaserRate', stereo_width: 'width' };
   const fxOut = f => { const o = norm(f), r = {}; for (const [a, k] of Object.entries(AKEY)) r[a] = o[k]; return r; };
   function ownerArg(a) {
     if (a.layer != null) { const L = S.layers.find(l => l.id === +a.layer) || S.layers.find(l => l.name === String(a.layer));
       if (!L) throw new Error(`No layer ${JSON.stringify(a.layer)}. Call get_project for ids.`); if (L.type !== 'video') throw new Error(`${L.name} is a ${L.type} layer; only video layers have their own sound`); return L; }
+    if (a.bus != null) { const v = String(a.bus), B = (S.buses || []).find(x => x.id === v || x.name === v); if (!B) throw new Error(`no bus ${JSON.stringify(a.bus)}. Buses: ${(S.buses || []).map(x => x.name).join(', ') || 'none'}`); return B; }
     if (a.track != null) { const ts = tracks(), v = String(a.track), T = ts.find(x => x.id === v) || ts.find(x => x.name === v) || (/^\d+$/.test(v) ? ts[+v - 1] : null);
       if (!T) throw new Error(`no audio track ${JSON.stringify(a.track)}. Tracks: ${ts.map((x, i) => `${i + 1} ${x.name} (${x.id})`).join(', ') || 'none'}`); return T; }
     return null;
   }
   const said = (msg, extra) => { refresh(); status('Agent: ' + msg); return { ok: true, message: msg, ...extra }; };
+  const freeBus = () => { let i = (S.buses || []).length + 1, n = `Bus ${i}`; while ((S.buses || []).some(B => B.name === n)) n = `Bus ${++i}`; return n; };
+  function newBus(name) { const B = { kind: 'bus', id: 'b' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5), name, volume: 1 }; (S.buses ||= []).push(B); return B; }
+  function removeBus(B) { for (const T of tracks()) if (T.bus === B.id) delete T.bus; for (const L of S.layers) if (L.p?.bus === B.id) delete L.p.bus; S.buses = (S.buses || []).filter(x => x !== B); if (!S.buses.length) delete S.buses;
+    const lb = LV.buses.get(B.id); if (lb) { try { lb.g.disconnect(); lb.ch?.out.disconnect(); } catch (_) {} LV.buses.delete(B.id); } }
   Object.assign(LIVE.ops, {
     clean_audio: async a => {
       if (a.mix_loudness !== undefined) { const v = a.mix_loudness; if (v == null || v === 'off' || v === false) delete S.mix; else { const n = +v; if (!isFinite(n) || n > -5 || n < -40) throw new Error('mix_loudness is a LUFS figure like -14 (online), -16 (podcast) or -23 (broadcast), or "off"'); S.mix = { ...(S.mix || {}), loud: n }; } }
@@ -596,12 +847,26 @@ registerProcessor('riptide-clean', RiptideClean);`;
       liveSet(o);
       return said(`${nameOf(o)}: ${did.join('; ') || 'unchanged'}`, { owner: keyOf(o), settings: fxOut(fxGet(o)), on: on(fxGet(o)), mix_loudness: S.mix?.loud ?? null });
     },
+    sound_buses: a => {
+      const act = a?.action || 'list', findT = v => { const ts = tracks(), s2 = String(v), T = ts.find(x => x.id === s2) || ts.find(x => x.name === s2) || (/^\d+$/.test(s2) ? ts[+s2 - 1] : null); if (!T) throw new Error(`no audio track ${JSON.stringify(v)}`); return T; };
+      const findB = v => { const B = (S.buses || []).find(x => x.id === String(v) || x.name === String(v)); if (!B) throw new Error(`no bus ${JSON.stringify(v)}. Buses: ${(S.buses || []).map(x => x.name).join(', ') || 'none'}`); return B; };
+      const out = B => ({ id: B.id, name: B.name, volume: B.volume ?? 1, muted: !!B.muted, tracks: tracks().filter(T => T.bus === B.id).map(T => T.name), settings: fxOut(fxGet(B)) });
+      if (act === 'list') return { ok: true, buses: (S.buses || []).map(out) };
+      commit();
+      if (act === 'new') { const name = String(a?.name || '').trim() || freeBus(); if ((S.buses || []).some(B => B.name === name)) throw new Error(`There is already a bus called ${name}`);
+        const B = newBus(name); if (a.volume != null) B.volume = Math.max(0, Math.min(1, +a.volume)); for (const t of [].concat(a?.tracks ?? [])) findT(t).bus = B.id; syncAudio(); return said(`made the ${name} bus`, out(B)); }
+      if (act === 'assign') { const B = a?.name == null || a.name === '' ? null : findB(a.name), ts = [].concat(a?.tracks ?? []).map(findT); if (!ts.length) throw new Error('tracks: the tracks to send');
+        for (const T of ts) { if (B) T.bus = B.id; else delete T.bus; } syncAudio(); return said(B ? `${ts.map(T => T.name).join(', ')} play through ${B.name}` : `${ts.map(T => T.name).join(', ')} go straight to the mix`, B ? out(B) : {}); }
+      if (act === 'set') { const B = findB(a?.name); if (a.volume != null) B.volume = Math.max(0, Math.min(1, +a.volume)); if (a.muted != null) B.muted = !!a.muted; if (a.rename) B.name = String(a.rename); liveSet(B); syncAudio(); return said(`the ${B.name} bus set`, out(B)); }
+      if (act === 'delete') { const B = findB(a?.name); removeBus(B); syncAudio(); return said(`deleted the ${B.name} bus`, {}); }
+      throw new Error('action is list, new, assign, set or delete');
+    },
     measure_loudness: async a => {
       const o = ownerArg(a), m = await measure(o); if (!m) throw new Error('nothing to measure: no sound there yet');
       return { ok: true, what: o ? nameOf(o) : 'the whole mix', lufs: r1(m.lufs), peak_db: r1(m.peak), loudest_moment_lufs: isFinite(m.short) ? r1(m.short) : null, mix_loudness_on_export: S.mix?.loud ?? null, ...(o ? {} : { exported_lufs: r1(m.out.lufs), exported_peak_db: r1(m.out.peak) }) };
     },
   });
 
-  return { DEF, FIELDS, EQS, TARGETS, MIX, norm, on, cleans, fxGet, fxPut, keyOf, ownerBy, bind, unbind, input, sourceBuffer, loudness, limit, master,
+  return { DEF, FIELDS, EQS, TARGETS, MIX, norm, on, cleans, fxGet, fxPut, keyOf, ownerBy, busFor, isBus, bind, unbind, balance, input, sourceBuffer, keepPitch, loudness, limit, master, kw,
     measure, match, cleanVoice, musicBed, analyseOwner, sampleVoice, clipHTML, sectionsHTML, fxOut, CL, live: LV, get workletReady() { return LV.wk; } };
 })();

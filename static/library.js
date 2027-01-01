@@ -35,7 +35,6 @@ const Library = (() => {
   }
   async function importModel(file) {
     const format = R3D.modelFormat(file.name); if (!format) throw new Error(`${file.name} is not a .glb, .gltf, .fbx or .obj model`);
-    if (file.size > MOST) throw new Error(`${file.name} is too big`);
     const ids = await addAssets([file]); if (!ids.length) throw new Error(`could not read ${file.name}`);
     return ids[0];
   }
@@ -80,15 +79,62 @@ const Library = (() => {
   };
   World.extraFinishes = () => Object.entries(S.assets || {}).filter(([, a]) => a.kind === 'material').map(([id]) => 'lib:' + id);
   World.finishName = f => f.startsWith('lib:') ? (S.assets?.[f.slice(4)]?.name || 'Imported material') : f;
+  // A photo can be several thousand pixels across. Keep that image for the
+  // visible sky, but filter lighting from a bounded *linear HDR* copy; a 4K
+  // equirectangular image otherwise builds a 1024px cube face and spends
+  // far more GPU time convolving light than a scene needs. Area averaging
+  // retains the energy of tiny, very bright lights (unlike nearest sampling).
+  const REFLECTION_WIDTH = 1024;
+  let halfFloats = null;
+  function reflectionInput(texture) {
+    const { data, width, height } = texture.image || {};
+    if (!data || !width || !height || width <= REFLECTION_WIDTH) return texture;
+    const channels = data.length / (width * height);
+    if (channels !== 3 && channels !== 4) return texture;
+    const stride = 2 ** Math.ceil(Math.log2(width / REFLECTION_WIDTH));
+    const w = Math.ceil(width / stride), h = Math.ceil(height / stride);
+    const out = new data.constructor(w * h * channels), sum = new Float64Array(channels);
+    const half = texture.type === T.HalfFloatType;
+    if (half && !halfFloats) {
+      halfFloats = new Float32Array(65536);
+      for (let i = 0; i < halfFloats.length; i++) halfFloats[i] = T.DataUtils.fromHalfFloat(i);
+    }
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      sum.fill(0); let n = 0;
+      for (let j = y * stride; j < Math.min(height, (y + 1) * stride); j++) {
+        for (let i = x * stride; i < Math.min(width, (x + 1) * stride); i++) {
+          const off = (j * width + i) * channels;
+          for (let c = 0; c < channels; c++) sum[c] += half ? halfFloats[data[off + c]] : data[off + c];
+          n++;
+        }
+      }
+      const dst = (y * w + x) * channels;
+      for (let c = 0; c < channels; c++) out[dst + c] = half ? T.DataUtils.toHalfFloat(sum[c] / n) : sum[c] / n;
+    }
+    const small = new T.DataTexture(out, w, h, texture.format, texture.type);
+    small.mapping = texture.mapping; small.colorSpace = texture.colorSpace;
+    small.flipY = texture.flipY; small.minFilter = texture.minFilter; small.magFilter = texture.magFilter;
+    small.generateMipmaps = false; small.needsUpdate = true;
+    return small;
+  }
   World.hdriHook = (B, o) => {
     const a = S.assets?.[o.hdri]; if (!a || a.kind !== 'hdri') return false;
     // drawn on the server: this tab never draws the sky, so it need not read the photo
     if (!World.renderer) return false;
     let c = envCache.get(o.hdri);
     if (!c) { c = {}; envCache.set(o.hdri, c); const end = begin();
-      new T.HDRLoader().load(a.src, t => { t.mapping = T.EquirectangularReflectionMapping; c.tex = t;
-        const pm = new T.PMREMGenerator(World.renderer); c.env = pm.fromEquirectangular(t).texture; pm.dispose(); end(); },
-      undefined, () => { c.failed = true; end(false); status(`Could not read the sky photo ${a.name}`); }); }
+      new T.HDRLoader().load(a.src, t => {
+        t.mapping = T.EquirectangularReflectionMapping;
+        let small = t, pm = null;
+        try {
+          small = reflectionInput(t);
+          pm = new T.PMREMGenerator(World.renderer);
+          c.env = pm.fromEquirectangular(small).texture; c.tex = t; end();
+        } catch (e) {
+          c.failed = true; t.dispose(); end(false); status(`Could not filter the sky photo ${a.name}`);
+          console.warn('Sky lighting', e);
+        } finally { if (small !== t) small.dispose(); pm?.dispose(); }
+      }, undefined, () => { c.failed = true; end(false); status(`Could not read the sky photo ${a.name}`); }); }
     if (!c.tex) return false;
     const turn = World.deg(o.hdriTurn || 0), power = Math.max(0, (o.hdriPower ?? 100) / 100);
     B.scene.background = c.tex; B.scene.environment = c.env;
@@ -111,13 +157,15 @@ const Library = (() => {
           g = new T.FBXLoader().parse(buf, ''); c.clips = g.animations || [];
           const tall = new T.Box3().setFromObject(g).getSize(new T.Vector3()).y; if (tall > 20) g.scale.setScalar(.01);
         }
-        else { const gl = await new T.GLTFLoader().parseAsync(buf, ''); g = gl.scene; c.clips = gl.animations || []; }
+        else { const gl = await new T.GLTFLoader().parseAsync(buf, ''); g = gl.scene; c.clips = gl.animations || []; c.scan = gl.asset?.extras?.scan || null; }
         // a model with no skeleton, given one to be posed (static/autorig.js), if asked
         let bones = false; g.traverse(n => { if (n.isBone) bones = true; });
         if (!bones && a.rig === 'auto' && World.autoRig) { try { c.autoRigged = World.autoRig(g, { mirror: !!a.rigMirror }); } catch (e) { console.warn('Could not rig the model', e); } }
         g.traverse(n => { if (n.isBone) c.bones = true; });
         const b = new T.Box3().setFromObject(g), ctr = b.getCenter(new T.Vector3());
-        g.position.set(-ctr.x, -b.min.y, -ctr.z); const holder = new T.Group(); holder.add(g); c.group = holder; end();
+        // a scan says where its own middle and floor are, and keeps them when it is scanned again (static/links.js)
+        if (!c.scan) g.position.set(-ctr.x, -b.min.y, -ctr.z);
+        const holder = new T.Group(); holder.add(g); c.group = holder; end();
       })().catch(() => { c.failed = true; end(false); status(`Could not read the model ${a.name}`); });
     }
     if (!c.group) return null;
@@ -132,9 +180,12 @@ const Library = (() => {
     World.poseHook?.(g, P, t);
     return g;
   };
+  // read a model again from its asset, for one whose file changed; and what a loaded one is made of
+  World.forgetModel = id => { modelCache.delete(id); World.version++; };
+  World.modelGroup = id => modelCache.get(id)?.group || null;
   World.clipsOf = id => modelCache.get(id)?.clips?.map(x => x.name) || [];
   // whether a model has loaded, and has a skeleton of its own or one given it
-  World.modelInfo = id => { const c = modelCache.get(id); return c ? { loaded: !!c.group, bones: !!c.bones, autoRigged: !!c.autoRigged } : null; };
+  World.modelInfo = id => { const c = modelCache.get(id); return c ? { loaded: !!c.group, bones: !!c.bones, autoRigged: !!c.autoRigged, scan: c.scan || null, failed: !!c.failed } : null; };
   // give a model a skeleton (or take it away, or turn it round): it is loaded again with it
   function rigModel(id, how) {
     const a = S.assets?.[id]; if (!a) return;

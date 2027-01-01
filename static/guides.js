@@ -183,7 +183,7 @@ const Guides = (() => {
       else if (t.dataset.g) go('guide:' + t.dataset.g, inPath || (view.startsWith('path:') ? view.slice(5) : null));
       else if (t.dataset.p) go('path:' + t.dataset.p);
       else if (t.dataset.coach) { close(); coach.start(t.dataset.coach, inPath); }
-      else if (t.dataset.demo) { close(); demo(t.dataset.demo); }
+      else if (t.dataset.demo) demo(t.dataset.demo);
       else if (t.dataset.mark) { markDone(t.dataset.mark, !did.has(t.dataset.mark)); refreshNav(); go(view, from); }
     });
     const keys = e => {
@@ -336,26 +336,63 @@ const Guides = (() => {
   // ----- demos: built in a sandbox, so your project is left exactly as it was unless you add the demo to it -----
   let box = null, dbar = null;
   async function demo(id) {
-    const g = byId[id]; if (!g?.demo) return;
-    coach.stop(); close();
+    const g = byId[id]; if (!g?.demo || box?.loading) return;
+    coach.stop();
     if (box) leave(false, true);
+    // The current 3D editor is a separate overlay. Close it while it still
+    // points to the user's project, not after replacing S with the demo.
+    const mode = S.mode, hadMode = Object.hasOwn(S, 'mode'), wasPlaying = playing;
+    const scene = typeof SceneEd !== 'undefined' && SceneEd.open_ && mode !== 'model' ?
+      { layer: SceneEd.layer, part: SceneEd.selectedId, view: SceneEd.api.view,
+        cam: SceneEd.api.cam?.position.clone(), target: SceneEd.api.orbit?.target.clone(), fov: SceneEd.api.cam?.fov } : null;
     if (playing) togglePlay();
-    if (typeof Keep !== 'undefined' && Keep.on) { try { await Keep.save(); } catch { /* the last autosave stands */ } Keep.stop(); }
-    box = { g, S, hist, hi, time, sel, dirty };
-    S = { w: box.S.w, h: box.S.h, bg: '#ffffff', dur: 5, layers: [], assets: {}, markers: [] };
-    hist = [snapshot()]; hi = 0; sel = null; selKey = null; selKeys = []; time = 0;
-    setMode('video'); document.body.classList.add('gdemo');
-    try { await g.demo(); } catch (e) { console.error(e); status(`The demo hit a problem: ${e.message}`); }
-    sel = null; selKey = null; selKeys = []; time = 0; refresh(true, false); updateHistoryButtons();
-    showBar(g); status(`Demo: ${g.t}. Your project is safe and unchanged.`);
-    setTimeout(() => { if (box?.g === g && !playing && !S.mode) togglePlay(); }, 120);
+    if (mode === 'model') {
+      setMode('video');
+      if (hadMode) S.mode = mode; else delete S.mode;
+    } else if (scene) SceneEd.close(true);
+    // Save the original project in the background. Never wait for IndexedDB
+    // here: WebKit can leave a storage transaction pending indefinitely.
+    if (typeof Keep !== 'undefined' && Keep.on) {
+      try { Promise.resolve(Keep.save()).catch(e => console.warn('Could not keep the project before the demo', e)); } catch (e) { console.warn(e); }
+      Keep.stop();
+    }
+    const d = box = { g, S, hist, hi, time, sel, selKey, selKeys, multi, selClip, tab, freshLayer, dirty, wasPlaying, scene, loading: true,
+      zoom, openRows };
+    close();
+    S = { w: d.S.w, h: d.S.h, bg: '#ffffff', dur: 5, layers: [], assets: {}, markers: [], sounds: {}, audioTracks: [] };
+    hist = [snapshot()]; hi = 0; sel = null; selKey = null; selKeys = []; multi = new Set(); selClip = null; freshLayer = null; time = 0;
+    openRows = new Set();
+    // Leave uid monotonic so adding the demo cannot collide with project IDs.
+    document.body.classList.add('gdemo');
+    $('#app').inert = true;
+    showBar(g, true); status('Preparing the demo… Your project is kept separately.');
+    try {
+      // Let the loading bar paint before a software-rendered 3D world is built.
+      await new Promise(resolve => requestAnimationFrame(() => setTimeout(resolve, 0)));
+      setMode('video'); await g.demo();
+      sel = null; selKey = null; selKeys = []; multi = new Set(); selClip = null; time = 0;
+      refresh(true, false); updateHistoryButtons();
+      d.loading = false;
+      $('#app').inert = false;
+      showBar(g); status(`Demo: ${g.t}. Your project is safe and unchanged.`);
+      setTimeout(() => { if (box === d && !playing && !S.mode) togglePlay(); }, 120);
+    } catch (error) {
+      console.error(error);
+      d.loading = false;
+      $('#app').inert = false;
+      if (box === d) leave(false, true);
+      open('guide:' + id);
+      status(`Could not open this demo: ${error.message || error}`);
+      UI.alert('Could not open the demo', `${error.message || error}
+Your project was restored unchanged.`);
+    }
   }
-  function showBar(g) {
+  function showBar(g, loading = false) {
     dbar?.remove(); dbar = document.createElement('div'); dbar.className = 'gdemobar'; dbar.style.setProperty('--h', HUE[g.cat]);
-    dbar.innerHTML = `<span class="gcat">${icoOf(g.cat)}</span><span class="gdtx"><em>Demo</em><b>${g.t}</b></span>
-      <button class="tb" data-d="replay">${svg(I.play)}Replay</button><button class="tb" data-d="guide">Read the guide</button>
-      <button class="tb" data-d="add">Add to my project</button><button class="tb primary" data-d="back">Back to my project</button>`;
-    dbar.onclick = e => { const b = e.target.closest('[data-d]'); if (!b) return; const a = b.dataset.d;
+    dbar.innerHTML = `<span class="gcat">${icoOf(g.cat)}</span><span class="gdtx"><em>${loading ? 'Preparing demo' : 'Demo'}</em><b>${g.t}</b></span>
+      <button class="tb" data-d="replay" ${loading ? 'disabled' : ''}>${svg(I.play)}Replay</button><button class="tb" data-d="guide" ${loading ? 'disabled' : ''}>Read the guide</button>
+      <button class="tb" data-d="add" ${loading ? 'disabled' : ''}>Add to my project</button><button class="tb primary" data-d="back" ${loading ? 'disabled' : ''}>Back to my project</button>`;
+    dbar.onclick = e => { const b = e.target.closest('[data-d]'); if (!b || box?.loading) return; const a = b.dataset.d;
       if (a === 'replay') { seek(0); if (!playing) togglePlay(); }
       else if (a === 'add') { leave(true); markDone(g.id); }
       else if (a === 'back') leave(false);
@@ -369,10 +406,11 @@ const Guides = (() => {
   const addedOf = m => { const n = m.layers.length, t = m.audioTracks?.length || 0;
     return [n || !t ? `${n} layer${n === 1 ? '' : 's'}` : '', t ? `${t} sound track${t === 1 ? '' : 's'}` : ''].filter(Boolean).join(' and '); };
   function leave(add = false, quiet = false) {
-    const d = box; if (!d) return; box = null;
+    const d = box; if (!d || d.loading) return; box = null;
     if (playing) togglePlay();
     const made = S;
-    S = d.S; hist = d.hist; hi = d.hi; time = d.time; sel = d.sel; selKey = null; selKeys = [];
+    S = d.S; hist = d.hist; hi = d.hi; time = d.time; sel = d.sel; selKey = d.selKey; selKeys = d.selKeys;
+    multi = d.multi; selClip = d.selClip; tab = d.tab; freshLayer = d.freshLayer; zoom = d.zoom; openRows = d.openRows;
     if (add) {
       const empty = !S.layers.length;
       S.layers.push(...made.layers); S.dur = Math.max(S.dur, made.dur);
@@ -384,13 +422,24 @@ const Guides = (() => {
       sel = made.layers.at(-1)?.id ?? sel;
     }
     setMode(S.mode || 'video'); refresh(true, add); updateHistoryButtons(); if (!add) setDirty(d.dirty);
+    if (d.scene && S.mode !== 'model') {
+      SceneEd.open(d.scene.layer);
+      if (SceneEd.open_) {
+        const a = SceneEd.api;
+        if (a.cam && d.scene.cam && d.scene.target) { a.cam.position.copy(d.scene.cam); a.orbit.target.copy(d.scene.target); a.cam.fov = d.scene.fov; a.cam.updateProjectionMatrix(); a.orbit.update(); }
+        if (d.scene.view === 'film') SceneEd.setView('film');
+        if (d.scene.part) SceneEd.select(d.scene.part);
+        SceneEd.redraw();
+      }
+    }
+    if (d.wasPlaying && !playing && !S.mode && !d.scene) togglePlay();
     document.body.classList.remove('gdemo'); dbar?.remove(); dbar = null;
     if (typeof Keep !== 'undefined' && Keep.on) { Keep.start(); Keep.later(); }
     if (!quiet) status(add ? `Added the ${d.g.t} demo to your project (${addedOf(made)}). Undo takes it out.` : 'Back to your project, just as it was');
   }
   // anything that saves or replaces the project first leaves the sandbox, so a demo is never saved over their work
-  const _save = save; save = async (...a) => { if (box) leave(false); return _save(...a); };
-  const _reset = resetHistory; resetHistory = (...a) => { if (box) { box = null; document.body.classList.remove('gdemo'); dbar?.remove(); dbar = null;
+  const _save = save; save = async (...a) => { if (box?.loading) return status('Wait for the demo to finish preparing.'); if (box) leave(false); return _save(...a); };
+  const _reset = resetHistory; resetHistory = (...a) => { if (box && !box.loading) { box = null; document.body.classList.remove('gdemo'); dbar?.remove(); dbar = null;
     if (typeof Keep !== 'undefined' && Keep.on) Keep.start(); } return _reset(...a); };
   addEventListener('keydown', e => { if (box && e.key === 'Escape' && !document.querySelector('.modal-wrap, .palette, .menu')) { e.preventDefault(); leave(false); } }, true);
 

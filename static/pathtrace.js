@@ -75,6 +75,7 @@ const PathTrace = (() => {
   // Up to SAMPLES samples of the world at T into the renderer's canvas; true once they are all in.
   function trace(L, o, t, B, cam, W, H, samples, budgetMs) {
     const R = World.renderer, p = tracer();
+    World.applyFilmResponse(R, o);
     if (R.domElement.width !== W || R.domElement.height !== H) R.setSize(W, H, false);
     const ground = -(+o.eye || 1.7) * M, restore = prepare(B, o, ground), c = lensOf(cam, o);
     try {

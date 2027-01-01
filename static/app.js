@@ -2868,7 +2868,7 @@ function renderProps() {
         else if (k === 'three') field = `<button class="switch ${v ? 'on' : ''}" data-cmd="three" title="${v ? 'Make it flat again' : 'Turn it in 3D, push it back, and let a camera move around it'}"><span>${v ? 'On' : 'Off'}</span><i></i></button>`;
         else if (k === 'hdri' || k === 'floorFinish') { const a = S.assets?.[String(v || '').replace(/^lib:/, '')];
           field = `<button class="selectbtn" data-menu="${k}"><span>${a ? esc(a.name) : k === 'hdri' ? 'None: the sky above' : 'Its own'}</span>${ICON.chev}</button>`; }
-        else if (World.CHOICES[k] || FRAME_CHOICES[k]) field = `<button class="selectbtn" data-menu="${k}"><span>${((World.CHOICES[k] || FRAME_CHOICES[k]).find(x => x[0] === String(v)) || ['', v])[1]}</span>${ICON.chev}</button>`;
+        else if (World.CHOICES[k] || FRAME_CHOICES[k]) field = `<button class="selectbtn" data-menu="${k}"><span>${((World.CHOICES[k] || FRAME_CHOICES[k]).find(x => x[0] === String(k === 'filmResponse' ? (v ?? 'legacy') : v)) || ['', v])[1]}</span>${ICON.chev}</button>`;
         else if (k === 'frame' || k === 'clip' || k === 'hug') field = `<button class="switch ${v ? 'on' : ''}" data-cmd="fsw" data-k="${k}"><span>${v ? 'On' : 'Off'}</span><i></i></button>`;
         else if (k === 'form') { const shaped = Array.isArray(v) && v.some(n => Math.abs(n) > 1e-4);
           field = `<span class="formbtns"><button class="tb small${typeof BlobEdit !== 'undefined' && BlobEdit.editing === L.id ? ' on' : ''}" data-cmd="blobedit" title="Drag its outline by hand (Enter, or double-click the blob)">${typeof BlobEdit !== 'undefined' && BlobEdit.editing === L.id ? 'Done' : 'Edit shape'}</button>${shaped ? '<button class="tb small" data-cmd="blobreset" title="Back to round, here">Reset</button>' : ''}</span>`; }
@@ -3246,7 +3246,7 @@ Pn.addEventListener('click', e => {
   else if (FRAME_CHOICES[t.dataset.menu]) { const k = t.dataset.menu;
     UI.menu(t, FRAME_CHOICES[k].map(([value, label]) => ({ value, label })), String(L.p[k] || FRAME_CHOICES[k][0][0]), v => { L.p[k] = v; if (k === 'layout' && v !== 'none') L.p.frame = true; refresh(); }); }
   else if (World.CHOICES[t.dataset.menu]) { const k = t.dataset.menu;
-    UI.menu(t, World.CHOICES[k].map(([value, label]) => ({ value, label })), String(L.p[k]), v => { L.p[k] = v; refresh();
+    UI.menu(t, World.CHOICES[k].map(([value, label]) => ({ value, label })), String(k === 'filmResponse' ? (L.p[k] ?? 'legacy') : L.p[k]), v => { L.p[k] = v; refresh();
       if (k === 'render' && v === 'path') status('Path traced: exports give every frame all its samples. See it clear up in Edit scene, Path traced view'); }); }
   else if (t.dataset.cmd === 'editscene') SceneEd.open(L);
   else if (t.dataset.menu === 'hdri' || t.dataset.menu === 'floorFinish') { const k = t.dataset.menu, kind = k === 'hdri' ? 'hdri' : 'material';

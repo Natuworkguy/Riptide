@@ -910,6 +910,17 @@ class World:
         self.sun_dir = np.array(to_b((math.sin(math.radians(az)) * math.cos(math.radians(el)), math.sin(math.radians(el)),
                                       -math.cos(math.radians(az)) * math.cos(math.radians(el)))))
 
+    def film_response(self, o):
+        """Match the shot's chosen highlight response, preserving legacy scenes.
+
+        Native/interactive lighting strength differs, so keep the native
+        exposure calibration. Neutral AgX is not a claim of pixel parity.
+        """
+        vs = self.sc.view_settings
+        vs.view_transform = "AgX"
+        vs.look = "None" if o.get("filmResponse") == "agx" else "AgX - Medium High Contrast"
+        vs.exposure = float(o.get("exposure") or 0) - 1.3
+
     # ----- the camera -----
     def camera(self, c, W, H):
         cam = self.cam
@@ -1123,7 +1134,7 @@ class World:
         b = q["bounces"]
         sc.cycles.max_bounces, sc.cycles.diffuse_bounces, sc.cycles.glossy_bounces = b, max(2, b // 2), max(2, b // 2)
         sc.cycles.transmission_bounces, sc.cycles.transparent_max_bounces, sc.cycles.volume_bounces = b, 8, 0
-        sc.view_settings.exposure = float(o.get("exposure") or 0) - 1.3
+        self.film_response(o)
         took, mark = {}, [time.time()]
 
         def lap(name):

@@ -1130,7 +1130,7 @@ async def add_world(scene: Literal["wave", "bigsun", "afterglow", "goldfield", "
     planet's curve and a black sky) and the ground below becomes the Earth seen from that height, a town round the
     world's place, fields, forest, lakes and cloud. Look down with pitch (about -30) to see the ground go.
     The lens: dof (depth of field, 0 off), focus (m from the camera; 0 is the point it looks at), exposure
-    (stops), bloom, grain, fringe (colour fringing at the edges) and ao (contact shadows), 0 to 100. The layer's
+    (stops), filmResponse 'legacy' (original look) or 'agx' (neutral HDR highlight tone mapping in Preview, Path traced and Photoreal native), bloom, grain, fringe (colour fringing at the edges) and ao (contact shadows), 0 to 100. The layer's
     own grade, vignette and LUT then finish it.
 
     A breathtaking view is made, not found: (1) The light: a low sun (sunEl 6 to -2), never noon, and key sunEl

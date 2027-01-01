@@ -42,3 +42,25 @@ window bars to separate the beams. Add a warmly colored table lamp for contrast,
 and leave enough negative light (deep shadows) to see the shafts. Frame and
 focus your subject deliberately. Agents use add_world(scene="cinema") or
 set the three world properties above.
+
+## Film response and exposure
+
+Under the world's existing **Lens** section, choose **Neutral film (AgX)**
+for gentler HDR highlight roll-off and more neutral high-exposure colours
+before grading. Exposure remains in stops; one stop doubles scene-linear
+exposure. The setting is used by the Preview composer, the browser
+Path traced output, and native Cycles (AgX with no added contrast look).
+Native and preview lighting are not identical, and native exposure retains
+its established calibration; this is not a promise of pixel-matched renders.
+Existing projects without this setting keep their original look. New
+Cinematic window studies use Neutral film. For continuity, compare
+still exports at the final render setting, not only the interactive preview.
+
+To compare the actual output instead of judging settings, run
+`tests/film_response_smoke.py` against an isolated local editor server. It
+exports the same editable room with both responses, confirms that switching
+back exactly restores the original pixels, and checks the native job and
+saved project. `blender -b --python tests/film_response_native_smoke.py`
+traces an HDR chart and checks neutral highlight steps, the exposure shift,
+channel clipping and switching back to the original look. These tests
+measure tonal response, not the realism of the room materials or actors.

@@ -154,7 +154,7 @@
     label: 'Cinematic window study',
     hint: 'An atmospheric writing room, real window shadows and a slow camera move',
     p: { sky: 'space', sunPower: 0, ground: 'none', fog: 0, haze: 0, dust: 0, eye: 1.7,
-      volume: 56, volumeReach: 15, volumeAnisotropy: 48, exposure: .25, bloom: 8, grain: 5, fringe: 0,
+      volume: 56, volumeReach: 15, volumeAnisotropy: 48, exposure: .25, filmResponse: 'agx', bloom: 8, grain: 5, fringe: 0,
       ao: 22, dof: 0, lens: 30, render: 'preview', letterbox: 'none' },
     objects: dur => [
       box('floor',[0,-.12,0],[8,.24,10],'#4e4941','wood'),

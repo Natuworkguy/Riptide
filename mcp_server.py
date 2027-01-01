@@ -4856,6 +4856,33 @@ async def mesh_topology(action: Literal["inspect", "make_editable", "select", "r
 
 
 @mcp.tool()
+async def uv_layout(action: Literal["inspect", "mark", "unmark", "unwrap", "pack", "transform", "clear"] = "inspect",
+                    part: str | int | None = None, revision: str | None = None, edges: list[str] | None = None,
+                    island: int | None = None, by: list[float] | None = None, scale: float = 1,
+                    angle: float = 0, margin: float = .02, confirm_texture: bool = False,
+                    offset: int = 0, limit: int = 50) -> dict:
+    """Inspect or edit the selected editable shape's real UV map in the open Model or Edit scene editor.
+    The read-only inspection returns UV revision, seam IDs, island IDs and bounds, conservative stretch/overlap
+    diagnostics, and paginated island summaries. Obtain edge IDs with mesh_topology inspect. Mutations require
+    the current UV revision. Mark/unmark add explicit seam cuts for the next planar unwrap; they do not change
+    existing UV coordinates. Unwrap uses connected dominant-axis charts, not a conformal solver. Pack preserves
+    relative island scale and rotations and packs non-overlapping bounding boxes inside 0–1 with padding. Transform
+    moves U/V by [du,dv], uniformly scales about the island's centre and turns by degrees. Clear explicitly removes
+    the UV layout and seams; undo restores them. Texture/paint can move when changing its UVs: confirm_texture
+    is required for those mutations on textured parts. Supports up to 5000 faces/50000 corners. No imported rigs."""
+    if not 1 <= limit <= 100 or offset < 0:
+        raise RiptideError("limit: 1 to 100; offset: zero or greater")
+    if edges is not None and len(edges) > 2000:
+        raise RiptideError("Give at most 2000 edge IDs")
+    a = {"action": action, "scale": scale, "angle": angle, "margin": margin,
+         "confirm_texture": confirm_texture, "offset": offset, "limit": limit}
+    for k, v in (("part", part), ("revision", revision), ("edges", edges), ("island", island), ("by", by)):
+        if v is not None:
+            a[k] = v
+    return await acall("uv_layout", a)
+
+
+@mcp.tool()
 async def simplify_model(keep: float, part: str | None = None) -> dict:
     """Simplify a 3D shape to fewer triangles with the same look, as for a game, the web or a lighter file: the
     shape picked in the 3D view (or PART, by id or name) keeps KEEP of its triangles (0 to 1, or a percent). Flat

@@ -200,6 +200,22 @@ const GUIDEBOOK = (() => {
     refresh();
   }
 
+  // A deliberately small two-quad card makes it possible to see whether marking
+  // its central edge really creates two charts, rather than only drawing a line.
+  const uvCard = () => ({v:[-.18,0,0, 0,0,0, .18,0,0, -.18,.18,0, 0,.18,0, .18,.18,0],f:[[0,1,4,3],[1,2,5,4]]});
+  const uvLesson = {id:null,before:new Set(),rev:null};
+  const uvPart = () => mparts().find(P=>P.id===uvLesson.id) || null;
+  const uvBtn = a => q(`.sced .insp [data-uv="${a}"]`);
+  const uvClick = a => () => uvBtn(a)()?.click();
+  function addUVPractice(){toModel();const P=MD()?.add('box',{name:'UV practice card',size:[.36,.18,.015]});if(!P)return;Mesh.makeEditable(P);P.mesh=uvCard();P.scale=1;P.at[1]=.02;P.smooth=false;uvLesson.id=P.id;Mesh.changed(P);SceneEd.select(P.id);MD().look('front');}
+  async function uvDemo(){
+    S.dur=5;const L=addWorld('studio'),a={type:'mesh',name:'One connected chart',mesh:UVLayout.unwrap(uvCard()),meshRev:1,at:[-.26,.5,-1.4],scale:1.4,color:'#ffffff',finish:'plastic'},
+      b={type:'mesh',name:'Marked seam, two separate charts',mesh:UVLayout.unwrap(UVLayout.mark(uvCard(),['1,4'])),meshRev:1,at:[.26,.5,-1.4],scale:1.4,color:'#ffffff',finish:'plastic'};
+    b.mesh=UVLayout.pack(UVLayout.transform(b.mesh,1,[0,0],1,90));
+    await UVLayout.checker(a,()=>true,false);b.tex=a.tex;
+    L.name='UV seam comparison';Object.assign(L.p,{eye:.63,pitch:0,lens:40,dof:0,objects:[a,b]});World.ensureIds(L.p.objects);refresh();
+  }
+
   const CATS = [
     ['start', 'Getting started', '<path d="M3 8h10M9 4l4 4-4 4"/>'],
     ['animate', 'Animation', '<path d="M2.5 11.5c3-7 8-7 11 0"/><circle cx="2.5" cy="11.5" r="1.2"/><circle cx="13.5" cy="11.5" r="1.2"/>'],
@@ -1258,6 +1274,23 @@ const GUIDEBOOK = (() => {
        ['<b>Boundary</b> is for a surface with an open rim, such as a sheet. Select an open edge first; it follows your connected rim until a branch. A solid cube has no open edge. Existing UV picture corners follow the split. If you have shape keys, split is locked to preserve their point indices.', edgeButtons('boundary-edge')],
        ['Press Tab or click <b>Done</b>. Save as a project to keep the editable mesh; use Put in my video to light it in a scene, or Export for your chosen model format. Try Undo and redo on the practice model to see the real change.', edgeButtons('done'), () => !Mesh.state.editing, () => { if (Mesh.state.editing) MD().edit(); }]],
       { demo: edgeDemo, hl: true }),
+    G('model-uv-layout', 'model', 'Unwrap and arrange UV islands', 'Cut a two-panel practice surface, lay it flat, arrange the pieces and inspect a checker picture.', 8, 2, 'blender model uv unwrap texture mapping seam island pack rotate checker layout texcoord glb material',
+      [['A UV map tells the renderer where each corner of a 3D face lands on a flat picture. Like a sewing pattern, a seam cuts the surface into flat pieces. Click <b>Do it for me</b> for a fresh two-quad practice card beside your existing shapes.', mb('add:box'),
+        ()=>!!uvPart(), addUVPractice, {enter:()=>{toModel();uvLesson.before=new Set(mparts().map(P=>P.id));uvLesson.id=null;}}],
+       ['Enter <b>Edit mesh → Edges 2</b>. The practice card has two adjacent faces; select its middle vertical edge. An orange edge is selected; a red edge is a marked seam.', edgeButtons('edge'),
+        ()=>Mesh.state.editing===uvLesson.id&&Mesh.state.mode==='edge'&&Mesh.state.sel.has('1,4'), ()=>{const P=uvPart();if(P){SceneEd.select(P.id);if(Mesh.state.editing!==P.id)Mesh.startEdit(P,'edge');Mesh.selectEdges(P,['1,4']);}}],
+       ['In the inspector, open <b>UV Layout</b>. Choose <b>Mark seam</b>. The mark is stored on the shared edge; it changes the next unwrap, not any existing texture coordinates. Unmark removes that instruction.', uvBtn('mark'),
+        ()=>uvPart()?.mesh?.uvSeams?.includes('1,4'), ()=>{if(!q('.sced .uvlayout')())uvBtn('toggle')()?.click();uvBtn('mark')()?.click();}],
+       ['Click <b>Unwrap</b>. The two flat faces are now two islands, since the centre seam separates them. The map is the entire 0–1 texture square. Other surfaces get extra cuts where their dominant projection changes; this is a practical planar unwrap, not a perfect conformal solver.', uvBtn('unwrap'),
+        ()=>!!uvPart()?.mesh?.uvManual&&UVLayout.islands(uvPart().mesh).items.length===2, uvClick('unwrap'), {check:()=>[['Two separate islands',!!uvPart()?.mesh?.uvManual&&UVLayout.islands(uvPart().mesh).items.length===2,uvPart()?.mesh?.uvManual?UVLayout.islands(uvPart().mesh).items.length:0,'2']]}],
+       ['Click the second island on the map or choose it in <b>Island</b>. Set U offset to .10, scale to .8, Turn to 90°, then <b>Apply transform</b>. The island moves right, shrinks uniformly and turns about its own centre. The real 3D points do not move.', q('.sced .uv-map'),
+        ()=>!!uvPart()&&UVLayout.revision(uvPart().mesh)!==uvLesson.rev, ()=>{const sel=q('.sced [data-uv-select]')();if(sel){sel.value='1';sel.dispatchEvent(new Event('change',{bubbles:true}));}const x=k=>q(`.sced [data-uv-d="${k}"]`)();x('u').value='.10';x('scale').value='.8';x('angle').value='90';uvBtn('transform')()?.click();}, {enter:()=>{uvLesson.rev=UVLayout.revision(uvPart().mesh);}}],
+       ['Click <b>Pack islands</b> to arrange their bounding boxes inside the square with padding, keeping relative sizes and rotations. Overlapping bounds are conservative warnings, and a folded mesh may still have internal projection overlaps. Inspect the stretch estimate; it is not proof of an undistorted surface.', uvBtn('pack'),
+        ()=>!!uvPart()&&UVLayout.revision(uvPart().mesh)!==uvLesson.rev&&UVLayout.feedback(uvPart().mesh).outside===0&&UVLayout.feedback(uvPart().mesh).overlapping_bounds===0,uvClick('pack'),{enter:()=>{uvLesson.rev=UVLayout.revision(uvPart().mesh);}}],
+       ['Click <b>Use checker picture</b> and confirm. This creates and assigns a real numbered checker texture on the practice shape. Square, similarly sized cells are a useful visual check; a rotated island turns its numbers. Undo restores the previous picture. Existing pictures are kept in Assets.',uvBtn('checker'),()=>!!uvPart()?.tex,()=>{const P=uvPart();if(P&&!P.tex)UVLayout.checker(P).catch(e=>status(e.message));}],
+       ['Finish modelling before unwrapping or painting. Manual UVs and marked seams are protected against operations that destroy face topology. Shared edge splits interpolate each side independently; point moves keep the map. Clear seams & layout is an explicit destructive choice and Undo restores it.',q('.sced .uvlayout')],
+       ['Click <b>Done</b> in Edit mesh or press Tab. Save the .rip for editable seam marks, layout and picture. Export <b>GLB</b> to carry the mapped surface and texture into a game engine or another 3D app. Other formats do not all carry UVs and textures.',edgeButtons('done'),()=>!Mesh.state.editing,()=>{if(Mesh.state.editing)Mesh.stopEdit();}]],
+      {demo:uvDemo,hl:true}),
     G('model-sculpt', 'model', 'Sculpt a rock', 'Push and pull a shape like clay.', 3, 2, 'model sculpt sculpting clay brush brushes organic rock smooth inflate grab flatten',
       [['Add a <b>Sphere</b> and keep it picked.', mb('add:sphere'), () => !!MD()?.selected && ['sphere', 'mesh'].includes(MD().selected.type), make('sphere', [.3, .22, .26], null, 'Rock')],
        ['Click <b>Sculpt</b>.', mb('sculpt'), () => !!Mesh.state.sculpt, () => { if (!Mesh.state.sculpt) MD().sculpt(); }],
@@ -1303,7 +1336,7 @@ const GUIDEBOOK = (() => {
     { id: 'design', t: 'Design a thumbnail or poster', d: 'A still that reads at a glance.', g: ['image-mode', 'canvas', 'align', 'gradient', 'colour-vars', 'thumbnail', 'export-image'] },
     { id: 'ui', t: 'Design a card or a screen', d: 'Frames, auto layout, components and the pen, out as SVG.', g: ['canvas', 'frames', 'auto-layout', 'components', 'pen', 'edit-points', 'colour-vars', 'svg-export'] },
     { id: 'world', t: 'Build a 3D world', d: 'A place, props, light and weather, filmed.', g: ['world', 'scene-editor', 'sketch', 'mesh', 'weather', 'cloth-motion', 'lens', 'shots'] },
-    { id: 'model', t: 'Model in 3D', d: 'From a first shape to a 3D print or a video, in plain steps.', g: ['model-first', 'model-exact', 'model-views', 'model-keys', 'model-mirror', 'model-combine', 'model-shape', 'model-edges', 'model-sculpt', 'model-sketch', 'model-print', 'model-video'] },
+    { id: 'model', t: 'Model in 3D', d: 'From a first shape to a 3D print or a video, in plain steps.', g: ['model-first', 'model-exact', 'model-views', 'model-keys', 'model-mirror', 'model-combine', 'model-shape', 'model-edges', 'model-uv-layout', 'model-sculpt', 'model-sketch', 'model-print', 'model-video'] },
     { id: 'model-play', t: 'Build what you see', d: 'See-through goals to fill: a table, a snowman and a rocket. Three stars each, with no help.', g: ['play-table', 'play-snowman', 'play-rocket'] },
   ];
 

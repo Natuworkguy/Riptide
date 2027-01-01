@@ -112,7 +112,7 @@ const Modeler = (() => {
   function flip(P, ax) {
     const at = (P.at || [0, 0, 0]).map(Number); at[ax] = -at[ax]; P.at = at;
     const t = (P.turn || [0, 0, 0]).map(Number); P.turn = ax === 0 ? [t[0], -t[1], -t[2]] : [-t[0], -t[1], t[2]];
-    if (P.mesh?.v) { for (let i = ax; i < P.mesh.v.length; i += 3) P.mesh.v[i] = -P.mesh.v[i]; P.mesh.f = P.mesh.f.map(f => [...f].reverse()); P.meshRev = (P.meshRev || 0) + 1; }
+    if (P.mesh?.v) { for (let i = ax; i < P.mesh.v.length; i += 3) P.mesh.v[i] = -P.mesh.v[i]; if (Mesh.uvOk(P.mesh)) P.mesh.uv = P.mesh.uv.map(a => { const pairs = []; for (let j = 0; j < a.length; j += 2) pairs.push(a.slice(j,j+2)); return pairs.reverse().flat(); }); P.mesh.f = P.mesh.f.map(f => [...f].reverse()); P.meshRev = (P.meshRev || 0) + 1; }
     if (Array.isArray(P.loop)) P.loop = P.loop.map(([x, z]) => ax === 0 ? [-x, z] : [x, -z]).reverse();
     for (const c of P.children || []) flip(c, ax);
   }

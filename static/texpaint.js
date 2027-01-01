@@ -41,7 +41,7 @@ const TexPaint = (() => {
   function wear(P, id) {
     if (!id) { delete P.tex; return; }
     if (id === 'new') id = blank(P);
-    P.tex = id; if (!Mesh.uvOk(P.mesh)) { P.mesh.uv = Mesh.unwrap(P.mesh); }
+    if (!Mesh.uvOk(P.mesh)) { if (Mesh.uvLocked(P)) P.mesh = UVLayout.unwrap(P.mesh); else P.mesh.uv = Mesh.unwrap(P.mesh); } P.tex = id;
     Mesh.changed(P);
   }
   // the model's picture sent to the screen again: the texture in the scene is the one kept here
@@ -59,7 +59,7 @@ const TexPaint = (() => {
     if (!Mesh.shaped(P)) return 'Only a shape can be painted';
     if (Mesh.state.editing) Mesh.stopEdit();
     Mesh.makeEditable(P);
-    if (!Mesh.uvOk(P.mesh)) { P.mesh.uv = Mesh.unwrap(P.mesh); }
+    if (!Mesh.uvOk(P.mesh)) { try { if (Mesh.uvLocked(P)) P.mesh = UVLayout.unwrap(P.mesh); else P.mesh.uv = Mesh.unwrap(P.mesh); } catch(e) { return e.message; } }
     if (!P.tex) P.tex = blank(P);
     return null;
   }
@@ -116,13 +116,13 @@ const TexPaint = (() => {
     click(btn) {
       const a = btn.dataset.texp, P = sel(); if (!a || !P) return false;
       if (a === 'paint') { paint.on = !paint.on; if (paint.on) { const msg = ready(P); if (msg) { paint.on = false; status(msg); } else { ed().gizmo.detach(); Mesh.changed(P); } } }
-      else if (a === 'unwrap') { Mesh.makeEditable(P); P.mesh.uv = Mesh.unwrap(P.mesh); Mesh.changed(P); status(`Laid ${P.mesh.f.length} faces out flat`); }
+      else if (a === 'unwrap') { if (Mesh.uvLocked(P)) status('Use UV Layout to unwrap marked seams or preserve the manual layout.'); else { Mesh.makeEditable(P); P.mesh.uv = Mesh.unwrap(P.mesh); Mesh.changed(P); status(`Laid ${P.mesh.f.length} faces out flat`); } }
       SceneEd.refreshUI(); return true;
     },
     input(i, P) {
-      if (i.dataset.texsel != null) { Mesh.makeEditable(P); wear(P, i.value); return true; }
+      if (i.dataset.texsel != null) { Mesh.makeEditable(P); try { wear(P, i.value); } catch(e) { status(e.message); } return true; }
       const k = i.dataset.texk; if (!k) return false; paint[k] = k === 'color' ? i.value : Math.max(0, +i.value || paint[k]); return false;
     },
   });
-  return { material, wear, unwrap: P => { Mesh.makeEditable(P); P.mesh.uv = Mesh.unwrap(P.mesh); Mesh.changed(P); }, blank, paint, get stroke() { return stroke; } };
+  return { material, wear, unwrap: P => { if (Mesh.uvLocked(P)) throw Error('Use UV Layout to unwrap marked seams or preserve the manual layout'); Mesh.makeEditable(P); P.mesh.uv = Mesh.unwrap(P.mesh); Mesh.changed(P); }, blank, paint, get stroke() { return stroke; } };
 })();

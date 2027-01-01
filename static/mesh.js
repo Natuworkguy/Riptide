@@ -64,6 +64,7 @@ const Mesh = (() => {
         if (mid.has(k)) { out.push(mid.get(k)); if (uv) coords.push((m.uv[fi][j * 2] + m.uv[fi][n * 2]) / 2, (m.uv[fi][j * 2 + 1] + m.uv[fi][n * 2 + 1]) / 2); } }
       f.push(out); if (uv) uv.push(coords); }
     const out = { ...m, v, f }; if (uv) out.uv = uv; else delete out.uv;
+    if (Array.isArray(m.uvSeams)) out.uvSeams = m.uvSeams.flatMap(k => { if (!mid.has(k)) return [k]; const e = E.get(k), i = mid.get(k); return [ek(e.a, i), ek(i, e.b)]; }).sort();
     return { mesh: out, edges: selected.flatMap(k => { const e = E.get(k), i = mid.get(k); return [ek(e.a, i), ek(i, e.b)]; }), added: mid.size };
   }
   function moveEdges(m, ids, by) {
@@ -418,13 +419,15 @@ const Mesh = (() => {
     if (DEFORMS.includes(P.deform) && +P.deformAmt) m = deformMesh(m, P.deform, +P.deformAmt, P.deformAxis || 'y');
     return m;
   }
+  const uvLocked = P => !!(P?.mesh?.uvManual || P?.mesh?.uvSeams?.length);
+  const UV_LOCK = 'Clear seams & layout in UV Layout before changing cage topology (Undo restores the UVs).';
   const hasMods = P => !!P.mirror || Math.round(+P.arrayN || 1) > 1 || !!+P.thick || +P.bevel > 0 || (DEFORMS.includes(P.deform) && !!+P.deformAmt);
   // while it is edited: the cage and what the modifiers add, the added faces not pickable (their faces read -1)
   function editGeometry(P) {
     const F = P.mesh.f.length, g = geometry(hasMods(P) && state_.mode !== 'edge' ? modified(P) : P.mesh, 0, !!P.smooth);
     if (g.userData.tri) g.userData.tri = g.userData.tri.map(fi => fi < F ? fi : -1); return g;
   }
-  function applyMods(P) { if (!hasMods(P)) return; const m = modified(P); m.v = m.v.map(r4); P.mesh = m; delete P.mirror; delete P.arrayN; delete P.arrayStep; delete P.thick; delete P.bevel; delete P.bevelSeg; delete P.deform; delete P.deformAmt; delete P.deformAxis; state_.sel.clear(); changed(P); say(`Applied: ${m.f.length} faces now`); }
+  function applyMods(P) { if (!hasMods(P)) return; if (uvLocked(P)) return say(UV_LOCK); const m = modified(P); m.v = m.v.map(r4); P.mesh = m; delete P.mirror; delete P.arrayN; delete P.arrayStep; delete P.thick; delete P.bevel; delete P.bevelSeg; delete P.deform; delete P.deformAmt; delete P.deformAxis; state_.sel.clear(); changed(P); say(`Applied: ${m.f.length} faces now`); }
   // in the world: built again when the mesh changes; while it is being edited, its cage as it is
   const built = new Map();
   World.custom.mesh = P => {
@@ -492,6 +495,7 @@ const Mesh = (() => {
 
   // ----- tools -----
   function extrude(P, dist = .1) {
+    if (uvLocked(P)) return say(UV_LOCK);
     const m = P.mesh, S = [...state_.sel]; if (state_.mode !== 'face' || !S.length) return say('Pick faces to extrude');
     const inSel = new Set(S), E = edges(m), nm = norm(S.reduce((s, fi) => add(s, faceNormal(m, m.f[fi])), [0, 0, 0])), map = new Map();
     for (const fi of S) for (const i of m.f[fi]) if (!map.has(i)) map.set(i, push(m, add(V(m, i), mul(nm, dist))));
@@ -502,6 +506,7 @@ const Mesh = (() => {
     ed().gizmo.setMode('translate'); changed(P);
   }
   function inset(P, amount = .2, lift = 0) {
+    if (uvLocked(P)) return say(UV_LOCK);
     const m = P.mesh, S = [...state_.sel]; if (state_.mode !== 'face' || !S.length) return say('Pick faces to inset');
     for (const fi of S) { const f = m.f[fi], c = centre(m, f), n = faceNormal(m, f);
       const inner = f.map(i => push(m, add(add(V(m, i), mul(sub(c, V(m, i)), amount)), mul(n, lift))));
@@ -509,6 +514,7 @@ const Mesh = (() => {
     changed(P);
   }
   function loopCut(P, turn = false) {
+    if (uvLocked(P)) return say(UV_LOCK);
     const m = P.mesh, fi0 = [...state_.sel][0]; if (state_.mode !== 'face' || fi0 == null || m.f[fi0].length !== 4) return say('Pick a four-sided face to cut a loop through');
     const E = edges(m), ring = [], seen = new Set();
     // walk from the face across its opposite edges, both ways, through four-sided faces
@@ -524,6 +530,7 @@ const Mesh = (() => {
     state_.sel.clear(); changed(P); say(`Cut a loop through ${ring.length} face${ring.length > 1 ? 's' : ''}`);
   }
   function remove(P) {
+    if (uvLocked(P)) return say(UV_LOCK);
     const m = P.mesh;
     if (state_.mode === 'face') { const S = state_.sel; m.f = m.f.filter((_, i) => !S.has(i)); }
     else { const S = state_.sel; m.f = m.f.filter(f => !f.some(i => S.has(i))); }
@@ -535,7 +542,7 @@ const Mesh = (() => {
     m.v = v; m.f = m.f.map(f => f.map(i => map[i]).filter((x, j, a) => x !== a[(j + 1) % a.length])).filter(f => f.length >= 3);
     return m;
   }
-  function applySubdiv(P) { const lvl = Math.max(1, Math.round(+P.subdiv || 1)); let m = P.mesh; for (let i = 0; i < lvl; i++) m = subdivide(m);
+  function applySubdiv(P) { if (uvLocked(P)) return say(UV_LOCK); const lvl = Math.max(1, Math.round(+P.subdiv || 1)); let m = P.mesh; for (let i = 0; i < lvl; i++) m = subdivide(m);
     m.v = m.v.map(r4); P.mesh = m; P.subdiv = 0; state_.sel.clear(); changed(P); say(`Applied: ${m.f.length} faces now`); }
 
   // ----- simplifying: fewer triangles, the same shape -----
@@ -610,6 +617,7 @@ const Mesh = (() => {
     return { mesh: out, before: T.length, after: out.f.length };
   }
   function simplify(P, keep) {
+    if (uvLocked(P)) throw Error(UV_LOCK);
     makeEditable(P); keep = Math.max(.01, Math.min(1, keep));
     const r = decimate(P.mesh, keep); P.mesh = r.mesh; delete P.mesh.uv; P.subdiv = 0;
     if (state_.editing === P.id) state_.sel.clear(); changed(P); say(`Simplified: ${r.before} triangles to ${r.after}`); return r;
@@ -617,6 +625,7 @@ const Mesh = (() => {
 
   // ----- booleans: one prop with another, the result a mesh in the first's place -----
   function booleanWith(A, B2, op) {
+    if (uvLocked(A) || (op === 'ADDITION' && uvLocked(B2))) { say(UV_LOCK); return false; }
     const W = ed().B, nodeA = ed().findNode(A.id), nodeB = ed().findNode(B2.id); if (!nodeA || !nodeB) return say('Both have to be in view');
     const brush = node => { const parts = []; node.updateMatrixWorld(true);
       node.traverse(x => { if (x.isMesh && x.visible) { let g = x.geometry.clone(); g.applyMatrix4(x.matrixWorld); if (g.index) g = g.toNonIndexed();
@@ -710,6 +719,7 @@ const Mesh = (() => {
     const m = P.mesh, seg = []; for (const e of edges(m).values()) seg.push(...V(m, e.a), ...V(m, e.b));
     const lines = new T.LineSegments(new T.BufferGeometry().setAttribute('position', new T.Float32BufferAttribute(seg, 3)), new T.LineBasicMaterial({ color: 0x9fb4d8, transparent: true, opacity: .65, depthTest: true }));
     lines.applyMatrix4(mesh.matrixWorld); helpers.push(lines);
+    if (m.uvSeams?.length) { const E=edges(m), segs=[]; for (const k of m.uvSeams) {const e=E.get(k); if(e) segs.push(...V(m,e.a),...V(m,e.b));} if(segs.length){const seam=new T.LineSegments(new T.BufferGeometry().setAttribute('position',new T.Float32BufferAttribute(segs,3)),new T.LineBasicMaterial({color:0xf15968,depthTest:true}));seam.applyMatrix4(mesh.matrixWorld);seam.renderOrder=3;helpers.push(seam);} }
     if (state_.mode === 'vertex') { const pts = new T.Points(new T.BufferGeometry().setAttribute('position', new T.Float32BufferAttribute(m.v, 3)),
         new T.PointsMaterial({ color: 0x0b0d12, size: 6, sizeAttenuation: false }));
       pts.applyMatrix4(mesh.matrixWorld); helpers.push(pts);
@@ -761,7 +771,7 @@ const Mesh = (() => {
       else if (k === 'e' && !mod) extrude(P); else if (k === 'i' && !mod) inset(P); else if (k === 'b' && mod) inset(P, .25, .03);
       else if (k === 'r' && mod) loopCut(P, e.shiftKey); else if (k === 'x' || k === 'delete') { if (state_.mode === 'edge') say('Switch to Points or Faces to delete geometry'); else remove(P); }
       else if (k === 'a' && !mod) { const ids = state_.mode === 'edge' ? [...edges(P.mesh).keys()] : [...Array(state_.mode === 'face' ? P.mesh.f.length : P.mesh.v.length / 3).keys()]; if (state_.sel.size === ids.length) state_.sel.clear(); else state_.sel = new Set(ids); }
-      else if (k === 'm' && !mod) { if (state_.mode === 'edge') say('Switch to Points or Faces to merge coincident points'); else { merge(P.mesh); state_.sel.clear(); changed(P); } }
+      else if (k === 'm' && !mod) { if (state_.mode === 'edge') say('Switch to Points or Faces to merge coincident points'); else if (uvLocked(P)) say(UV_LOCK); else { merge(P.mesh); state_.sel.clear(); changed(P); } }
       else if (k === 'escape') { if (state_.sel.size) state_.sel.clear(); else stopEdit(); }
       else if (k === 'g') ed().gizmo.setMode('translate'); else if (k === 'r') ed().gizmo.setMode('rotate'); else if (k === 's') ed().gizmo.setMode('scale');
       else return false;
@@ -773,6 +783,7 @@ const Mesh = (() => {
       let h = `<div class="hd">Modelling</div>`;
       if (!editing) {
         h += `<div class="acts">${b('edit', P.type === 'mesh' ? 'Edit mesh' : 'Make editable', 'Tab')}${b('sculpt', 'Sculpt')}</div>`;
+        if (uvLocked(P)) return h + `<p class="note">Manual UV layout and seams protect topology. Clear them in UV Layout before applying subdivision, bevel, boolean or other topology changes. Point/edge moves and shared edge splits still work.</p>`;
         if (P.type === 'mesh') h += `<label class="f"><span>Subdivide</span><input type="number" min="0" max="4" step="1" data-k="subdiv" value="${+P.subdiv || 0}"></label>
           <label class="f"><span>Smooth</span><select data-k="smooth"><option value="">Flat</option><option value="1"${P.smooth ? ' selected' : ''}>Smooth</option></select></label>
           <div class="acts">${+P.subdiv ? b('apply', 'Apply subdivision') : ''}</div>
@@ -811,14 +822,14 @@ const Mesh = (() => {
       else if (a === 'sculpt') { startEdit(P); state_.sculpt = true; ed().gizmo.detach(); SceneEd.refreshUI(); }
       else if (a === 'apply') applySubdiv(P);
       else if (a === 'applymods') applyMods(P);
-      else if (a === 'simplify') simplify(P, (+P.keepPct || 50) / 100);
-      else if (a === 'subdivide' && E) { E.subdiv = 1; applySubdiv(E); }
+      else if (a === 'simplify') { if (uvLocked(P)) say(UV_LOCK); else simplify(P, (+P.keepPct || 50) / 100); }
+      else if (a === 'subdivide' && E) { if (uvLocked(E)) say(UV_LOCK); else { E.subdiv = 1; applySubdiv(E); } }
       else if (['ADDITION', 'SUBTRACTION', 'INTERSECTION'].includes(a)) { state_.pending = { a: P.id, op: a }; say('Now pick the other prop'); SceneEd.refreshUI(); }
       else if (!E) return false;
       else if (['vertex', 'edge', 'face'].includes(a)) pickMode(E, a);
       else if (['split-edge', 'ring-edge', 'boundary-edge'].includes(a) && state_.mode === 'edge') edgeAction(E, a);
       else if (a === 'extrude') extrude(E); else if (a === 'inset') inset(E); else if (a === 'bevel') inset(E, .25, .03);
-      else if (a === 'loop') loopCut(E); else if (a === 'del') remove(E); else if (a === 'merge') { merge(E.mesh); state_.sel.clear(); changed(E); }
+      else if (a === 'loop') loopCut(E); else if (a === 'del') remove(E); else if (a === 'merge') { if (uvLocked(E)) say(UV_LOCK); else { merge(E.mesh); state_.sel.clear(); changed(E); } }
       else if (a === 'done') stopEdit();
       placePivot(E || P); SceneEd.refreshUI(); return true;
     },
@@ -885,6 +896,7 @@ const Mesh = (() => {
     const P = a?.part != null ? byName(list, a.part) : P_();
     if (!P) throw new Error(a?.part != null ? `No shape ${JSON.stringify(a.part)} in the 3D view` : 'Pick a shape in the 3D view first (or give part)');
     if (!shaped(P)) throw new Error(`${P.name || P.type} is not a shape (a camera, light, person or model from a file stays what it is)`);
+    if (uvLocked(P) && (a.apply || Object.keys(a).some(k=>!['part','smooth','apply'].includes(k)))) throw Error(UV_LOCK);
     makeEditable(P);
     if (a.mirror !== undefined) { if (a.mirror && !['x', 'y', 'z'].includes(a.mirror)) throw new Error('mirror: "x", "y", "z" or null'); if (a.mirror) P.mirror = a.mirror; else delete P.mirror; }
     if (a.copies != null) P.arrayN = Math.max(1, Math.min(64, Math.round(+a.copies) || 1));
@@ -901,5 +913,5 @@ const Mesh = (() => {
     const m = hasMods(P) ? modified(P) : P.mesh;
     return { ok: true, message: `${P.name || 'Shape'}: ${m.f.length} faces${a.apply ? ' (applied)' : ''}`, faces: m.f.length, modifiers: { mirror: P.mirror || null, copies: Math.round(+P.arrayN || 1), bevel: +P.bevel || 0, bevel_segments: Math.round(+P.bevelSeg || 1), thickness: +P.thick || 0, deform: P.deform || null, deform_amount: +P.deformAmt || 0, deform_axis: P.deformAxis || 'y', subdivide: +P.subdiv || 0, smooth: !!P.smooth } };
   };
-  return { bevel, solidify, deformMesh, decimate, simplify, cube, sphere, cylinder, triangles, editable, subdivide, geometry, modified, applyMods, makeEditable, startEdit, stopEdit, booleanWith, get state() { return state_; }, brush, extrude, inset, loopCut, unwrap, uvOk, shaped, changed, edges, edgeRing, edgeBoundary, edgePoints, splitEdges, moveEdges, selectEdges, splitPicked };
+  return { bevel, solidify, deformMesh, decimate, simplify, cube, sphere, cylinder, triangles, editable, subdivide, geometry, modified, applyMods, makeEditable, startEdit, stopEdit, booleanWith, get state() { return state_; }, brush, extrude, inset, loopCut, unwrap, uvOk, shaped, changed, edges, edgeRing, edgeBoundary, edgePoints, splitEdges, moveEdges, selectEdges, splitPicked, topologyPart, uvLocked, hasMods };
 })();

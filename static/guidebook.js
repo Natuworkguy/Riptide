@@ -181,6 +181,25 @@ const GUIDEBOOK = (() => {
   // a develop value eased in over the demo, so the playback shows before turning into after
   const easeIn = (id, vals, t0 = .6, t1 = 2.8) => { for (const [prop, v] of Object.entries(vals)) keys(id, prop, [[t0, 0, 'easeInOut'], [t1, v]]); };
 
+  // This lesson creates its own practice block rather than editing a part
+  // the user already had selected. All coach actions use the real mesh tools.
+  const edgeLesson = { before: new Set(), id: null, y: 0, points: 0 };
+  const edgePart = () => mparts().find(P => P.id === edgeLesson.id) || null;
+  const edgeButtons = action => q(`.sced .insp [data-mesh="${action}"]`);
+  const edgeClick = action => () => edgeButtons(action)()?.click();
+  const edgeSeed = m => [...Mesh.edges(m)].find(([, e]) => [e.a, e.b].every(i => m.v[i * 3 + 1] > 0 && m.v[i * 3 + 2] > 0))?.[0] || [...Mesh.edges(m).keys()][0];
+  const pickedY = () => { const P = edgePart(), pts = P && Mesh.edgePoints(P.mesh, Mesh.state.sel); return pts?.length ? pts.reduce((sum, i) => sum + P.mesh.v[i * 3 + 1], 0) / pts.length : 0; };
+  function edgeDemo() {
+    S.dur = 5; const L = addWorld('studio'), base = Mesh.cube(.9, .45, .7), seed = edgeSeed(base);
+    const moved = Mesh.moveEdges(base, [seed], [0, .18, 0]).mesh, result = Mesh.splitEdges(moved, Mesh.edgeRing(moved, [seed])).mesh;
+    L.name = 'From block to angled housing'; Object.assign(L.p, { eye: 1.4, pitch: -7, lens: 32, dof: 0, bloom: 8, objects: [
+      { type: 'mesh', name: 'Before • base cage', mesh: base, meshRev: 1, at: [-.7, .225, -2.3], color: '#a7b3c2', finish: 'plastic' },
+      { type: 'mesh', name: 'After • moved and split edges', mesh: result, meshRev: 1, at: [.7, .225, -2.3], color: '#c47748', finish: 'satin' },
+      { type: 'camera', name: 'Compare both meshes', at: [0, 1.45, 1.5], aim: .35, lens: 33 } ] });
+    World.ensureIds(L.p.objects); L.p.shots = [{ t: 0, cam: L.p.objects.at(-1).id }];
+    refresh();
+  }
+
   const CATS = [
     ['start', 'Getting started', '<path d="M3 8h10M9 4l4 4-4 4"/>'],
     ['animate', 'Animation', '<path d="M2.5 11.5c3-7 8-7 11 0"/><circle cx="2.5" cy="11.5" r="1.2"/><circle cx="13.5" cy="11.5" r="1.2"/>'],
@@ -1215,10 +1234,30 @@ const GUIDEBOOK = (() => {
        ['<b>Join</b> makes two shapes one, and <b>Cut</b> takes one out of the other, like drilling a hole. What is cut away is hidden, not gone: click its eye in the list on the left to bring it back.', mb('cut')]]),
     G('model-shape', 'model', 'Pull faces and points', 'Pick a face and pull it out, inset it, or bevel its edges.', 3, 2, 'model edit mesh faces face points vertices extrude inset bevel loop cut polygon poly',
       [['Add a <b>Cube</b> and keep it picked.', mb('add:box'), () => !!MD()?.selected && !['group', 'light'].includes(MD().selected.type), make('box')],
-       ['Click <b>Points and faces</b>, or press ' + k('Tab') + '.', mb('edit'), () => !!Mesh.state.editing && !Mesh.state.sculpt, () => { if (!Mesh.state.editing) MD().edit(); }, { keys: ['Tab'] }],
+       ['Click <b>Edit mesh</b>, or press ' + k('Tab') + '.', mb('edit'), () => !!Mesh.state.editing && !Mesh.state.sculpt, () => { if (!Mesh.state.editing) MD().edit(); }, { keys: ['Tab'] }],
        ['Click the top face to pick it, press ' + k('E') + ' to pull it out, then drag its arrow up.', q('.sced .vp')],
-       [k('I') + ' insets a face, ' + k('mod', 'B') + ' bevels it and ' + k('mod', 'R') + ' cuts a loop round the shape. ' + k('1') + ' picks points, ' + k('3') + ' faces.', q('.sced .insp')],
-       ['Press ' + k('Tab') + ', or click <b>Points and faces</b> again, when you are done.', mb('edit'), () => !Mesh.state.editing, () => { if (Mesh.state.editing) MD().edit(); }]]),
+       [k('I') + ' insets a face, ' + k('mod', 'B') + ' bevels it and ' + k('mod', 'R') + ' cuts a loop round the shape. ' + k('1') + ' picks points, ' + k('2') + ' edges, and ' + k('3') + ' faces.', q('.sced .insp')],
+       ['Press ' + k('Tab') + ', or click <b>Edit mesh</b> again, when you are done.', mb('edit'), () => !Mesh.state.editing, () => { if (Mesh.state.editing) MD().edit(); }]]),
+    G('model-edges', 'model', 'Make an angled housing with edges', 'Choose an edge, shape a mesh, follow a ring and split it without tearing the surface.', 6, 2, 'blender edge selection vertex points faces mesh modelling modeling topology ring boundary split uv midpoint quads hard surface',
+      [['Open <b>Mode → Model</b> and add a fresh <b>Cube</b>. We use a new practice shape, not a part from your existing model. A mesh is made of points (corners), edges (straight connections), and faces (surfaces).', mb('add:box'),
+        () => mparts('box').some(P => !edgeLesson.before.has(P.id)), make('box', [.24, .14, .18], null, 'Edge study'),
+        { enter: () => { toModel(); edgeLesson.before = new Set(mparts().map(P => P.id)); edgeLesson.id = null; }, hint: 'Cube is in Add a shape at the top. The existing parts stay where they are.' }],
+       ['Pick the new cube and click <b>Edit mesh</b> or press ' + k('Tab') + '. The visible lines are the cage: the real polygon connections, not a grid drawn on top.', mb('edit'),
+        () => !!edgePart() && Mesh.state.editing === edgeLesson.id, () => { const P = edgePart(); if (P && Mesh.state.editing !== P.id) { SceneEd.select(P.id); MD().edit(); } },
+        { enter: () => { const candidates = mparts().filter(P => !edgeLesson.before.has(P.id)); edgeLesson.id = candidates.find(P => P.id === MD()?.selected?.id)?.id || candidates.at(-1)?.id || null; } }],
+       ['Click <b>Edges 2</b> or press ' + k('2') + '. Points 1 moves individual corners; Edges 2 moves their connected pairs; Faces 3 moves a whole polygon. The inspector counts all three.', edgeButtons('edge'), () => Mesh.state.editing === edgeLesson.id && Mesh.state.mode === 'edge', edgeClick('edge')],
+       ['Click just inside the top front edge. Its orange line and midpoint show the pick. Hold <b>Shift</b> to add or remove another, A selects all, and Esc clears the selection. For this study leave exactly one edge orange.', q('.sced .vp'), () => Mesh.state.mode === 'edge' && Mesh.state.sel.size === 1,
+        () => { const P = edgePart(); if (P?.mesh) Mesh.selectEdges(P, [edgeSeed(P.mesh)]); }, { hint: 'Orbit to see the top and front. Click near the perimeter of the visible face, not its middle.' }],
+       ['Use the <b>Move</b> gizmo (G), and pull its vertical arrow up about 5 cm. Both ends of the edge move together; the other points stay where they were. This makes a sloped top instead of scaling the whole box.', q('.sced .vp'),
+        () => Math.abs(pickedY() - edgeLesson.y) >= .025, () => { const P = edgePart(); if (P?.mesh && Mesh.state.sel.size) { P.mesh = Mesh.moveEdges(P.mesh, [...Mesh.state.sel], [0, .05, 0]).mesh; Mesh.changed(P); } },
+        { enter: () => { edgeLesson.y = pickedY(); }, check: () => [['Edge height changed', Math.abs(pickedY() - edgeLesson.y) >= .025, `${Math.round((pickedY() - edgeLesson.y) * 100)} cm`, 'at least 3 cm']] }],
+       ['Click <b>Edge ring</b>. It follows opposite edges through four-sided faces (quads). It stops at triangles, larger polygons or tricky junctions instead of guessing. An edge ring is not the same as a chain of edges sharing endpoints.', edgeButtons('ring-edge'), () => Mesh.state.mode === 'edge' && Mesh.state.sel.size > 1, edgeClick('ring-edge')],
+       ['Click <b>Split edges</b>. Each selected edge now has a real midpoint inserted into every neighbouring face, so both sides stay connected. The faces may become larger polygons; no face is deleted. The point count increases.', edgeButtons('split-edge'),
+        () => !!edgePart()?.mesh && edgePart().mesh.v.length / 3 > edgeLesson.points, edgeClick('split-edge'),
+        { enter: () => { edgeLesson.points = (edgePart()?.mesh?.v.length || 0) / 3; }, check: () => [['New mesh points', (edgePart()?.mesh?.v.length || 0) / 3 > edgeLesson.points, (edgePart()?.mesh?.v.length || 0) / 3, `more than ${edgeLesson.points}`]] }],
+       ['<b>Boundary</b> is for a surface with an open rim, such as a sheet. Select an open edge first; it follows your connected rim until a branch. A solid cube has no open edge. Existing UV picture corners follow the split. If you have shape keys, split is locked to preserve their point indices.', edgeButtons('boundary-edge')],
+       ['Press Tab or click <b>Done</b>. Save as a project to keep the editable mesh; use Put in my video to light it in a scene, or Export for your chosen model format. Try Undo and redo on the practice model to see the real change.', edgeButtons('done'), () => !Mesh.state.editing, () => { if (Mesh.state.editing) MD().edit(); }]],
+      { demo: edgeDemo, hl: true }),
     G('model-sculpt', 'model', 'Sculpt a rock', 'Push and pull a shape like clay.', 3, 2, 'model sculpt sculpting clay brush brushes organic rock smooth inflate grab flatten',
       [['Add a <b>Sphere</b> and keep it picked.', mb('add:sphere'), () => !!MD()?.selected && ['sphere', 'mesh'].includes(MD().selected.type), make('sphere', [.3, .22, .26], null, 'Rock')],
        ['Click <b>Sculpt</b>.', mb('sculpt'), () => !!Mesh.state.sculpt, () => { if (!Mesh.state.sculpt) MD().sculpt(); }],
@@ -1264,7 +1303,7 @@ const GUIDEBOOK = (() => {
     { id: 'design', t: 'Design a thumbnail or poster', d: 'A still that reads at a glance.', g: ['image-mode', 'canvas', 'align', 'gradient', 'colour-vars', 'thumbnail', 'export-image'] },
     { id: 'ui', t: 'Design a card or a screen', d: 'Frames, auto layout, components and the pen, out as SVG.', g: ['canvas', 'frames', 'auto-layout', 'components', 'pen', 'edit-points', 'colour-vars', 'svg-export'] },
     { id: 'world', t: 'Build a 3D world', d: 'A place, props, light and weather, filmed.', g: ['world', 'scene-editor', 'sketch', 'mesh', 'weather', 'cloth-motion', 'lens', 'shots'] },
-    { id: 'model', t: 'Model in 3D', d: 'From a first shape to a 3D print or a video, in plain steps.', g: ['model-first', 'model-exact', 'model-views', 'model-keys', 'model-mirror', 'model-combine', 'model-shape', 'model-sculpt', 'model-sketch', 'model-print', 'model-video'] },
+    { id: 'model', t: 'Model in 3D', d: 'From a first shape to a 3D print or a video, in plain steps.', g: ['model-first', 'model-exact', 'model-views', 'model-keys', 'model-mirror', 'model-combine', 'model-shape', 'model-edges', 'model-sculpt', 'model-sketch', 'model-print', 'model-video'] },
     { id: 'model-play', t: 'Build what you see', d: 'See-through goals to fill: a table, a snowman and a rocket. Three stars each, with no help.', g: ['play-table', 'play-snowman', 'play-rocket'] },
   ];
 

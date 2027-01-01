@@ -4833,6 +4833,29 @@ async def set_mesh_modifiers(part: str | None = None, mirror: str | None = None,
 
 
 @mcp.tool()
+async def mesh_topology(action: Literal["inspect", "make_editable", "select", "ring", "boundary", "split", "move"] = "inspect",
+                        part: str | int | None = None, revision: str | None = None, edges: list[str] | None = None,
+                        by: list[float] | None = None, offset: int = 0, limit: int = 100) -> dict:
+    """Inspect and edit the base cage of a shape in the open Model or Edit scene workspace. Inspect is read-only,
+    gives its revision, edge IDs (two point indices), positions in metres, adjoining faces, and topology counts;
+    paginate at most 500 edges with next_offset. Make_editable explicitly converts a primitive. For select, ring,
+    boundary, split or move, supply the exact revision and edge IDs returned by inspect (up to 2000). Ring follows
+    opposite edges of quads; boundary follows a connected open border. Split inserts shared midpoints and preserves
+    per-corner UV seams; it refuses non-manifold edges and meshes with shape keys. Move translates each unique
+    picked point once, by [x,y,z] metres in the cage's local axes. Changes go through editor undo history.
+    Shape-key editing must be finished first. No operations on imported rigs or unrelated projects."""
+    if not 1 <= limit <= 500 or offset < 0:
+        raise RiptideError("limit: 1 to 500; offset: zero or greater")
+    if edges is not None and len(edges) > 2000:
+        raise RiptideError("Give at most 2000 edge IDs from inspect")
+    a = {"action": action, "offset": offset, "limit": limit}
+    for k, v in (("part", part), ("revision", revision), ("edges", edges), ("by", by)):
+        if v is not None:
+            a[k] = v
+    return await acall("mesh_topology", a)
+
+
+@mcp.tool()
 async def simplify_model(keep: float, part: str | None = None) -> dict:
     """Simplify a 3D shape to fewer triangles with the same look, as for a game, the web or a lighter file: the
     shape picked in the 3D view (or PART, by id or name) keeps KEEP of its triangles (0 to 1, or a percent). Flat

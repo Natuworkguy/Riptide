@@ -271,7 +271,7 @@ const Modeler = (() => {
     ['Make', [['⇧ A', 'Add any shape'], ['⇧ D', 'Copy it, then move the copy'], ['M', 'Mirror left to right'], ['⇧ M', 'Mirror front to back'], ['X', 'Delete']]],
     ['Move exactly', [['G', 'Move'], ['R', 'Turn'], ['S', 'Stretch'], ['X  Y  Z', 'Then the line to move along'], ['30  ↵', 'Then how far, and Return'], ['⇧ R', 'The last one again']]],
     ['Nudge', [['←  →  ↑  ↓', 'One snap step'], ['⇧ arrows', 'Ten steps'], [`${ALT}↑  ${ALT}↓`, 'Up and down'], ['D', 'Down to the floor'], ['C', 'To the middle']]],
-    ['Combine and shape', [['J', 'Join it to the next shape you click'], ['K', 'Cut the next shape you click out of it'], ['O', 'Keep only the overlap'], ['Tab', 'Points and faces']]],
+    ['Combine and shape', [['J', 'Join it to the next shape you click'], ['K', 'Cut the next shape you click out of it'], ['O', 'Keep only the overlap'], ['Tab', 'Edit mesh'], ['1 / 2 / 3', 'Points / edges / faces while editing']]],
     ['Sketch and pull', [['⇧ B', 'Draw a rectangle'], ['⇧ C', 'Draw a circle'], ['⇧ P', 'Draw a polygon'], ['⇧ U', 'Push or pull a face']]],
     ['Look', [['1  3  7', 'Front, side, top'], ['0', 'All round'], ['4  6  8  2', 'Turn the view'], ['9', 'From the other side'], ['F', 'Frame what is picked'], ['Home', 'Frame everything']]],
     ['Pick and tidy', [['[  ]', 'Pick the one before or after'], ['H', 'Hide it'], [`${ALT}H`, 'Show everything again'], ['L', 'Keep proportions on or off'], ['⇧ S', 'Next snap step'], ['U', 'Next unit'], ['N', 'Hide the right panel'], ['T', 'Hide the parts list']]],
@@ -328,7 +328,7 @@ const Modeler = (() => {
       <div class="mgrp"><em>Add a shape</em><div class="mrow">${SHAPES.slice(0, 6).map(([k, l]) => b('add:' + k, l, `Add a ${l.toLowerCase()} beside the others`, ICON[k])).join('')}
         ${b('more', 'More', 'More shapes, lights and groups  ⇧A')}</div></div>
       <div class="mgrp"><em>Change it</em><div class="seg mtools"><button data-tool="translate" title="Move  G">Move</button><button data-tool="rotate" title="Turn  R">Turn</button><button data-tool="scale" title="Stretch  S">Stretch</button></div></div>
-      <div class="mgrp"><em>Shape it</em><div class="mrow">${b('edit', 'Points and faces', 'Pick faces or points and pull them  Tab')}${b('sculpt', 'Sculpt', 'Push and pull it like clay with a brush')}</div></div>
+      <div class="mgrp"><em>Shape it</em><div class="mrow">${b('edit', 'Edit mesh', 'Pick points, edges or faces and pull them  Tab')}${b('sculpt', 'Sculpt', 'Push and pull it like clay with a brush')}</div></div>
       <div class="mgrp"><em>Combine</em><div class="mrow">${b('join', 'Join', 'Make two shapes one: pick one, Join, click the other  J')}${b('cut', 'Cut', 'Cut one shape out of another: pick the one to keep, Cut, click the one to cut away  K')}${b('overlap', 'Overlap', 'Keep only where two shapes overlap  O')}</div></div>
       <div class="mgrp"><em>Copy</em><div class="mrow">${b('mirror', 'Mirror', 'A mirrored copy on the other side of the middle line  M')}${b('dup', 'Duplicate', 'A copy beside it  ⌘D, or ⇧D for a copy you move by typing')}${b('del', 'Delete', 'Delete  X')}</div></div>
       <div class="mgrp"><em>Make a part</em><div class="mrow">${b('part', 'Precise parts', 'Parts made to the millimetre, ready to drop test and print: a sliding box, a watch band made to a wrist')}</div></div>
@@ -395,7 +395,7 @@ const Modeler = (() => {
     const n = parts().filter(x => !x.hidden).length, sk = Sketch?.state?.tool;
     const next = ms.pending ? `Click the other shape. ${ms.pending.op === 'SUBTRACTION' ? 'It is cut away and hidden, so you can bring it back from the list on the left.' : ''}`
       : ms.sculpt ? 'Drag on the shape to push it out. Hold ⌘ or Ctrl to press in. [ and ] size the brush. Sculpt again when you are done.'
-      : ms.editing ? 'Click faces (or points: press 1) to pick them, then drag the arrow. E pulls a face out, I insets it. Tab when you are done.'
+      : ms.editing ? 'Press 1 for points, 2 for edges, 3 for faces. Drag the gizmo to shape the pick. Edge mode has Ring, Boundary and Split; Tab when done.'
       : sk === 'push' ? 'Drag any face in or out. Pull a face into its shape to cut a hole.'
       : sk ? 'Drag on the floor or on a face to sketch, then pull the orange arrow up to make it solid.'
       : !n ? 'Start with a shape: click Cube, Sphere or Cylinder up top. Each square of the grid is 10 cm.'

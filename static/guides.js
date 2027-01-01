@@ -341,23 +341,24 @@ const Guides = (() => {
     if (box) leave(false, true);
     // The current 3D editor is a separate overlay. Close it while it still
     // points to the user's project, not after replacing S with the demo.
-    const mode = S.mode, hadMode = Object.hasOwn(S, 'mode'), wasPlaying = playing;
-    const scene = typeof SceneEd !== 'undefined' && SceneEd.open_ && mode !== 'model' ?
-      { layer: SceneEd.layer, part: SceneEd.selectedId, view: SceneEd.api.view,
+    const mode = S.mode, wasPlaying = playing;
+    const scene = typeof SceneEd !== 'undefined' && SceneEd.open_ ?
+      { layer: SceneEd.layer?.id, part: SceneEd.selectedId, view: SceneEd.api.view,
+        modelView: mode === 'model' ? Modeler.view : null,
         cam: SceneEd.api.cam?.position.clone(), target: SceneEd.api.orbit?.target.clone(), fov: SceneEd.api.cam?.fov } : null;
-    if (playing) togglePlay();
-    if (mode === 'model') {
-      setMode('video');
-      if (hadMode) S.mode = mode; else delete S.mode;
-    } else if (scene) SceneEd.close(true);
-    // Save the original project in the background. Never wait for IndexedDB
-    // here: WebKit can leave a storage transaction pending indefinitely.
+    // Closing a 3D editor can commit a pending view/edit and change history,
+    // dirty state or selection. Capture the user project BEFORE that transition.
+    const d = box = { g, S: structuredClone(S), hist: hist.slice(), hi, time, sel, selKey, selKeys: [...selKeys], multi: new Set(multi), selClip, tab, freshLayer, dirty, wasPlaying, scene, loading: true,
+      zoom, openRows: new Set(openRows) };
+    // Capture the recovery record synchronously, before closing the editor.
+    // Keep.save snapshots before its first await; stop prevents a demo save.
     if (typeof Keep !== 'undefined' && Keep.on) {
       try { Promise.resolve(Keep.save()).catch(e => console.warn('Could not keep the project before the demo', e)); } catch (e) { console.warn(e); }
       Keep.stop();
     }
-    const d = box = { g, S, hist, hi, time, sel, selKey, selKeys, multi, selClip, tab, freshLayer, dirty, wasPlaying, scene, loading: true,
-      zoom, openRows };
+    if (playing) togglePlay();
+    if (mode === 'model') setMode('video');
+    else if (scene) SceneEd.close(true);
     close();
     S = { w: d.S.w, h: d.S.h, bg: '#ffffff', dur: 5, layers: [], assets: {}, markers: [], sounds: {}, audioTracks: [] };
     hist = [snapshot()]; hi = 0; sel = null; selKey = null; selKeys = []; multi = new Set(); selClip = null; freshLayer = null; time = 0;
@@ -422,8 +423,9 @@ Your project was restored unchanged.`);
       sel = made.layers.at(-1)?.id ?? sel;
     }
     setMode(S.mode || 'video'); refresh(true, add); updateHistoryButtons(); if (!add) setDirty(d.dirty);
-    if (d.scene && S.mode !== 'model') {
-      SceneEd.open(d.scene.layer);
+    if (d.scene) {
+      if (S.mode !== 'model') { const layer = S.layers.find(L => L.id === d.scene.layer); if (layer) SceneEd.open(layer); }
+      else if (d.scene.modelView) Modeler.look(d.scene.modelView);
       if (SceneEd.open_) {
         const a = SceneEd.api;
         if (a.cam && d.scene.cam && d.scene.target) { a.cam.position.copy(d.scene.cam); a.orbit.target.copy(d.scene.target); a.cam.fov = d.scene.fov; a.cam.updateProjectionMatrix(); a.orbit.update(); }

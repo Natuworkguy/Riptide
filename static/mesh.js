@@ -1,6 +1,6 @@
 // ---------- modelling ----------
 // Any prop can be made an editable mesh: its points and faces, kept in the prop ({v: [x, y, z, …] in metres,
-// f: [[a, b, c, d], …]}), shaped in the scene editor. Edit mesh (Tab) picks points or faces and moves, turns and
+// f: [[a, b, c, d], …]}), shaped in the scene editor. Edit mesh (Tab) picks points, edges or faces and moves, turns and
 // scales them with the gizmo, and extrudes, insets, bevels, loop-cuts, deletes and merges; Subdivision rounds it off
 // (Catmull-Clark) and Smooth shades it so; booleans join one prop with another, cut one from another or keep their
 // overlap; Sculpt pushes, pulls, smooths, grabs, inflates and flattens it with a brush.
@@ -23,6 +23,54 @@ const Mesh = (() => {
     const E = new Map();
     m.f.forEach((f, fi) => f.forEach((a, i) => { const b = f[(i + 1) % f.length], k = ek(a, b); let e = E.get(k); if (!e) E.set(k, e = { a, b, faces: [] }); e.faces.push(fi); }));
     return E;
+  }
+  // Stable IDs refer to the cage's point indices, never render triangles.
+  function edgeIds(m, ids) {
+    const E = edges(m);
+    if (!Array.isArray(ids) || !ids.length || !ids.every(k => typeof k === 'string' && E.has(k))) throw new Error('Pick valid edges on this mesh');
+    return [...new Set(ids)];
+  }
+  function edgePoints(m, ids) { const E = edges(m), out = new Set(); for (const k of ids) { const e = E.get(k); if (e) { out.add(e.a); out.add(e.b); } } return [...out]; }
+  // A ring travels across opposite edges on quads. Stop at non-manifold
+  // edges and non-quad faces rather than guessing a route.
+  function edgeRing(m, seeds) {
+    const E = edges(m), todo = edgeIds(m, seeds), out = new Set(todo);
+    for (let i = 0; i < todo.length; i++) { const key = todo[i], e = E.get(key); if (e.faces.length > 2) continue;
+      for (const fi of e.faces) { const f = m.f[fi]; if (f.length !== 4) continue;
+        const j = f.findIndex((a, n) => ek(a, f[(n + 1) % 4]) === key); if (j < 0) continue;
+        const op = ek(f[(j + 2) % 4], f[(j + 3) % 4]); if (!out.has(op) && E.get(op)?.faces.length <= 2) { out.add(op); todo.push(op); } } }
+    return [...out];
+  }
+  function edgeBoundary(m, seeds) {
+    const E = edges(m), todo = edgeIds(m, seeds), at = new Map(), out = new Set(todo);
+    if (todo.some(k => E.get(k).faces.length !== 1)) throw new Error('Pick open boundary edges first');
+    for (const [k, e] of E) if (e.faces.length === 1) for (const v of [e.a, e.b]) { const a = at.get(v) || []; a.push(k); at.set(v, a); }
+    for (let i = 0; i < todo.length; i++) for (const v of [E.get(todo[i]).a, E.get(todo[i]).b]) { const next = at.get(v); if (next.length !== 2) continue;
+      for (const k of next) if (!out.has(k)) { out.add(k); todo.push(k); } }
+    return [...out];
+  }
+  // Split all adjacent polygon boundaries with one shared midpoint per
+  // edge. Interpolate UVs separately per face corner to preserve seams.
+  // Return a new mesh only after every requested edge validates.
+  function splitEdges(m, ids) {
+    const selected = edgeIds(m, ids), E = edges(m), mid = new Map(), v = m.v.slice(), f = [], uv = uvOk(m) ? [] : null;
+    for (const k of selected) { const e = E.get(k), a = V(m, e.a), b = V(m, e.b);
+      if (e.faces.length > 2) throw new Error('A non-manifold edge cannot be split: repair it first');
+      if (!a.every(Number.isFinite) || !b.every(Number.isFinite) || Math.hypot(...sub(a, b)) < 1e-9) throw new Error('An edge has coincident or invalid points');
+      mid.set(k, v.length / 3); v.push(...mul(add(a, b), .5)); }
+    for (let fi = 0; fi < m.f.length; fi++) { const face = m.f[fi], out = [], coords = [];
+      for (let j = 0; j < face.length; j++) { const a = face[j], n = (j + 1) % face.length, b = face[n], k = ek(a, b);
+        out.push(a); if (uv) coords.push(m.uv[fi][j * 2], m.uv[fi][j * 2 + 1]);
+        if (mid.has(k)) { out.push(mid.get(k)); if (uv) coords.push((m.uv[fi][j * 2] + m.uv[fi][n * 2]) / 2, (m.uv[fi][j * 2 + 1] + m.uv[fi][n * 2 + 1]) / 2); } }
+      f.push(out); if (uv) uv.push(coords); }
+    const out = { ...m, v, f }; if (uv) out.uv = uv; else delete out.uv;
+    return { mesh: out, edges: selected.flatMap(k => { const e = E.get(k), i = mid.get(k); return [ek(e.a, i), ek(i, e.b)]; }), added: mid.size };
+  }
+  function moveEdges(m, ids, by) {
+    if (!Array.isArray(by) || by.length !== 3 || by.some(x => !Number.isFinite(x) || Math.abs(x) > 1000)) throw new Error('by must be three finite offsets in metres, at most 1000 each');
+    const points = edgePoints(m, edgeIds(m, ids)), v = m.v.slice();
+    for (const i of points) for (let k = 0; k < 3; k++) v[i * 3 + k] = r4(v[i * 3 + k] + by[k]);
+    return { mesh: { ...m, v }, points: points.length };
   }
   const push = (m, p) => { m.v.push(r4(p[0]), r4(p[1]), r4(p[2])); return m.v.length / 3 - 1; };
   function compact(m) {
@@ -373,7 +421,7 @@ const Mesh = (() => {
   const hasMods = P => !!P.mirror || Math.round(+P.arrayN || 1) > 1 || !!+P.thick || +P.bevel > 0 || (DEFORMS.includes(P.deform) && !!+P.deformAmt);
   // while it is edited: the cage and what the modifiers add, the added faces not pickable (their faces read -1)
   function editGeometry(P) {
-    const F = P.mesh.f.length, g = geometry(hasMods(P) ? modified(P) : P.mesh, 0, !!P.smooth);
+    const F = P.mesh.f.length, g = geometry(hasMods(P) && state_.mode !== 'edge' ? modified(P) : P.mesh, 0, !!P.smooth);
     if (g.userData.tri) g.userData.tri = g.userData.tri.map(fi => fi < F ? fi : -1); return g;
   }
   function applyMods(P) { if (!hasMods(P)) return; const m = modified(P); m.v = m.v.map(r4); P.mesh = m; delete P.mirror; delete P.arrayN; delete P.arrayStep; delete P.thick; delete P.bevel; delete P.bevelSeg; delete P.deform; delete P.deformAmt; delete P.deformAxis; state_.sel.clear(); changed(P); say(`Applied: ${m.f.length} faces now`); }
@@ -381,7 +429,7 @@ const Mesh = (() => {
   const built = new Map();
   World.custom.mesh = P => {
     if (!P.mesh?.v?.length) return null;
-    const editing = state_.editing === P.id, lvl = editing ? 0 : Math.max(0, Math.round(+P.subdiv || 0)), key = `${P.meshRev || 0}|${lvl}|${!!P.smooth}|${modsKey(P)}|${editing}`;
+    const editing = state_.editing === P.id, lvl = editing ? 0 : Math.max(0, Math.round(+P.subdiv || 0)), key = `${P.meshRev || 0}|${lvl}|${!!P.smooth}|${modsKey(P)}|${editing}|${editing && state_.mode === 'edge'}`;
     let c = built.get(P.id);
     if (!c || c.key !== key) { c?.g.dispose(); c = { key, g: editing ? editGeometry(P) : geometry(hasMods(P) ? modified(P) : P.mesh, lvl, !!P.smooth && lvl >= 0) }; built.set(P.id, c); }
     return c.g;
@@ -408,7 +456,17 @@ const Mesh = (() => {
   const find = () => state_.editing ? World.findPart(SceneEd.layer?.p.objects, state_.editing)?.P : null;
 
   // what is picked, as points (a face picks its corners)
-  const selPoints = P => { const s = new Set(); if (state_.mode === 'vertex') state_.sel.forEach(i => s.add(i)); else state_.sel.forEach(fi => P.mesh.f[fi]?.forEach(i => s.add(i))); return [...s]; };
+  const selPoints = P => { if (state_.mode === 'edge') return edgePoints(P.mesh, state_.sel); const s = new Set(); if (state_.mode === 'vertex') state_.sel.forEach(i => { if (i >= 0 && i < P.mesh.v.length / 3) s.add(i); }); else state_.sel.forEach(fi => P.mesh.f[fi]?.forEach(i => s.add(i))); return [...s]; };
+  function pickMode(P, mode) { state_.mode = mode; state_.sel.clear(); World.version++; placePivot(P); SceneEd.refreshUI(); }
+  function selectEdges(P, ids) { if (state_.editing !== P.id || state_.sculpt) throw new Error('Enter Edit mesh first'); const selected = edgeIds(P.mesh, ids); state_.mode = 'edge'; state_.sel = new Set(selected); World.version++; placePivot(P); SceneEd.refreshUI(); return selected; }
+  const canSplit = P => !(P.shapeEdit || P.shapes?.length);
+  function splitPicked(P, ids = [...state_.sel]) {
+    if (!canSplit(P)) throw new Error('Shape keys depend on these point indices; remove them before changing topology');
+    const result = splitEdges(P.mesh, ids); P.mesh = result.mesh;
+    if (state_.editing === P.id) { state_.mode = 'edge'; state_.sel = new Set(result.edges); }
+    changed(P); say(`Split ${result.added} edge${result.added === 1 ? '' : 's'}: ${result.added} new point${result.added === 1 ? '' : 's'}`); return result;
+  }
+  function edgeAction(P, action) { try { if (action === 'split-edge') splitPicked(P); else selectEdges(P, (action === 'ring-edge' ? edgeRing : edgeBoundary)(P.mesh, [...state_.sel])); } catch (error) { say(error.message || String(error)); } }
   function placePivot(P) {
     const pts = selPoints(P), mesh = meshNode(), gz = ed().gizmo;
     if (!pts.length || !mesh) { if (gz.object === state_.pivot) gz.detach(); return; }
@@ -430,7 +488,7 @@ const Mesh = (() => {
   }
   // the mesh redrawn at once, without building the whole world again
   function live(P) { const mesh = meshNode(); if (!mesh) return; const g = editGeometry(P); mesh.geometry = g;
-    P.meshRev = (P.meshRev || 0) + 1; built.set(P.id, { key: `${P.meshRev}|0|${!!P.smooth}|${modsKey(P)}|true`, g }); SceneEd.redraw(); }
+    P.meshRev = (P.meshRev || 0) + 1; built.set(P.id, { key: `${P.meshRev}|0|${!!P.smooth}|${modsKey(P)}|true|${state_.mode === 'edge'}`, g }); SceneEd.redraw(); }
 
   // ----- tools -----
   function extrude(P, dist = .1) {
@@ -626,7 +684,19 @@ const Mesh = (() => {
     } else {
       const ray = new T.Raycaster(); ray.setFromCamera(new T.Vector2(x / r.width * 2 - 1, -y / r.height * 2 + 1), a.cam);
       const h = ray.intersectObject(mesh, false)[0];
-      if (h) { const fi = mesh.geometry.userData.tri?.[h.faceIndex]; if (fi != null && fi >= 0) { if (state_.sel.has(fi) && e.shiftKey) state_.sel.delete(fi); else state_.sel.add(fi); } }
+      if (h) { const fi = mesh.geometry.userData.tri?.[h.faceIndex]; if (fi != null && fi >= 0) {
+        let picked = fi;
+        if (state_.mode === 'edge') {
+          // Only the visible polygon's perimeter: no diagonal triangle edges
+          // or picking through the mesh to its back side.
+          const f = P.mesh.f[fi]; let best = null, bd = 12; const v = new T.Vector3();
+          const screen = i => { v.set(...V(P.mesh, i)).applyMatrix4(mesh.matrixWorld).project(a.cam); return [(v.x + 1) / 2 * r.width, (1 - v.y) / 2 * r.height]; };
+          if (f) for (let j = 0; j < f.length; j++) { const u = f[j], w = f[(j + 1) % f.length], p = screen(u), q = screen(w), dx = q[0] - p[0], dy = q[1] - p[1];
+            const t = Math.max(0, Math.min(1, ((x - p[0]) * dx + (y - p[1]) * dy) / (dx * dx + dy * dy || 1))), d = Math.hypot(x - p[0] - t * dx, y - p[1] - t * dy);
+            if (d < bd) { bd = d; best = ek(u, w); } } picked = best;
+        }
+        if (picked != null) { if (state_.sel.has(picked) && e.shiftKey) state_.sel.delete(picked); else state_.sel.add(picked); }
+      } }
     }
     placePivot(P); SceneEd.refreshUI();
   }
@@ -645,6 +715,12 @@ const Mesh = (() => {
       pts.applyMatrix4(mesh.matrixWorld); helpers.push(pts);
       const on = [...state_.sel].flatMap(i => V(m, i)); if (on.length) { const sp = new T.Points(new T.BufferGeometry().setAttribute('position', new T.Float32BufferAttribute(on, 3)), new T.PointsMaterial({ color: 0xff9a2e, size: 9, sizeAttenuation: false, depthTest: false }));
         sp.applyMatrix4(mesh.matrixWorld); helpers.push(sp); } }
+    else if (state_.mode === 'edge' && state_.sel.size) { const E = edges(m), segs = [], dots = [];
+      for (const k of state_.sel) { const e = E.get(k); if (!e) continue; const a = V(m, e.a), b = V(m, e.b); segs.push(...a, ...b); dots.push(...mul(add(a, b), .5)); }
+      if (segs.length) { const hl = new T.LineSegments(new T.BufferGeometry().setAttribute('position', new T.Float32BufferAttribute(segs, 3)), new T.LineBasicMaterial({ color: 0xff9a2e, depthTest: false, linewidth: 2 }));
+        hl.applyMatrix4(mesh.matrixWorld); hl.renderOrder = 5; helpers.push(hl);
+        const pts = new T.Points(new T.BufferGeometry().setAttribute('position', new T.Float32BufferAttribute(dots, 3)), new T.PointsMaterial({ color: 0xff9a2e, size: 7, sizeAttenuation: false, depthTest: false }));
+        pts.applyMatrix4(mesh.matrixWorld); pts.renderOrder = 6; helpers.push(pts); } }
     else if (state_.sel.size) { const tri = []; for (const fi of state_.sel) { const f = m.f[fi]; if (!f) continue; for (let i = 1; i < f.length - 1; i++) tri.push(...V(m, f[0]), ...V(m, f[i]), ...V(m, f[i + 1])); }
       const hl = new T.Mesh(new T.BufferGeometry().setAttribute('position', new T.Float32BufferAttribute(tri, 3)), new T.MeshBasicMaterial({ color: 0xff9a2e, transparent: true, opacity: .4, side: T.DoubleSide, depthTest: false }));
       hl.applyMatrix4(mesh.matrixWorld); helpers.push(hl); }
@@ -681,11 +757,11 @@ const Mesh = (() => {
       if (e.key === 'Tab') { if (P) stopEdit(); else { const S2 = P_(); if (S2 && !['group', 'light', 'model', 'label'].includes(S2.type)) startEdit(S2); else return false; } return true; }
       if (!P) return false;
       if (state_.sculpt) { if (k === 'escape') { state_.sculpt = null; SceneEd.refreshUI(); return true; } if (k === '[') brush.radius = Math.max(.01, brush.radius / 1.2); else if (k === ']') brush.radius *= 1.2; else return false; SceneEd.refreshUI(); return true; }
-      if (k === '1') state_.mode = 'vertex', state_.sel.clear(); else if (k === '3') state_.mode = 'face', state_.sel.clear();
+      if (k === '1' || k === '2' || k === '3') pickMode(P, {1: 'vertex', 2: 'edge', 3: 'face'}[k]);
       else if (k === 'e' && !mod) extrude(P); else if (k === 'i' && !mod) inset(P); else if (k === 'b' && mod) inset(P, .25, .03);
-      else if (k === 'r' && mod) loopCut(P, e.shiftKey); else if (k === 'x' || k === 'delete') remove(P);
-      else if (k === 'a' && !mod) { const n = state_.mode === 'face' ? P.mesh.f.length : P.mesh.v.length / 3; if (state_.sel.size === n) state_.sel.clear(); else for (let i = 0; i < n; i++) state_.sel.add(i); }
-      else if (k === 'm' && !mod) { merge(P.mesh); state_.sel.clear(); changed(P); }
+      else if (k === 'r' && mod) loopCut(P, e.shiftKey); else if (k === 'x' || k === 'delete') { if (state_.mode === 'edge') say('Switch to Points or Faces to delete geometry'); else remove(P); }
+      else if (k === 'a' && !mod) { const ids = state_.mode === 'edge' ? [...edges(P.mesh).keys()] : [...Array(state_.mode === 'face' ? P.mesh.f.length : P.mesh.v.length / 3).keys()]; if (state_.sel.size === ids.length) state_.sel.clear(); else state_.sel = new Set(ids); }
+      else if (k === 'm' && !mod) { if (state_.mode === 'edge') say('Switch to Points or Faces to merge coincident points'); else { merge(P.mesh); state_.sel.clear(); changed(P); } }
       else if (k === 'escape') { if (state_.sel.size) state_.sel.clear(); else stopEdit(); }
       else if (k === 'g') ed().gizmo.setMode('translate'); else if (k === 'r') ed().gizmo.setMode('rotate'); else if (k === 's') ed().gizmo.setMode('scale');
       else return false;
@@ -720,10 +796,11 @@ const Mesh = (() => {
         <label class="f"><span>Radius m</span><input type="number" step=".01" data-brushk="radius" value="${brush.radius.toFixed(3)}"></label>
         <label class="f"><span>Strength</span><input type="number" step=".05" data-brushk="strength" value="${brush.strength}"></label>
         <p class="note">Drag on it to sculpt; Ctrl (⌘) does the opposite; [ and ] size the brush; Alt-drag to orbit.</p><div class="acts">${b('subdivide', 'Add detail', 'Subdivide it once, for finer sculpting')}${b('done', 'Done')}</div>`;
-      const n = state_.sel.size;
-      return h + `<div class="seg pickmode"><button data-mesh="vertex" class="${state_.mode === 'vertex' ? 'on' : ''}">Points 1</button><button data-mesh="face" class="${state_.mode === 'face' ? 'on' : ''}">Faces 3</button></div>
-        <p class="note">${n ? `${n} ${state_.mode === 'face' ? 'face' : 'point'}${n > 1 ? 's' : ''} picked` : 'Click to pick; Shift adds; A picks all'} · ${P.mesh.v.length / 3} points, ${P.mesh.f.length} faces</p>
-        <div class="acts">${b('extrude', 'Extrude', 'E')}${b('inset', 'Inset', 'I')}${b('bevel', 'Bevel', 'Ctrl B')}${b('loop', 'Loop cut', 'Ctrl R; Shift the other way')}${b('del', 'Delete', 'X')}${b('merge', 'Merge', 'M: points at the same place')}${b('done', 'Done', 'Tab')}</div>`;
+      const n = state_.sel.size, kind = { vertex: 'point', edge: 'edge', face: 'face' }[state_.mode], isEdge = state_.mode === 'edge';
+      return h + `<div class="seg pickmode">${[['vertex', 'Points 1'], ['edge', 'Edges 2'], ['face', 'Faces 3']].map(([m, l]) => `<button data-mesh="${m}" class="${state_.mode === m ? 'on' : ''}" aria-pressed="${state_.mode === m}">${l}</button>`).join('')}</div>
+        <p class="note">${n ? `${n} ${kind}${n > 1 ? 's' : ''} picked` : 'Click to pick; Shift adds or removes; A picks all'} · ${P.mesh.v.length / 3} points, ${edges(P.mesh).size} edges, ${P.mesh.f.length} faces</p>
+        ${isEdge ? `<p class="note">Click near a visible edge. Move, turn or scale its points with the gizmo. ${hasMods(P) ? 'Live modifiers are hidden in Edge mode to show your base mesh accurately.' : ''}</p><div class="acts">${b('ring-edge', 'Edge ring', 'Select opposite edges through connected quads')}${b('boundary-edge', 'Boundary', 'Select the connected open boundary')}${canSplit(P) ? b('split-edge', 'Split edges', 'Insert one midpoint on each picked edge') : ''}${b('done', 'Done', 'Tab')}</div>${canSplit(P) ? '' : '<p class="note">Shape keys lock topology; you can move edges but not split them.</p>'}` :
+        `<div class="acts">${b('extrude', 'Extrude', 'E')}${b('inset', 'Inset', 'I')}${b('bevel', 'Bevel', 'Ctrl B')}${b('loop', 'Loop cut', 'Ctrl R; Shift the other way')}${b('del', 'Delete', 'X')}${b('merge', 'Merge', 'M: points at the same place')}${b('done', 'Done', 'Tab')}</div>`}`;
     },
     click(btn) {
       const a = btn.dataset.mesh, P = P_();
@@ -738,7 +815,8 @@ const Mesh = (() => {
       else if (a === 'subdivide' && E) { E.subdiv = 1; applySubdiv(E); }
       else if (['ADDITION', 'SUBTRACTION', 'INTERSECTION'].includes(a)) { state_.pending = { a: P.id, op: a }; say('Now pick the other prop'); SceneEd.refreshUI(); }
       else if (!E) return false;
-      else if (a === 'vertex' || a === 'face') { state_.mode = a; state_.sel.clear(); }
+      else if (['vertex', 'edge', 'face'].includes(a)) pickMode(E, a);
+      else if (['split-edge', 'ring-edge', 'boundary-edge'].includes(a) && state_.mode === 'edge') edgeAction(E, a);
       else if (a === 'extrude') extrude(E); else if (a === 'inset') inset(E); else if (a === 'bevel') inset(E, .25, .03);
       else if (a === 'loop') loopCut(E); else if (a === 'del') remove(E); else if (a === 'merge') { merge(E.mesh); state_.sel.clear(); changed(E); }
       else if (a === 'done') stopEdit();
@@ -753,6 +831,45 @@ const Mesh = (() => {
     for (const h of ray.intersectObject(a.B.props, true)) { let n = h.object; while (n && !n.userData.partId) n = n.parent; if (n) return n.userData.partId; }
     return null;
   }
+  // Bounded agent entry point. Read returns stable IDs and a revision token;
+  // edits require a fresh token and explicit IDs, never approximate picking.
+  function topologyRevision(m) { let h = 2166136261; const text = JSON.stringify([m.v, m.f]);
+    for (let i = 0; i < text.length; i++) h = Math.imul(h ^ text.charCodeAt(i), 16777619); return (h >>> 0).toString(16); }
+  function topologyPart(part) {
+    if (!SceneEd.layer) throw new Error('Open Model mode or Edit scene first');
+    if (part == null) { const P = P_(); if (!P) throw new Error('Pick a shape first'); return P; }
+    const all = []; const collect = xs => { for (const p of xs || []) { all.push(p); collect(p.children); } }; collect(SceneEd.layer.p.objects);
+    const exact = all.find(p => String(p.id) === String(part)); if (exact) return exact;
+    const named = all.filter(p => p.name === part); if (named.length !== 1) throw new Error('Give a unique part name or exact part ID'); return named[0];
+  }
+  function topology(a = {}) {
+    const P = topologyPart(a.part), action = a.action || 'inspect';
+    if (!shaped(P)) throw new Error('This object is not an editable modelling shape');
+    if (!['inspect', 'make_editable', 'select', 'ring', 'boundary', 'split', 'move'].includes(action)) throw new Error('Unknown topology action');
+    if (action !== 'inspect' && P.shapeEdit) throw new Error('Finish editing the shape key first');
+    if (action !== 'inspect' && state_.editing && state_.editing !== P.id) throw new Error('Finish editing the currently active mesh first');
+    if (action === 'make_editable' && P.type !== 'mesh') { makeEditable(P); changed(P); }
+    if (action !== 'inspect' && action !== 'make_editable' && P.type !== 'mesh') throw new Error('Use make_editable first');
+    const m = P.type === 'mesh' ? P.mesh : editable(P), revision = topologyRevision(m);
+    if (action !== 'inspect' && action !== 'make_editable') {
+      if (a.revision !== revision) throw new Error('Mesh changed; inspect it again and use the returned revision');
+      if (!Array.isArray(a.edges) || a.edges.length > 2000) throw new Error('Give up to 2000 exact edge IDs from inspect');
+      const ids = edgeIds(m, a.edges);
+      if (action === 'split') splitPicked(P, ids);
+      else if (action === 'move') { const result = moveEdges(m, ids, a.by); P.mesh = result.mesh; changed(P); }
+      else { const selection = action === 'ring' ? edgeRing(m, ids) : action === 'boundary' ? edgeBoundary(m, ids) : ids;
+        if (state_.sculpt) throw new Error('Finish sculpting before selecting edges');
+        if (state_.editing !== P.id) { SceneEd.select(P.id); startEdit(P, 'edge'); }
+        selectEdges(P, selection); }
+    }
+    const out = P.type === 'mesh' ? P.mesh : m, E = [...edges(out)], offset = Math.max(0, Math.min(E.length, Math.floor(+a.offset || 0))), limit = Math.max(1, Math.min(500, Math.floor(+a.limit || 100)));
+    const selected = state_.editing === P.id && state_.mode === 'edge' ? [...state_.sel] : [];
+    return { ok: true, part: P.id, name: P.name, editable: P.type === 'mesh', revision: topologyRevision(out), vertices: out.v.length / 3, faces: out.f.length, edge_count: E.length,
+      boundary_edges: E.filter(([, e]) => e.faces.length === 1).length, non_manifold_edges: E.filter(([, e]) => e.faces.length > 2).length, uv: uvOk(out), split_allowed: canSplit(P),
+      selected_count: selected.length, selected: selected.slice(0, 500), offset, next_offset: offset + limit < E.length ? offset + limit : null,
+      edges: E.slice(offset, offset + limit).map(([id, e]) => ({ id, points: [e.a, e.b].sort((a, b) => a - b), positions: [e.a, e.b].sort((a, b) => a - b).map(i => V(out, i)), faces: e.faces.slice(0, 20) })) };
+  }
+  if (typeof LIVE !== 'undefined') LIVE.ops.mesh_topology = topology;
   // agents: the shape picked in the 3D view (or PART, by id or name) simplified to KEEP of its triangles
   if (typeof LIVE !== 'undefined') LIVE.ops.simplify_model = a => {
     const list = SceneEd.layer?.p.objects || [], byName = (xs, n) => { for (const x of xs || []) { if (x.name === n || String(x.id) === String(n)) return x; const c = byName(x.children, n); if (c) return c; } return null; };
@@ -784,5 +901,5 @@ const Mesh = (() => {
     const m = hasMods(P) ? modified(P) : P.mesh;
     return { ok: true, message: `${P.name || 'Shape'}: ${m.f.length} faces${a.apply ? ' (applied)' : ''}`, faces: m.f.length, modifiers: { mirror: P.mirror || null, copies: Math.round(+P.arrayN || 1), bevel: +P.bevel || 0, bevel_segments: Math.round(+P.bevelSeg || 1), thickness: +P.thick || 0, deform: P.deform || null, deform_amount: +P.deformAmt || 0, deform_axis: P.deformAxis || 'y', subdivide: +P.subdiv || 0, smooth: !!P.smooth } };
   };
-  return { bevel, solidify, deformMesh, decimate, simplify, cube, sphere, cylinder, triangles, editable, subdivide, geometry, modified, applyMods, makeEditable, startEdit, stopEdit, booleanWith, get state() { return state_; }, brush, extrude, inset, loopCut, unwrap, uvOk, shaped, changed };
+  return { bevel, solidify, deformMesh, decimate, simplify, cube, sphere, cylinder, triangles, editable, subdivide, geometry, modified, applyMods, makeEditable, startEdit, stopEdit, booleanWith, get state() { return state_; }, brush, extrude, inset, loopCut, unwrap, uvOk, shaped, changed, edges, edgeRing, edgeBoundary, edgePoints, splitEdges, moveEdges, selectEdges, splitPicked };
 })();

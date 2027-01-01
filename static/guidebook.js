@@ -394,6 +394,13 @@ const GUIDEBOOK = (() => {
       { demo: () => { [['Float', '#2f6bff'], ['Breathe', '#d97757'], ['Pendulum', '#141413'], ['Spin', '#d7ff3a']].forEach(([n, c], i) => {
         const r = add('rect', { x: W() * (i + .5) / 4, y: cy(), w: u(150), h: u(150), radius: u(24), fill: c }, n); preset(r, n, 0);
         write(n, W() * (i + .5) / 4, cy() + u(160), { size: u(32), weight: 600 }); }); } }),
+    G('neon-graphic-loop', 'animate', 'Make a seamless neon graphic loop', 'A real animated sign: editable type, vector strokes, coloured glow and a repeatable cycle.', 3, 2, 'neon loop graphic animation logo music visualizer glowing outline after effects seamless join repeat',
+      [['Run <b>Make a neon graphic loop…</b> from the palette. Enter a title, choose an accent and a number of cycles. It adds a group without replacing your project.', '#stage', null, () => NeonLoop.create({title:'STILL IN MOTION',cycles:2})],
+       ['Twirl open the Neon loop group. Its title is editable text; the frame, pulse, highlight and pedestal are vector paths. In Design → Layer styles, try changing Outer glow or its colour.', '#props'],
+       ['The group\'s <b>Own time → Loop every s</b> repeats one set of native keys. Change the group phase or move the keys. For a smooth join, keep the first and final values equal and use matching easing.', '#tl'],
+       ['Play with Loop enabled. Pause, then run <b>Check loop seam…</b>. Compare the last exported frame to the first, neighboring frame steps, and the exact endpoint. The endpoint is not an extra frame in the export.', '#transport', null, cmd('Check loop seam…')],
+       ['Export the whole canvas as a GIF, WebM or MP4 at the chosen frame rate. The visual loop is silent; add only audio you have rights to use, then inspect its seam separately.', '#export']],
+      { demo: () => { NeonLoop.create({title:'STILL IN MOTION',cycles:2,palette:'vermilion'}); } }),
     G('physics', 'animate', 'Let things fall', 'Physics: drops, bounces and tumbles worked out for you, the same every time.', 2, 2, 'physics gravity fall drop bounce collide ragdoll simulation',
       [['Select a layer and set Physics to <b>Falls</b>, or use the <b>Let it fall</b> preset.', chip('Let it fall'), null, usePreset('Let it fall', 'any')],
        ['Make another layer <b>Fixed</b> (a floor or a ramp) and the faller lands on it.', '#props'],

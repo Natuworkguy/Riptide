@@ -1055,7 +1055,7 @@ async def world_projection(projection: Literal["sphere", "vr180", "dome", "plane
 
 
 @mcp.tool()
-async def add_world(scene: Literal["wave", "bigsun", "afterglow", "goldfield", "alpine", "rig", "studio", "desert", "night", "mountain", "neon", "golden", "oculus", "blocks", "blockisle", "blockgrave", "blocklava", "blockdungeon", "orbits", "livingroom", "presenter", "cinema", "mist", "cavern", "wintersun", "firesky", "drowned", "aboveclouds", "cartoon", "sketch", "packshot", "luxury", "colorpop", "skincare", "hero_float", ""] = "", name: str | None = None,
+async def add_world(scene: Literal["wave", "bigsun", "afterglow", "goldfield", "alpine", "rig", "studio", "desert", "night", "mountain", "glacier", "neon", "golden", "oculus", "blocks", "blockisle", "blockgrave", "blocklava", "blockdungeon", "orbits", "livingroom", "presenter", "cinema", "mist", "cavern", "wintersun", "firesky", "drowned", "aboveclouds", "cartoon", "sketch", "packshot", "luxury", "colorpop", "skincare", "hero_float", ""] = "", name: str | None = None,
                     props: dict | None = None) -> dict:
     """Add a 3D world at the bottom of the layers: a whole place to film, with a sky, a sun that casts shadows,
     the ground, the air, props, and a lens. 3D shapes and models above it stand inside it, lit and shadowed by
@@ -1065,7 +1065,7 @@ async def add_world(scene: Literal["wave", "bigsun", "afterglow", "goldfield", "
     sun, dust in the light, light shafts), "alpine" (snowy peaks catching the first sun over a valley of mist, from
     high up), "rig" (a worn film camera on a jib in a hazy wheat field, shallow focus), "studio" (a soft-lit floor
     for your shapes and models), "desert" (dunes and a monolith at dusk), "night" (moonlit sea), "mountain" (a red car up a winding
-    road through pine forest under snowy peaks, filmed by a chase camera), "neon" (a wet city street at night in the rain:
+    road through pine forest under snowy peaks, filmed by a chase camera), "glacier" (editable fractured ice, snow, rock and an animated climb camera), "neon" (a wet city street at night in the rain:
     shopfronts, hanging neon signs, lamp posts, parked cars, traffic and people), "oculus" (looking up into a coffered
     dome, a disc of sun on it from the opening at the top), "blocks" (a block cottage on a floating island under square
     clouds, a square sun and a moon by day, a block figure waving; add_structure builds your own .nbt there), "blockisle" (a
@@ -5066,6 +5066,23 @@ async def make_slideshow(pictures: list[str] | None = None, seconds: float = 4, 
     if start is not None:
         a["start"] = start
     return await acall("make_slideshow", a)
+
+
+@mcp.tool()
+async def make_neon_loop(title: str = "STILL IN MOTION", palette: Literal["vermilion", "electric", "acid"] = "vermilion",
+                         cycles: int = 2) -> dict:
+    """Add an editable, silent neon motion-graphic group on the current composition without clearing its layers
+    or changing its length. TITLE is native type, PALETTE sets the accent, and CYCLES repeats one full set of
+    editable path/transform/glow keyframes exactly over the project's duration. Returns layer IDs and key count."""
+    return await acall("make_neon_loop", {"title": title, "palette": palette, "cycles": cycles})
+
+
+@mcp.tool()
+async def check_loop_seam(start: float | None = None, end: float | None = None, fps: float | None = None) -> dict:
+    """With playback paused, measure the 2D composition's visually rendered loop join, including first/last exported
+    frame RGB pixel differences, adjacent-step differences, and the theoretical endpoint. Does not alter the project
+    or evaluate the audio seam. Imported video, nested pages and native 3D are outside this checker."""
+    return await acall("check_loop_seam", {k: v for k, v in {"start": start, "end": end, "fps": fps}.items() if v is not None})
 
 
 @mcp.tool()

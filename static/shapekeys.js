@@ -30,6 +30,7 @@ const ShapeKeys = (() => {
   let n0 = 0, busy = false;
   const newId = () => 's' + Date.now().toString(36) + (n0++).toString(36);
   function add(P, name) {
+    if(P.armature)throw Error('Remove the custom armature before adding shape keys; these workflows are separate');
     if (P.type !== 'mesh') Mesh.makeEditable(P);
     P.shapes ||= []; const s = { id: newId(), name: name || `Shape ${P.shapes.length + 1}`, v: P.mesh.v.slice() };
     P.shapes.push(s); P['sk_' + s.id] = 0; return s;
@@ -59,7 +60,7 @@ const ShapeKeys = (() => {
 
   SceneEd.extras.push({
     inspector(P) {
-      if (!P || !Mesh.shaped(P) || busy) return '';
+      if (!P || !Mesh.shaped(P) || busy || P.armature) return '';
       // the mesh's own Done (or Tab) ends a shape's edit too: keep it (once: keeping it draws the panel again)
       if (P.shapeEdit && Mesh.state.editing !== P.id) { busy = true; try { finish(P); } finally { busy = false; } }
       const list = P.shapes || [], b = (act, label, title = '') => `<button class="tb small" data-shape="${act}"${title ? ` title="${esc(title)}"` : ''}>${label}</button>`;

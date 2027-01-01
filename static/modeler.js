@@ -119,6 +119,7 @@ const Modeler = (() => {
   const clone = P => { const c = structuredClone(P); const re = n => { n.id = null; (n.children || []).forEach(re); }; re(c); return c; };
   function mirror(ax = 0) {
     const P = sel(); if (!P) return say('Pick a shape to mirror first');
+    const containsRig=x=>!!x.armature||(x.children||[]).some(containsRig);if(containsRig(P))return say('Duplicate a custom rig instead; mirroring its rest skeleton is not supported yet.');
     const f = World.findPart(parts(), P.id); if (!f) return;
     const c = clone(P); flip(c, ax); if (c.name) c.name = c.name.replace(/( \(mirrored\))?$/, ' (mirrored)');
     f.list.splice(f.list.indexOf(P) + 1, 0, c); World.ensureIds(parts()); SceneEd.select(c.id); SceneEd.record();
@@ -524,14 +525,16 @@ const Modeler = (() => {
     return new Blob([lines.join('\n') + '\n'], { type: 'text/plain' });
   }
   async function glb(kind) {
-    const L = S.model; stage();
+    const L = S.model;
+    const validateRig=P=>{if(P.armature?.weights){Armature.validateRig(P.armature,P.mesh);if(Mesh.state.editing===P.id)throw Error('Finish rest point editing before exporting the skin');}for(const c of P.children||[])validateRig(c);};for(const P of L.p.objects||[])validateRig(P);stage();
     const { B, ground: g } = World.stage(L, state(L, time), time);
     const hidden = []; B.props.traverse(n => { if (n.visible && (n.userData.guide || n.userData.bulb || n.isPoints || n.material?.isShaderMaterial)) { n.visible = false; hidden.push(n); } });
     const wrap = new T.Group(); wrap.name = 'Model'; wrap.scale.setScalar(1 / M); wrap.position.y = -g / M;
     const parent = B.props.parent; wrap.add(B.props);
     const back = kind !== 'usdz' && typeof Human !== 'undefined' && Human.plain ? Human.plain(wrap) : null;
     try { if (kind === 'usdz') return new Blob([(await Usd.usdz(wrap)).bytes], { type: 'model/vnd.usdz+zip' });
-      return new Blob([await new T.GLTFExporter().parseAsync(wrap, { binary: true, onlyVisible: true })], { type: 'model/gltf-binary' }); }
+      const animations=[];const collect=P=>{if(P.hidden)return;if(P.armature?.weights){let node;wrap.traverse(n=>{if(n.userData.partId===P.id&&n.children?.some(x=>x.userData.customArmatureMesh))node=n;});if(!node)throw Error('Custom rig could not be drawn for GLB export');const c=Armature.clip(P,node);if(c)animations.push(c);}for(const c of P.children||[])collect(c);};for(const P of L.p.objects||[])collect(P);
+      return new Blob([await new T.GLTFExporter().parseAsync(wrap, { binary: true, onlyVisible: true, animations })], { type: 'model/gltf-binary' }); }
     finally { back?.(); parent?.add(B.props); for (const n of hidden) n.visible = true; }
   }
   async function save(kind) {

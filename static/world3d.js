@@ -761,6 +761,9 @@ const World = (() => {
       if (P.texLayer != null && World.livePicture) mat = World.livePicture(P, mat, t);
       const g = custom[P.type] ? custom[P.type](P, t) : partGeometry(P);
       if (g?.isObject3D) { g.traverse(x => { if (x.isMesh) { x.castShadow = x.receiveShadow = !x.userData.noShadow; x.userData.partId = P.id; } }); node.add(g); }
+      else if (g && P.type==='mesh' && P.armature?.weights && typeof Armature!=='undefined' && Mesh.state.editing!==P.id) {
+        try {node.add(Armature.skin(P,g,mat,t));} catch(err){const mesh=new T.Mesh(g,mat);mesh.scale.setScalar(M);mesh.userData.partId=P.id;mesh.userData.armatureError=err.message;node.add(mesh);}
+      }
       else if (g) { const mesh = new T.Mesh(g, mat); mesh.scale.setScalar(M); mesh.castShadow = mesh.receiveShadow = P.type !== 'label'; mesh.userData.partId = P.id; node.add(mesh); }
     }
     for (const C of Array.isArray(P.children) ? P.children : []) { const k = buildPart(C, t); if (k) node.add(k); }
@@ -1216,7 +1219,7 @@ const World = (() => {
       try { B.props = buildProps(o.objects, t, B); } finally { World.stageCtx = null; }
       // Reused nodes have already moved to the new root. Dispose lights only
       // in the discarded subtrees (not those in retained imported models).
-      if (previous) { B.scene.remove(previous); previous.traverse(n => { if (n.isLight) n.dispose?.(); }); }
+      if (previous) { B.scene.remove(previous); previous.traverse(n => { if (n.isLight) n.dispose?.(); if(n.userData.customArmatureMesh){n.geometry.dispose();n.skeleton.dispose();} }); }
       B.propsKey = pkey; B.scene.add(B.props); }
     B.props.position.set(0, ground, 0);
     // guides (camera props) show only in the scene editor's own views

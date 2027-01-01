@@ -143,13 +143,14 @@ const Pose = (() => {
   const target = new T.Object3D(); target.name = 'reach target';
   const ed = () => SceneEd.api, P_ = () => SceneEd.selected;
   const nodeOf = P => P ? ed().findNode(P.id) : null;
-  const posable = P => (P?.type === 'model' || P?.type === 'blocky' || P?.type === 'toon' || (P?.type === 'person' && P.body !== 'mannequin')) && (() => { let y = false; nodeOf(P)?.traverse(n => { if (n.isBone) y = true; }); return y; })();
+  const customRig = P => P?.type === 'mesh' && !!P.armature?.weights;
+  const posable = P => (customRig(P) && Mesh.state.editing !== P.id || P?.type === 'model' || P?.type === 'blocky' || P?.type === 'toon' || (P?.type === 'person' && P.body !== 'mannequin')) && (() => { let y = false; nodeOf(P)?.traverse(n => { if (n.isBone) y = true; }); return y; })();
   const boneIn = (node, name) => { let b = null; node?.traverse(n => { if (!b && n.isBone && n.name === name) b = n; }); return b; };
   const keyed = P => (P.poseKeys || []).length > 0;
   function write(P, pose, record = true) {
     if (keyed(P)) {
       const t = Math.round(SceneEd.time * 1000) / 1000, k = P.poseKeys.find(k => Math.abs(k.t - t) < .005);
-      if (k) k.pose = pose; else { P.poseKeys.push({ t, pose }); P.poseKeys.sort((a, b) => a.t - b.t); }
+      if (k) k.pose = pose; else { if(customRig(P)&&P.poseKeys.length>=512){status('At most 512 custom rig pose keys');return;} P.poseKeys.push({ t, pose }); P.poseKeys.sort((a, b) => a.t - b.t); }
     } else P.pose = pose;
     if (record) SceneEd.record(); else SceneEd.redraw();
   }
@@ -181,8 +182,9 @@ const Pose = (() => {
     const hot = new T.Points(new T.BufferGeometry().setAttribute('position', new T.Float32BufferAttribute(on, 3)),
       new T.PointsMaterial({ color: 0xff9a2e, size: 11, sizeAttenuation: false, depthTest: false }));
     helpers.push(dots, hot); temp = [dots, hot];
+    if(customRig(P)){const seg=[];node.traverse(b=>{if(b.isBone&&b.parent?.isBone)seg.push(...wpos(b.parent).toArray(),...wpos(b).toArray());});const line=new T.LineSegments(new T.BufferGeometry().setAttribute('position',new T.Float32BufferAttribute(seg,3)),new T.LineBasicMaterial({color:0x82d0df,depthTest:false}));helpers.push(line);temp.push(line);}
     // the gizmo on the picked joint: it is built again with the pose, so found again each frame
-    const b = st.bone && boneIn(node, st.bone), gz = ed().gizmo, role = b && !st.turnEnd ? roleOf(node, st.bone) : null;
+    const b = st.bone && boneIn(node, st.bone), gz = ed().gizmo, role = b && !st.turnEnd && !customRig(P) ? roleOf(node, st.bone) : null;
     if (role) {
       // a hand or foot: moved, the limb reaching after it
       let root = node; while (root.parent) root = root.parent; if (target.parent !== root) root.add(target);
@@ -190,7 +192,7 @@ const Pose = (() => {
       if (gz.object !== target && !gz.dragging) { gz.attach(target); gz.setMode('translate'); gz.setSpace('world'); }
     } else {
       if (b && gz.object !== b && !gz.dragging) { gz.attach(b); gz.setMode('rotate'); gz.setSpace('local'); }
-      if (!b && (gz.object?.isBone || gz.object === target)) gz.detach();
+      if (!b && gz.object) gz.detach();
     }
   }
   function pickJoint(e) {
@@ -209,8 +211,15 @@ const Pose = (() => {
     pointer(type, e) {
       if (!st.on || !posable(P_())) return false;
       const gz = ed().gizmo; if (gz.axis != null || gz.dragging) return false;
-      if (type === 'down' && e.button === 0) { downAt = [e.clientX, e.clientY]; return false; }
-      if (type === 'up' && downAt && Math.hypot(e.clientX - downAt[0], e.clientY - downAt[1]) < 4) { downAt = null; return pickJoint(e); }
+      if (type === 'down' && e.button === 0) { downAt = [e.clientX, e.clientY];
+        // A custom rig can rebuild its skinned node as the editor finishes a
+        // rest-cage change. Pick the visible joint on press, before OrbitControls
+        // or a subsequent frame can move it; do not let the generic body picker
+        // clear this joint's selection on release.
+        if(customRig(P_()) && pickJoint(e)) { downAt.picked=true; return true; }
+        return false;
+      }
+      if (type === 'up' && downAt) { const d=downAt;downAt=null;if(d.picked) return true;if(Math.hypot(e.clientX-d[0], e.clientY-d[1])<4){const picked=pickJoint(e);return picked||customRig(P_());} }
       return false;
     },
     key(e) {
@@ -222,16 +231,16 @@ const Pose = (() => {
       if (!posable(P)) return '';
       const b = (act, label, title = '', on = false) => `<button class="tb small${on ? ' on' : ''}" data-pose="${act}" title="${title}">${label}</button>`;
       const pose = current(P), node = nodeOf(P), bones = []; node?.traverse(n => { if (n.isBone) bones.push(n.name); });
-      let h = `<div class="hd">Pose</div><div class="acts">${Object.entries(PRESETS).map(([k, p]) => b('preset:' + k, p.label, p.hint)).join('')}${b('reset', 'Rest', 'Back to the pose it came in')}</div>`;
+      let h = `<div class="hd">Pose</div><div class="acts">${customRig(P)?'':Object.entries(PRESETS).map(([k,p])=>b('preset:'+k,p.label,p.hint)).join('')}${b('reset', 'Rest', 'Back to the pose it came in')}</div>`;
       h += `<div class="acts">${b('bones', st.on ? 'Done posing' : 'Pose joints', 'Show the joints: click one and turn it', st.on)}${b('key', keyed(P) ? 'Key pose here' : 'Key this pose', 'Keep this pose at the playhead; between keys it eases from one to the next')}${keyed(P) ? b('unkey', 'Remove key', 'The key at the playhead') : ''}</div>`;
       if (st.on) {
         h += `<label class="f"><span>Joint</span><select data-posebone><option value="">Pick one</option>${bones.map(n => `<option${n === st.bone ? ' selected' : ''}>${n.replace(/[&<>"]/g, '')}</option>`).join('')}</select></label>`;
-        if (st.bone && node && roleOf(node, st.bone)) h += `<div class="acts">${b('reach', 'Move it', 'Move the hand or foot; the arm or leg follows', !st.turnEnd)}${b('turnend', 'Turn it', 'Turn the joint itself', st.turnEnd)}</div>`;
+        if (st.bone && node && !customRig(P) && roleOf(node, st.bone)) h += `<div class="acts">${b('reach', 'Move it', 'Move the hand or foot; the arm or leg follows', !st.turnEnd)}${b('turnend', 'Turn it', 'Turn the joint itself', st.turnEnd)}</div>`;
         if (st.bone) { const a = pose[st.bone] || [0, 0, 0];
           h += ['X', 'Y', 'Z'].map((ax, i) => `<label class="f"><span>Turn ${ax}°</span><input type="number" step="1" data-poseaxis="${i}" value="${r1(a[i])}"></label>`).join('') + `<div class="acts">${b('clearbone', 'Reset joint')}</div>`; }
-        h += `<p class="note">Click a joint in the view, then turn it with the rings; a hand or foot moves with the arrows and its arm or leg follows. Esc lets go.</p>`;
+        h += `<p class="note">Click a joint in the view, then turn it with the rings; ${customRig(P)?'its children follow the parent.':'a hand or foot moves with the arrows and its arm or leg follows.'} Esc lets go.</p>`;
       }
-      if (bones.some(isEye)) {
+      if (!customRig(P) && bones.some(isEye)) {
         const lk = pose[LOOK] || [0, 0, 0];
         h += `<div class="hd">Eyes</div>
           <label class="f"><span>Look up°</span><input type="number" step="1" min="-30" max="30" data-look="0" value="${r1(lk[0])}" title="Up is positive, down negative"></label>
@@ -245,13 +254,15 @@ const Pose = (() => {
     },
     click(btn) {
       const a = btn.dataset.pose, P = P_(); if (!a || !P) return false;
+      if (a.startsWith('preset:') && customRig(P)) return true;
       if (a.startsWith('preset:')) { const keep = current(P)[LOOK], pose = presetPose(nodeOf(P), P, a.slice(7)); if (keep) pose[LOOK] = keep; write(P, pose); status(`Posed: ${PRESETS[a.slice(7)].label}`); }
       else if (a === 'lookcentre') { const pose = current(P); delete pose[LOOK]; write(P, pose); }
       else if (a.startsWith('blink:')) { const pose = current(P), v = +a.slice(6); if (v) pose['@blink'] = [v, 0, 0]; else if (keyed(P)) pose['@blink'] = [0, 0, 0]; else delete pose['@blink']; write(P, pose); }
       else if (a.startsWith('look:')) { const [up, across] = a.slice(5).split(',').map(Number), pose = current(P); pose[LOOK] = [up, across, 0]; write(P, pose); }
       else if (a === 'reset') write(P, {});
-      else if (a === 'bones') { st.on = !st.on; if (!st.on) { st.bone = ''; ed().gizmo.detach(); } }
+      else if (a === 'bones') { st.on = !st.on; st.bone = ''; ed().gizmo.detach(); }
       else if (a === 'key') { const pose = current(P), t = Math.round(SceneEd.time * 1000) / 1000;
+        if(customRig(P)&&(P.poseKeys||[]).length>=512&&!P.poseKeys.some(k=>Math.abs(k.t-t)<.005)){status('At most 512 custom rig pose keys');return true;}
         P.poseKeys = (P.poseKeys || []).filter(k => Math.abs(k.t - t) >= .005); P.poseKeys.push({ t, pose }); P.poseKeys.sort((x, y) => x.t - y.t);
         delete P.pose; SceneEd.record(); }
       else if (a === 'unkey') { const t = SceneEd.time; P.poseKeys = P.poseKeys.filter(k => Math.abs(k.t - t) >= .005); if (!P.poseKeys.length) { P.pose = current(P); delete P.poseKeys; } SceneEd.record(); }
@@ -265,7 +276,7 @@ const Pose = (() => {
     const P = P_(); if (!P || !e.target.closest?.('.sced')) return;
     if (e.target.matches('[data-posebone]')) { st.bone = e.target.value; SceneEd.refreshUI(); }
     else if (e.target.matches('[data-look]')) { const pose = current(P), a = pose[LOOK] || [0, 0, 0]; a[+e.target.dataset.look] = clampLook(e.target.value, +e.target.dataset.look ? 40 : 30); pose[LOOK] = a; write(P, pose); }
-    else if (e.target.matches('[data-poseaxis]') && st.bone) { const pose = current(P), a = pose[st.bone] || [0, 0, 0]; a[+e.target.dataset.poseaxis] = +e.target.value || 0; pose[st.bone] = a; write(P, pose); }
+    else if (e.target.matches('[data-poseaxis]') && st.bone) { const pose = current(P), a = pose[st.bone] || [0, 0, 0]; a[+e.target.dataset.poseaxis]=customRig(P)?Math.max(-3600,Math.min(3600,Number.isFinite(+e.target.value)?+e.target.value:0)):(+e.target.value||0); pose[st.bone] = a; write(P, pose); }
   }, true);
   return { PRESETS, presetPose, poseAt, rolesOf, reach, END, get state() { return st; }, target };
 })();

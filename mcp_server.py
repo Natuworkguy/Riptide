@@ -4883,6 +4883,34 @@ async def uv_layout(action: Literal["inspect", "mark", "unmark", "unwrap", "pack
 
 
 @mcp.tool()
+async def armature(action: Literal["inspect", "create", "add_joint", "edit_joint", "remove_joint", "bind", "set_weight", "select_vertices", "pose", "key_pose", "unbind", "remove"] = "inspect",
+                   part: str | int | None = None, revision: str | None = None, joint: str | None = None,
+                   parent: str | None = None, name: str | None = None, at: list[float] | None = None,
+                   turn: list[float] | None = None, vertices: list[int] | None = None,
+                   weight: float | None = None, time: float | None = None, confirm: bool = False,
+                   offset: int = 0, limit: int = 50) -> dict:
+    """Edit custom armatures on editable meshes in Model or Edit scene, not imported/humanoid rigs. Inspect returns
+    exact revision, joint IDs, parent-local rest offsets in metres and turns in degrees, and paginated point/weight IDs.
+    Every mutation needs that revision. Create adds a root. Add_joint needs an existing parent; edit_joint changes name,
+    parent (an earlier joint) or rest offsets/turns; remove_joint removes an unbound leaf. Bind creates up to four
+    normalized proximity weights per point. Set_weight assigns one joint 0–1 to exact vertex IDs and proportionally
+    normalizes others. Select_vertices opens the rest cage. Pose rotates a joint relative to rest; time keys the pose.
+    Key_pose captures it at the given timeline time. Unbind/remove needs confirm when bound, clears weights and poses,
+    and Undo restores them. 64 joints, 5000 mesh points, 10000 faces, 2000 selected points, 512 pose keys. Shape keys
+    and live topology modifiers are unsupported concurrently. UVs stay intact."""
+    if not 1 <= limit <= 100 or offset < 0:
+        raise RiptideError("limit: 1 to 100; offset: zero or greater")
+    if vertices is not None and len(vertices) > 2000:
+        raise RiptideError("Give at most 2000 vertex IDs")
+    a = {"action": action, "confirm": confirm, "offset": offset, "limit": limit}
+    for k, v in (("part", part), ("revision", revision), ("joint", joint), ("parent", parent), ("name", name),
+                 ("at", at), ("turn", turn), ("vertices", vertices), ("weight", weight), ("time", time)):
+        if v is not None:
+            a[k] = v
+    return await acall("armature", a)
+
+
+@mcp.tool()
 async def simplify_model(keep: float, part: str | None = None) -> dict:
     """Simplify a 3D shape to fewer triangles with the same look, as for a game, the web or a lighter file: the
     shape picked in the 3D view (or PART, by id or name) keeps KEEP of its triangles (0 to 1, or a percent). Flat

@@ -53,20 +53,36 @@ const SimWorld = (() => {
   const sizeOf = P => { const s = (P.size || [1, 1, 1]).map(v => Math.abs(+v || 1)), k = scale3(World.keyed(P, 'scale', 0, P.scale ?? 1)); return [s[0] * k[0], s[1] * k[1], s[2] * k[2]]; };
   const magnetShape = P => { const [w, h, d] = sizeOf(P); return P.type === 'cylinder' ? { kind: 'disc', d: w, t: h } : { kind: 'block', w, d, t: h }; };
   const halfOf = P => sizeOf(P).map(v => v / 2);
+  // every magnet and steel prop, those inside groups and models' parts too (a magnet in a case's lid): the top prop it
+  // moves with, and where it sits in that prop's own frame (metres), with its size there
+  function magneticIn(list) {
+    const out = [];
+    const walk = (P, m, top) => { for (const C of Array.isArray(P.children) ? P.children : []) { if (!C || C.hidden) continue; const mc = m.clone().multiply(localMatrix(C));
+      if (C.magnet || C.steel) { const f = frameOf(mc), s = (C.size || [1, 1, 1]).map((v, i) => Math.abs(+v || 1) * Math.abs(f.s[i])); out.push({ P: C, top, p: f.p, q: f.q, size: s }); }
+      walk(C, mc, top); } };
+    for (const P of list) { if (!P || P.hidden) continue; const k = scale3(World.keyed(P, 'scale', 0, P.scale ?? 1));
+      if (P.magnet || P.steel) out.push({ P, top: P, p: [0, 0, 0], q: [0, 0, 0, 1], size: sizeOf(P) });
+      walk(P, new T.Matrix4().makeScale(...k), P); }
+    return out;
+  }
+  const shapeFrom = (P, s) => P.type === 'cylinder' ? { kind: 'disc', d: s[0], t: s[1] } : { kind: 'block', w: s[0], d: s[2], t: s[1] };
+  const worldOfItem = (e, t) => { const pose = propPose(e.top, t); return { x: D.add(pose.x, D.qrot(pose.q, e.p)), q: D.qmul(pose.q, e.q) }; };
   // what pulls on magnet P at time T from the world's other magnets and steel, as it stands (newtons), with the range
   // the grades' spread of strength allows
   function pullOn(P, t, list) {
     if (typeof Magnets === 'undefined' || !P?.magnet) return null;
-    const place = Q => { const pose = propPose(Q, t), shape = magnetShape(Q), J = Magnets.brOf(Q.magnet); return { faces: Magnets.placeFaces(Magnets.faces(shape, 3), pose.x, pose.q), x: pose.x, J, shape, grade: Q.magnet }; };
-    const me = place(P), r = Magnets.GRADES[P.magnet] || Magnets.GRADES.N42;
+    const items = magneticIn(list), mine = items.find(e => e.P === P); if (!mine) return null;
+    const place = e => { const w = worldOfItem(e, t), shape = shapeFrom(e.P, e.size), J = Magnets.brOf(e.P.magnet); return { faces: Magnets.placeFaces(Magnets.faces(shape, 3), w.x, w.q), x: w.x, q: w.q, J, shape }; };
+    const me = place(mine), r = Magnets.GRADES[P.magnet] || Magnets.GRADES.N42;
     let F = [0, 0, 0], lo = 0, hi = 0; const from = [];
-    for (const Q of list) { if (Q === P || Q.hidden) continue;
-      if (Q.magnet) { const o = place(Q), f = Magnets.pair(o, me).F, m = D.len(f), r2 = Magnets.GRADES[Q.magnet] || Magnets.GRADES.N42; F = D.add(F, f);
+    // the pull from everything but what it moves with (magnets in the same lid hold together, they do not pull it)
+    for (const e of items) { if (e === mine || e.top === mine.top) continue; const Q = e.P;
+      if (Q.magnet) { const o = place(e), f = Magnets.pair(o, me).F, m = D.len(f), r2 = Magnets.GRADES[Q.magnet] || Magnets.GRADES.N42; F = D.add(F, f);
         lo += m * r[0] * r2[0] / (me.J * o.J); hi += m * r[1] * r2[1] / (me.J * o.J); from.push([Q.name || Q.type, m]); }
-      if (Q.steel) { const pose = propPose(Q, t), half = halfOf(Q), d = D.qrot(D.qconj(pose.q), D.sub(me.x, pose.x)); let best = null;
+      if (Q.steel) { const w = worldOfItem(e, t), half = e.size.map(v => v / 2), d = D.qrot(D.qconj(w.q), D.sub(me.x, w.x)); let best = null;
         for (let k = 0; k < 3; k++) { const out = Math.abs(d[k]) - half[k]; if (!best || out > best.out) best = { k, out, s: Math.sign(d[k]) || 1 }; }
         if (best.out > 10 * Math.max(me.shape.t, me.shape.w || me.shape.d) || [0, 1, 2].some(k => k !== best.k && Math.abs(d[k]) > half[k])) continue;
-        const nl = [0, 0, 0]; nl[best.k] = best.s; const n = D.qrot(pose.q, nl), pt = D.add(pose.x, D.qrot(pose.q, D.mul(nl, half[best.k])));
+        const nl = [0, 0, 0]; nl[best.k] = best.s; const n = D.qrot(w.q, nl), pt = D.add(w.x, D.qrot(w.q, D.mul(nl, half[best.k])));
         const f = Magnets.steel(me, pt, n).F, m = D.len(f); F = D.add(F, f); lo += m * (r[0] / me.J) ** 2; hi += m * (r[1] / me.J) ** 2; from.push([Q.name || Q.type, m]); }
     }
     return { F, N: D.len(F), lo, hi, from };
@@ -241,12 +257,12 @@ const SimWorld = (() => {
     for (const J of list) if (J.type === 'joint') addJoint(sim, J, names);
     // magnets and steel: a prop's Magnet (its grade) makes it a magnet magnetized along its own up; Magnetic steel makes it
     // something magnets pull on
-    if (typeof Magnets !== 'undefined' && list.some(P => P.magnet || P.steel)) {
+    if (typeof Magnets !== 'undefined' && magneticIn(list).length) {
       Magnets.attach(W, D); sim.magnets = new Map();
-      for (const P of list) { if (!P.magnet && !P.steel) continue;
-        const b = sim.bodies.get(kid(P))?.b || null, pose = propPose(P, 0), at = b ? [0, 0, 0] : pose.x, q = b ? [0, 0, 0, 1] : pose.q;
-        if (P.magnet) sim.magnets.set(kid(P), W.addMagnet({ body: b, shape: magnetShape(P), grade: P.magnet, p: at, q, user: kid(P) }));
-        if (P.steel) W.addSteel({ body: b, half: halfOf(P), p: at, q, user: kid(P) }); }
+      for (const e of magneticIn(list)) { const P = e.P;
+        const b = sim.bodies.get(kid(e.top))?.b || null, w = b ? { x: e.p, q: e.q } : worldOfItem(e, 0);
+        if (P.magnet) sim.magnets.set(P.id || kid(P), W.addMagnet({ body: b, shape: shapeFrom(P, e.size), grade: P.magnet, p: w.x, q: w.q, user: P.id || kid(P) }));
+        if (P.steel) W.addSteel({ body: b, half: e.size.map(v => v / 2), p: w.x, q: w.q, user: P.id || kid(P) }); }
     }
     sim.track = [...new Set(sim.track)];
     sim.index = new Map(sim.track.map((b, i) => [b, i]));
@@ -560,6 +576,7 @@ const SimWorld = (() => {
           ${P.motor === 'speed' ? numIn('speed', num(P.speed, hinge ? 90 : .2), hinge ? 10 : .05, hinge ? 'Speed °/s' : 'Speed m/s') : ''}` : ''}
         ${kind === 'spring' || kind === 'rope' ? vecIn('to', P.to || [0, 0, 0], .05, 'Other end m') + numIn('length', P.length ?? '', .05, 'Length m') + (kind === 'spring' ? numIn('k', num(P.k, 400), 50, 'Stiffness N/m') : '') : ''}
         ${numIn('damping', num(P.damping, 0), .5, 'Damping')}
+        <label class="f wide"><span>The two</span>${opt('collide', P.collide ? 'on' : '', [['', 'Pass through each other'], ['on', 'Bump into each other (a lid on its case)']])}</label>
         <p class="note">${kind === 'spring' || kind === 'rope' ? 'One end is where the joint is, on the first prop; the other end is on the second prop, or held in the world.' : 'It works where it is placed; turn it to point its red arrow.'} Props a joint holds move, unless their Physics says they stay put. Its marker shows only here.</p>`; }
       if (t === 'robot') return `<div class="hd">Robot arm</div>
         ${vecIn('reach', P.reach || [0, .3, .5], .01, 'Reaches for m')}${numIn('grip', num(P.grip, 0), .1, 'Grip 0 to 1')}

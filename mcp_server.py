@@ -293,12 +293,16 @@ to the part both share, then type the rest of the new one (reveal 0-1 types, 1-2
     sides (8 by default), pushed out of true by "wobble" (0 to 100), its outline changing smoothly as "morph" moves
     (key it 0 to 100 over a scene for a shape that breathes) and different for each "seed". Any layer takes "boil"
     (pixels, 1 to 4 is hand-drawn): its edges tremble ten times a second, the way a frame redrawn by hand does.
-    "particles" sends out confetti, sparks, snow, rain, bubbles, dust, stars, fireworks or warp (stars rushing out of the middle at you; ptKind) from its box (w and h: a point, a
+    "particles" sends out confetti, sparks, snow, rain, bubbles, dust, smoke, mist, embers, stars, fireworks or warp (stars rushing out of the middle at you; ptKind) from its box (w and h: a point, a
     line or an area): ptRate a second and ptBurst all at once at its start (ptStop seconds then no new ones), each
     living ptLife seconds, flying at ptSpeed px a second towards ptDir degrees (-90 up) spread over ptSpread degrees,
     pulled by ptGravity (px/s², negative rises), slowed by ptDrag %, pushed by ptWind, spinning ptSpin degrees a
     second, ptSize px with ptSizeVar % variety; ptSeed picks another set; colours fill, fill2 and mid1. Every
     frame is worked out from the time alone, so it scrubs and exports the same.
+    Ordinary particles also take ptEmitter "box" | "point" | "ellipse"; ptEndSize (% of birth size, 100 default),
+    ptFadeIn and ptFadeOut (% of life, -1 uses the existing kind's fade), ptColorMode "random" | "life" (interpolates
+    fill -> fill2 -> mid1), ptLimit (1–4000, default 4000). Size/fades may be keyed with set_keyframes.
+    Fireworks and warp retain their specialized models. Changing emission dynamics is not a historical simulation.
     "speedlines" are streaks rushing out from the middle of the box to its edge: "count" of them, "lineLen" (% of
     the way out), "thick" (px), "hole" (% clear in the middle), "rush" (% speed), "seed", in "fill"; make the box
     bigger than the canvas so they run off it. A "through" is the shot-through look: something right in front of the
@@ -1220,6 +1224,19 @@ async def add_world(scene: Literal["wave", "bigsun", "afterglow", "goldfield", "
     "color" of their own (e.g. "#b45cff" for a purple blast). A block named "purple_tnt" (or blue_tnt, green_tnt) is
     TNT in that colour. For a block short of this kind: a blocky with glowing eyes, a lightning strike, an explosion and
     a blast at the same spot and start, and word-by-word captions with a text layer's "words".
+    An advanced editable "fx" uses "kind":"emitter". Fields: "emitter" "point" | "box" | "sphere" (ellipsoid);
+    "emitWidth", "emitHeight", "emitDepth" in m; "emitRate" births/s (0–2000), "emitBurst" (0–2048),
+    "emitStart" and "emitStop" (duration of emission after start, 0 means continuous), "emitLife" seconds,
+    "emitSeed" integer, "emitSpeed" m/s along local +Y, "emitSpread" half-angle degrees (0–180),
+    "emitGravity" m/s² (negative falls), "emitDrag" reciprocal seconds, "emitWind" local +X m/s,
+    "emitSize" and "emitEndSize" m, "emitAlpha" 0–1, "emitFadeIn" and "emitFadeOut" % lifetime,
+    "emitColor" and "emitEndColor" hex, "emitBlend" "add" | "normal", "emitLimit" (1–2048).
+    For example props={"objects":[{"id":"embers","type":"fx","kind":"emitter","at":[0,0,0],"emitRate":80,
+    "emitLife":4,"emitColor":"#ffecb2","emitEndColor":"#c74a1b","emitBlend":"add"}]}.
+    Ordinary transforms and numeric visual keys "emitSize", "emitEndSize", "emitAlpha" use objects' keys:
+    {"emitAlpha":[{"t":0,"v":0},{"t":1,"v":0.8}]}. A moving emitter carries its particles in local space.
+    Update the world layer's objects with update_layer while retaining the other props.
+    This deterministic WebGL sprite emitter is not a fluid/mesh collision simulation.
     A "liquid" is water, mud or lava, simulated over the 50 m of ground round it (any ground but the ocean): it runs
     downhill, pools, goes round props, soaks in leaving the ground dark and wet, and on sand and soil carves channels
     and leaves ripple marks. "kind" "water" | "mud" | "lava" (glows, crusts, sets to rock), "from" "pour" (a stream

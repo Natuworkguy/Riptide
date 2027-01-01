@@ -57,7 +57,7 @@ const FX = (() => {
 
   // ----- effects: particles from a place, each from its own birth time -----
   const KINDS = [['smoke', 'Smoke'], ['fire', 'Fire'], ['explosion', 'Explosion'], ['sparks', 'Sparks'], ['dust', 'Dust from the ground'], ['steam', 'Steam'], ['tendril', 'Tendril (a twisting column of sparkles)'],
-    ['lightning', 'Lightning (a strike from the sky)'], ['blast', 'Blast (blocks thrown out, a scorched crater)'], ['splash', 'Splash (water thrown up, once, then hanging spray)']];
+    ['lightning', 'Lightning (a strike from the sky)'], ['blast', 'Blast (blocks thrown out, a scorched crater)'], ['splash', 'Splash (water thrown up, once, then hanging spray)'], ['emitter','Editable particle emitter']];
   const KIND = { smoke: 0, fire: 1, sparks: 2, dust: 3, explosion: 4, steam: 5, tendril: 6, splash: 7 };
   const LIFE = { smoke: 5, fire: 1.1, sparks: 1.4, dust: 2.6, explosion: 6, steam: 3, tendril: 6, splash: 7 };
   const fxCache = new Map();
@@ -188,6 +188,7 @@ const FX = (() => {
   }
 
   World.custom.fx = (P, t = 0) => {
+    if (P.kind === 'emitter') return Particle3D.build(P,t);
     if (P.kind === 'lightning') return lightning(P, t);
     if (P.kind === 'blast') return blast(P, t);
     const kind = KIND[P.kind] != null ? P.kind : 'smoke', n = kind === 'explosion' ? 900 : kind === 'splash' ? Math.round(clamp(+P.amount || 70, 1, 100) * 30) : Math.round(clamp(+P.amount || 60, 1, 100) * (kind === 'sparks' ? 6 : kind === 'tendril' ? 40 : 4));
@@ -259,12 +260,14 @@ const FX = (() => {
   };
   World.PARTS.push('fx', 'neon', 'building');
   SceneEd.add('fx', { type: 'fx', kind: 'smoke', amount: 60, scale: 1 }, 'Effect');
+  SceneEd.add('particleEmitter',{type:'fx',kind:'emitter',name:'Particle emitter',...Particle3D.DEFAULTS},'Particle emitter');
   SceneEd.add('neon', { type: 'neon', text: 'OPEN', color: '#ff2fb0', glow: 3, size: [1, .8, 1] }, 'Neon sign');
   SceneEd.add('building', { type: 'building', size: [12, 30, 12], lit: 45, seed: 1 }, 'Building');
 
   const opt = (k, v, list) => `<select data-k="${k}">${list.map(([a, b]) => `<option value="${a}"${String(v ?? '') === a ? ' selected' : ''}>${b}</option>`).join('')}</select>`;
   SceneEd.extras.push({
     inspector(P) {
+      if(P.type==='fx' && P.kind==='emitter')return `<div class="hd">Effect</div><label class="f"><span>Kind</span>${opt('kind',P.kind,KINDS)}</label>`+Particle3D.inspector(P);
       if (P.type === 'fx') return `<div class="hd">Effect</div><label class="f"><span>Kind</span>${opt('kind', P.kind || 'smoke', KINDS)}</label>
         <label class="f"><span>Size</span><input type="number" step=".1" data-k="scale" value="${+P.scale || 1}"></label>
         ${['explosion', 'lightning', 'blast'].includes(P.kind) ? `<label class="f"><span>Goes off at s</span><input type="number" step=".05" data-k="start" value="${+P.start || 0}"></label><div class="acts"><button class="tb small" data-fx="now">Go off at the playhead</button></div>` : ''}
@@ -283,7 +286,9 @@ const FX = (() => {
         <label class="f"><span>Mix</span><input type="number" step="1" data-k="seed" value="${+P.seed || 1}"></label>`;
       return '';
     },
-    click(b) { if (b.dataset.fx !== 'now') return false; const P = SceneEd.selected; if (!P) return false; P.start = Math.round(SceneEd.api ? World.worldTime(SceneEd.layer, time) * 100 : 0) / 100; SceneEd.record(); return true; },
+    input(i,P){return Particle3D.input(i,P);},
+    rerender(P,k){return P.type==='fx'&&['kind','emitter'].includes(k);},
+    click(b) { if(Particle3D.click(b))return true; if (b.dataset.fx !== 'now') return false; const P = SceneEd.selected; if (!P) return false; P.start = Math.round(SceneEd.api ? World.worldTime(SceneEd.layer, time) * 100 : 0) / 100; SceneEd.record(); return true; },
   });
   // the inspector gives text: what it means
   const wasB = World.custom.building; World.custom.building = (P, t) => wasB({ ...P, warm: !(P.warm === 'cool' || P.warm === false) }, t);

@@ -176,7 +176,7 @@ const PROPS = {
 };
 // outline effects (bend.js) on every shape with an outline, and on a picture's or clip's edge
 for (const t of ['rect', 'ellipse', 'star', 'polygon', 'arc', 'wave', 'path', 'blob', 'image', 'video']) PROPS[t].push(...Bend.KEYS);
-ANIM.push('apan', 'warpBend', 'warp', 'lensBend', ...Bend.KEYS.filter(k => k !== 'bendSmooth'), ...REPEAT, ...STYLE, ...CPIN.slice(1), ...Particles.KEYS.filter(k => !['ptKind', 'ptRate', 'ptBurst', 'ptStop', 'ptLife', 'ptSeed'].includes(k)), ...Letters.KEYS.filter(k => k !== 'ltOrder'), 'mbAngle', 'alongAt', 'alongLift', 'gtime', 'frost', 'frostTint', 'frostEdge', 'marker', ...World.NUMBERS, ...World.COLORS, 'form', 'fitPad', 'followMix', 'wordGap', 'fillBlur', 'fillDim', 'ffill', 'fopacity', 'fstroke', 'fradius', 'gap', 'pad');
+ANIM.push('apan', 'warpBend', 'warp', 'lensBend', ...Bend.KEYS.filter(k => k !== 'bendSmooth'), ...REPEAT, ...STYLE, ...CPIN.slice(1), ...Particles.KEYS.filter(k => !['ptKind', 'ptRate', 'ptBurst', 'ptStop', 'ptLife', 'ptSeed', 'ptLimit', 'ptEmitter', 'ptColorMode'].includes(k)), ...Letters.KEYS.filter(k => k !== 'ltOrder'), 'mbAngle', 'alongAt', 'alongLift', 'gtime', 'frost', 'frostTint', 'frostEdge', 'marker', ...World.NUMBERS, ...World.COLORS, 'form', 'fitPad', 'followMix', 'wordGap', 'fillBlur', 'fillDim', 'ffill', 'fopacity', 'fstroke', 'fradius', 'gap', 'pad');
 const GROUPS = [['Transform', ['x', 'y', 'w', 'h', 'd', 'rotation', 'scale', 'sx', 'sy']], ['Constraints', ['pinX', 'pinY']], ['Corner pin', CPIN], ['Warp', WARPP], ['Lens', LENSP], ['Crop', CROPP], ['Frame', FRAMEP], ['Layout grid', LGRID], ['Own time', GTIME],
   ['3D', ['three', 'shape', 'rotX', 'rotY', 'z', 'material', 'lightAngle']], ['Camera', ['follow', 'followMix', 'orbit', 'tilt', 'dolly', 'zoom']], ['Fit around', ['fit', 'fitPad']],
   ['Drawing', ['pathd', 'vb', 'ink', 'marker', 'pfill']], ['Frame by frame', ['cels']], ['Outline', Bend.KEYS], ['Frosted glass', GLASSP], ['Style', ['fill', 'grad', 'mid1', 'mid2', 'mid3', 'fill2', 'gradAngle', 'gradMorph', 'stroke', 'strokeWidth', 'radius', 'points', 'wobble', 'morph', 'seed', 'form', 'sweep', 'opacity']],
@@ -2777,12 +2777,13 @@ function renderProps() {
         h += `<div class="row wide"><label>Scene</label><button class="selectbtn" data-menu="worldscene"><span>${n ? `${n} prop${n > 1 ? 's' : ''} · start from…` : 'Start from a scene…'}</span>${ICON.chev}</button></div>`;
         h += `<div class="btnrow wide"><button class="tb small" data-cmd="editscene" title="Build the scene: add, move, turn and change props, and fly round it">Edit scene${n ? ` · ${n} prop${n > 1 ? 's' : ''}` : ''}</button></div>`; }
       for (const k of ks) {
-        if ((k === 'fill2' || k === 'gradAngle' || MIDS.includes(k)) && ((o.grad || 'none') === 'none' || o.grad === 'mesh')) continue;
+        if (L.type !== 'particles' && (k === 'fill2' || k === 'gradAngle' || MIDS.includes(k)) && ((o.grad || 'none') === 'none' || o.grad === 'mesh')) continue;
+        if (L.type === 'particles' && ['fireworks','warp'].includes(o.ptKind) && ['ptEmitter','ptEndSize','ptFadeIn','ptFadeOut','ptColorMode','ptLimit'].includes(k)) continue;
         // a property a module shows only when it applies (window.PROP_SHOW, keyed by the property)
         if (window.PROP_SHOW?.[k] && !window.PROP_SHOW[k](L, o)) continue;
-        if (MIDS.includes(k) && ((!isColor(o[k]) && !L.keys[k]?.length) || window.GRAD_NO_STOPS?.has(o.grad))) continue;
+        if (L.type !== 'particles' && MIDS.includes(k) && ((!isColor(o[k]) && !L.keys[k]?.length) || window.GRAD_NO_STOPS?.has(o.grad))) continue;
         // a fill kind with no colour stops (window.GRAD_NO_STOPS) keeps Fill 2 but offers no stops
-        if (k === 'fill2' && !window.GRAD_NO_STOPS?.has(o.grad) && MIDS.some(m => !isColor(o[m]) && !L.keys[m]?.length))
+        if (L.type !== 'particles' && k === 'fill2' && !window.GRAD_NO_STOPS?.has(o.grad) && MIDS.some(m => !isColor(o[m]) && !L.keys[m]?.length))
           h += `<div class="btnrow wide"><button class="tb small" data-cmd="addstop" title="Run the gradient through another colour on its way to Fill 2">+ Add a colour stop</button></div>`;
         if (k === 'gradAngle' && !['linear', 'conic', 'diamond'].includes(o.grad) && !(o.grad === 'radial' && o.gradMorph > 0)) continue;
         if (k === 'gradMorph' && !['linear', 'radial'].includes(o.grad)) continue;
@@ -2857,6 +2858,7 @@ function renderProps() {
         else if (k === 'italic') field = `<button class="switch ${v ? 'on' : ''}" data-cmd="italic"><span>${v ? 'On' : 'Off'}</span><i></i></button>`;
         else if (k === 'combine') field = `<button class="selectbtn" data-menu="combine"><span>${(COMBINES.find(a => a[0] === (v || 'none')) || COMBINES[0])[1]}</span>${ICON.chev}</button>`;
         else if (k === 'pinX' || k === 'pinY') field = `<button class="selectbtn" data-menu="${k}"><span>${((k === 'pinX' ? PIN_X : PIN_Y).find(a => a[0] === (v || '')) || ['', '?'])[1]}</span>${ICON.chev}</button>`;
+        else if (Particles.CHOICES[k]) field = `<button class="selectbtn" data-menu="${k}"><span>${(Particles.CHOICES[k].find(a=>a[0]===v)||Particles.CHOICES[k][0])[1]}</span>${ICON.chev}</button>`;
         else if (k === 'ptKind') field = `<button class="selectbtn" data-menu="ptKind"><span>${(Particles.KINDS.find(a => a[0] === v) || Particles.KINDS[0])[1]}</span>${ICON.chev}</button>`;
         else if (k === 'ltOrder') field = `<button class="selectbtn" data-menu="ltOrder"><span>${(Letters.ORDERS.find(a => a[0] === v) || Letters.ORDERS[0])[1]}</span>${ICON.chev}</button>`;
         else if (k === 'align') field = `<button class="selectbtn" data-menu="align"><span>${(TEXT_ALIGNS.find(a => a[0] === v) || TEXT_ALIGNS[1])[1]}</span>${ICON.chev}</button>`;
@@ -2875,13 +2877,13 @@ function renderProps() {
         else if (k === 'phys') field = `<button class="selectbtn" data-menu="phys"><span>${(Physics.KINDS.find(x => x[0] === (v || 'none')) || Physics.KINDS[0])[1]}</span>${ICON.chev}</button>`;
         else if (k === 'walls') field = `<button class="selectbtn" data-menu="walls"><span>${(Physics.WALLS.find(x => x[0] === v) || Physics.WALLS[0])[1]}</span>${ICON.chev}</button>`;
         else field = `<input data-p="${k}" value="${fmt(v)}" inputmode="decimal" spellcheck="false" style="--n:${digits(fmt(v))}"${isFixed ? ' disabled' : ''}>`;
-        const wide = ['frame', 'ffill', 'fstroke', 'clip', 'layout', 'lgKind', 'tween', 'center', 'alignItems', 'hug', 'fill', 'fill2', 'thing', ...MIDS, 'grad', 'stroke', 'warpStyle', 'tstyle', 'vmode', 'text', 'weight', 'fstretch', 'font', 'italic', 'three', 'shape', 'form', 'material', 'phys', 'walls', 'sky', 'ground', 'render', 'letterbox', 'hdri', 'floorFinish', ...World.COLORS, 'mask', 'matte', 'lut', 'keyColor', 'chroma', 'minv', 'follow', 'fit', 'style', 'hands', 'pov', ...Styles.ON, ...Styles.COLORS, 'along', 'alongTurn', 'cpin', 'qual', 'qInvert', 'qShow', 'ptKind', 'pinX', 'pinY'].includes(k) || window.WIDE_PROPS?.has(k) ? ' wide' : '';
+        const wide = ['frame', 'ffill', 'fstroke', 'clip', 'layout', 'lgKind', 'tween', 'center', 'alignItems', 'hug', 'fill', 'fill2', 'thing', ...MIDS, 'grad', 'stroke', 'warpStyle', 'tstyle', 'vmode', 'text', 'weight', 'fstretch', 'font', 'italic', 'three', 'shape', 'form', 'material', 'phys', 'walls', 'sky', 'ground', 'render', 'letterbox', 'hdri', 'floorFinish', ...World.COLORS, 'mask', 'matte', 'lut', 'keyColor', 'chroma', 'minv', 'follow', 'fit', 'style', 'hands', 'pov', ...Styles.ON, ...Styles.COLORS, 'along', 'alongTurn', 'cpin', 'qual', 'qInvert', 'qShow', 'ptKind', 'ptEmitter', 'ptColorMode', 'pinX', 'pinY'].includes(k) || window.WIDE_PROPS?.has(k) ? ' wide' : '';
         // Keeping the proportions means nothing once either side is locked.
         const lock = k === 'w' && list.includes('h') && !L.fix?.w && !L.fix?.h ? `<button class="ib aspect ${aspectLocked(L) ? 'on' : ''}" data-cmd="aspect" title="${aspectLocked(L) ? 'Aspect ratio locked: click to unlock' : 'Lock aspect ratio'}">${aspectLocked(L) ? ICON.link : ICON.unlink}</button>` : '';
-        const drop = MIDS.includes(k) ? `<button class="ib" data-cmd="delstop" data-k="${k}" title="Take this colour out of the gradient">${ICON.trash}</button>`
+        const drop = L.type !== 'particles' && MIDS.includes(k) ? `<button class="ib" data-cmd="delstop" data-k="${k}" title="Take this colour out of the gradient">${ICON.trash}</button>`
           : NOCOLOR.includes(k) && v ? `<button class="ib" data-cmd="nocolor" data-k="${k}" title="${k === 'fstroke' ? 'No border' : 'No fill'}">${ICON.trash}</button>` : '';
         const pin = fx ? `<button class="ib fix ${isFixed ? 'on' : ''}" data-fix="${fx}" title="${isFixed ? `${FIX_NAME[fx]} locked: click to unlock` : `Lock ${FIX_NAME[fx].toLowerCase()}`}">${isFixed ? ICON.lock : ICON.unlock}</button>` : '';
-        const lab = (L.type === 'camera' && CAMERA_LABEL[k]) || (k === 'gradMorph' && o.grad === 'radial' ? 'To linear %' : LABEL[k]);
+        const lab = (L.type === 'particles' && ({fill:'Birth / colour 1',fill2:'Mid / colour 2',mid1:'End / colour 3'})[k]) || (L.type === 'camera' && CAMERA_LABEL[k]) || (k === 'gradMorph' && o.grad === 'radial' ? 'To linear %' : LABEL[k]);
         const driven = L.ex && typeof Expr !== 'undefined' && Expr.drives(L, k);
         h += `<div class="row${wide}${isFixed ? ' fixed' : ''}${driven ? ' driven' : ''}" data-row="${k}"${driven ? ' title="Worked out by a formula under Expressions"' : ''}>${kb}<label ${field.startsWith('<input') && !isFixed ? `data-scrub="${STEP[k] || 1}"` : ''}${String(lab).length > 9 ? ` title="${esc(lab)}"` : ''}>${lab}</label>${field}${drop}${pin}${lock}</div>`;
       }
@@ -3308,8 +3310,11 @@ Pn.addEventListener('click', e => {
       catch (e) { status(e.message); } }); }
   else if (t.dataset.menu === 'pinX' || t.dataset.menu === 'pinY') { const k = t.dataset.menu;
     UI.menu(t, (k === 'pinX' ? PIN_X : PIN_Y).map(([v, l]) => ({ value: v, label: l })), L.p[k] || '', v => { commit(); for (const X of selLayers().length ? selLayers() : [L]) X.p[k] = v; refresh(); }); }
+  else if (Particles.CHOICES[t.dataset.menu]) {
+    const k=t.dataset.menu; UI.menu(t,Particles.CHOICES[k].map(([value,label])=>({value,label})),L.p[k]||Particles.DEFAULTS[k],v=>{commit();L.p[k]=v;refresh();});
+  }
   else if (t.dataset.menu === 'ptKind')
-    UI.menu(t, Particles.KINDS.map(([v, l]) => ({ value: v, label: l })), L.p.ptKind || 'confetti', v => { commit(); Object.assign(L.p, Particles.PRESETS[v] || {}, { ptKind: v }); refresh(); status(`${L.name}: ${v}`); });
+    UI.menu(t, Particles.KINDS.map(([v, l]) => ({ value: v, label: l })), L.p.ptKind || 'confetti', v => { commit(); Object.assign(L.p, {ptEndSize:100,ptFadeIn:-1,ptFadeOut:-1,ptColorMode:'random'}, Particles.PRESETS[v] || {}, { ptKind: v }); refresh(); status(`${L.name}: ${v}`); });
   else if (t.dataset.menu === 'ltOrder')
     UI.menu(t, Letters.ORDERS.map(([v, l]) => ({ value: v, label: l })), L.p.ltOrder || 'first', v => { commit(); L.p.ltOrder = v; refresh(); });
   else if (t.dataset.menu === 'align')

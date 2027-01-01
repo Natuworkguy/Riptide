@@ -54,7 +54,7 @@ const Native = (() => {
     const hidden = [], more = { hair: [], tiles: {}, eyes: [] };
     // made people go as plain meshes, posed as they stand (humansolid.js)
     const back = roots.map(r => typeof Human !== 'undefined' && Human?.solid ? Human.solid(r, null, 90000, more) : null);
-    const lights = lightsOf(roots, eye), out = { lights, eyes: more.eyes.map(e => [e.x / M, e.y / M + eye, e.z / M]), tiles: more.tiles, hair: more.hair.map(h => packed(h)) };
+    const lights = lightsOf(roots, eye), out = { particles: typeof Particle3D !== 'undefined' ? Particle3D.nativeRows(roots,eye) : [], lights, eyes: more.eyes.map(e => [e.x / M, e.y / M + eye, e.z / M]), tiles: more.tiles, hair: more.hair.map(h => packed(h)) };
     for (const r of roots) r.traverse(n => {
       if (n.visible && (n.userData.guide || n.userData.bulb || n.isLight || n.isPoints || n.material?.isShaderMaterial)) { n.visible = false; hidden.push(n); } });
     let count = 0; for (const r of roots) r.traverse(n => { if (n.isMesh && n.visible) count++; });

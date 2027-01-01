@@ -12,6 +12,8 @@ A browser motion-graphics and image editor with a small Flask backend for video 
 
 Think of Riptide as one app: a free, open source replacement for Figma, Blender, Jitter, Photoshop, and Unreal Engine in one app with MCP.
 
+[Shadowed cinematic mist and the editable window-light study](docs/CINEMATIC_LIGHTING.md) are available in 3D worlds.
+
 ## Video mode
 - Layers: rectangle, ellipse, polygon, star, arc, text, image; move, resize, snap to centre, hide/lock, reorder, duplicate, copy/paste
 - Groups: select layers and press Cmd+G (or right-click > Group) to group them; move, resize, turn, scale, fade or keyframe the group to do it to all of them; expand/collapse it in the layer list; Shift+Cmd+G ungroups, leaving each layer where it shows. Groups do not nest, and 3D layers do not follow their group yet

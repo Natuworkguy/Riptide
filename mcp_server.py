@@ -1034,7 +1034,7 @@ async def world_projection(projection: Literal["sphere", "vr180", "dome", "plane
 
 
 @mcp.tool()
-async def add_world(scene: Literal["wave", "bigsun", "afterglow", "goldfield", "alpine", "rig", "studio", "desert", "night", "mountain", "neon", "golden", "oculus", "blocks", "blockisle", "blockgrave", "blocklava", "blockdungeon", "orbits", "livingroom", "presenter", "mist", "cavern", "wintersun", "firesky", "drowned", "aboveclouds", "cartoon", "sketch", "packshot", "luxury", "colorpop", "skincare", "hero_float", ""] = "", name: str | None = None,
+async def add_world(scene: Literal["wave", "bigsun", "afterglow", "goldfield", "alpine", "rig", "studio", "desert", "night", "mountain", "neon", "golden", "oculus", "blocks", "blockisle", "blockgrave", "blocklava", "blockdungeon", "orbits", "livingroom", "presenter", "cinema", "mist", "cavern", "wintersun", "firesky", "drowned", "aboveclouds", "cartoon", "sketch", "packshot", "luxury", "colorpop", "skincare", "hero_float", ""] = "", name: str | None = None,
                     props: dict | None = None) -> dict:
     """Add a 3D world at the bottom of the layers: a whole place to film, with a sky, a sun that casts shadows,
     the ground, the air, props, and a lens. 3D shapes and models above it stand inside it, lit and shadowed by
@@ -1092,6 +1092,13 @@ async def add_world(scene: Literal["wave", "bigsun", "afterglow", "goldfield", "
     seamlessly). fog and dust (0 to
     100). haze is height fog, thick low down and thinning upwards, lit by the sun (0 to 100; about 6 for a
     clear mountain day), with hazeFall (metres over which it thins) and hazeGlow (how much the sun lights it, %).
+    volume (0 off, 0–100 participating mist density) adds scene-space single scattering with geometric shadowing
+    from the sun and strongest shadow-casting spot in Preview; in Photoreal native mode, Cycles traces the actual
+    scattering medium and all lights. volumeReach (2–60 metres, default 20) is its finite range about the camera,
+    volumeAnisotropy (0–80, default 40) controls forward scattering. Start at volume 25–60 indoors, use an
+    actual opening/mullions and a light outside the window. Legacy screen shafts and cone effects are disabled
+    when volume is active. Browser Path traced mode does not support this medium; use Preview or Photoreal.
+
     render: preview, path (path traced in the browser) or native (photoreal: path traced by Riptide's server with
     Cycles, natively, no browser 3D; samples sets the light samples of an exported frame). The camera: eye (its height above the ground, m), heading (degrees looked round), pitch (degrees up),
     travel (m moved forwards), lens (mm). A camera layer also moves it: orbit, tilt, dolly (pixels) and zoom.

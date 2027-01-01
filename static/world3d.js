@@ -45,21 +45,21 @@ const World = (() => {
     'ground', 'groundColor', 'floorFinish', 'water', 'waves', 'chop', 'swell', 'curl', 'waveDist', 'waveAngle', 'plants', 'grass', 'grassH', 'sway', 'swayLoop',
     'peaks', 'snow', 'trees', 'road',
     'pass', 'passProp', 'passNear', 'passFar',
-    'fog', 'haze', 'hazeFall', 'hazeGlow', 'dust', 'eye', 'pov', 'hands', 'bob', 'sleeve', 'heading', 'pitch', 'travel', 'lens', 'focus', 'dof', 'exposure', 'bloom', 'grain', 'fringe', 'ao', 'render', 'proj', 'stereo', 'eyes', 'conv', 'style', 'ink', 'rim', 'samples', 'pace', 'clock', 'shutter', 'letterbox', 'boxed', 'godrays', 'flare', 'star', 'streaks', 'rain', 'rainPools', 'wet', 'snowfall', 'flake', 'aurora', 'auroraHue', 'objects', 'shots'];
+    'fog', 'haze', 'hazeFall', 'hazeGlow', 'volume', 'volumeReach', 'volumeAnisotropy', 'dust', 'eye', 'pov', 'hands', 'bob', 'sleeve', 'heading', 'pitch', 'travel', 'lens', 'focus', 'dof', 'exposure', 'bloom', 'grain', 'fringe', 'ao', 'render', 'proj', 'stereo', 'eyes', 'conv', 'style', 'ink', 'rim', 'samples', 'pace', 'clock', 'shutter', 'letterbox', 'boxed', 'godrays', 'flare', 'star', 'streaks', 'rain', 'rainPools', 'wet', 'snowfall', 'flake', 'aurora', 'auroraHue', 'objects', 'shots'];
   const DEFAULTS = { todOn: false, tod: 15, todLat: 40, todMonth: 6, todNorth: 0, pass: '', passProp: '', passNear: 0, passFar: 0, hdri: '', hdriTurn: 0, hdriPower: 100, floorFinish: '', sky: 'sunset', sunEl: 8, sunAz: 10, sunPower: 100, clouds: 45, wind: 4, gravity: 9.81, ground: 'ocean', groundColor: '#8a6a45',
     water: '#0b4a46', waves: .6, chop: 50, swell: 0, curl: .5, waveDist: 45, waveAngle: -20, plants: '#c09a48', grass: 60, grassH: .9, sway: 3, swayLoop: false,
     peaks: 900, snow: 62, trees: 70, road: 7,
-    fog: 8, haze: 0, hazeFall: 250, hazeGlow: 60, dust: 0, eye: 1.7, pov: false, hands: 'reach', bob: 0, sleeve: '#1f2833', heading: 0, pitch: 0, travel: 0, lens: 35, focus: 0, dof: 0, exposure: 0, bloom: 30, grain: 15, fringe: 10, ao: 0, render: 'preview', proj: 'flat', stereo: 'none', eyes: 6.4, conv: 0, style: 'natural', ink: 100, rim: 60, samples: 128, pace: 100, clock: '', shutter: 0, letterbox: 'none', boxed: false, godrays: 0, flare: 0, star: 0, streaks: 0, rain: 0, rainPools: false, wet: 0, snowfall: 0, flake: 100, aurora: 0, auroraHue: 0 };
+    fog: 8, haze: 0, hazeFall: 250, hazeGlow: 60, volume: 0, volumeReach: 20, volumeAnisotropy: 40, dust: 0, eye: 1.7, pov: false, hands: 'reach', bob: 0, sleeve: '#1f2833', heading: 0, pitch: 0, travel: 0, lens: 35, focus: 0, dof: 0, exposure: 0, bloom: 30, grain: 15, fringe: 10, ao: 0, render: 'preview', proj: 'flat', stereo: 'none', eyes: 6.4, conv: 0, style: 'natural', ink: 100, rim: 60, samples: 128, pace: 100, clock: '', shutter: 0, letterbox: 'none', boxed: false, godrays: 0, flare: 0, star: 0, streaks: 0, rain: 0, rainPools: false, wet: 0, snowfall: 0, flake: 100, aurora: 0, auroraHue: 0 };
   const LABELS = { todOn: 'Time of day', tod: 'Hour', todLat: 'Latitude°', todMonth: 'Month', todNorth: 'North at°', pass: 'Pass', passProp: 'Matte of', passNear: 'Nearest m', passFar: 'Farthest m', hdri: 'Sky photo', hdriTurn: 'Photo turn°', hdriPower: 'Photo light %', floorFinish: 'Ground finish', sky: 'Sky', sunEl: 'Sun height°', sunAz: 'Sun around°', sunPower: 'Sun %', clouds: 'Clouds %', wind: 'Wind m/s', gravity: 'Gravity m/s²',
     ground: 'Ground', groundColor: 'Ground colour', water: 'Water', waves: 'Waves m', chop: 'Chop %', swell: 'Breaker m', curl: 'Curl',
     waveDist: 'Breaker at m', waveAngle: 'Breaker turn°', plants: 'Plants', grass: 'Plants %', grassH: 'Plant height m', sway: 'Sway m/s', swayLoop: 'Loop sway',
     peaks: 'Peaks m', snow: 'Snow line %', trees: 'Pines %', road: 'Road width m',
     pov: 'First person', hands: 'Hands', bob: 'Head bob %', sleeve: 'Sleeves',
-    fog: 'Fog', haze: 'Height fog', hazeFall: 'Fog thins over m', hazeGlow: 'Sun in fog %', dust: 'Dust', eye: 'Eye height m', heading: 'Look around°', pitch: 'Look up°', travel: 'Travel m', lens: 'Lens mm',
+    fog: 'Fog', haze: 'Height fog', hazeFall: 'Fog thins over m', hazeGlow: 'Sun in fog %', volume: 'Volumetric mist %', volumeReach: 'Mist reach m', volumeAnisotropy: 'Forward scatter %', dust: 'Dust', eye: 'Eye height m', heading: 'Look around°', pitch: 'Look up°', travel: 'Travel m', lens: 'Lens mm',
     focus: 'Focus m', dof: 'Depth of field', exposure: 'Exposure', bloom: 'Bloom', grain: 'Grain', fringe: 'Fringe', ao: 'Contact shade', render: 'Render', proj: 'Projection', stereo: 'Stereo 3D', eyes: 'Eyes cm apart', conv: 'Screen at m', style: 'Look', ink: 'Ink lines %', rim: 'Rim light %', samples: 'Samples', pace: 'World speed %', clock: 'Clock starts at s', boxed: 'In its box', shutter: 'Motion blur°', letterbox: 'Letterbox', godrays: 'Light shafts', flare: 'Lens flare', star: 'Sunstar', streaks: 'Light streaks', rain: 'Rain', rainPools: 'Rain pools', wet: 'Wet ground', snowfall: 'Snowfall', flake: 'Flake size %', aurora: 'Northern lights %', auroraHue: 'Lights hue°' };
   const COLORS = ['groundColor', 'water', 'plants', 'sleeve'];
   const NUMBERS = FIELDS.filter(k => !['todOn', 'pass', 'passProp', 'sky', 'ground', 'objects', 'shots', 'swayLoop', 'rainPools', 'hdri', 'floorFinish', 'render', 'proj', 'stereo', 'style', 'letterbox', 'boxed', 'pov', 'hands', ...COLORS].includes(k));
-  const GROUPS = [['World', ['todOn', 'tod', 'todLat', 'todMonth', 'todNorth', 'hdri', 'hdriTurn', 'hdriPower', 'sky', 'sunEl', 'sunAz', 'sunPower', 'clouds', 'wind', 'gravity', 'fog', 'haze', 'hazeFall', 'hazeGlow', 'dust', 'rain', 'rainPools', 'wet', 'snowfall', 'flake', 'aurora', 'auroraHue']],
+  const GROUPS = [['World', ['todOn', 'tod', 'todLat', 'todMonth', 'todNorth', 'hdri', 'hdriTurn', 'hdriPower', 'sky', 'sunEl', 'sunAz', 'sunPower', 'clouds', 'wind', 'gravity', 'fog', 'haze', 'hazeFall', 'hazeGlow', 'volume', 'volumeReach', 'volumeAnisotropy', 'dust', 'rain', 'rainPools', 'wet', 'snowfall', 'flake', 'aurora', 'auroraHue']],
     ['Ground', ['ground', 'groundColor', 'floorFinish', 'water', 'waves', 'chop', 'swell', 'curl', 'waveDist', 'waveAngle', 'plants', 'grass', 'grassH', 'sway', 'swayLoop', 'peaks', 'snow', 'trees', 'road']],
     ['Lens', ['render', 'proj', 'stereo', 'eyes', 'conv', 'pass', 'passProp', 'passNear', 'passFar', 'style', 'ink', 'rim', 'samples', 'pace', 'clock', 'shutter', 'letterbox', 'boxed', 'godrays', 'flare', 'star', 'streaks', 'eye', 'pov', 'hands', 'bob', 'sleeve', 'heading', 'pitch', 'travel', 'lens', 'focus', 'dof', 'exposure', 'bloom', 'grain', 'fringe', 'ao']]];
   const STEP = { tod: .25, todMonth: 1, gravity: .1, waves: .05, curl: .01, grassH: .05, eye: .05, exposure: .05 };
@@ -94,6 +94,7 @@ const World = (() => {
     if (k === 'conv') return (o.stereo && o.stereo !== 'none' && (!o.proj || o.proj === 'flat')) || keyed;
     if (k === 'stereo') return !o.proj || o.proj === 'flat' || (o.stereo && o.stereo !== 'none');
     if (k === 'hazeFall' || k === 'hazeGlow') return o.haze > 0 || keyed;
+    if (k === 'volumeReach' || k === 'volumeAnisotropy') return +o.volume > 0 || keyed;
     if (k === 'samples') return o.render === 'path' || o.render === 'native';
     // a render pass (passes.js): the matte's prop, and the depth's range
     if (k === 'passProp') return o.pass === 'matte';
@@ -708,7 +709,7 @@ const World = (() => {
   function lightOf(P, t = 0) {
     const pw = keyed(P, 'power', t, P.power), c = lin(P.color || '#ffffff'), power = pw === undefined || pw === null || pw === '' ? 100 : Math.max(0, +pw || 0);
     let l;
-    if (P.light === 'spot') { l = new T.SpotLight(c, power * 40, 0, deg(clamp(+P.angle || 35, 1, 89)), clamp((+P.soft ?? 40) / 100, 0, 1), 2);
+    if (P.light === 'spot') { l = new T.SpotLight(c, power * 40, 0, deg(clamp(+P.angle || 35, 1, 89)), clamp(+(P.soft ?? 40) / 100, 0, 1), 2);
       l.target.position.set(0, 0, 1); l.add(l.target); }
     else l = new T.PointLight(c, power * 40, 0, 2);
     l.castShadow = P.shadows !== false; l.shadow.mapSize.set(1024, 1024); l.shadow.bias = -.0005; l.shadow.radius = 3;
@@ -733,7 +734,7 @@ const World = (() => {
         uniforms: { uCol: { value: c.clone().multiplyScalar(clamp(+P.beam / 100, 0, 3) * power / 100) }, uLen: { value: len } },
         vertexShader: 'varying float vD; varying vec3 vN, vV; void main() { vD = position.z; vec4 mv = modelViewMatrix * vec4(position, 1.); vN = normalize(normalMatrix * normal); vV = normalize(-mv.xyz); gl_Position = projectionMatrix * mv; }',
         fragmentShader: 'uniform vec3 uCol; uniform float uLen; varying float vD; varying vec3 vN, vV; void main() { float along = clamp(vD / uLen, 0., 1.); float edge = pow(abs(dot(vN, vV)), 1.5); gl_FragColor = vec4(uCol * (1. - along) * (1. - along) * edge * .35, 1.); }' }));
-      const cone = new T.Mesh(g, lightBits.get(mk)); cone.scale.setScalar(M); cone.userData.bulb = true; l.add(cone);
+      const cone = new T.Mesh(g, lightBits.get(mk)); cone.scale.setScalar(M); cone.userData.bulb = true; cone.userData.legacyLightCone = true; l.add(cone);
     }
     return l;
   }
@@ -1085,7 +1086,7 @@ const World = (() => {
           if (n.isSprite || n.isPoints || n.userData.fine || ((n.isMesh || n.isLine) && ms.some(x => x && (x.blending === T.AdditiveBlending || (x.transparent && !x.depthWrite))))) { n.visible = false; hidden.push(n); } });
         try { drawAo(...a); } finally { for (const n of hidden) n.visible = true; }
       };
-      const haze = new T.ShaderPass(HAZE), drawHaze = haze.render.bind(haze);
+      const volume = World.volumePass(), haze = new T.ShaderPass(HAZE), drawHaze = haze.render.bind(haze);
       haze.render = (rr, w, r, dt, m) => { haze.uniforms.tDepth.value = r.depthTexture; drawHaze(rr, w, r, dt, m); };
       // what is right in front of the eye, drawn over the world with its own camera and depth: first person's
       // own arms and body (pov.js), sharp at a few centimetres however far off the ground below is
@@ -1106,8 +1107,8 @@ const World = (() => {
       // the eye's own arms go on after the glow: the bright sky's bloom is the world's, not drawn over them
       // a film look's own pass (ink lines, a grade, brush strokes: filmlook.js), on the full range of light, before the glow
       const style = World.filmLook?.pass(W, H) || null;
-      for (const p of [render, haze, ao, bokeh, rays, clean, style, bloom, view, out, film]) if (p) composer.addPass(p);
-      passes = { render, clean, haze, ao, view, bokeh, rays, bloom, out, film, style };
+      for (const p of [render, volume, haze, ao, bokeh, rays, clean, style, bloom, view, out, film]) if (p) composer.addPass(p);
+      passes = { render, volume, clean, haze, ao, view, bokeh, rays, bloom, out, film, style };
     }
     // fine hair needs its edges worked out from several samples a pixel; anything else doesn't pay for them
     let fine = 0; scene.traverse(n => { if (n.userData.fine) fine = typeof Human !== 'undefined' && Human?.hair ? Human.hair.samples : 4; }); if (composer.renderTarget1.samples !== fine) for (const rt of [composer.renderTarget1, composer.renderTarget2]) { rt.samples = fine; rt.dispose(); }
@@ -1219,7 +1220,10 @@ const World = (() => {
       B.propsKey = pkey; B.scene.add(B.props); }
     B.props.position.set(0, ground, 0);
     // guides (camera props) show only in the scene editor's own views
-    B.props.traverse(n => { if (n.userData.guide) n.visible = !!World.showGuides; });
+    B.props.traverse(n => { if (n.userData.guide) n.visible = !!World.showGuides;
+      if (n.userData.legacyLightCone) n.visible = !(+o.volume > 0);
+      if (n.isSpotLight) { const far = +o.volume > 0 ? Math.max(500, clamp(+o.volumeReach || 20, 2, 60) * M + n.getWorldPosition(new T.Vector3()).distanceTo(cam.position)) : 500;
+        if (n.shadow.camera.far !== far) { n.shadow.camera.far = far; n.shadow.camera.updateProjectionMatrix(); } } });
     // the 3D shapes and models above it
     // (kept as they are while the scene editor's gizmo holds one, so it is not swapped from under it)
     if (!(B.hold === true && B.members?.length)) {
@@ -1329,6 +1333,7 @@ const World = (() => {
     if (o.pass && World.passShoot) return World.passShoot({ renderer: Rr, B, cam, o, t, W, H });
     Rr.toneMappingExposure = Math.pow(2, +o.exposure || 0);
     const P = lens(W, H, B.scene, cam);
+    World.configureVolume(P.volume, B, cam, o);
     const V = World.viewModel?.(B, cam, o, t); P.view.enabled = !!V; if (V) { P.view.scene = V.scene; P.view.camera = V.camera; }
     P.ao.enabled = o.ao > 0; if (P.ao.enabled) { P.ao.blendIntensity = clamp(o.ao / 100, 0, 1); P.ao.updateGtaoMaterial?.({ radius: 60, distanceExponent: 1, thickness: 40, scale: 1 }); }
     // a camera prop's own focus and depth of field, else the world's
@@ -1337,7 +1342,7 @@ const World = (() => {
     P.bokeh.uniforms.maxblur.value = .004 + .016 * clamp(dof / 100, 0, 1.5);
     // height fog: the sky's horizon colour, lit by how high the sun is; brighter towards the sun
     const hz = P.haze.uniforms, lk = look(o), elev = clamp(sunDir(o).y * 4 + .15, 0, 1);
-    P.haze.enabled = +o.haze > 0; hz.uOn.value = +o.haze > 0 ? 1 : 0; hz.uDensity.value = clamp(+o.haze || 0, 0, 100) * 4e-5;
+    P.haze.enabled = +o.haze > 0 && !P.volume.enabled; hz.uOn.value = P.haze.enabled ? 1 : 0; hz.uDensity.value = clamp(+o.haze || 0, 0, 100) * 4e-5;
     hz.uFall.value = Math.max(1, +o.hazeFall || 250); hz.uGlow.value = clamp((o.hazeGlow == null ? 60 : +o.hazeGlow) / 100, 0, 3);
     hz.uGround.value = -(+o.eye || 1.7) * M; cam.updateMatrixWorld(); hz.uProjInv.value.copy(cam.projectionMatrixInverse); hz.uCamWorld.value.copy(cam.matrixWorld);
     hz.uCamPos.value.setFromMatrixPosition(cam.matrixWorld); hz.uSunDir.value.copy(sunDir(o));
@@ -1354,7 +1359,7 @@ const World = (() => {
     const su = new T.Vector2((sp.x + 1) / 2, (sp.y + 1) / 2);
     // shafts need the light to be in front of the eye, but not on the picture: light pouring in from above a cave mouth
     const ahead = sp.z < 1 && Math.abs(sp.x) < 3.5 && Math.abs(sp.y) < 3.5;
-    P.rays.enabled = (+o.godrays > 0) && ahead; P.rays.uniforms.uSun.value.copy(su); P.rays.uniforms.uOn.value = clamp(+o.godrays / 100, 0, 2);
+    P.rays.enabled = (+o.godrays > 0) && !(+o.volume > 0) && ahead; P.rays.uniforms.uSun.value.copy(su); P.rays.uniforms.uOn.value = clamp(+o.godrays / 100, 0, 2);
     P.rays.uniforms.uAspect.value = W / H; P.rays.uniforms.uTime.value = t % 10;
     P.rays.uniforms.uTint.value.copy(lk.sunTint);
     fu.uSun.value.copy(su); fu.uFlare.value = seen && !o.hdri ? clamp(+o.flare / 100, 0, 2) : 0; fu.uStar.value = seen ? clamp(+o.star / 100 || 0, 0, 2) : 0; fu.uStreak.value = clamp(+o.streaks / 100, 0, 2);

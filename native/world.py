@@ -1064,6 +1064,48 @@ class World:
     def nodes_of(mat):
         return Nodes(mat.node_tree, keep=True)
 
+    def participating_air(self, o, pos):
+        """Bounded, true Cycles scattering/absorption: light is blocked by the actual scene.
+        The preview uses the same density, view reach and anisotropy settings. Native
+        rays additionally sample indirect light and all real lights."""
+        import bmesh
+        bpy = self.bpy
+        density = .16 * min(100., max(0., float(o.get("volume") or 0))) / 100.
+        reach = min(60., max(2., float(o.get("volumeReach") or 20)))
+        anisotropy = min(.8, max(0., float(o.get("volumeAnisotropy", 40) or 0) / 100.))
+        ob = getattr(self, "_participating_air", None)
+        if density <= 0:
+            if ob is not None:
+                ob.hide_render = True
+            return False
+        if ob is None:
+            mesh = bpy.data.meshes.new("cinematic-air")
+            bm = bmesh.new()
+            try:
+                bmesh.ops.create_uvsphere(bm, u_segments=48, v_segments=24, radius=1.)
+                bm.to_mesh(mesh)
+            finally:
+                bm.free()
+            ob = bpy.data.objects.new("cinematic-air", mesh)
+            self.col.objects.link(ob)
+            mat = bpy.data.materials.new("cinematic participating air")
+            mat.use_nodes = True
+            k = Nodes(mat.node_tree)
+            out = k.n("ShaderNodeOutputMaterial")
+            scatter = k.n("ShaderNodeVolumeScatter", inputs={"Color": (1., 1., 1., 1.)})
+            absorb = k.n("ShaderNodeVolumeAbsorption", inputs={"Color": (0., 0., 0., 1.)})
+            add = k.n("ShaderNodeAddShader")
+            k.l(scatter.outputs[0], add.inputs[0])
+            k.l(absorb.outputs[0], add.inputs[1])
+            k.l(add.outputs[0], out.inputs["Volume"])
+            mesh.materials.append(mat)
+            self._participating_air, self._air_scatter, self._air_absorb = ob, scatter, absorb
+        ob.location, ob.scale, ob.hide_render = tuple(pos), (reach,) * 3, False
+        self._air_scatter.inputs["Density"].default_value = density * .9
+        self._air_scatter.inputs["Anisotropy"].default_value = anisotropy
+        self._air_absorb.inputs["Density"].default_value = density * .1
+        return True
+
     # ----- one frame -----
     def frame(self, job, out_png):
         sc = self.sc
@@ -1097,6 +1139,8 @@ class World:
             self.plain_ground(o)
         lap("ground")
         pos, fwd = self.camera(job["camera"], W, H)
+        if self.participating_air(o, pos):
+            sc.cycles.volume_bounces = 2
         if ground == "mountains":
             rp = (pos[0], pos[2], -pos[1])
             self.land_mesh(o, (pos[0], pos[2], -pos[1]), math.atan2(-fwd[1], fwd[0]), job.get("quality") or "good")
@@ -1170,7 +1214,7 @@ class World:
         P = np.stack([get("Position.X"), get("Position.Y"), get("Position.Z")], -1)
         Z = get("Depth.Z", ".Z")
         sky = Z > 1e8
-        haze = float(o.get("haze") or 0)
+        haze = 0. if float(o.get("volume") or 0) > 0 else float(o.get("haze") or 0)
         fog = float(o.get("fog") or 0)
         if haze <= 0 and fog <= 0:
             return rgb

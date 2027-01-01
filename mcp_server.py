@@ -5069,15 +5069,6 @@ async def make_slideshow(pictures: list[str] | None = None, seconds: float = 4, 
 
 
 @mcp.tool()
-async def make_neon_loop(title: str = "STILL IN MOTION", palette: Literal["vermilion", "electric", "acid"] = "vermilion",
-                         cycles: int = 2) -> dict:
-    """Add an editable, silent neon motion-graphic group on the current composition without clearing its layers
-    or changing its length. TITLE is native type, PALETTE sets the accent, and CYCLES repeats one full set of
-    editable path/transform/glow keyframes exactly over the project's duration. Returns layer IDs and key count."""
-    return await acall("make_neon_loop", {"title": title, "palette": palette, "cycles": cycles})
-
-
-@mcp.tool()
 async def check_loop_seam(start: float | None = None, end: float | None = None, fps: float | None = None) -> dict:
     """With playback paused, measure the 2D composition's visually rendered loop join, including first/last exported
     frame RGB pixel differences, adjacent-step differences, and the theoretical endpoint. Does not alter the project

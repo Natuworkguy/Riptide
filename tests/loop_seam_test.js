@@ -1,0 +1,14 @@
+const assert=require('node:assert/strict'),fs=require('node:fs'),vm=require('node:vm'),path=require('node:path');
+const c={COMMANDS:[],LIVE:{ops:{}}};
+vm.createContext(c);
+vm.runInContext(fs.readFileSync(path.join(__dirname,'../static/loopseam.js'),'utf8'),c);
+assert.equal(typeof c.LIVE.ops.make_neon_loop,'undefined');
+assert.equal(typeof c.LIVE.ops.check_loop_seam,'function');
+assert.equal(c.COMMANDS.length,1);
+assert.equal(c.COMMANDS[0].label,'Check loop seam…');
+const compare=vm.runInContext('LoopSeam.compare',c);
+assert.equal(compare([0,10,20,255],[0,10,20,255]).max,0);
+const m=compare([0,10,20,255,100,20,5,255],[20,20,20,255,100,20,5,255]);
+assert.equal(m.changed_percent,50);assert.equal(m.mean,5);assert.equal(m.max,20);
+assert.throws(()=>compare([1],[1,2]),/equally sized/);
+console.log('PASS: only general checker registered, matching and changed RGB pixels');

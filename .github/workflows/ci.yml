@@ -30,8 +30,8 @@ jobs:
         run: node tests/motion_capture_test.js
       - name: Glacial landscape and camera
         run: node tests/glacier_test.js
-      - name: Neon loop tracks and seam metric
-        run: node tests/neon_loop_test.js
+      - name: Loop seam metric
+        run: node tests/loop_seam_test.js
       - name: Working together
         run: python tests/rooms_test.py
       - name: Linked models

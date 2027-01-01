@@ -73,7 +73,7 @@ const Guides = (() => {
   }
 
   // ----- the library -----
-  let wrap = null, view = 'home', from = null;
+  let wrap = null, view = 'home', from = null, context = null;
   const tags = g => `<span class="gmeta">${svg(I.clock)}${g.m} min<i></i>${LEVEL[g.lv]}</span>${g.demo ? '<span class="gbadge demo">Demo</span>' : ''}${g.steps.some(s => s[1]) ? '<span class="gbadge">Show me</span>' : ''}`;
   const card = g => `<button class="gcard${did.has(g.id) ? ' done' : ''}" data-g="${g.id}" style="--h:${HUE[g.cat]}">
     <span class="gcat">${icoOf(g.cat)}</span><span class="gtx"><b>${g.t}</b><span>${g.d}</span><span class="gfoot">${tags(g)}</span></span>
@@ -158,17 +158,34 @@ const Guides = (() => {
       ${paths.length?`<h3 class="gh">Paths</h3><div class="ggrid paths">${paths.map(pathCard).join('')}</div>`:''}<div class="ggrid">${rs.slice(0,40).map(card).join('')}</div>`;
   }
 
+  // Show the actual clicked item's name and safe usage, then link authored
+  // lessons. A nearby lesson is not presented as if it documents every setting.
+  function contextView() {
+    const C = context || {}, exact = (C.guides || []).map(id => byId[id]).filter(Boolean);
+    const words = (C.label || '').toLowerCase().split(/[^a-z0-9]+/).filter(w=>w.length>3 && !['click','button','setting','workspace','control','area','edit'].includes(w));
+    const matches = !exact.length && words.length ? search(words.join(' ')).filter(g=>words.some(w=>g.t.toLowerCase().split(/[^a-z0-9]+/).includes(w))).slice(0,3) : [];
+    const primary = exact[0], related = [...exact.slice(1), ...matches];
+    return `<button class="gback" data-v="home">${svg(I.back)}Guide library</button>
+      <div class="ghead" style="--h:#4c8dff"><span class="gcat big">${svg(I.bulb)}</span><div><span class="gkick">Context help · ${esc(C.area || 'Editor')}</span><h2>${esc(C.label || 'Workspace')}</h2><p>${esc(C.description || 'This item is part of the editor. Clicking it in Help mode has not activated it.')}</p></div></div>
+      <div class="gtipbox">${svg(I.check)}<span>Nothing was changed by your click. Close this guide to return to the same editor state.</span></div>
+      ${C.steps?.length ? `<h3 class="gh">How to use it</h3><ol class="gsteps">${C.steps.map((t,i)=>`<li><em>${i+1}</em><span>${esc(t)}</span></li>`).join('')}</ol>` : ''}
+      ${primary ? `<h3 class="gh">Learn with a walkthrough</h3><div class="ggrid">${card(primary)}</div><ol class="gsteps">${primary.steps.slice(0,3).map(([t],i)=>`<li><em>${i+1}</em><span>${t}</span></li>`).join('')}</ol><div class="gacts"><button class="tb primary" data-g="${primary.id}">Open full guide</button></div>` : '<p class="gnote">There is not a dedicated lesson mapped to this exact control yet. The explanation above comes from the control and its actual editor context.</p>'}
+      ${related.length ? `<h3 class="gh">Related lessons</h3><div class="ggrid">${related.map(card).join('')}</div>` : ''}
+      <div class="gacts"><button class="tb" data-v="home">Browse every guide</button></div>`;
+  }
+  function openContext(value) { context = value; open('context'); }
   function go(v, inPath = null) {
     if (!wrap) return; view = v; from = inPath;
     const body = wrap.querySelector('.gbody'), [kind, id] = v.split(':');
     body.innerHTML = kind === 'home' ? home() : kind === 'paths' ? pathsView() : kind === 'path' ? pathView(id) : kind === 'cat' ? catView(id)
-      : kind === 'guide' ? guideView(id, inPath) : kind === 'q' ? resultsView(v.slice(2)) : home();
+      : kind === 'guide' ? guideView(id, inPath) : kind === 'q' ? resultsView(v.slice(2)) : kind === 'context' ? contextView() : home();
+    wrap.classList.toggle('context-guide', kind === 'context' || !!context);
     wrap.querySelectorAll('.gnav [data-v]').forEach(b => b.classList.toggle('on', b.dataset.v === v
       || (kind === 'guide' && b.dataset.v === 'cat:' + byId[id]?.cat) || (kind === 'path' && b.dataset.v === 'paths')));
     if (kind !== 'q') body.scrollTop = 0;
   }
   function open(where = 'home') {
-    if (wrap) return go(where.includes(':') || ['home', 'paths'].includes(where) ? where : 'guide:' + where);
+    if (wrap) return go(where.includes(':') || ['home', 'paths','context'].includes(where) ? where : 'guide:' + where);
     coach.stop(); UI?.close?.();
     wrap = document.createElement('div'); wrap.className = 'modal-wrap glibwrap';
     wrap.innerHTML = `<div class="modal glib" role="dialog" aria-label="Guide library"><aside class="gside"><div class="gtitle">Guide library</div>${nav()}</aside>
@@ -194,13 +211,13 @@ const Guides = (() => {
       else if (e.key === '/' && document.activeElement !== inp) { e.preventDefault(); inp.focus(); }
     };
     addEventListener('keydown', keys, true);
-    go(where.includes(':') || ['home', 'paths'].includes(where) ? where : 'guide:' + where);
+    go(where.includes(':') || ['home', 'paths','context'].includes(where) ? where : 'guide:' + where);
     setTimeout(() => inp.focus(), 30);
   }
   function refreshNav() { const s = wrap?.querySelector('.gside'); if (!s) return; const q = s.querySelector('input').value;
     s.innerHTML = `<div class="gtitle">Guide library</div>${nav()}`; const inp = s.querySelector('input'); inp.value = q;
     inp.oninput = () => { const v = inp.value.trim(); v ? go('q:' + v) : go('home'); }; }
-  function close() { wrap?.remove(); wrap = null; }
+  function close() { wrap?.remove(); wrap = null; context = null; }
 
   // ----- the coach: a guide shown step by step over the editor itself -----
   const coach = (() => {
@@ -452,5 +469,5 @@ Your project was restored unchanged.`);
     ...GUIDES.map(g => ({ label: `Guide: ${g.t}`, group: catOf[g.cat]?.label || 'Guide', run: () => open('guide:' + g.id) })),
     ...PATHS.map(P => ({ label: `Guide path: ${P.t}`, group: 'Guide paths', run: () => open('path:' + P.id) }))];
 
-  return { open, close, demo, leave, items, coach, search, GUIDES, PATHS, get inDemo() { return !!box; }, get demoId() { return box?.g.id || null; }, get done() { return [...did]; } };
+  return { open, openContext, close, demo, leave, items, coach, search, GUIDES, PATHS, get inDemo() { return !!box; }, get demoId() { return box?.g.id || null; }, get done() { return [...did]; } };
 })();

@@ -2213,23 +2213,23 @@ function jointAt(L, px, py, k) {
   return best;
 }
 const marqueeEl = Object.assign(document.createElement('div'), { className: 'marquee' });
-function hitLayer(px, py) {
+function hitLayer(px, py, forHelp = false) {
   for (let i = S.layers.length - 1; i >= 0; i--) {
-    const L = S.layers[i]; if (!visibleAt(L, time) || L.locked || L.type === 'camera') continue;
+    const L = S.layers[i]; if (!visibleAt(L, time) || (!forHelp && L.locked) || L.type === 'camera') continue;
     // a frame is picked by its box, unless one of its layers is under the point
     if (L.type === 'group') { if (!L.p.frame) continue;
       const [lx, ly] = local(L, px, py), o = state(L, time); if (Math.abs(lx) > o.w / 2 || Math.abs(ly) > o.h / 2) continue;
-      for (let j = i - 1; j >= 0 && S.layers[j].parent === L.id; j--) { const K = S.layers[j]; if (!visibleAt(K, time) || K.locked) continue;
-        const b = bounds(K, time), [kx, ky] = local(K, px, py); if (Math.abs(kx) <= b.w / 2 && Math.abs(ky) <= b.h / 2) return pickInGroup(K); }
+      for (let j = i - 1; j >= 0 && S.layers[j].parent === L.id; j--) { const K = S.layers[j]; if (!visibleAt(K, time) || (!forHelp && K.locked)) continue;
+        const b = bounds(K, time), [kx, ky] = local(K, px, py); if (Math.abs(kx) <= b.w / 2 && Math.abs(ky) <= b.h / 2) return forHelp ? K : pickInGroup(K); }
       return L; }
-    const G = groupOf(L); if (G && (!visibleAt(G, time) || G.locked)) continue;
+    const G = groupOf(L); if (G && (!visibleAt(G, time) || (!forHelp && G.locked))) continue;
     // a frame that clips hides what is outside its box, so that part cannot be picked either
     if (G?.p.frame && G.p.clip !== false) { const [gx, gy] = local(G, px, py), go = state(G, time); if (Math.abs(gx) > go.w / 2 || Math.abs(gy) > go.h / 2) continue; }
     // an adjustment layer covers what is under it, and a matte is not drawn: picked on the canvas only once selected
     if ((L.type === 'adjust' || isMatte(i)) && L.id !== sel) continue;
-    const hull = hull3d(L, time); if (hull) { if (R3D.inside(hull, px, py)) return pickInGroup(L); continue; }
+    const hull = hull3d(L, time); if (hull) { if (R3D.inside(hull, px, py)) return forHelp ? L : pickInGroup(L); continue; }
     const { w, h } = bounds(L, time), [lx, ly] = local(L, px, py);
-    if (Math.abs(lx) <= w / 2 && Math.abs(ly) <= h / 2) return pickInGroup(L);
+    if (Math.abs(lx) <= w / 2 && Math.abs(ly) <= h / 2) return forHelp ? L : pickInGroup(L);
   }
   return null;
 }
@@ -4914,10 +4914,10 @@ $('#aresize').onclick = e => { const b = e.target.closest('[data-v]'); if (!b) r
   status(resizeMode === 'fit' ? 'Resizing scales the content to fit the new frame' : 'Resizing keeps content at its size and re-centres it'); };
 UI.scrub($('#board'), i => i.dispatchEvent(new Event('change')));
 document.querySelectorAll('[data-add]').forEach(b => b.onclick = () => newLayer(b.dataset.add));
-$('#help').onclick = e => UI.menu(e.currentTarget, [{ value: 'guides', label: 'Guide library', hint: 'F1' }, { value: 'tutorial', label: 'Tutorial (the short tour)' },
+$('#help').onclick = e => UI.menu(e.currentTarget, [{ value: 'guides', label: 'Guide library', hint: 'F1' }, { value: 'contextHelp', label: 'Explain a control', hint: 'Shift F1' }, { value: 'tutorial', label: 'Tutorial (the short tour)' },
   { value: 'keys', label: 'Keyboard shortcuts', hint: '?' }, { value: 'palette', label: 'Search commands', hint: isMac ? '⌘P' : 'Ctrl P' },
   { value: 'updates', label: $('#help').classList.contains('dot') ? 'Update ready…' : 'Check for updates…' }], null,
-  v => v === 'guides' ? Guides.open() : v === 'tutorial' ? Tutorial.resume() : v === 'keys' ? cheatSheet() : v === 'updates' ? Updates.open() : palette());
+  v => v === 'guides' ? Guides.open() : v === 'contextHelp' ? ContextHelp.toggle() : v === 'tutorial' ? Tutorial.resume() : v === 'keys' ? cheatSheet() : v === 'updates' ? Updates.open() : palette());
 $('#guideBtn').onclick = () => Guides.open();
 // 3D: the solid shapes, a model from a file, and the camera that films them
 $('#add3d').onclick = e => UI.menu(e.currentTarget, [...R3D.SHAPES.map(([value, label]) => ({ value, label, group: 'Shapes' })),
@@ -5556,6 +5556,7 @@ const COMMANDS = [
   ['Edit', 'Split the clip at its scene cuts', '', withL(L => L.type === 'video' ? Cutter.menu(L)[2].act() : status('Select a video clip'))],
   ['Edit', 'Ripple delete (close the gap)', '', () => Cutter.rippleDelete()],
   ['View', 'Guide library', 'f1', () => Guides.open()],
+  ['View', 'Explain a control', 'shift+f1', () => ContextHelp.toggle()],
   ['View', 'Tutorial (the short tour)', '', () => Tutorial.resume()],
   ['View', 'Check for updates', '', () => Updates.open()],
   ['View', 'Focus mode (hide panels)', 'f', () => focusMode()],
@@ -5587,12 +5588,12 @@ const ALWAYS = new Set(['mod+s', 'mod+shift+s', 'mod+o', 'mod+e', 'mod+shift+e',
 // item here by name. Like the bar's buttons, none runs while one of Riptide's own windows is open over the editor.
 const MENU_ITEMS = { new: () => newFile(), open: () => openFile(), save: () => save(false), saveAs: () => save(true),
   import: () => pickMedia(), export: () => $('#export').click(), frame: () => exportStill({ img: 'png', q: 1, scale: 1 }),
-  guides: () => Guides.open(), tutorial: () => Tutorial.resume(), keys: () => cheatSheet(), palette: () => palette(), updates: () => Updates.open(),
+  guides: () => Guides.open(), contextHelp: () => ContextHelp.toggle(), tutorial: () => Tutorial.resume(), keys: () => cheatSheet(), palette: () => palette(), updates: () => Updates.open(),
   settings: () => Settings.open(), voices: () => Voices.open(), sayAll: () => Settings.run('Say every line again'),
   cleanVoice: () => Settings.run('Clean up voice'), loudness: () => Settings.run('Measure loudness'),
   modeVideo: () => setMode('video'), modeImage: () => setMode('image'), modeModel: () => setMode('model'), learnModel: () => Guides.open('path:model') };
 window.riptideMenu = name => {
-  const run = MENU_ITEMS[name]; if (!run || document.querySelector('.modal-wrap, .palette')) return false;
+  const run = MENU_ITEMS[name]; if (!run || (name !== 'contextHelp' && document.querySelector('.modal-wrap, .palette'))) return false;
   run(); return true;
 };
 

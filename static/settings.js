@@ -34,7 +34,7 @@ const Settings = (() => {
             ${mine ? '' : `<button data-v="${size}" class="on">${d.w}×${d.h}</button>`}</div></div>
           <div class="ff"><label>Motion</label><div class="seg" data-g="motion">${[['auto', 'Like this computer'], ['full', 'Smooth'], ['calm', 'Calm']]
             .map(([v, l]) => `<button data-v="${v}" class="${v === motionPref() ? 'on' : ''}">${l}</button>`).join('')}</div></div>
-          <div class="ff"><label>Learning</label><div class="prow"><button class="btn" data-go="tutorial">Show the tutorial</button><button class="btn" data-go="keys">Keyboard shortcuts</button></div></div>
+          <div class="ff"><label>Learning</label><div class="prow"><button class="btn" data-go="tutorial">Show the tutorial</button><button class="btn" data-go="contextHelp">Explain a control</button><button class="btn" data-go="keys">Keyboard shortcuts</button></div></div>
         </div></section>
         <section><h4>Server</h4><div class="form">
           <div class="ff"><label>Work with</label><div class="seg" data-g="server">${[['here', Server.home === 'this computer' ? 'This computer' : Server.home], ['other', 'Another Riptide server']]
@@ -82,6 +82,7 @@ const Settings = (() => {
       if (g === 'motion') { store('riptide.motion', b.dataset.v === 'auto' ? null : b.dataset.v); applyMotion(); status(b.dataset.v === 'calm' ? 'Calm: menus, windows and panels no longer move' : b.dataset.v === 'full' ? 'Menus, windows and panels move smoothly' : 'Motion follows this computer'); return draw(); }
       if (b.dataset.u && info) { const s = info.settings ||= {}; s[b.dataset.u] = !s[b.dataset.u]; upd('settings', { [b.dataset.u]: s[b.dataset.u] }).catch(() => {}); return draw(); }
       const go = b.dataset.go;
+      if (go === 'contextHelp') return ContextHelp.toggle();
       if (go === 'tutorial') return then(() => Tutorial.resume());
       if (go === 'keys') return then(() => cheatSheet());
       if (go === 'voices') return then(() => Voices.open());

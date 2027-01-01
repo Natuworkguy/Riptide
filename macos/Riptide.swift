@@ -497,6 +497,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, WKNavigationDelegate, 
         let helpMenu = NSMenuItem(); let hm = NSMenu(title: "Help")
         let helpItems: [NSMenuItem] = [
             page("Guide Library", "guides", String(format: "%C", unichar(NSF1FunctionKey)), []),
+            page("Explain a Control", "contextHelp"),
             page("Tutorial", "tutorial"),
             page("Learn 3D Modeling", "learnModel"),
             .separator(),

@@ -905,6 +905,8 @@ each other: on the same network that just works, and across networks `RIPTIDE_IC
 them find each other (a JSON list, as browsers take it: `[{"urls": "stun:your.server:3478"}]`).
 
 ## Guide library
+**Context help (Shift+F1)**: choose Help → Explain a control, then click any visible editor button, setting, layer, or 3D object. It opens a contextual explanation and relevant existing lessons instead of activating the target, including disabled fields. Press Esc to exit the help cursor or the lesson. Keyboard users can Tab to a control and press Enter while Help is active. Context-specific lessons have authored walkthroughs and demos; when there is no dedicated lesson, the panel explicitly says so and describes the actual control and its workspace. Native Mac menu: Help → Explain a Control.
+
 **Guides** in the header (or **F1**) opens the guide library: 172 short guides in 15 topics (getting started, animation, text, drawing and Inkline, video editing, colour, effects, sound, 3D, characters, photo editing, design, export, agents and shortcuts), and 15 paths that string them together towards one finished thing, such as a video intro, an edited photo, a clean voice recording, a card or screen design, a graded clip, a 3D product shot or an Inkline explainer.
 
 - **Show me on the editor** lights up each control a step means, beside a card that says what to do. It moves on by itself once the step is done, and **Do it for me** does any step for you.

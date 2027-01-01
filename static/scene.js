@@ -485,14 +485,27 @@ const SceneEd = (() => {
     }
     n.position.y += top - b3.min.y; n.updateMatrixWorld(true);
   }
-  function pick(e) {
-    if (!B || view !== 'free') return;
+  // Read-only hit test, also used by contextual Help: never calls select.
+  function pickId(e, forHelp = false) {
+    if (!B || (view !== 'free' && !forHelp)) return null;
     const r = canvas.getBoundingClientRect(), ray = new T.Raycaster();
-    ray.setFromCamera(new T.Vector2((e.clientX - r.left) / r.width * 2 - 1, -(e.clientY - r.top) / r.height * 2 + 1), cam);
+    let camera = cam, x=e.clientX-r.left, y=e.clientY-r.top, w=r.width, h=r.height;
+    if (forHelp && view === 'film') {
+      camera = stagedView?.staged?.cam; if (!camera || !S.w || !S.h) return null;
+      const fw=Math.min(w,h*S.w/S.h),fh=fw*S.h/S.w;
+      x-=(w-fw)/2;y-=(h-fh)/2;w=fw;h=fh;
+    }
+    if (!w || !h || x<0 || x>w || y<0 || y>h) return null;
+    ray.setFromCamera(new T.Vector2(x/w*2-1,-y/h*2+1),camera);
     const hits = ray.intersectObjects([B.props, ...(B.members || [])], true);
     let id = null;
-    for (const h of hits) { let n = h.object; while (n && !n.userData.partId && !n.userData.layerId) n = n.parent;
+    for (const h of hits) { if (forHelp && !seen(h.object)) continue; let n = h.object; while (n && !n.userData.partId && !n.userData.layerId) n = n.parent;
       if (n) { id = n.userData.layerId ? 'L:' + n.userData.layerId : n.userData.partId; break; } }
+    return id;
+  }
+  function pick(e) {
+    if (!B || view !== 'free') return;
+    let id = pickId(e);
     // Alt picks the group a part is in
     if (id && e.altKey) { const f = World.findPart(objs(), id); if (f?.parent) id = f.parent.id; }
     select(id);
@@ -750,7 +763,7 @@ const SceneEd = (() => {
   function pin(on) { if (!wrap) build(); pinned = !!on; wrap.classList.toggle('pinned', pinned); wrap.querySelector('.outl .hd').textContent = pinned ? 'Parts' : 'Scene'; if (L) hint(); }
 
   return { open, close, get layer() { return L; }, get open_() { return !!L; }, get playing() { return playing && !!L; }, get holding() { return holding; }, redraw() { requestDraw(); }, extras, refreshUI() { if (L) { renderTree(); renderInsp(); requestDraw(); } },
-    select, get selected() { return sel(); }, get selectedId() { return selId; },
+    helpAt:(x,y)=>pickId({clientX:x,clientY:y},true), select, get selected() { return sel(); }, get selectedId() { return selId; },
     // for tools that work in the viewport
     get api() { return { cam: view === 'film' ? null : cam, canvas, gizmo, orbit, B, findNode, view }; },
     setView: v => setView(v), add: (kind, spec, label) => { if (spec) ADD.push([kind, label || kind, spec]); }, get time() { return wt(); },

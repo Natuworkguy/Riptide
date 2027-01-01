@@ -1904,3 +1904,13 @@ label.pt-p{grid-template-columns:110px 1fr}
 .linkways .btn{display:block;text-align:left;height:auto;padding:10px 12px}
 .linkways b{display:block;font-weight:600}.linkways small{display:block;margin-top:3px;color:var(--dim)}
 .sced .insp .bandnote:not(:empty){margin-top:12px}
+
+/* Inspect a control without pressing it. The shield also covers disabled fields,
+   overlays and menus; the visible outline itself never catches the pointer. */
+#contextHelpShield{position:fixed;inset:0;z-index:12000;cursor:help;touch-action:none;background:transparent}
+#contextHelpOutline{position:fixed;pointer-events:none;z-index:12001;border:2px solid var(--accent,#4c8dff);border-radius:5px;box-sizing:border-box;outline:3px solid #4c8dff26}
+#contextHelpBanner{position:fixed;z-index:12002;top:12px;left:50%;transform:translateX(-50%);display:flex;align-items:center;gap:12px;padding:10px 12px;max-width:calc(100vw - 24px);color:var(--text);background:var(--panel);border:1px solid var(--accent,#4c8dff);border-radius:9px;box-shadow:0 5px 18px #0007;font-size:12px;pointer-events:none}
+#contextHelpBanner b{white-space:nowrap} #contextHelpBanner span{color:var(--muted)}
+#contextHelpBanner button{pointer-events:auto;padding:5px 8px;background:var(--bg);color:var(--text);border:1px solid var(--line-2);border-radius:5px;white-space:nowrap;cursor:pointer}
+.glibwrap.context-guide{z-index:11000}
+@media(max-width:660px){#contextHelpBanner{top:auto;bottom:12px;flex-wrap:wrap;gap:6px}#contextHelpBanner span{flex:1 1 100%;order:3}}

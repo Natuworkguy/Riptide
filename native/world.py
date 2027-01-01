@@ -24,7 +24,7 @@ from pathlib import Path
 
 import numpy as np
 
-from . import flora, terrain
+from . import flora, terrain, resources
 
 CACHE = Path(os.environ.get("RIPTIDE_NATIVE_CACHE") or Path.home() / ".riptide" / "native-cache")
 LAND_REACH = 10.0   # metres the camera may move before the land round it is laid out again
@@ -159,22 +159,25 @@ class World:
         self.world = w
 
     def _device(self):
-        bpy = self.bpy
+        """Prefer native ray-tracing hardware; one failing probe is not CPU fallback."""
+        import sys
         try:
-            prefs = bpy.context.preferences.addons["cycles"].preferences
-            for kind in ("METAL", "OPTIX", "CUDA", "HIP", "ONEAPI"):
-                try:
-                    prefs.compute_device_type = kind
-                except TypeError:
-                    continue
+            prefs = self.bpy.context.preferences.addons["cycles"].preferences
+        except Exception:
+            return "CPU"
+        order = ("METAL",) if sys.platform == "darwin" else ("OPTIX", "CUDA", "HIP", "ONEAPI")
+        for kind in order:
+            try:
+                prefs.compute_device_type = kind
                 prefs.get_devices()
                 gpus = [d for d in prefs.devices if d.type == kind]
-                if gpus:
-                    for d in prefs.devices:
-                        d.use = d.type == kind
-                    return kind
-        except Exception:  # noqa: BLE001 - no GPU to use: the processor it is
-            pass
+                if not gpus:
+                    continue
+                for d in prefs.devices:
+                    d.use = d.type == kind
+                return kind
+            except Exception:  # a missing/incompatible driver must not skip other backends
+                continue
         return "CPU"
 
     # ----- what is built once -----
@@ -187,8 +190,7 @@ class World:
 
     def clear(self, prefix):
         bpy = self.bpy
-        for ob in [o for o in bpy.data.objects if o.name.startswith(prefix)]:
-            bpy.data.objects.remove(ob, do_unlink=True)
+        resources.remove_generated_meshes(bpy, [o for o in bpy.data.objects if o.name.startswith(prefix)])
 
     # ----- the land -----
     def land(self, o):
@@ -431,6 +433,9 @@ class World:
             a, b = s[i], s[i + 1]
             uvs += [(0, a), (1, a), (1, b), (0, b)]
         ob = flora.mesh_object(bpy, "road", verts, faces, uvs, self.col, smooth=True)
+        old = bpy.data.materials.get("asphalt")
+        if old and old.users == 0:
+            bpy.data.materials.remove(old)
         m = bpy.data.materials.new("asphalt")
         m.use_nodes = True
         k = Nodes(m.node_tree)
@@ -966,14 +971,42 @@ class World:
         bpy = self.bpy
         from . import people
         job = job or {}
-        self.tiles = job.get("tiles") or {}
-        # the same props as last frame stay as they are (most shots: a car that moves with the camera, or none),
-        # so the renderer keeps what it built of them
-        same = hashlib.sha1(Path(glb_path).read_bytes()).hexdigest() if glb_path else ""
-        same = json.dumps([same, place, job.get("hair"), sorted(job.get("tiles") or {})], sort_keys=True, default=str)
+        tiles = job.get("tiles") or {}
+        # Hash large GLBs in fixed-size chunks rather than reading the whole file.
+        digest = hashlib.sha1()
+        if glb_path:
+            with open(glb_path, "rb") as f:
+                for chunk in iter(lambda: f.read(1024 * 1024), b""):
+                    digest.update(chunk)
+        # Tile contents (not just their names) affect the rendered material.
+        def text_digest(value):
+            h = hashlib.sha1()
+            for i in range(0, len(value), 1024 * 1024):
+                h.update(value[i:i + 1024 * 1024].encode())
+            return h.hexdigest()
+        tile_keys = [(k, text_digest(v)) for k, v in sorted(tiles.items())]
+        hair_digest = hashlib.sha1()
+        # Large strand arrays are encoded in the descriptor; hash without
+        # retaining a second full JSON copy for the lifetime of a shot.
+        for row in job.get("hair") or []:
+            for k, v in sorted(row.items()):
+                hair_digest.update(json.dumps(k).encode())
+                hair_digest.update(b":")
+                if isinstance(v, str):
+                    for i in range(0, len(v), 1024 * 1024):
+                        hair_digest.update(v[i:i + 1024 * 1024].encode())
+                else:
+                    hair_digest.update(json.dumps(v, sort_keys=True, default=str).encode())
+                hair_digest.update(b"\0")
+            hair_digest.update(b"\n")
+        same = json.dumps([digest.hexdigest() if glb_path else "", place, hair_digest.hexdigest(), tile_keys], sort_keys=True, default=str)
         if same == getattr(self, "props_key", None):
             return
-        self.props_key = same
+        self.props_key = None  # failed imports must not look like a cache hit
+        self.tiles = {}
+        owned = getattr(self, "_imported_data", None)
+        if owned is None:
+            self._imported_data = owned = resources.ImportedData(bpy)
         for ob in self.props:
             try:
                 bpy.data.objects.remove(ob, do_unlink=True)
@@ -981,31 +1014,45 @@ class World:
                 pass
         self.props = []
         people.strands(self, None, None)
+        # Reclaim the old pose before allocating a new one. Give immutable
+        # named tiles one import to be reused by material dressing.
+        owned.release_unused(keep_tiles=bool(glb_path))
         if not glb_path:
             self.rebuild_natively()
+            self.props_key = same
             return
         before = set(bpy.data.objects)
-        bpy.ops.import_scene.gltf(filepath=str(glb_path), merge_vertices=True)
-        self.props = [ob for ob in bpy.data.objects if ob not in before]
-        # the editor's props are in its canvas units, the ground eye-height below the camera: to metres, on the
-        # ground
-        root = bpy.data.objects.new("props-root", None)
-        self.col.objects.link(root)
-        s = float(place.get("scale") or .01)
-        root.scale = (s, s, s)
-        root.location = (0, 0, float(place.get("lift") or 0))
-        for ob in self.props:
-            if ob.parent is None:
-                ob.parent = root
-        self.props.append(root)
-        people.strands(self, job.get("hair"), root)
-        bpy.context.view_layer.update()
-        people.one_skin(self)
-        for ob in self.props:
-            for slot in getattr(ob, "material_slots", []):
-                if slot.material and slot.material.node_tree:
-                    self.dress(slot.material)
+        before_data = resources.snapshot(bpy)
+        self.tiles = tiles
+        try:
+            try:
+                bpy.ops.import_scene.gltf(filepath=str(glb_path), merge_vertices=True)
+            finally:
+                self.props = [ob for ob in bpy.data.objects if ob not in before]
+            root = bpy.data.objects.new("props-root", None)
+            self.col.objects.link(root)
+            s = float(place.get("scale") or .01)
+            root.scale = (s, s, s)
+            root.location = (0, 0, float(place.get("lift") or 0))
+            for ob in self.props:
+                if ob.parent is None:
+                    ob.parent = root
+            self.props.append(root)
+            people.strands(self, job.get("hair"), root)
+            bpy.context.view_layer.update()
+            people.one_skin(self)
+            for ob in self.props:
+                for slot in getattr(ob, "material_slots", []):
+                    if slot.material and slot.material.node_tree:
+                        self.dress(slot.material)
+        finally:
+            # Includes new tiles and data made while dressing or joining skin.
+            # Capture before rebuild_natively: its persistent robots aren't imports.
+            self.tiles = {}  # Blender packed the tiles; no second base64 copy remains
+            owned.capture(before_data)
+            owned.release_unused()
         self.rebuild_natively()
+        self.props_key = same
 
     def rebuild_natively(self):
         """A prop the editor marks with nativeBuild (its glTF extras) is a stand-in: hide it, and build the real thing
@@ -1204,6 +1251,9 @@ class World:
         me.from_pydata([(-s, -s, 0), (s, -s, 0), (s, s, 0), (-s, s, 0)], [], [(0, 1, 2, 3)])
         ob = bpy.data.objects.new("floor", me)
         self.col.objects.link(ob)
+        old = bpy.data.materials.get("floor")
+        if old and old.users == 0:
+            bpy.data.materials.remove(old)
         m = bpy.data.materials.new("floor")
         m.use_nodes = True
         b = m.node_tree.nodes.get("Principled BSDF")

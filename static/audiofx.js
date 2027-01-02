@@ -290,15 +290,22 @@ registerProcessor('riptide-crush', RiptideCrush);`;
   // each recording an owner plays, as [key, how to get its decoded sound]
   function sourcesOf(o) {
     if (isBus(o)) return [];
-    if (isTrack(o)) return [...new Set(o.clips.map(c => c.sound))].filter(s => SND[s]).map(s => ['s:' + s, () => decodeSound(s)]);
-    return o?.p?.asset ? [['v:' + o.p.asset, () => clipSound(o.p.asset)]] : [];
+    if (isTrack(o)) return [...new Set(o.clips.map(c => c.sound))].filter(s => SND[s]).map(s => ['s:' + s + ':' + audioSourceStamp(s), () => decodeSound(s)]);
+    return o?.p?.asset ? [['v:' + o.p.asset + ':' + audioCacheEpoch + ':' + (VURL[o.p.asset] || ''), () => clipSound(o.p.asset)]] : [];
   }
   // the owner's recordings read together: the noise averaged, the hum and levels of the first that has them
+  const sourceSignature = sources => sources.map(s => s[0]).join();
+  const changed = () => new DOMException('The project or recording changed before audio work finished.', 'AbortError');
+  function checkAudioWork(epoch, project) { if (audioCacheEpoch !== epoch || (project && S !== project)) throw changed(); }
   async function analyseOwner(o) {
-    const all = (await Promise.all(sourcesOf(o).map(([k, g]) => analyse(k, g)))).filter(Boolean); if (!all.length) return null;
+    const epoch = audioCacheEpoch, sources = sourcesOf(o), sig = sourceSignature(sources);
+    const all = (await Promise.all(sources.map(([k, g]) => analyse(k, g)))).filter(Boolean);
+    checkAudioWork(epoch);
+    if (sourceSignature(sourcesOf(o)) !== sig) throw changed();
+    if (!all.length) return null;
     const sr = all[0].psr, prof = new Float64Array(all[0].profile.length);
     for (const a of all) for (let k = 0; k < prof.length; k++) prof[k] += a.profile[Math.min(prof.length - 1, Math.round(k * sr / a.psr))] / all.length;
-    return { profile: prof, psr: sr, hum: all.find(a => a.hum)?.hum || 0, snr: Math.min(...all.map(a => a.snr)), quiet: Math.max(...all.map(a => a.quiet)), loud: Math.max(...all.map(a => a.loud)), sig: all.map(a => a.psr + ':' + a.profile.length).join() + '|' + sourcesOf(o).map(s => s[0]).join() };
+    return { profile: prof, psr: sr, hum: all.find(a => a.hum)?.hum || 0, snr: Math.min(...all.map(a => a.snr)), quiet: Math.max(...all.map(a => a.quiet)), loud: Math.max(...all.map(a => a.loud)), sig: all.map(a => a.psr + ':' + a.profile.length).join() + '|' + sig };
   }
 
   // ---------- the chain: cleaner (noise and esses), low cut, hum, EQ, level, gain ----------
@@ -396,7 +403,12 @@ registerProcessor('riptide-crush', RiptideCrush);`;
       LV.master = LV.ac.createDynamicsCompressor();          // a safety limiter, so a boosted track cannot clip the speakers
       LV.master.threshold.value = -1; LV.master.knee.value = 0; LV.master.ratio.value = 20; LV.master.attack.value = .001; LV.master.release.value = .08;
       LV.master.connect(LV.ac.destination);
-      LV.wk = addWorklet(LV.ac).then(ok => { LV.wkOK = ok; if (ok) for (const key of [...LV.chains.keys()]) rebuild(key); });
+      const ac = LV.ac;
+      LV.wk = addWorklet(ac).then(ok => {
+        if (LV.ac !== ac) return false;
+        LV.wkOK = ok; if (ok) for (const key of [...LV.chains.keys()]) rebuild(key);
+        return ok;
+      });
     }
     if (LV.ac.state === 'suspended') LV.ac.resume().catch(() => {});
     return LV.ac;
@@ -418,8 +430,13 @@ registerProcessor('riptide-crush', RiptideCrush);`;
     if (!ch) { ch = chain(liveCtx(), fx, LV.wkOK); ch.dest = liveOut(o); ch.out.connect(ch.dest); LV.chains.set(key, ch); }
     else { setChain(ch, fx); const d = liveOut(o); if (ch.dest !== d) { try { ch.out.disconnect(); } catch (_) {} ch.out.connect(d); ch.dest = d; } }
     // noise reduction learns from the owner's recordings once they are read
-    const sig = sourcesOf(o).map(s => s[0]).join();
-    if (ch.wk && cleans(fx) && ch.sig !== sig) { ch.sig = sig; analyseOwner(o).then(a => { if (a && LV.chains.get(key) === ch) ch.wk.port.postMessage({ profile: a.profile, psr: a.psr }); }); }
+    const sig = sourceSignature(sourcesOf(o));
+    if (ch.wk && cleans(fx) && ch.sig !== sig) {
+      ch.sig = sig;
+      analyseOwner(o).then(a => {
+        if (a && LV.chains.get(key) === ch && ch.sig === sig) ch.wk.port.postMessage({ profile: a.profile, psr: a.psr });
+      }).catch(() => {});
+    }
     return ch;
   }
   function rebuild(key) {
@@ -591,13 +608,23 @@ registerProcessor('riptide-crush', RiptideCrush);`;
 
   // ---------- measuring and matching ----------
   const MEAS = new Map();                                 // owner key or 'mix' -> { lufs, peak }
+  function clearCache() {
+    ANA.clear(); MEAS.clear();
+    for (const el of LV.routes.keys()) unbind(el);
+    // Closing the document's preview context also retires active effect
+    // oscillators, worklets and convolution nodes, not just their gain.
+    const ac = LV.ac;
+    LV.chains.clear(); LV.routes.clear(); LV.buses.clear();
+    LV.ac = null; LV.master = null; LV.wk = null; LV.wkOK = false;
+    if (ac && ac.state !== 'closed') ac.close().catch(() => {});
+  }
   function spanOf(o) {
     if (isTrack(o)) { if (!o.clips.length) return null; return [Math.min(...o.clips.map(c => c.start)), Math.max(...o.clips.map(c => c.start + c.len))]; }
     return [lin(o), lout(o)];
   }
   async function measure(o) {
-    const key = o ? keyOf(o) : 'mix', sp = o ? spanOf(o) : [0, S.dur]; if (!sp || sp[1] - sp[0] < .45) return null;
-    const buf = await mixBuffer(sp[0], sp[1], o ? key : null); if (!buf) return null;
+    const epoch = audioCacheEpoch, project = S, key = o ? keyOf(o) : 'mix', sp = o ? spanOf(o) : [0, S.dur]; if (!sp || sp[1] - sp[0] < .45) return null;
+    const buf = await mixBuffer(sp[0], sp[1], o ? key : null); checkAudioWork(epoch, project); if (!buf) return null;
     if (!o) { const m = loudness(buf); master(buf); const x = loudness(buf);             // what the export will sound like
       m.out = { lufs: x.lufs, peak: x.peak, loud: S.mix?.loud ?? null }; MEAS.set('mix', m); return m; }
     const m = loudness(buf), g = norm(fxGet(o)).gain; MEAS.set(key, { ...m, lufs: m.lufs + g, peak: m.peak + g, short: m.short + g });
@@ -605,14 +632,14 @@ registerProcessor('riptide-crush', RiptideCrush);`;
   }
   // sets the owner's gain so it measures `target` LUFS (the rest of its chain counted)
   async function match(o, target) {
-    const m = await measure(o); if (!m || !isFinite(m.raw.lufs)) return null;
+    const epoch = audioCacheEpoch, project = S, m = await measure(o); checkAudioWork(epoch, project); if (!m || !isFinite(m.raw.lufs)) return null;
     const f = norm(fxGet(o)); f.gain = r1(Math.max(-30, Math.min(30, target - m.raw.lufs))); fxPut(o, f);
     MEAS.set(keyOf(o), { lufs: target, peak: m.raw.peak + f.gain });
     liveSet(o); return { from: m.raw.lufs, to: target, gain: f.gain };
   }
   // one click: everything a voice needs, chosen from the recording
   async function cleanVoice(o) {
-    const a = await analyseOwner(o);
+    const epoch = audioCacheEpoch, project = S, a = await analyseOwner(o); checkAudioWork(epoch, project);
     const nr = !a ? 45 : a.quiet < -78 ? 10 : a.snr > 50 ? 20 : a.snr > 40 ? 35 : a.snr > 30 ? 50 : 70;
     fxPut(o, { ...DEF, ...EQS.find(e => e[0] === 'voice')[2], nr, hum: a?.hum || 0, level: 45, deess: 30 });
     const m = await match(o, -18);
@@ -727,9 +754,14 @@ registerProcessor('riptide-crush', RiptideCrush);`;
     Pn.querySelectorAll('canvas.afxeq').forEach(drawEQ);
   };
   const setNote = (key, m, o) => { const p = Pn.querySelector(`[data-meas="${key}"]`); if (p && m) p.textContent = key === 'mix' ? mixNote(m) : `${lu(m.lufs)} LUFS, peaks at ${sgn(m.peak)} dB`; };
-  async function busy(b, label, fn) { const t = b?.textContent; if (b) { b.disabled = true; b.textContent = label; } try { return await fn(); } finally { if (b && document.body.contains(b)) { b.disabled = false; b.textContent = t; } } }
+  const AUDIO_CANCELLED = Symbol('audio work cancelled');
+  async function busy(b, label, fn) {
+    const t = b?.textContent; if (b) { b.disabled = true; b.textContent = label; }
+    try { return await fn(); } catch (e) { if (e.name === 'AbortError') { status(e.message); return AUDIO_CANCELLED; } throw e; }
+    finally { if (b && document.body.contains(b)) { b.disabled = false; b.textContent = t; } }
+  }
   async function doVoice(o, b) {
-    const r = await busy(b, 'Listening…', () => cleanVoice(o)); refresh();
+    const r = await busy(b, 'Listening…', () => cleanVoice(o)); if (r === AUDIO_CANCELLED) return; refresh();
     status(`Cleaned up ${nameOf(o)}: noise reduction ${r.nr}%${r.hum ? `, ${r.hum} Hz hum taken out` : ''}, a voice EQ, level and de-essing${r.loud ? `, at −18 LUFS (gain ${sgn(r.loud.gain)} dB)` : ''}`);
     return r;
   }
@@ -737,13 +769,13 @@ registerProcessor('riptide-crush', RiptideCrush);`;
     const b = e.target.closest('[data-afx]'); if (!b) return;
     const act = b.dataset.afx, o = ownerAt(b.dataset.owner);
     if (act === 'measure') {
-      if (!o) { const m = await busy(b, 'Measuring…', () => measure(null)); if (!m) return status('Nothing to measure: add some sound first'); setNote('mix', m); return status(`The mix measures ${lu(m.lufs)} LUFS and peaks at ${sgn(m.peak)} dB`); }
-      const m = await busy(b, 'Measuring…', () => measure(o)); if (!m) return status(`${nameOf(o)} has nothing to measure yet`);
+      if (!o) { const m = await busy(b, 'Measuring…', () => measure(null)); if (m === AUDIO_CANCELLED) return; if (!m) return status('Nothing to measure: add some sound first'); setNote('mix', m); return status(`The mix measures ${lu(m.lufs)} LUFS and peaks at ${sgn(m.peak)} dB`); }
+      const m = await busy(b, 'Measuring…', () => measure(o)); if (m === AUDIO_CANCELLED) return; if (!m) return status(`${nameOf(o)} has nothing to measure yet`);
       setNote(keyOf(o), m); return status(`${nameOf(o)} measures ${lu(m.lufs)} LUFS and peaks at ${sgn(m.peak)} dB`);
     }
     if (!o) return;
     if (act === 'voice') return doVoice(o, b);
-    if (act === 'bed') { const r = await busy(b, 'Listening…', () => musicBed(o)); refresh(); return status(`${nameOf(o)} sits under a voice: the middle scooped out, evened out${r.loud ? ', at −28 LUFS' : ''}`); }
+    if (act === 'bed') { const r = await busy(b, 'Listening…', () => musicBed(o)); if (r === AUDIO_CANCELLED) return; refresh(); return status(`${nameOf(o)} sits under a voice: the middle scooped out, evened out${r.loud ? ', at −28 LUFS' : ''}`); }
     if (act === 'reset') { fxPut(o, null); MEAS.delete(keyOf(o)); liveSet(o); refresh(); return status(`${nameOf(o)} plays as recorded`); }
     if (act === 'hum') { const f = norm(fxGet(o)); f.hum = +b.dataset.v; fxPut(o, f); liveSet(o); refresh(); return status(f.hum ? `Taking out ${f.hum} Hz hum and its harmonics` : 'Hum removal off'); }
     if (act === 'mute') { o.muted = !o.muted; if (isBus(o)) liveSet(o); syncAudio(); return refresh(); }
@@ -763,7 +795,7 @@ registerProcessor('riptide-crush', RiptideCrush);`;
     if (which === 'eq') return UI.menu(b, EQS.map(([v, l]) => ({ value: v, label: l })), null, v => {
       const f = norm(fxGet(o)); Object.assign(f, EQS.find(x => x[0] === v)[2]); fxPut(o, f); liveSet(o); refresh(); status(`EQ: ${EQS.find(x => x[0] === v)[1]}`); });
     if (which === 'match') return UI.menu(b, TARGETS.map(([v, , l]) => ({ value: String(v), label: l })), null, async v => {
-      const r = await busy(b, 'Measuring…', () => match(o, +v)); if (!r) return status(`${nameOf(o)} has nothing to measure yet`);
+      const r = await busy(b, 'Measuring…', () => match(o, +v)); if (r === AUDIO_CANCELLED) return; if (!r) return status(`${nameOf(o)} has nothing to measure yet`);
       refresh(); status(`${nameOf(o)} now measures ${lu(+v)} LUFS (gain ${sgn(r.gain)} dB)`); });
   });
   // a typed or dragged volume or pan is a step of its own, once it is set
@@ -809,7 +841,7 @@ registerProcessor('riptide-crush', RiptideCrush);`;
   const addCmd = (group, label, keys, run) => { const c = { group, label, keys: keys ? keys.split('|') : [], run }; COMMANDS.push(c); for (const k of c.keys) BINDINGS.set(k, c); };
   const ownerNow = () => { const L = cur(); if (L?.type === 'video') return L; const [T] = selClip ? findClip(selClip) : [null]; return T || (tracks().length === 1 ? tracks()[0] : null); };
   addCmd('Sound', 'Clean up voice (noise, hum, EQ, level, de-ess)', '', () => { const o = ownerNow(); if (!o) return status('Select an audio clip or a video layer first'); doVoice(o); });
-  addCmd('Sound', 'Measure loudness of the mix', '', async () => { status('Measuring…'); const m = await measure(null); if (!m) return status('Nothing to measure: add some sound first'); MEAS.set('mix', m); renderProps(); status(`The mix measures ${lu(m.lufs)} LUFS, loudest moment ${lu(m.short)} LUFS, peaks at ${sgn(m.peak)} dB`); });
+  addCmd('Sound', 'Measure loudness of the mix', '', async () => { status('Measuring…'); const m = await busy(null, 'Measuring…', () => measure(null)); if (m === AUDIO_CANCELLED) return; if (!m) return status('Nothing to measure: add some sound first'); MEAS.set('mix', m); renderProps(); status(`The mix measures ${lu(m.lufs)} LUFS, loudest moment ${lu(m.short)} LUFS, peaks at ${sgn(m.peak)} dB`); });
 
   // ---------- for agents ----------
   const AKEY = { gate: 'gate', gate_depth: 'gateRange', noise_reduction: 'nr', hum: 'hum', low_cut: 'lowcut', low: 'low', mid: 'mid', mid_hz: 'midF', presence: 'pres', high: 'high', level: 'level', de_ess: 'deess', gain: 'gain',
@@ -868,5 +900,5 @@ registerProcessor('riptide-crush', RiptideCrush);`;
   });
 
   return { DEF, FIELDS, EQS, TARGETS, MIX, norm, on, cleans, fxGet, fxPut, keyOf, ownerBy, busFor, isBus, bind, unbind, balance, input, sourceBuffer, keepPitch, loudness, limit, master, kw,
-    measure, match, cleanVoice, musicBed, analyseOwner, sampleVoice, clipHTML, sectionsHTML, fxOut, CL, live: LV, get workletReady() { return LV.wk; } };
+    measure, match, cleanVoice, musicBed, analyseOwner, clearCache, sampleVoice, clipHTML, sectionsHTML, fxOut, CL, live: LV, get workletReady() { return LV.wk; } };
 })();

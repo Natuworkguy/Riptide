@@ -5233,6 +5233,7 @@ function clearDocumentAudio() {
   if (typeof Derev !== 'undefined') Derev.clearCache?.();
   if (typeof Tune !== 'undefined') Tune.clearCache?.();
   if (typeof Nest !== 'undefined') Nest.clearAudio?.();
+  if (typeof AudioFX !== 'undefined') AudioFX.clearCache?.();
   for (const k of Object.keys(SND)) delete SND[k];
   DECODED.clear(); CLIPSOUND.clear(); DUCKENV.clear(); peaksCache.clear(); SPEEDTAB.clear();
 }

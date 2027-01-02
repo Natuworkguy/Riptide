@@ -65,3 +65,26 @@ editor form, checks that the original survives, verifies motion and lighting
 data, samples three different actual WebGL render frames, plays the timeline
 and verifies that an edit survives serialization. It does not touch an existing
 user project. A physical Mac app check is still separate from a Chromium test.
+
+### Optical details in phone close-ups
+
+The generic and folding phone now construct their three rear cameras as
+named, revolved mesh assemblies: chamfered metal barrel, recessed inner
+collar, aperture stop, coated inner optic and curved transmissive cover
+glass. These are real millimetre-scale surfaces rather than flat black
+circles. Body and frame colours remain editable; the barrel follows the
+existing frame finish. No image card or proprietary phone artwork is used.
+
+For a dark macro shot, position the camera 20–25 cm behind the phone, use
+a 95 mm lens, and aim at its upper back. Place two narrow softboxes at
+different angles so their reflections separate the glass from the machined
+lip. Keep depth of field off initially to check the outline, then focus on
+the near lens. The standard product and existing project format are
+unchanged; native export carries the geometry and glTF transmission/IOR.
+
+Run `tests/product_optics_smoke.py` against an isolated Riptide server
+with Playwright. The regression checks actual WebGL rendering, native
+glTF nodes, non-flat cover geometry, material extensions and reopening
+the editable project. An optional `OPTICS_OUTPUT` directory saves the image,
+GLB and native job for comparison. This is an artistic optical model,
+not a calibrated camera simulation or a claim of complete photorealism.

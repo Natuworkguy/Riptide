@@ -414,6 +414,45 @@ const Product = (() => {
     const tex = wallpaper(screenAt(P, t), val(P, 'ink'), val(P, 'paper'), aspect, where), key = `pscreen|${tex.uuid}|${lit}`;
     return once(key, () => new T.MeshBasicMaterial({ map: tex, color: new T.Color(lit, lit, lit), toneMapped: false }));
   }
+  // A miniature optical assembly, in metres. The barrel is an annulus,
+  // not a solid cylinder painted with a black circle. Revolved profiles
+  // retain their shape at macro distances with a low, fixed mesh budget.
+  function cameraLens(parent, r, x, y, z, ring, number) {
+    const optical = new T.Group(); optical.name = 'Camera ' + number;
+    optical.position.set(x, y, z); parent.add(optical);
+    const piece = (name, profile, mat) => {
+      const geo = once(`optical|${name}|${r}`, () => new T.LatheGeometry(
+        profile.map(([rad, height]) => new T.Vector2(rad * r, height)), 72
+      ).rotateX(-Math.PI / 2));
+      const m = mesh(geo, mat); m.name = name; optical.add(m); return m;
+    };
+    const dark = World.finish('soft-touch', '#090a0d');
+    const inner = World.finish('satin', '#26282b');
+    // Closed ring cross sections, lower flare, tiny machined bevel and lip.
+    piece('Machined barrel', [[.75,0],[.97,0],[1,.00010],[1,.00118],[.96,.00146],
+      [.87,.00155],[.75,.00150],[.72,.00139],[.72,.00012],[.75,0]], ring);
+    piece('Recessed inner collar', [[.53,.00010],[.73,.00010],[.80,.00025],[.80,.00121],
+      [.74,.00130],[.68,.00118],[.66,.00088],[.53,.00010]], inner);
+    // Deep aperture, an independent sensor surface, and true convex cover
+    // glass. The cover edge sits below the metal lip and its dome is not a
+    // flat decal. Transparent glTF PBR material survives native export.
+    piece('Aperture stop', [[.30,.00018],[.67,.00018],[.67,.00038],[.36,.00052],
+      [.30,.00042],[.30,.00018]], dark);
+    piece('Inner coated optic', [[0,.00008],[.34,.00008],[.36,.00022],[.32,.00033],
+      [.23,.00040],[.12,.00044],[0,.00045]], World.finish('lens', '#111726'));
+    const cover = once('optical-cover-material', () => new T.MeshPhysicalMaterial({
+      color: 0xf4f8ff, metalness: 0, roughness: .035, transmission: 1,
+      ior: 1.52, thickness: .00045, iridescence: .16, iridescenceIOR: 1.45,
+      iridescenceThicknessRange: [130, 240]
+    }));
+    const dome = [[0,.00061],[.66,.00061],[.68,.00072],[.68,.00093]];
+    // Smooth convex optical surface, sampled radially towards its apex.
+    for (let i = 0; i <= 10; i++) {
+      const u = 1 - i / 10;
+      dome.push([u * .68, .00100 + .00030 * (1 - u * u)]);
+    }
+    piece('Convex cover glass', dome, cover);
+  }
   // the block of cameras on the back: three lenses in steel rings, a flash and a microphone hole, near the top outer corner
   function cameras(P, g, w, h, th, edge = -w) {
     const bw = Math.min(.034, w * .46), bh = Math.min(.034, h * .22), cx = edge + .006 + bw / 2, cy = h - .006 - bh / 2, dep = .0011;
@@ -422,11 +461,9 @@ const Product = (() => {
       const geo = new T.ExtrudeGeometry(s, { depth: dep * .6, bevelEnabled: true, bevelSize: dep * .4, bevelThickness: dep * .4, bevelSegments: 3, curveSegments: 12 }); geo.computeVertexNormals(); return geo; }),
       World.finish('ceramic', val(P, 'color')));
     plate.rotation.y = Math.PI; plate.position.set(cx, cy, -th - .00005); g.add(plate);
-    const lr = Math.min(bw, bh) * .19, z = -th - dep * 1.4, ring = capMat(P), glass = World.finish('lens', '#06060a');
-    for (const [dx, dy, k] of [[-1, 1, 1], [-1, -1, 1], [1, 1, .82]]) {
-      const x = cx + dx * bw * .24, y = cy + dy * bh * .24, r = lr * k;
-      const rim = mesh(once(`plens|${r}`, () => new T.CylinderGeometry(r, r * 1.04, .0016, 48).rotateX(Math.PI / 2)), ring); rim.position.set(x, y, z); g.add(rim);
-      const eye = mesh(once(`peye|${r}`, () => new T.CircleGeometry(r * .78, 48).rotateY(Math.PI)), glass, false); eye.position.set(x, y, z - .00082); g.add(eye);
+    const lr = Math.min(bw, bh) * .19, z = -th - dep * 1.05, ring = capMat(P);
+    for (const [i, [dx, dy, k]] of [[-1, 1, 1], [-1, -1, 1], [1, 1, .82]].entries()) {
+      cameraLens(g, lr * k, cx + dx * bw * .24, cy + dy * bh * .24, z, ring, i + 1);
     }
     const fl = mesh(once(`pflash|${lr}`, () => new T.CircleGeometry(lr * .36, 32).rotateY(Math.PI)), World.finish('frosted', '#fff6e8'), false); fl.position.set(cx + bw * .24, cy - bh * .24, -th - dep * 1.12); g.add(fl);
     const mic = mesh(once('pmic', () => new T.CircleGeometry(.0006, 16).rotateY(Math.PI)), World.finish('rubber', '#050505'), false); mic.position.set(cx + bw * .07, cy - bh * .24, -th - dep * 1.12); g.add(mic);

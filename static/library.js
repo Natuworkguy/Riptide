@@ -391,6 +391,73 @@ const Library = (() => {
     mix?.update(0);
   }
   World.modelClipKeys=modelClipKeys;World.modelClipCue=modelClipCue;World.modelClipMix=modelClipMix;
+  // Extension textures are owned by the original imported material without
+  // adding Texture objects to serialized extras (or mutating shared PBR maps).
+  const mtoonTextures=new WeakMap();
+  World.mtoonTextures=m=>mtoonTextures.get(m)||null;
+  async function loadMtoonTextures(gl){
+    const materials=new Map();gl.scene.traverse(n=>{if(!n.isMesh)return;
+      for(const m of Array.isArray(n.material)?n.material:[n.material]){
+        const ext=m?.userData?.gltfExtensions?.VRMC_materials_mtoon;
+        if(ext?.specVersion!=='1.0'||(!ext.shadeMultiplyTexture&&!ext.shadingShiftTexture)||m.vertexColors||m.transparent)continue;
+        if(!materials.has(m))materials.set(m,[]);materials.get(m).push(n.geometry);
+      }
+    });
+    await Promise.all([...materials].map(async([m,geometries])=>{
+      const ext=m.userData.gltfExtensions.VRMC_materials_mtoon,result={};
+      for(const [key,info,space] of [['shade',ext.shadeMultiplyTexture,T.SRGBColorSpace],['shift',ext.shadingShiftTexture,T.NoColorSpace]]){
+        if(info==null)continue;
+        if(!Number.isInteger(info.index)||info.index<0||info.index>=gl.parser.json.textures?.length)return;
+        const scale=key==='shift'?(info.scale??1):1;
+        if(!Number.isFinite(scale))return;
+        // Use the actual parser's exact KHR transform on a private copy.
+        // In particular, its matrix for nonuniform scale and rotation is
+        // not interchangeable with Three's generic repeat/rotation matrix.
+        try{
+          const original=await gl.parser.getDependency('texture',info.index);
+          if(!original?.image||original.isCompressedTexture)return;
+          let tex=original.clone();tex.channel=info.texCoord??0;
+          const transform=info.extensions?.KHR_texture_transform;
+          if(transform){
+            const plugin=gl.parser.extensions.KHR_texture_transform;
+            if(!plugin)return;
+            tex=plugin.extendTexture(tex,transform);
+          }
+          if(!Number.isInteger(tex.channel)||tex.channel<0||tex.channel>3||
+             geometries.some(g=>!g.getAttribute(tex.channel?'uv'+tex.channel:'uv')))return;
+          if(tex.matrixAutoUpdate)tex.updateMatrix();
+          if(!tex.matrix.elements.every(Number.isFinite))return;
+          // Only embedded ordinary image textures, common matched wrapping
+          // on both axes. Unsupported samplers fall back without altering
+          // the source material or pretending the native look is equivalent.
+          if(tex.wrapS!==tex.wrapT||![T.RepeatWrapping,T.ClampToEdgeWrapping,T.MirroredRepeatWrapping].includes(tex.wrapS))return;
+          if(!['image/png','image/jpeg'].includes(tex.userData.mimeType))return;
+          tex.colorSpace=space;tex.needsUpdate=true;result[key]={tex,scale};
+        }catch{ return; }
+      }
+      if(result.shade||result.shift)mtoonTextures.set(m,result);
+    }));
+  }
+  // A native descriptor must carry images that only the MToon extension
+  // references. The exporter writes actual embedded GLB image/texture
+  // records and a small private material extras bridge with remapped
+  // indices and the exact loaded UV matrix. Original extras stay intact.
+  World.mtoonExporter=()=>new T.GLTFExporter().register(writer=>({
+    async writeMaterialAsync(m,definition){
+      if(definition.extras)delete definition.extras.riptideMtoonTextures;
+      const maps=mtoonTextures.get(m);if(!maps)return;
+      const rows={};
+      for(const [key,{tex,scale}] of Object.entries(maps)){
+        // Encode the already decoded source as lossless PNG, including
+        // JPEG-backed authored maps, without a second lossy compression.
+        const packed=tex.clone();packed.userData={...tex.userData,mimeType:'image/png'};
+        const index=await writer.processTextureAsync(packed);
+        if(tex.matrixAutoUpdate)tex.updateMatrix();
+        rows[key]={index,channel:tex.channel,matrix:tex.matrix.elements.slice(),scale};
+      }
+      (definition.extras||={}).riptideMtoonTextures=rows;
+    }
+  }));
   // a model prop: the model at its own size (glTF is in metres), standing on the ground where it is put
   World.custom.model = (P, t = 0) => {
     const a = S.assets?.[P.asset]; if (!a?.src) return null;
@@ -407,7 +474,7 @@ const Library = (() => {
           g = new T.FBXLoader().parse(buf, ''); c.clips = g.animations || [];
           const tall = new T.Box3().setFromObject(g).getSize(new T.Vector3()).y; if (tall > 20) g.scale.setScalar(.01);
         }
-        else { const gl = await new T.GLTFLoader().parseAsync(buf, ''); g = gl.scene; c.clips = gl.animations || []; c.scan = gl.asset?.extras?.scan || null; }
+        else { const gl = await new T.GLTFLoader().parseAsync(buf, ''); await loadMtoonTextures(gl); g = gl.scene; c.clips = gl.animations || []; c.scan = gl.asset?.extras?.scan || null; }
         // a model with no skeleton, given one to be posed (static/autorig.js), if asked
         let bones = false; g.traverse(n => { if (n.isBone) bones = true; });
         if (!bones && a.rig === 'auto' && World.autoRig) { try { c.autoRigged = World.autoRig(g, { mirror: !!a.rigMirror }); } catch (e) { console.warn('Could not rig the model', e); } }

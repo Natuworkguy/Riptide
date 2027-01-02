@@ -18,7 +18,7 @@ variants={
  'unlit-mask':({'shadeColorFactor':[.025,.065,.62],'shadingShiftFactor':-.2,'shadingToonyFactor':.95},True),
  'ordinary':(None,False),'ordinary-unlit':(None,True),
  'vertex':({'shadeColorFactor':[.025,.065,.62],'shadingShiftFactor':-.2,'shadingToonyFactor':.95},False),'ordinary-vertex':(None,False),
- 'unsupported':({'shadeColorFactor':[.025,.065,.62],'shadingShiftFactor':-.2,'shadingToonyFactor':.95,'shadeMultiplyTexture':{'index':0}},False),
+ 'unsupported':({'shadeColorFactor':[.025,.065,.62],'shadingShiftFactor':-.2,'shadingToonyFactor':.95,'shadeMultiplyTexture':{'index':999}},False),
 }
 for name,(ext,unlit) in variants.items():
     data=bytearray();views=[];accessors=[]

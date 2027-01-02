@@ -1206,7 +1206,7 @@ class World:
     # ----- props and 3D layers, as the editor built them -----
     def import_props(self, glb_path, place, job=None):
         bpy = self.bpy
-        from . import people
+        from . import people, anime
         job = job or {}
         tiles = job.get("tiles") or {}
         # Hash large GLBs in fixed-size chunks rather than reading the whole file.
@@ -1282,6 +1282,7 @@ class World:
                 for slot in getattr(ob, "material_slots", []):
                     if slot.material and slot.material.node_tree:
                         self.dress(slot.material)
+            anime.import_textures(self, glb_path)
         finally:
             # Includes new tiles and data made while dressing or joining skin.
             # Capture before rebuild_natively: its persistent robots aren't imports.

@@ -289,12 +289,13 @@ void RE_IndirectDiffuse_Toon(const in vec3 irradiance,const in vec3 geometryPosi
   // Official spec: vrm-c/vrm-specification, VRMC_materials_mtoon-1.0.
   function mtoonOf(m){
     const e=m?.userData?.gltfExtensions?.VRMC_materials_mtoon;
-    if(!e||e.specVersion!=='1.0'||e.shadeMultiplyTexture!=null||e.shadingShiftTexture!=null||
+    const maps=World.mtoonTextures?.(m);
+    if(!e||e.specVersion!=='1.0'||(e.shadeMultiplyTexture!=null&&!maps?.shade)||(e.shadingShiftTexture!=null&&!maps?.shift)||
        m.userData?.noToon||m.transparent||m.vertexColors||m.transmission>.02||!(m.isMeshStandardMaterial||m.isMeshBasicMaterial))return null;
     const a=e.shadeColorFactor,shift=e.shadingShiftFactor??0,toony=e.shadingToonyFactor??.9;
     if(!Array.isArray(a)||a.length!==3||!a.every(v=>Number.isFinite(v)&&v>=0&&v<=1)||
        !Number.isFinite(shift)||!Number.isFinite(toony)||toony<0||toony>1)return null;
-    return {shade:a,shift:clamp(shift,-2,2),toony};
+    return {shade:a,shift:clamp(shift,-2,2),toony,maps};
   }
   const MTOON_LIGHT=`uniform vec3 uMtoonShade;
 uniform vec2 uMtoonShiftToony;
@@ -306,13 +307,13 @@ void RE_Direct_Toon(const in IncidentLight directLight,const in vec3 geometryPos
   // feather around the authored shift. A tiny derivative floor only
   // antialiases transitions narrower than a pixel.
   float feather=max(1.-uMtoonShiftToony.y,max(.0001,.5*fwidth(nl)));
-  float rate=clamp((nl+uMtoonShiftToony.x+feather)/(2.*feather),0.,1.);
-  vec3 authored=mix(uMtoonShade,material.diffuseColor,rate);
+  float rate=clamp((nl+uMtoonShiftToony.x+MT_SHIFT+feather)/(2.*feather),0.,1.);
+  vec3 authored=mix(MT_SHADE,material.diffuseColor,rate);
   reflectedLight.directDiffuse+=directLight.color*BRDF_Lambert(authored);
 }
 void RE_IndirectDiffuse_Toon(const in vec3 irradiance,const in vec3 geometryPosition,const in vec3 geometryNormal,const in vec3 geometryViewDir,const in vec3 geometryClearcoatNormal,const in ToonMaterial material,inout ReflectedLight reflectedLight){
   // Ordinary scene environment lighting, not the full VRM GI model.
-  reflectedLight.indirectDiffuse+=irradiance*BRDF_Lambert(uMtoonShade);
+  reflectedLight.indirectDiffuse+=irradiance*BRDF_Lambert(MT_SHADE);
 }
 #define RE_Direct RE_Direct_Toon
 #define RE_IndirectDiffuse RE_IndirectDiffuse_Toon`;
@@ -326,9 +327,25 @@ void RE_IndirectDiffuse_Toon(const in vec3 irradiance,const in vec3 geometryPosi
       x.onBeforeCompile=sh=>{
         sh.uniforms.uMtoonShade={value:new T.Vector3(...authored.shade)};
         sh.uniforms.uMtoonShiftToony={value:new T.Vector2(authored.shift,authored.toony)};
-        sh.fragmentShader=sh.fragmentShader.replace('#include <lights_toon_pars_fragment>',MTOON_LIGHT);
+        let vertex='',vertexBody='',fragment='',shade='uMtoonShade',shift='0.';
+        const channels=new Set();
+        for(const [key,{tex,scale}] of Object.entries(authored.maps||{})){
+          const u='uMtoon'+key,v='vMtoon'+key,uv=tex.channel?'uv'+tex.channel:'uv';
+          if(tex.channel&&!channels.has(tex.channel)){
+            channels.add(tex.channel);vertex+=`#ifndef USE_UV${tex.channel}\nattribute vec2 ${uv};\n#endif\n`;
+          }
+          vertex+=`uniform mat3 ${u}Matrix; varying vec2 ${v};\n`;
+          vertexBody+=`\n${v}=(${u}Matrix*vec3(${uv},1.)).xy;`;
+          fragment+=`uniform sampler2D ${u}Map; varying vec2 ${v};\n`;
+          sh.uniforms[u+'Map']={value:tex};sh.uniforms[u+'Matrix']={value:tex.matrix};
+          if(key==='shade')shade=`(uMtoonShade*texture2D(${u}Map,${v}).rgb)`;
+          else{fragment+='uniform float uMtoonShiftScale;\n';sh.uniforms.uMtoonShiftScale={value:scale};shift=`(texture2D(${u}Map,${v}).r*uMtoonShiftScale)`;}
+        }
+        if(vertex)sh.vertexShader=vertex+sh.vertexShader.replace('#include <uv_vertex>','#include <uv_vertex>'+vertexBody);
+        const lighting=MTOON_LIGHT.replaceAll('MT_SHADE',shade).replaceAll('MT_SHIFT',shift);
+        sh.fragmentShader=sh.fragmentShader.replace('#include <lights_toon_pars_fragment>',fragment+lighting);
       };
-      x.customProgramCacheKey=()=> 'riptide-mtoon-constant-v1';return;
+      const maps=authored.maps; x.customProgramCacheKey=()=>maps?'riptide-mtoon-textures-v1:'+Object.entries(maps).map(([k,{tex}])=>k+tex.channel).join(','):'riptide-mtoon-constant-v1';return;
     }
     const p=profileOf(m),surface={value:new T.Vector3(m.roughness??.6,m.clearcoat??0,m.clearcoatRoughness??.1)};
     celSurfaces.set(x,surface);

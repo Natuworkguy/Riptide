@@ -6,7 +6,11 @@ Textures, base colours, normal inputs, and authored unlit face ink remain
 attached to the original material. This is reversible when a persistent
 worker switches to a natural look; no user mesh or material is rewritten.
 """
+import json
 import math
+import os
+import struct
+import tempfile
 
 _PREFIX = "RiptideCel."
 _FLAG = "_riptide_native_cel"
@@ -133,17 +137,153 @@ def _alpha_cutout(socket):
 
 
 
+_IMAGE_PREFIX = "RiptideMToonSource."
+
+
+def import_textures(world, path):
+    """Attach only embedded, remapped extension images from the renderer GLB.
+
+    Source image/UV nodes are unconnected to the ordinary material output;
+    they remain for reversible Natural/Cel switches. They are created inside
+    the existing imported-data snapshot and released with the owning props.
+    No URI, external path resolution or arbitrary file references are read.
+    """
+    mats = [m for m in materials(world.props) if hasattr(m.get("riptideMtoonTextures"), "get")]
+    if not mats or not path:
+        return
+    bpy = world.bpy
+    try:
+        with open(path, "rb") as stream:
+            head = stream.read(20)
+            if len(head) != 20:
+                return
+            magic, version, file_size, json_size, kind = struct.unpack("<4sIII4s", head)
+            if magic != b"glTF" or version != 2 or kind != b"JSON" or json_size > min(64 << 20, file_size - 28):
+                return
+            desc = json.loads(stream.read(json_size))
+            bin_size, kind = struct.unpack("<I4s", stream.read(8))
+            if kind != b"BIN\0" or bin_size > file_size - stream.tell():
+                return
+            bin_at = stream.tell()
+            images = {}
+            # These indices refer only to the current exported GLB, not to
+            # the original project's texture table. Deduplicate packed data
+            # by image and interpretation, since one source may be both sRGB
+            # shade and linear shift without changing either role's pixels.
+            for mat in mats:
+                ext = mat.get("gltfExtensions")
+                ext = ext.get("VRMC_materials_mtoon") if hasattr(ext, "get") else None
+                if not hasattr(ext, "get") or ext.get("specVersion") != "1.0":
+                    continue
+                rows = mat["riptideMtoonTextures"]
+                for role, property_name in (("shade", "shadeMultiplyTexture"), ("shift", "shadingShiftTexture")):
+                    row = rows.get(role)
+                    if not hasattr(row, "get") or ext.get(property_name) is None:
+                        continue
+                    try:
+                        index, channel = row["index"], row["channel"]
+                        matrix, scale = tuple(row["matrix"]), row["scale"]
+                        integer = lambda v: isinstance(v, int) and not isinstance(v, bool) and v >= 0
+                        number = lambda v: isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)
+                        if (not integer(index) or not integer(channel) or channel > 3 or len(matrix) != 9
+                                or not all(number(v) for v in matrix) or not number(scale)
+                                or matrix[2] != 0 or matrix[5] != 0 or matrix[8] != 1):
+                            continue
+                        uv_names = {ob.data.uv_layers[channel].name for ob in world.props if ob.type == "MESH"
+                                    and mat in list(ob.data.materials) and len(ob.data.uv_layers) > channel}
+                        if len(uv_names) != 1 or any(ob.type == "MESH" and mat in list(ob.data.materials)
+                                                     and len(ob.data.uv_layers) <= channel for ob in world.props):
+                            continue
+                        tex = desc["textures"][index]
+                        source = tex["source"]
+                        if not integer(source):
+                            continue
+                        image_row = desc["images"][source]
+                        if image_row.get("uri") is not None or image_row.get("mimeType") not in {"image/png", "image/jpeg"}:
+                            continue
+                        view_index = image_row["bufferView"]
+                        if not integer(view_index):
+                            continue
+                        view = desc["bufferViews"][view_index]
+                        start, length = view.get("byteOffset", 0), view["byteLength"]
+                        if (view.get("buffer") != 0 or not integer(start) or not integer(length)
+                                or not 0 < length <= 64 << 20 or start + length > bin_size):
+                            continue
+                        sampler_index = tex.get("sampler")
+                        if sampler_index is not None and not integer(sampler_index):
+                            continue
+                        sampler = desc["samplers"][sampler_index] if sampler_index is not None else {}
+                        wrap = sampler.get("wrapS", 10497)
+                        if wrap != sampler.get("wrapT", 10497) or wrap not in (10497, 33071, 33648):
+                            continue
+                        color_space = "sRGB" if role == "shade" else "Non-Color"
+                        image_key = source, color_space
+                        image = images.get(image_key)
+                        if image is None:
+                            stream.seek(bin_at + start)
+                            blob = stream.read(length)
+                            if len(blob) != length:
+                                continue
+                            suffix = ".png" if image_row["mimeType"] == "image/png" else ".jpg"
+                            with tempfile.NamedTemporaryFile(suffix=suffix, delete=False) as tmp:
+                                tmp.write(blob)
+                                filename = tmp.name
+                            try:
+                                image = bpy.data.images.load(filename, check_existing=False)
+                                image.name = "MToon imported " + role
+                                image.colorspace_settings.name = color_space
+                                image.pack()
+                            finally:
+                                os.unlink(filename)
+                            images[image_key] = image
+                        tree = mat.node_tree
+                        def source_node(kind, name):
+                            n = tree.nodes.new(kind);n.name = _IMAGE_PREFIX + role + '-' + name
+                            n.label = "Imported MToon " + role + " (source)"
+                            return n
+                        uv = source_node("ShaderNodeUVMap", "uv")
+                        uv.uv_map = next(iter(uv_names))
+                        coord = uv.outputs["UV"]
+                        if matrix != (1,0,0,0,1,0,0,0,1):
+                            # Blender stores V flipped relative to glTF.
+                            # Convert the exact loaded Three/glTF affine
+                            # matrix to Blender's bottom-left UV convention.
+                            combine = source_node("ShaderNodeCombineXYZ", "transform")
+                            for axis, values, offset in (("X", (matrix[0], -matrix[3], 0), matrix[3]+matrix[6]),
+                                    ("Y", (-matrix[1], matrix[4], 0), 1-matrix[4]-matrix[7])):
+                                dot = source_node("ShaderNodeVectorMath", axis+"-dot")
+                                dot.operation = "DOT_PRODUCT";tree.links.new(coord, dot.inputs[0]);dot.inputs[1].default_value=values
+                                add = source_node("ShaderNodeMath", axis+"-offset")
+                                add.operation = "ADD";tree.links.new(dot.outputs["Value"], add.inputs[0]);add.inputs[1].default_value=offset
+                                tree.links.new(add.outputs[0], combine.inputs[axis])
+                            coord=combine.outputs[0]
+                        image_node = source_node("ShaderNodeTexImage", "image")
+                        image_node.image=image
+                        image_node.extension={10497:"REPEAT",33071:"EXTEND",33648:"MIRROR"}[wrap]
+                        image_node.interpolation="Closest" if sampler.get("magFilter") == 9728 else "Linear"
+                        tree.links.new(coord,image_node.inputs["Vector"])
+                        image_node["riptideMtoonScale"] = scale
+                    except (KeyError, IndexError, TypeError, ValueError, OSError, RuntimeError):
+                        # Unknown or malformed extension resources never
+                        # compromise ordinary source material import.
+                        continue
+            return
+    except (OSError, ValueError, TypeError, struct.error):
+        return
+
+
 def _mtoon_factors(mat):
     """Validated constant lighting portion of VRMC_materials_mtoon 1.0.
 
     The glTF exporter keeps unknown extension metadata in material extras;
-    Blender reads it as an IDPropertyGroup. Shade/shift textures, matcap,
-    rim, outline and UV animation are not implemented by this subset.
+    Blender reads it as an IDPropertyGroup. Shade/shift images must have validated, attached embedded source nodes.
+    Matcap, rim, outline and UV animation are not implemented by this subset.
     """
     extensions = mat.get("gltfExtensions")
     ext = extensions.get("VRMC_materials_mtoon") if hasattr(extensions, "get") else None
     if (not hasattr(ext, "get") or ext.get("specVersion") != "1.0"
-            or ext.get("shadeMultiplyTexture") is not None or ext.get("shadingShiftTexture") is not None):
+            or (ext.get("shadeMultiplyTexture") is not None and mat.node_tree.nodes.get(_IMAGE_PREFIX+"shade-image") is None)
+            or (ext.get("shadingShiftTexture") is not None and mat.node_tree.nodes.get(_IMAGE_PREFIX+"shift-image") is None)):
         return None
     try:
         shade = tuple(ext.get("shadeColorFactor"))
@@ -237,7 +377,7 @@ def _convert_mtoon(mat, surface, original, factors):
     def node(kind, name):
         n = tree.nodes.new(kind)
         n.name = _PREFIX + "mtoon-" + name
-        n.label = "MToon constant lighting (native)"
+        n.label = "MToon authored lighting (native)"
         n[_FLAG] = True
         return n
 
@@ -256,12 +396,37 @@ def _convert_mtoon(mat, surface, original, factors):
     _copy_input(tree, color, lit.inputs["Color"])
     lit.inputs["Size"].default_value = size
     lit.inputs["Smooth"].default_value = max(.002, min(1., feather))
+    shift_image = tree.nodes.get(_IMAGE_PREFIX + "shift-image")
+    if shift_image:
+        def op(name, operation, a, b=None, clamp=False):
+            n=node("ShaderNodeMath",name);n.operation=operation;n.use_clamp=clamp
+            for value, sock in ((a,n.inputs[0]),(b,n.inputs[1])):
+                if value is None:continue
+                if isinstance(value,(int,float)):sock.default_value=value
+                else:tree.links.new(value,sock)
+            return n.outputs[0]
+        rgb=node("ShaderNodeSeparateColor","shift-red")
+        tree.links.new(shift_image.outputs["Color"],rgb.inputs[0])
+        scaled=op("shift-scale","MULTIPLY",rgb.outputs["Red"],shift_image["riptideMtoonScale"])
+        shifted=op("shift-constant","ADD",scaled,shift)
+        hi_bound=op("shift-hi","SUBTRACT",1.-toony,shifted,True)
+        lo_bound=op("shift-lo","SUBTRACT",-1.+toony,shifted,True)
+        hi_size=op("hi-angle","MULTIPLY",op("hi-acos","ARCCOSINE",hi_bound),2/math.pi)
+        lo_size=op("lo-angle","MULTIPLY",op("lo-acos","ARCCOSINE",lo_bound),2/math.pi)
+        smooth=op("smooth-floor","MAXIMUM",op("smooth-width","SUBTRACT",lo_size,hi_size),.002,True)
+        tree.links.new(hi_size,lit.inputs["Size"]);tree.links.new(smooth,lit.inputs["Smooth"])
     if normal and normal.is_linked:
         _copy_input(tree, normal, lit.inputs["Normal"])
     # Independent authored shade color, never multiplied by the lit texture.
     ambient = node("ShaderNodeEmission", "shade")
     ambient.inputs["Color"].default_value = (*shade, 1.)
     ambient.inputs["Strength"].default_value = 1.
+    shade_image=tree.nodes.get(_IMAGE_PREFIX+"shade-image")
+    if shade_image:
+        tint=node("ShaderNodeMixRGB","shade-multiply")
+        tint.blend_type="MULTIPLY";tint.inputs[0].default_value=1.
+        tint.inputs[1].default_value=(*shade,1.)
+        tree.links.new(shade_image.outputs["Color"],tint.inputs[2]);tree.links.new(tint.outputs[0],ambient.inputs["Color"])
     mix = node("ShaderNodeMixShader", "combine")
     mix.inputs[0].default_value = .42
     tree.links.new(lit.outputs[0], mix.inputs[1])

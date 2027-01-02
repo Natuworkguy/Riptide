@@ -133,7 +133,7 @@ const Native = (() => {
     let count = 0; for (const r of roots) r.traverse(n => { if (n.isMesh && n.visible) count++; });
     try {
       if (!count) return out;
-      const bin = await new T.GLTFExporter().parseAsync(roots, { binary: true, onlyVisible: true });
+      const bin = await (World.mtoonExporter?.()||new T.GLTFExporter()).parseAsync(roots, { binary: true, onlyVisible: true });
       return { ...out, glb: binary ? bin : b64(new Uint8Array(bin)) };
     } finally { for (const n of hidden) n.visible = true; for (const f of back) f?.(); }
   }

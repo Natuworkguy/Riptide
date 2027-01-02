@@ -4285,7 +4285,14 @@ function clampFades(c) { c.fadeIn = Math.max(0, Math.min(c.fadeIn || 0, c.len));
 // each track and video clip through its clean-up (audiofx.js), then the mix brought to its loudness and limited
 const DECODED = new Map();
 // a sound clip's sound as its repairs leave it (repair.js): clipped peaks filled in, clicks taken out
-async function soundOfClip(c) { const raw = await decodeSound(c.sound); return typeof Repair !== 'undefined' && Repair.on(c) ? Repair.bufferFor(c, raw) : raw; }
+async function soundOfClip(c) { const raw = await decodeSound(c.sound); return raw && typeof Repair !== 'undefined' && Repair.on(c) ? Repair.bufferFor(c, raw) : raw; }
+// The same editable source processing must reach both standalone and placed
+// sequence mixes. Repair is first; Tune/Derev include their preceding stages.
+async function processedSoundOfClip(c, current = () => true) {
+  const raw0 = await soundOfClip(c); if (!raw0 || !current()) return null;
+  const raw = c.tune && typeof Tune !== 'undefined' ? await Tune.bufferFor(c, raw0) : +c.derev > 0 && typeof Derev !== 'undefined' ? await Derev.bufferFor(c, raw0) : c.spec?.length && typeof Spectral !== 'undefined' ? await Spectral.bufferFor(c, raw0) : raw0;
+  return current() ? raw : null;
+}
 function decodeSound(sid) {
   const source = SND[sid], epoch = audioCacheEpoch, stamp = audioSourceStamp(sid), old = DECODED.get(sid);
   if (old?._stamp === stamp) return old;
@@ -4366,7 +4373,8 @@ async function mixBuffer(t0, t1, only = null) {
     if (only && only !== 't:' + T.id) continue;
     if ((T.muted && !only) || !SND[c.sound]) continue;
     const a = Math.max(c.start, t0), b = Math.min(c.start + c.len, t1); if (b - a < 1e-3) continue;
-    const src = ctx.createBufferSource(), g = ctx.createGain(), raw0 = await soundOfClip(c), raw = c.tune && typeof Tune !== 'undefined' ? await Tune.bufferFor(c, raw0) : +c.derev > 0 && typeof Derev !== 'undefined' ? await Derev.bufferFor(c, raw0) : c.spec?.length && typeof Spectral !== 'undefined' ? await Spectral.bufferFor(c, raw0) : raw0;
+    const raw = await processedSoundOfClip(c); if (!raw) continue;
+    const src = ctx.createBufferSource(), g = ctx.createGain();
     src.buffer = FX ? await FX.sourceBuffer(T, raw) : raw;
     // left or right: the same balance the preview plays through (none in the middle)
     const dest = FX ? await FX.input(ctx, T, !!only) : ctx.destination;

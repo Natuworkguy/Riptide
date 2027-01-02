@@ -204,8 +204,7 @@ const Nest = (() => {
     const SR = 44100, ctx = new OfflineAudioContext(2, Math.max(1, Math.ceil(P.dur * SR)), SR), FX = typeof AudioFX !== 'undefined' ? AudioFX : null; let any = false;
     for (const q of P.clips) {
       if (!current()) return null;
-      const raw0 = await decodeSound(q.c.sound); if (!current()) return null; if (!raw0) continue;
-      const raw = q.c.spec?.length && typeof Spectral !== 'undefined' ? await Spectral.bufferFor(q.c, raw0) : raw0;
+      const raw = await processedSoundOfClip(q.c, current); if (!current()) return null; if (!raw) continue;
       const src = ctx.createBufferSource(), g = ctx.createGain(); src.buffer = FX ? await FX.sourceBuffer(q.T, raw) : raw;
       const dest = FX ? await FX.input(ctx, q.T, false) : ctx.destination;
       if (FX && q.pan) { const pn = FX.balance(ctx); if (q.pan.length > 1) pn.curve(q.pan, q.a, q.b - q.a); else pn.set(q.pan[0]); src.connect(g).connect(pn.in); pn.out.connect(dest); } else src.connect(g).connect(dest);

@@ -11,6 +11,20 @@ import math
 _PREFIX = "RiptideCel."
 _FLAG = "_riptide_native_cel"
 _COLLECTION = "Riptide Cel Contour Selection"
+_TAPER = "Riptide authored stroke tips"
+# Same artistic material roles as the interactive cel shader. Native Cycles
+# uses its own actual toon BSDF/lighting integration, not the preview's RGB
+# pixels. Size/smooth, tinted shadow floor and a restrained band reflection
+# distinguish skin, matte cloth, hair and gloss without rewriting base maps.
+_PROFILES = {
+    "base": (.62,.045,(.88,.92,1.0),.30,0.0),
+    "skin": (.64,.065,(1.0,.83,.93),.30,.0),
+    "face": (.65,.065,(.97,.91,.97),.35,.0),
+    "hair": (.58,.028,(.77,.86,1.0),.28,.085),
+    "cloth": (.62,.05,(.85,.91,1.0),.29,.015),
+    "gloss": (.58,.028,(.88,.92,1.0),.28,.16),
+    "shoe": (.60,.04,(.86,.91,1.0),.29,.045),
+}
 
 
 def materials(props):
@@ -84,21 +98,50 @@ def _convert(mat):
         n[_FLAG] = True
         return n
 
+    kind = str(mat.get("toon", "base"))
+    size, smooth, shadow_tint, shadow_mix, highlight = _PROFILES.get(kind, _PROFILES["base"])
     toon = node("ShaderNodeBsdfToon", "diffuse")
     toon.component = "DIFFUSE"
-    toon.inputs["Size"].default_value = .63
-    toon.inputs["Smooth"].default_value = .045
+    toon.inputs["Size"].default_value = size
+    toon.inputs["Smooth"].default_value = smooth
     _copy_input(tree, original.inputs["Base Color"], toon.inputs["Color"])
     if original.inputs["Normal"].is_linked:
         _copy_input(tree, original.inputs["Normal"], toon.inputs["Normal"])
-    # A very restrained base-colour bounce protects the readability of a face
-    # in shadow. The main band is still the real directional Cycles lighting.
+    # Preserve base-colour input and textures in two routes: actual diffuse
+    # light and an art-directed tinted floor for readable shadows. Nothing is
+    # baked into the imported image or vertex colours.
+    tint = node("ShaderNodeMixRGB", "shadow-palette")
+    tint.blend_type = "MULTIPLY"
+    tint.inputs[0].default_value = 1.0
+    _copy_input(tree, original.inputs["Base Color"], tint.inputs[1])
+    tint.inputs[2].default_value = (*shadow_tint,1.0)
     ambient = node("ShaderNodeEmission", "shadow-tone")
-    _copy_input(tree, original.inputs["Base Color"], ambient.inputs["Color"])
+    tree.links.new(tint.outputs[0], ambient.inputs["Color"])
     ambient.inputs["Strength"].default_value = .85
+    lit = toon.outputs["BSDF"]
+    if highlight > 0:
+        # A real graphic glossy band for hair/gloss, a much weaker reflection
+        # for cloth. This uses the actual incoming light and surface normal.
+        glossy = node("ShaderNodeBsdfToon", "graphic-reflection")
+        glossy.component = "GLOSSY"
+        glossy.inputs["Size"].default_value = .24 if kind == "hair" else .15
+        glossy.inputs["Smooth"].default_value = .045
+        accent_color = node("ShaderNodeMixRGB", "reflection-palette")
+        accent_color.blend_type = "MIX"
+        accent_color.inputs[0].default_value = .12 if kind == "hair" else .27
+        _copy_input(tree, original.inputs["Base Color"], accent_color.inputs[1])
+        accent_color.inputs[2].default_value = (.46,.51,.62,1.0)
+        tree.links.new(accent_color.outputs[0], glossy.inputs["Color"])
+        if original.inputs["Normal"].is_linked:
+            _copy_input(tree, original.inputs["Normal"], glossy.inputs["Normal"])
+        accent = node("ShaderNodeMixShader", "highlight-combine")
+        accent.inputs[0].default_value = highlight
+        tree.links.new(lit, accent.inputs[1])
+        tree.links.new(glossy.outputs["BSDF"], accent.inputs[2])
+        lit = accent.outputs[0]
     mix = node("ShaderNodeMixShader", "combine")
-    mix.inputs[0].default_value = .30
-    tree.links.new(toon.outputs["BSDF"], mix.inputs[1])
+    mix.inputs[0].default_value = shadow_mix
+    tree.links.new(lit, mix.inputs[1])
     tree.links.new(ambient.outputs[0], mix.inputs[2])
     tree.links.new(mix.outputs[0], surface)
     mat[_FLAG] = original.name
@@ -163,9 +206,25 @@ def _contours(world, enabled, ink):
             setattr(ls, name, value)
     if ls.linestyle is None:
         ls.linestyle = bpy.data.linestyles.get("Riptide Cel") or bpy.data.linestyles.new("Riptide Cel")
-    ls.linestyle.color = (.035, .026, .03)
+    ls.linestyle.color = (.032,.027,.037)
     ls.linestyle.alpha = min(.95, ink)
-    ls.linestyle.thickness = max(.65, min(4, ink * max(1, min(sc.render.resolution_x, sc.render.resolution_y) / 540)))
+    width = max(.65, min(4, ink * max(1, min(sc.render.resolution_x, sc.render.resolution_y) / 540)))
+    ls.linestyle.thickness = width
+    # Genuine Freestyle along-stroke taper. A continuous closed contour's
+    # seam remains visible, while open/curve tips are more delicate than the
+    # middle. This is a native path, not a blur or imitation post-filter.
+    taper = ls.linestyle.thickness_modifiers.get(_TAPER)
+    if taper is None:
+        taper = ls.linestyle.thickness_modifiers.new(_TAPER, "ALONG_STROKE")
+        taper.mapping = "CURVE"
+        c = taper.curve.curves[0]
+        c.points[0].location = (0.,.22)
+        c.points[-1].location = (1.,.22)
+        c.points.new(.16,.98)
+        c.points.new(.84,.98)
+        taper.curve.update()
+    taper.value_min = max(.38,width*.49)
+    taper.value_max = width
     return True
 
 

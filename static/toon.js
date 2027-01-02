@@ -474,7 +474,22 @@ const Toon = (() => {
       const rows=Array.from({length:81},(_,i)=>{const y=-1+i/40,[rx,rz,z]=animeProfile(y);return [y,rx,rz,0,z];});
       const g=loft(rows,80), p=g.attributes.position;
       for(let i=0;i<p.count;i++) {const x=p.getX(i),y=p.getY(i),z=p.getZ(i),[w,d,center]=animeProfile(y);if(z>center+d*.45)p.setZ(i,z+noseBulge(x,y));}
-      g.computeVertexNormals();return g;
+      g.computeVertexNormals();
+      // Anime faces use authored shading normals: keep the real nose/jaw
+      // silhouette and skin topology, but soften the front-facing cheek and
+      // nose normals toward an unobtrusive ellipsoid guide. This avoids tiny
+      // sharply rotating cel bands around the nose without flattening the
+      // actual geometry or affecting imported vertex normals.
+      const normals=g.attributes.normal, n=new T.Vector3(),guide=new T.Vector3();
+      for(let i=0;i<p.count;i++){
+        const x=p.getX(i),y=p.getY(i),z=p.getZ(i),[w,d,center]=animeProfile(y),front=(z-center)/Math.max(.001,d);
+        const region=smooth((front-.24)/.66)*smooth((y+.90)/.34)*smooth((.82-y)/.39);
+        if(region<=0)continue;
+        const nose=smooth((1-Math.abs(x)/.23))*Math.exp(-(((y+.10)/.43)**2)),amount=region*(.23+.44*nose);
+        guide.set(x*1.12,(y+.065)*.89,(z-center-noseBulge(x,y))*.97).normalize();
+        n.fromBufferAttribute(normals,i).lerp(guide,amount).normalize();normals.setXYZ(i,n.x,n.y,n.z);
+      }
+      normals.needsUpdate=true;return g;
     });
   }
   // The patch follows the skin and can wrap around the eye from three-quarter
@@ -534,15 +549,23 @@ const Toon = (() => {
     const iris=P.eyes||'#5b3a22', dark=P.lashes||shade(P.hair||'#25202c',.17), eyes=[];
     const add=(k,x0,x1,lo,hi,off,material)=>{const n=mesh(animePatch(k,x0,x1,lo,hi,off),material);n.userData.animePigment=true;skull.add(n);return n;};
     for(const sx of [1,-1]){
-      const cx=sx*.372,cy=-.023,w=.283,h=aq(clamp((m.lidU-m.lidL)/84,.10,1.35)*(1-.985*blink)),tilt=aq(.041+m.lidTilt*.002),shift=aq((m.lidU+m.lidL)*.0008);
+      const cx=sx*.372,cy=-.023,w=.283,h=aq(clamp((m.lidU-m.lidL)/84,.10,1.35)*(1-.985*blink)*(1+sx*clamp(m.arch,-.14,.14)*.9)),tilt=aq(.041+m.lidTilt*.002),shift=aq((m.lidU+m.lidL)*.0008),happyCurve=aq(Math.max(0,m.smile)*.038*(1-Math.min(h,1))+.012*blink);
       const u=x=>clamp((x-cx)/w,-1,1),arc=x=>Math.pow(Math.max(0,1-u(x)**2),.72);
-      const mid=x=>cy+shift+sx*u(x)*tilt;
+      const mid=x=>cy+shift+sx*u(x)*tilt+happyCurve*arc(x);
       const lo=x=>mid(x)-.086*h*arc(x)*(1-.09*sx*u(x)),hi=x=>mid(x)+.185*h*arc(x)*(1+.15*sx*u(x));
-      const key=['anime-eye',sx,h,tilt,shift].join('|');
+      const key=['anime-eye',sx,h,tilt,shift,happyCurve].join('|');
       const white=animeFaceMat(P.eyeWhite||'#f5eee6');
       if(h>.035)add(key+'white',cx-w,cx+w,lo,hi,.010,white);
       const lashW=x=>.004+.018*Math.pow(Math.max(0,1-u(x)**2),.45)+.020*Math.max(0,u(x)*sx)**1.5;
       add(key+'lash',cx-w,cx+w,x=>hi(x)-lashW(x)*.25,x=>hi(x)+lashW(x),.017,inkMat(dark,1));
+      if(h>.22){
+        // The outer tip of the drawn upper lid intentionally carries more
+        // weight, then tapers to a fine lifted end. No separate eyelash
+        // texture or black line across the whole white.
+        const rootX=cx+sx*w*.90,tipX=cx+sx*(w+.031),x0=Math.min(rootX,tipX),x1=Math.max(rootX,tipX),
+          f=x=>clamp((x-rootX)/(tipX-rootX),0,1),curve=x=>hi(rootX)+.022*f(x)+.010*Math.sin(Math.PI*f(x));
+        add(key+'outer-tip',x0,x1,x=>curve(x)-.006*(1-f(x)),x=>curve(x)+.015*(1-f(x)),.018,inkMat(dark,1));
+      }
       if(h>.09){
         const x0=sx>0?cx-w*.32:cx-w*.9,x1=sx>0?cx+w*.9:cx+w*.32;
         add(key+'lower',x0,x1,x=>lo(x)-.003,x=>lo(x)+.003+.004*Math.max(0,u(x)*sx),.015,inkMat(shade(dark,1.7),1));

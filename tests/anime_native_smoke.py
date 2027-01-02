@@ -17,6 +17,7 @@ results=[]
 # after conversion; alpha/transmission are never forced opaque.
 bpy=world.bpy
 m=bpy.data.materials.new("Texture-preserving cel test")
+m["toon"]="hair"
 m.use_nodes=True
 p=next(n for n in m.node_tree.nodes if n.type=="BSDF_PRINCIPLED")
 img=bpy.data.images.new("Generated test colour",width=2,height=2)
@@ -25,6 +26,10 @@ m.node_tree.links.new(tex.outputs["Color"],p.inputs["Base Color"])
 assert anime._convert(m)
 toon=next(n for n in m.node_tree.nodes if n.type=="BSDF_TOON")
 assert toon.inputs["Color"].links[0].from_node==tex
+shadow=m.node_tree.nodes.get(anime._PREFIX+"shadow-palette")
+reflection=m.node_tree.nodes.get(anime._PREFIX+"graphic-reflection")
+assert shadow.inputs[1].links[0].from_node==tex
+assert reflection and reflection.component=="GLOSSY"
 anime._clear(m)
 assert p.inputs["Base Color"].links[0].from_node==tex and not m.get(anime._FLAG)
 m.node_tree.links.new(tex.outputs["Alpha"],p.inputs["Alpha"])
@@ -53,6 +58,10 @@ def render(case, style, name):
         assert converted>=3, rows
         assert unlit>=2, rows
         assert all(not m.get(anime._FLAG) for m in mats if m.get("noToon"))
+        assert any(m.node_tree.nodes.get(anime._PREFIX+"graphic-reflection") for m in mats if m.get("toon")=="hair" and m.get(anime._FLAG))
+        style=world.sc.view_layers[0].freestyle_settings.linesets[0].linestyle
+        taper=style.thickness_modifiers.get(anime._TAPER)
+        assert taper and taper.mapping=="CURVE" and len(taper.curve.curves[0].points)==4
     else:
         assert converted==0 and not rows["freestyle"], rows
         assert not getattr(world,"_cel_studio_key",None)

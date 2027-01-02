@@ -32,6 +32,18 @@ const a=Toon.figure(P,.6),skull=a.userData.toon.skull,A=summary(skull);
 console.log('Anime head geometry',A);
 assert(A.meshes>=20&&A.verts>10000&&A.invalid===0&&A.degenerate===0,A);
 assert.equal(skull.userData.drawnEyes.length,2);
+// Authored facial guide normals must stay finite and unit-length, even when
+// combined with actual sculpted nose/cheek normals. Other meshes are untouched.
+skull.traverse(n=>{
+ if(!n.isMesh||!n.geometry.attributes.normal)return;
+ const normals=n.geometry.attributes.normal;
+ const used=n.geometry.index?new Set(n.geometry.index.array):Array.from({length:normals.count},(_,i)=>i);
+ for(const i of used){
+  const x=normals.getX(i),y=normals.getY(i),z=normals.getZ(i);
+  assert(Number.isFinite(x+y+z));
+  const len=Math.hypot(x,y,z);assert(len>.94&&len<1.06,len);
+ }
+});
 const before=skull.children.map(n=>n.geometry?.uuid).join(',');
 skull.userData.drawnEyes[0].place(.8,-.3);
 assert.notEqual(skull.children.map(n=>n.geometry?.uuid).join(','),before);
@@ -92,6 +104,22 @@ assert.equal(stage(195,'natural'),5000);
 assert.equal(stage(195,'toon','native'),5000);
 assert.equal(stage(195,'toon','preview','field'),5000);
 assert.equal(stage(195),600);assert.equal(stage(195),600);
+// Same renderer hook translates a mapped, editable matte source but leaves
+// untagged high-metal PBR surfaces alone and restores exact sources.
+const sourceMap=new T.Texture(),sourceNormal=new T.Texture();
+const source=new T.MeshStandardMaterial({color:'#748b9a',map:sourceMap,normalMap:sourceNormal});
+const metal=new T.MeshStandardMaterial({metalness:.9,roughness:.2});
+const matteMesh=new T.Mesh(new T.BoxGeometry(10,10,10),source),metalMesh=new T.Mesh(new T.BoxGeometry(10,10,10),metal);
+props.add(matteMesh,metalMesh);stage(195);
+assert(matteMesh.material.isMeshToonMaterial);assert.equal(matteMesh.material.map,sourceMap);
+assert.equal(matteMesh.material.normalMap,sourceNormal);assert.equal(metalMesh.material,metal);
+const shader={uniforms:{},fragmentShader:'#include <lights_toon_pars_fragment> reflectedLight.directDiffuse + reflectedLight.indirectDiffuse + totalEmissiveRadiance'};
+matteMesh.material.onBeforeCompile(shader);
+assert(shader.uniforms.uCelBands&&shader.uniforms.uCelAccentMix);assert(shader.fragmentShader.includes('reflectedLight.directSpecular'));
+const editColor=new T.Color('#bd6a90');source.color.copy(editColor);stage(195);
+assert(matteMesh.material.color.equals(editColor));stage(195,'natural');
+assert.equal(matteMesh.material,source);assert.equal(metalMesh.material,metal);
+
 cam.userData.prop='custom-camera';cam.userData.focusAxial=210;
 look({B,o:{style:'toon',render:'preview',ground:'none',objects:[{id:'custom-camera',type:'camera',focusOn:'custom-model'},{id:'custom-model',type:'model'}]},cam});
 assert.equal(sun.shadow.camera.right-sun.shadow.camera.left,600);

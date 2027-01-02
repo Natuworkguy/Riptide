@@ -17,9 +17,9 @@ const FilmLook = (() => {
   // ----- the pass: lines from the shapes' depth and facing, a grade, brush strokes -----
   const SHADER = {
     uniforms: { tDiffuse: { value: null }, tNormal: { value: null }, tDepth: { value: null }, uMode: { value: 0 }, uInk: { value: 1 }, uWidth: { value: 1 },
-      uInkCol: { value: new T.Color(.05, .035, .03) }, uPx: { value: new T.Vector2() }, uStep: { value: 1 }, uNear: { value: 5 }, uFar: { value: 4e6 }, uSat: { value: 1 }, uSeed: { value: 0 } },
+      uInkCol: { value: new T.Color(.05, .035, .03) }, uPx: { value: new T.Vector2() }, uStep: { value: 1 }, uNear: { value: 5 }, uFar: { value: 4e6 }, uSat: { value: 1 }, uSeed: { value: 0 }, uFocus: { value: 0 }, uBlurCoef: { value: 0 }, uPhysical: { value: 0 } },
     vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }',
-    fragmentShader: `uniform sampler2D tDiffuse, tNormal, tDepth; uniform float uMode, uInk, uWidth, uNear, uFar, uSat, uSeed, uStep; uniform vec3 uInkCol; uniform vec2 uPx; varying vec2 vUv;
+    fragmentShader: `uniform sampler2D tDiffuse, tNormal, tDepth; uniform float uMode, uInk, uWidth, uNear, uFar, uSat, uSeed, uStep, uFocus, uBlurCoef, uPhysical; uniform vec3 uInkCol; uniform vec2 uPx; varying vec2 vUv;
       // how far away (1 / distance, which runs straight across any flat surface, so a flat floor draws no line)
       float inv(vec2 p) { float z = texture2D(tDepth, p).x; return (uFar - z * (uFar - uNear)) / (uNear * uFar); }
       vec3 nrm(vec2 p) { return texture2D(tNormal, p).xyz * 2. - 1.; }
@@ -35,6 +35,39 @@ const FilmLook = (() => {
         }
         // the sky draws no lines of its own
         return texture2D(tDepth, vUv).x >= 1. ? 0. : e;
+      }
+      // Cel ink has two jobs. A broad, continuous silhouette/occlusion line
+      // frames the drawing; a finer, weaker crease line describes anatomy or
+      // folds. Smooth skin normals and the sky do not receive noisy hatching.
+      vec2 celLines() {
+        float z0=texture2D(tDepth,vUv).r,i0=inv(vUv),sky0=step(.999999,z0),outer=0.,inner=0.,nearDepth=i0;
+        vec3 n0=normalize(nrm(vUv));
+        for(int k=0;k<2;k++){
+          vec2 axis=(k==0?vec2(1.,0.):vec2(0.,1.))*uPx*uWidth;
+          vec2 wide=axis*1.18,narrow=axis*.72;
+          float za=texture2D(tDepth,vUv+wide).r,zb=texture2D(tDepth,vUv-wide).r;
+          float sa=step(.999999,za),sb=step(.999999,zb);
+          float exterior=max(abs(sky0-sa),abs(sky0-sb));
+          // Inverse depth is linear across flat surfaces. Only a real
+          // discontinuity creates the broad inner silhouette.
+          float ia=inv(vUv+wide),ib=inv(vUv-wide);nearDepth=max(nearDepth,max(ia,ib));
+          float occlusion=smoothstep(.035,.115,abs(ia+ib-2.*i0)/max(max(i0,ia),max(ib,1e-9)));
+          outer=max(outer,max(exterior*.94,occlusion*(1.-sky0)));
+          if(sky0<.5){
+            float na=1.-step(.999999,texture2D(tDepth,vUv+narrow).r),nb=1.-step(.999999,texture2D(tDepth,vUv-narrow).r);
+            float creaseA=smoothstep(.36,.72,1.-dot(normalize(nrm(vUv+narrow)),n0))*na;
+            float creaseB=smoothstep(.36,.72,1.-dot(normalize(nrm(vUv-narrow)),n0))*nb;
+            inner=max(inner,max(creaseA,creaseB));
+          }
+        }
+        // The bokeh pass has already blurred the lit picture. Do not paste
+        // perfectly sharp contours over its out-of-focus background. Use
+        // the same physical/legacy blur coefficient in scene units; for an
+        // occluding edge use its nearer surface (the subject stays inked).
+        float z=1./max(nearDepth,1e-9);
+        float blur=abs(uFocus-z)*uBlurCoef/(uPhysical>.5?max(z,.0001):1.);
+        float radius=min(.25,blur)*.4/max(uPx.x,1e-6),fade=1./(1.+.58*radius);
+        return vec2(clamp(outer,0.,1.)*fade,clamp(inner,0.,1.)*fade*fade)*(1.-float(sky0>.5&&outer<.01));
       }
       float hash(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233)) + uSeed) * 43758.5453); }
       // brush strokes: each pixel takes the calmest of the four patches round it
@@ -61,7 +94,13 @@ const FilmLook = (() => {
           float k = smoothstep(.02, .6, l);
           c *= mix(vec3(.94, .98, 1.08), vec3(1.05, 1., .94), k);
         }
-        if (uMode > 1.5) { float e = lines() * uInk; c = mix(c, uInkCol * (painted ? 2. : 1.), clamp(e, 0., 1.)); }
+        if(abs(uMode-2.)<.5){
+          vec2 e=celLines();
+          vec3 contour=mix(uInkCol,min(c,vec3(.7))*.18,.27);
+          vec3 crease=mix(uInkCol,min(c,vec3(.9))*.38,.64);
+          c=mix(c,crease,clamp(e.y*uInk*.53,0.,.75));
+          c=mix(c,contour,clamp(e.x*uInk*.91,0.,1.));
+        }else if(uMode>1.5){float e=lines()*uInk;c=mix(c,uInkCol*(painted?2.:1.),clamp(e,0.,1.));}
         if (painted) { float g = hash(floor(vUv / uPx / 2.)) - .5; c *= 1. + g * .06; }
         gl_FragColor = vec4(c, base.a); }`,
   };
@@ -94,8 +133,12 @@ const FilmLook = (() => {
     const mode = modeOf(o); p.enabled = mode > 0; if (!p.enabled) return;
     const u = p.uniforms, ink = clamp((o.ink ?? 100) / 100, 0, 3);
     u.uMode.value = mode; u.uPx.value.set(1 / W, 1 / H); u.uSeed.value = 0; u.uStep.value = clamp(Math.min(W, H) / 1080, .5, 2);
-    u.uSat.value = mode === 1 ? 1.16 : mode === 2 ? 1.22 : mode === 4 ? 1 : 1.12;
+    u.uSat.value = mode === 1 ? 1.16 : mode === 2 ? 1.08 : mode === 4 ? 1 : 1.12;
     u.uInk.value = mode === 3 ? ink * .55 : ink; u.uWidth.value = Math.max(1, Math.min(W, H) / 540) * (.6 + .4 * Math.min(ink, 2));
+    const optical=World.optics?.(cam,o),dof=cam.userData.dof??o.dof??0;
+    u.uFocus.value=optical?optical.focus*World.M:(cam.userData.focus??(o.focus>0?o.focus*World.M:cam.userData.d||0));
+    u.uBlurCoef.value=optical?optical.previewCoefficient:clamp(dof/100,0,2)*3e-5;
+    u.uPhysical.value=optical?1:0;
     if (mode >= 2 && ink > 0) { const tg = drawFacing(renderer, B.scene, cam, W, H); u.tNormal.value = tg.texture; u.tDepth.value = tg.depthTexture; u.uNear.value = cam.near; u.uFar.value = cam.far; }
     else u.uInk.value = 0;
   }
@@ -110,15 +153,80 @@ const FilmLook = (() => {
     for(let i=0;i<vals.length;i++){const x=i/255;vals[i]=Math.round(70+80*s(.239,.261,x)+65*s(.489,.511,x)+40*s(.739,.761,x));}
     const d=new T.DataTexture(vals,256,1,T.RedFormat);d.minFilter=d.magFilter=T.LinearFilter;d.needsUpdate=true;return d;
   })();
+  // A cel material's actual light response, not a screen filter. Skin,
+  // painted eye details, cloth and hair retain their authored palette and
+  // texture but use different tonal breaks and bounded directional accents.
+  // Untagged imported PBR assets get a restrained neutral profile.
+  const CEL_PROFILES={
+    base:{band:[.19,.67,.10,.65],shadow:[.88,.92,1.04],key:[1.025,.995,.96],acc:[.025,.91,.025,.020]},
+    skin:{band:[.22,.72,.07,.67],shadow:[1.015,.83,.93],key:[1.035,.98,.93],acc:[.012,.91,.018,.031]},
+    face:{band:[.32,.78,.035,.68],shadow:[.97,.91,.97],key:[1.025,1.,.97],acc:[.015,.91,.005,.035]},
+    hair:{band:[.13,.58,.11,.60],shadow:[.77,.86,1.09],key:[.97,1.015,1.05],acc:[.10,.885,.041,.018],accentMix:.10},
+    cloth:{band:[.17,.65,.14,.65],shadow:[.85,.91,1.04],key:[1.03,.99,.94],acc:[.016,.92,.025,.025]},
+    gloss:{band:[.17,.62,.13,.58],shadow:[.88,.92,1.06],key:[1.025,1.,1.],acc:[.18,.91,.035,.012]},
+    shoe:{band:[.16,.63,.13,.66],shadow:[.86,.91,1.04],key:[1.025,.99,.95],acc:[.055,.87,.025,.02]},
+  };
+  const CEL_LIGHT=`uniform vec4 uCelBands,uCelAcc;
+uniform vec3 uCelShadow,uCelKey;
+uniform float uCelAccentMix;
+varying vec3 vViewPosition;
+struct ToonMaterial { vec3 diffuseColor; };
+void RE_Direct_Toon(const in IncidentLight directLight,const in vec3 geometryPosition,const in vec3 geometryNormal,const in vec3 geometryViewDir,const in vec3 geometryClearcoatNormal,const in ToonMaterial material,inout ReflectedLight reflectedLight){
+  vec3 N=normalize(geometryNormal),L=normalize(directLight.direction),V=normalize(geometryViewDir);
+  float nl=dot(N,L), aa=max(uCelAcc.w,min(.07,.70*fwidth(nl)));
+  float mid=smoothstep(uCelBands.z-aa,uCelBands.z+aa,nl),lit=smoothstep(uCelBands.w-aa,uCelBands.w+aa,nl);
+  vec3 ramp=mix(uCelShadow*uCelBands.x,mix(uCelShadow,uCelKey,.58)*uCelBands.y,mid);
+  ramp=mix(ramp,uCelKey,lit);
+  reflectedLight.directDiffuse+=ramp*directLight.color*BRDF_Lambert(material.diffuseColor);
+  vec3 hv=L+V;float nh=dot(N,hv/max(length(hv),1e-5));
+  float spec=smoothstep(uCelAcc.y-.025,uCelAcc.y+.025,nh)*smoothstep(.05,.24,nl);
+  float rim=smoothstep(.73,.985,1.-abs(dot(N,V)))*max(0.,nl);
+  vec3 tint=mix(material.diffuseColor,vec3(.86,.91,1.),uCelAccentMix);
+  reflectedLight.directSpecular+=directLight.color*tint*(uCelAcc.x*spec+uCelAcc.z*rim);
+}
+void RE_IndirectDiffuse_Toon(const in vec3 irradiance,const in vec3 geometryPosition,const in vec3 geometryNormal,const in vec3 geometryViewDir,const in vec3 geometryClearcoatNormal,const in ToonMaterial material,inout ReflectedLight reflectedLight){
+  reflectedLight.indirectDiffuse+=irradiance*mix(vec3(1.),uCelShadow,.68)*BRDF_Lambert(material.diffuseColor);
+}
+#define RE_Direct RE_Direct_Toon
+#define RE_IndirectDiffuse RE_IndirectDiffuse_Toon`;
   const toonMats = new WeakMap();
-  const plain = m => m && m.isMeshStandardMaterial && (m.userData?.toon || m.onBeforeCompile === T.Material.prototype.onBeforeCompile) && !m.userData?.noToon;
+  const plain = m => m && m.isMeshStandardMaterial && (m.userData?.toon || m.onBeforeCompile === T.Material.prototype.onBeforeCompile) && !m.userData?.noToon &&
+    (m.userData?.toon || (!(m.transmission>.02)&&!(m.metalness>.35)&&!(m.transparent&&m.opacity<.995)));
+  const profileOf=m=>CEL_PROFILES[m.userData?.toon]||CEL_PROFILES.base;
+  function shadeCel(x,m){
+    const p=profileOf(m);
+    x.onBeforeCompile=sh=>{
+      Object.assign(sh.uniforms,{uCelBands:{value:new T.Vector4(...p.band)},uCelAcc:{value:new T.Vector4(...p.acc)},
+        uCelShadow:{value:new T.Vector3(...p.shadow)},uCelKey:{value:new T.Vector3(...p.key)},uCelAccentMix:{value:p.accentMix??.27}});
+      sh.fragmentShader=sh.fragmentShader.replace('#include <lights_toon_pars_fragment>',CEL_LIGHT)
+        .replace('reflectedLight.directDiffuse + reflectedLight.indirectDiffuse + totalEmissiveRadiance',
+          'reflectedLight.directDiffuse + reflectedLight.indirectDiffuse + reflectedLight.directSpecular + totalEmissiveRadiance');
+    };
+    x.customProgramCacheKey=()=> 'riptide-cel-light-v2';
+  }
+  function syncCel(x,m){
+    let changed=false;
+    for(const k of ['map','normalMap','bumpMap','aoMap','lightMap','alphaMap','emissiveMap','transparent','side','vertexColors','alphaTest','depthWrite']){
+      if(x[k]!==m[k]){x[k]=m[k];changed=true;}
+    }
+    x.color.copy(m.color);if(m.emissive)x.emissive.copy(m.emissive);
+    x.opacity=m.opacity;x.emissiveIntensity=m.emissiveIntensity;
+    if(m.normalScale)x.normalScale.copy(m.normalScale);
+    x.bumpScale=m.bumpScale;x.aoMapIntensity=m.aoMapIntensity;x.lightMapIntensity=m.lightMapIntensity;
+    x.userData={...m.userData};
+    if(changed)x.needsUpdate=true;
+  }
   function toonOf(m) {
-    let x = toonMats.get(m); if (x) return x;
+    let x = toonMats.get(m); if (x) {syncCel(x,m);return x;}
     x = new T.MeshToonMaterial({ color: m.color.clone(), map: m.map, gradientMap: bands, emissive: m.emissive?.clone(), emissiveMap: m.emissiveMap, emissiveIntensity: m.emissiveIntensity,
       alphaMap: m.alphaMap, transparent: m.transparent, opacity: m.opacity, side: m.side, vertexColors: m.vertexColors, alphaTest: m.alphaTest, depthWrite: m.depthWrite, normalMap: m.normalMap });
     // the glossy bits keep a spark of shine: an eye's glint is drawn on its own
     if('flatShading' in x)x.flatShading=!!m.flatShading;
     x.userData={...m.userData};x.polygonOffset=m.polygonOffset;x.polygonOffsetFactor=m.polygonOffsetFactor;x.polygonOffsetUnits=m.polygonOffsetUnits;
+    // Preserve ordinary source material texture/normal/alpha sampling. The
+    // geometry, joints, morph weights, skinning, and material slots are untouched.
+    x.normalScale.copy(m.normalScale||new T.Vector2(1,1));x.bumpMap=m.bumpMap;x.bumpScale=m.bumpScale;x.aoMap=m.aoMap;x.aoMapIntensity=m.aoMapIntensity;x.lightMap=m.lightMap;x.lightMapIntensity=m.lightMapIntensity;
+    shadeCel(x,m);
     toonMats.set(m, x); return x;
   }
   // The ordinary outdoor shadow volume spans fifty metres. A head in a

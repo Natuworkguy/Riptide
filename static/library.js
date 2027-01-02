@@ -399,43 +399,43 @@ const Library = (() => {
     const materials=new Map();gl.scene.traverse(n=>{if(!n.isMesh)return;
       for(const m of Array.isArray(n.material)?n.material:[n.material]){
         const ext=m?.userData?.gltfExtensions?.VRMC_materials_mtoon;
-        if(ext?.specVersion!=='1.0'||(!ext.shadeMultiplyTexture&&!ext.shadingShiftTexture)||m.vertexColors||m.transparent)continue;
+        if(ext?.specVersion!=='1.0'||(!ext.shadeMultiplyTexture&&!ext.shadingShiftTexture&&!ext.rimMultiplyTexture)||m.vertexColors||m.transparent)continue;
         if(!materials.has(m))materials.set(m,[]);materials.get(m).push(n.geometry);
       }
     });
     await Promise.all([...materials].map(async([m,geometries])=>{
       const ext=m.userData.gltfExtensions.VRMC_materials_mtoon,result={};
-      for(const [key,info,space] of [['shade',ext.shadeMultiplyTexture,T.SRGBColorSpace],['shift',ext.shadingShiftTexture,T.NoColorSpace]]){
-        if(info==null)continue;
-        if(!Number.isInteger(info.index)||info.index<0||info.index>=gl.parser.json.textures?.length)return;
+      for(const [key,info,space] of [['shade',ext.shadeMultiplyTexture,T.SRGBColorSpace],['shift',ext.shadingShiftTexture,T.NoColorSpace],['rim',ext.rimMultiplyTexture,T.SRGBColorSpace]]){
+        if(info==null||(key==='rim'&&!ext.parametricRimColorFactor?.some?.(v=>v>0)))continue;
+        if(!Number.isInteger(info.index)||info.index<0||info.index>=gl.parser.json.textures?.length)continue;
         const scale=key==='shift'?(info.scale??1):1;
-        if(!Number.isFinite(scale))return;
+        if(!Number.isFinite(scale))continue;
         // Use the actual parser's exact KHR transform on a private copy.
         // In particular, its matrix for nonuniform scale and rotation is
         // not interchangeable with Three's generic repeat/rotation matrix.
         try{
           const original=await gl.parser.getDependency('texture',info.index);
-          if(!original?.image||original.isCompressedTexture)return;
+          if(!original?.image||original.isCompressedTexture)continue;
           let tex=original.clone();tex.channel=info.texCoord??0;
           const transform=info.extensions?.KHR_texture_transform;
           if(transform){
             const plugin=gl.parser.extensions.KHR_texture_transform;
-            if(!plugin)return;
+            if(!plugin)continue;
             tex=plugin.extendTexture(tex,transform);
           }
           if(!Number.isInteger(tex.channel)||tex.channel<0||tex.channel>3||
-             geometries.some(g=>!g.getAttribute(tex.channel?'uv'+tex.channel:'uv')))return;
+             geometries.some(g=>!g.getAttribute(tex.channel?'uv'+tex.channel:'uv')))continue;
           if(tex.matrixAutoUpdate)tex.updateMatrix();
-          if(!tex.matrix.elements.every(Number.isFinite))return;
+          if(!tex.matrix.elements.every(Number.isFinite))continue;
           // Only embedded ordinary image textures, common matched wrapping
           // on both axes. Unsupported samplers fall back without altering
           // the source material or pretending the native look is equivalent.
-          if(tex.wrapS!==tex.wrapT||![T.RepeatWrapping,T.ClampToEdgeWrapping,T.MirroredRepeatWrapping].includes(tex.wrapS))return;
-          if(!['image/png','image/jpeg'].includes(tex.userData.mimeType))return;
+          if(tex.wrapS!==tex.wrapT||![T.RepeatWrapping,T.ClampToEdgeWrapping,T.MirroredRepeatWrapping].includes(tex.wrapS))continue;
+          if(!['image/png','image/jpeg'].includes(tex.userData.mimeType))continue;
           tex.colorSpace=space;tex.needsUpdate=true;result[key]={tex,scale};
-        }catch{ return; }
+        }catch{ continue; }
       }
-      if(result.shade||result.shift)mtoonTextures.set(m,result);
+      if(result.shade||result.shift||result.rim)mtoonTextures.set(m,result);
     }));
   }
   // A native descriptor must carry images that only the MToon extension

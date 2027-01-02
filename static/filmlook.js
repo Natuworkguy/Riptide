@@ -281,21 +281,26 @@ void RE_IndirectDiffuse_Toon(const in vec3 irradiance,const in vec3 geometryPosi
 }
 #define RE_Direct RE_Direct_Toon
 #define RE_IndirectDiffuse RE_IndirectDiffuse_Toon`;
-  // VRMC_materials_mtoon 1.0 constant lighting subset. GLTFLoader
+  // VRMC_materials_mtoon 1.0 authored lighting subset. GLTFLoader
   // retains this extension on the original material, including Basic
-  // fallbacks exported with KHR_materials_unlit. Shade/shift textures,
-  // matcap/rim/outline/UV animation and full GI are not implemented here.
-  // Leave texture-based shade/shift, vertex-color fallback graphs and true blend on their old fallback.
+  // fallbacks exported with KHR_materials_unlit. Authored shade, shift
+  // and parametric rim are supported; matcap, outline, UV animation and
+  // full GI remain outside this subset. Unsupported texture resources,
+  // vertex-color graphs and true blend retain their previous fallback.
   // Official spec: vrm-c/vrm-specification, VRMC_materials_mtoon-1.0.
   function mtoonOf(m){
     const e=m?.userData?.gltfExtensions?.VRMC_materials_mtoon;
     const maps=World.mtoonTextures?.(m);
     if(!e||e.specVersion!=='1.0'||(e.shadeMultiplyTexture!=null&&!maps?.shade)||(e.shadingShiftTexture!=null&&!maps?.shift)||
        m.userData?.noToon||m.transparent||m.vertexColors||m.transmission>.02||!(m.isMeshStandardMaterial||m.isMeshBasicMaterial))return null;
-    const a=e.shadeColorFactor,shift=e.shadingShiftFactor??0,toony=e.shadingToonyFactor??.9;
+    const a=e.shadeColorFactor??[0,0,0],shift=e.shadingShiftFactor??0,toony=e.shadingToonyFactor??.9;
     if(!Array.isArray(a)||a.length!==3||!a.every(v=>Number.isFinite(v)&&v>=0&&v<=1)||
        !Number.isFinite(shift)||!Number.isFinite(toony)||toony<0||toony>1)return null;
-    return {shade:a,shift:clamp(shift,-2,2),toony,maps};
+    const color=e.parametricRimColorFactor??[0,0,0],power=e.parametricRimFresnelPowerFactor??5,lift=e.parametricRimLiftFactor??0,mix=e.rimLightingMixFactor??1;
+    const rim=Array.isArray(color)&&color.length===3&&color.every(v=>Number.isFinite(v)&&v>=0&&v<=1)&&color.some(v=>v>0)&&
+      Number.isFinite(power)&&power<=10000&&Number.isFinite(lift)&&Number.isFinite(mix)&&mix>=0&&mix<=1&&(!e.rimMultiplyTexture||maps?.rim)
+      ?{color,power:Math.max(.00001,power),lift:clamp(lift,-2,2),mix}:null;
+    return {shade:a,shift:clamp(shift,-2,2),toony,maps,rim};
   }
   const MTOON_LIGHT=`uniform vec3 uMtoonShade;
 uniform vec2 uMtoonShiftToony;
@@ -327,9 +332,10 @@ void RE_IndirectDiffuse_Toon(const in vec3 irradiance,const in vec3 geometryPosi
       x.onBeforeCompile=sh=>{
         sh.uniforms.uMtoonShade={value:new T.Vector3(...authored.shade)};
         sh.uniforms.uMtoonShiftToony={value:new T.Vector2(authored.shift,authored.toony)};
-        let vertex='',vertexBody='',fragment='',shade='uMtoonShade',shift='0.';
+        let vertex='',vertexBody='',fragment='',shade='uMtoonShade',shift='0.',rimMask='vec3(1.)';
         const channels=new Set();
         for(const [key,{tex,scale}] of Object.entries(authored.maps||{})){
+          if(key==='rim'&&!authored.rim)continue;
           const u='uMtoon'+key,v='vMtoon'+key,uv=tex.channel?'uv'+tex.channel:'uv';
           if(tex.channel&&!channels.has(tex.channel)){
             channels.add(tex.channel);vertex+=`#ifndef USE_UV${tex.channel}\nattribute vec2 ${uv};\n#endif\n`;
@@ -339,13 +345,32 @@ void RE_IndirectDiffuse_Toon(const in vec3 irradiance,const in vec3 geometryPosi
           fragment+=`uniform sampler2D ${u}Map; varying vec2 ${v};\n`;
           sh.uniforms[u+'Map']={value:tex};sh.uniforms[u+'Matrix']={value:tex.matrix};
           if(key==='shade')shade=`(uMtoonShade*texture2D(${u}Map,${v}).rgb)`;
+          else if(key==='rim')rimMask=`texture2D(${u}Map,${v}).rgb`;
           else{fragment+='uniform float uMtoonShiftScale;\n';sh.uniforms.uMtoonShiftScale={value:scale};shift=`(texture2D(${u}Map,${v}).r*uMtoonShiftScale)`;}
         }
         if(vertex)sh.vertexShader=vertex+sh.vertexShader.replace('#include <uv_vertex>','#include <uv_vertex>'+vertexBody);
-        const lighting=MTOON_LIGHT.replaceAll('MT_SHADE',shade).replaceAll('MT_SHIFT',shift);
+        let lighting=MTOON_LIGHT.replaceAll('MT_SHADE',shade).replaceAll('MT_SHIFT',shift);
+        if(authored.rim){
+          const r=authored.rim;
+          sh.uniforms.uMtoonRimColor={value:new T.Vector3(...r.color)};
+          sh.uniforms.uMtoonRimParams={value:new T.Vector3(r.power,r.lift,r.mix)};
+          // Independent illumination, not the base/shade surface RGB. A
+          // fully unlit authored rim is emission; mix=1 uses the incident
+          // direct illumination including scene shadows, plus ambient.
+          fragment+='uniform vec3 uMtoonRimColor,uMtoonRimParams; vec3 riptideRimLighting;\n';
+          lighting=lighting.replace('reflectedLight.directDiffuse+=directLight.color*BRDF_Lambert(authored);',
+            'reflectedLight.directDiffuse+=directLight.color*BRDF_Lambert(authored); riptideRimLighting+=directLight.color*RECIPROCAL_PI;')
+            .replace('reflectedLight.indirectDiffuse+=irradiance*BRDF_Lambert('+shade+');',
+            'reflectedLight.indirectDiffuse+=irradiance*BRDF_Lambert('+shade+'); riptideRimLighting+=irradiance*RECIPROCAL_PI;');
+          sh.fragmentShader=sh.fragmentShader.replace('#include <lights_fragment_begin>','riptideRimLighting=vec3(0.);\n#include <lights_fragment_begin>')
+            .replace('vec3 outgoingLight = reflectedLight.directDiffuse + reflectedLight.indirectDiffuse + totalEmissiveRadiance;',
+            `float rimFacing=pow(clamp(1.-dot(normalize(geometryNormal),normalize(geometryViewDir))+uMtoonRimParams.y,0.,1.),uMtoonRimParams.x);
+             vec3 rim=rimFacing*uMtoonRimColor*${rimMask}*mix(vec3(1.),riptideRimLighting,uMtoonRimParams.z);
+             vec3 outgoingLight=reflectedLight.directDiffuse+reflectedLight.indirectDiffuse+totalEmissiveRadiance+rim;`);
+        }
         sh.fragmentShader=sh.fragmentShader.replace('#include <lights_toon_pars_fragment>',fragment+lighting);
       };
-      const maps=authored.maps; x.customProgramCacheKey=()=>maps?'riptide-mtoon-textures-v1:'+Object.entries(maps).map(([k,{tex}])=>k+tex.channel).join(','):'riptide-mtoon-constant-v1';return;
+      const maps=authored.maps; x.customProgramCacheKey=()=> (maps?'riptide-mtoon-textures-v1:'+Object.entries(maps).map(([k,{tex}])=>k+tex.channel).join(','):'riptide-mtoon-constant-v1')+(authored.rim?':rim-v1':'');return;
     }
     const p=profileOf(m),surface={value:new T.Vector3(m.roughness??.6,m.clearcoat??0,m.clearcoatRoughness??.1)};
     celSurfaces.set(x,surface);

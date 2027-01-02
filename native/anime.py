@@ -176,7 +176,7 @@ def import_textures(world, path):
                 if not hasattr(ext, "get") or ext.get("specVersion") != "1.0":
                     continue
                 rows = mat["riptideMtoonTextures"]
-                for role, property_name in (("shade", "shadeMultiplyTexture"), ("shift", "shadingShiftTexture")):
+                for role, property_name in (("shade", "shadeMultiplyTexture"), ("shift", "shadingShiftTexture"), ("rim", "rimMultiplyTexture")):
                     row = rows.get(role)
                     if not hasattr(row, "get") or ext.get(property_name) is None:
                         continue
@@ -216,7 +216,7 @@ def import_textures(world, path):
                         wrap = sampler.get("wrapS", 10497)
                         if wrap != sampler.get("wrapT", 10497) or wrap not in (10497, 33071, 33648):
                             continue
-                        color_space = "sRGB" if role == "shade" else "Non-Color"
+                        color_space = "Non-Color" if role == "shift" else "sRGB"
                         image_key = source, color_space
                         image = images.get(image_key)
                         if image is None:
@@ -277,7 +277,7 @@ def _mtoon_factors(mat):
 
     The glTF exporter keeps unknown extension metadata in material extras;
     Blender reads it as an IDPropertyGroup. Shade/shift images must have validated, attached embedded source nodes.
-    Matcap, rim, outline and UV animation are not implemented by this subset.
+    Matcap, outline and UV animation are not implemented by this subset.
     """
     extensions = mat.get("gltfExtensions")
     ext = extensions.get("VRMC_materials_mtoon") if hasattr(extensions, "get") else None
@@ -286,7 +286,7 @@ def _mtoon_factors(mat):
             or (ext.get("shadingShiftTexture") is not None and mat.node_tree.nodes.get(_IMAGE_PREFIX+"shift-image") is None)):
         return None
     try:
-        shade = tuple(ext.get("shadeColorFactor"))
+        shade = tuple(ext.get("shadeColorFactor", (0,0,0)))
         shift, toony = ext.get("shadingShiftFactor", 0.0), ext.get("shadingToonyFactor", .9)
         number = lambda v: isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)
         if (len(shade) != 3 or not all(number(x) and 0 <= x <= 1 for x in shade)
@@ -362,6 +362,59 @@ def _uses_vertex_color(socket):
             return True
         todo.extend(i for i in n.inputs if i.is_linked)
     return False
+
+
+def _rim_factors(mat):
+    extensions=mat.get("gltfExtensions")
+    ext=extensions.get("VRMC_materials_mtoon") if hasattr(extensions,"get") else None
+    if not hasattr(ext,"get") or (ext.get("rimMultiplyTexture") is not None and not mat.node_tree.nodes.get(_IMAGE_PREFIX+"rim-image")):
+        return None
+    try:
+        color=tuple(ext.get("parametricRimColorFactor",(0,0,0)))
+        power,lift,mix=(ext.get("parametricRimFresnelPowerFactor",5),ext.get("parametricRimLiftFactor",0),ext.get("rimLightingMixFactor",1))
+        number=lambda v:isinstance(v,(int,float)) and not isinstance(v,bool) and math.isfinite(v)
+        if (len(color)!=3 or not all(number(v) and 0<=v<=1 for v in color) or not any(color)
+                or not all(number(v) for v in (power,lift,mix)) or power>10000 or not 0<=mix<=1):return None
+        return color,max(.00001,power),max(-2.,min(2.,lift)),mix
+    except (TypeError,ValueError):return None
+
+
+def _add_parametric_rim(mat, normal, final, node):
+    """Authored angular mask + emission/real illuminated diffuse lobe.
+
+    Cycles evaluates the light-dependent half with its actual illumination
+    and shadows (its lobe differs from raster MToon's scene light sum).
+    The pure emission endpoint uses the exact authored view-angle formula.
+    """
+    factors=_rim_factors(mat)
+    if not factors:return final
+    color,power,lift,mix=factors;tree=mat.node_tree
+    g=node("ShaderNodeNewGeometry","rim-geometry")
+    dot=node("ShaderNodeVectorMath","rim-facing-dot");dot.operation="DOT_PRODUCT"
+    tree.links.new(normal.links[0].from_socket if normal and normal.is_linked else g.outputs["Normal"],dot.inputs[0])
+    tree.links.new(g.outputs["Incoming"],dot.inputs[1])
+    angle=node("ShaderNodeMath","rim-facing-angle");angle.operation="SUBTRACT";angle.inputs[0].default_value=1.+lift
+    angle.use_clamp=True;tree.links.new(dot.outputs["Value"],angle.inputs[1])
+    fresnel=node("ShaderNodeMath","rim-fresnel");fresnel.operation="POWER";fresnel.inputs[1].default_value=power
+    tree.links.new(angle.outputs[0],fresnel.inputs[0])
+    mask=tree.nodes.get(_IMAGE_PREFIX+"rim-image")
+    strength=node("ShaderNodeVectorMath","rim-color-strength");strength.operation="SCALE"
+    strength.inputs[0].default_value=color;tree.links.new(fresnel.outputs[0],strength.inputs["Scale"])
+    if mask:
+        tint=node("ShaderNodeVectorMath","rim-color-mask");tint.operation="MULTIPLY";tint.inputs[0].default_value=color
+        tree.links.new(mask.outputs["Color"],tint.inputs[1]);tree.links.new(tint.outputs[0],strength.inputs[0])
+    rim=None
+    if mix<1:
+        emit=node("ShaderNodeEmission","rim-emission");tree.links.new(strength.outputs[0],emit.inputs["Color"]);emit.inputs["Strength"].default_value=1.
+        rim=emit.outputs[0]
+    if mix>0:
+        diffuse=node("ShaderNodeBsdfDiffuse","rim-lit");tree.links.new(strength.outputs[0],diffuse.inputs["Color"])
+        if normal and normal.is_linked:_copy_input(tree,normal,diffuse.inputs["Normal"])
+        if rim is None:rim=diffuse.outputs[0]
+        else:
+            blend=node("ShaderNodeMixShader","rim-light-mix");blend.inputs[0].default_value=mix
+            tree.links.new(rim,blend.inputs[1]);tree.links.new(diffuse.outputs[0],blend.inputs[2]);rim=blend.outputs[0]
+    add=node("ShaderNodeAddShader","rim-add");tree.links.new(final,add.inputs[0]);tree.links.new(rim,add.inputs[1]);return add.outputs[0]
 
 
 def _convert_mtoon(mat, surface, original, factors):
@@ -442,6 +495,7 @@ def _convert_mtoon(mat, surface, original, factors):
             tree.links.new(final, add.inputs[0])
             tree.links.new(emit.outputs[0], add.inputs[1])
             final = add.outputs[0]
+    final = _add_parametric_rim(mat, normal, final, node)
     if alpha:
         transparent = node("ShaderNodeBsdfTransparent", "cutout-transparent")
         masked = node("ShaderNodeMixShader", "cutout")

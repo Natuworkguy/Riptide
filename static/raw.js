@@ -502,10 +502,14 @@ const Raw = (() => {
     return { src: toURL(c), w: c.width, h: c.height, preview: true, why };
   }
   async function decoded(id) {
+    const project = S, A = S.assets?.[id]; if (!A?.raw) return null;
     if (CACHE.has(id)) return CACHE.get(id);
-    const A = S.assets?.[id]; if (!A?.rawSrc) return null;
-    const buf = await (await fetch(A.rawSrc)).arrayBuffer(), T = tiff(buf); if (!T) return null;
-    const D = await decodeDng(buf, T); CACHE.set(id, D); return D;
+    if (!A.rawSrc) return null;
+    const current = () => S === project && S.assets?.[id] === A;
+    const buf = await (await fetch(A.rawSrc)).arrayBuffer(); if (!current()) return null;
+    const T = tiff(buf); if (!T) return null;
+    const D = await decodeDng(buf, T); if (!current()) return null;
+    CACHE.set(id, D); return D;
   }
   // a dropped file: into the project as a picture, the raw kept with it (up to LIMIT) to develop again
   async function add(f) {
@@ -531,8 +535,10 @@ const Raw = (() => {
   // develop a raw picture again with new settings: every layer showing it follows (half size first while sliding)
   let pending = null, busy = false;
   async function redevelop(id, dev, final = true) {
-    const A = S.assets?.[id]; if (!A?.raw) throw new Error('that picture is not a raw photo');
-    const D = await decoded(id); if (!D) throw new Error('the raw file is no longer in the project: drop it in again to develop it');
+    const project = S, A = S.assets?.[id]; if (!A?.raw) throw new Error('that picture is not a raw photo');
+    const D = await decoded(id);
+    if (S !== project || S.assets?.[id] !== A) throw new Error('The project changed before the raw photo finished developing.');
+    if (!D) throw new Error('the raw file is no longer in the project: drop it in again to develop it');
     const next = { ...DEV, ...A.raw.dev, ...dev }; A.raw.dev = next;
     const c = develop(D, next, !final); A.src = toURL(c);
     if (final) { A.w = c.width; A.h = c.height; }
@@ -593,6 +599,11 @@ const Raw = (() => {
   };
   // let go of a picture's decoded sensor data (it is read again from the project when it is next developed)
   const forget = id => CACHE.delete(id);
+  function clearDecoded() { CACHE.clear(); NOTE.clear(); }
+  function retainDecoded(keep) {
+    for (const id of CACHE.keys()) if (!keep(id)) CACHE.delete(id);
+    for (const id of NOTE.keys()) if (!keep(id)) NOTE.delete(id);
+  }
   const note = id => { const n = NOTE.get(id); NOTE.delete(id); return n; };
-  return { is, note, load, add, develop, decodeDng, tiff, preview, lj92, redevelop, change, assetOf, forget, DEV, planck, tempOf, xyOf };
+  return { is, note, load, add, develop, decodeDng, tiff, preview, lj92, redevelop, change, assetOf, forget, clearDecoded, retainDecoded, DEV, planck, tempOf, xyOf };
 })();

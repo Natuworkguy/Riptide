@@ -2613,7 +2613,7 @@ function commit() {
   const s = snapshot();
   if (hist[hi] === s) return;
   hist = hist.slice(0, hi + 1); hist.push(s); if (hist.length > 150) hist.shift(); hi = hist.length - 1;
-  if (++commits % 25 === 0) { tidyBig(); tidyVideoCaches(); tidySoundCaches(); }
+  if (++commits % 25 === 0) { tidyBig(); tidyVideoCaches(); tidySoundCaches(); tidyImageDecodeCaches(); }
   if (typeof Keep !== 'undefined') Keep.later();
   if (hist.length > 1) setDirty(true);
   updateHistoryButtons();
@@ -5159,6 +5159,23 @@ function tidySoundCaches() {
     if (!Object.values(SND).includes(src)) peaksCache.delete(src);
   }
 }
+// Professional image decoder arrays can be substantially larger than
+// their source files. They belong to a document, not just an asset ID.
+function clearSpecialImageCaches() {
+  if (typeof Guides !== 'undefined' && Guides.inDemo) return;
+  if (typeof Raw !== 'undefined') Raw.clearDecoded?.();
+  if (typeof Exr !== 'undefined') Exr.clearDecoded?.();
+}
+function tidyImageDecodeCaches() {
+  if (typeof Guides !== 'undefined' && Guides.inDemo) return;
+  const versions = typeof HistoryPanel !== 'undefined' ? HistoryPanel.versions().map(v => v.snap) : [];
+  const steps = [...hist, ...versions];
+  // Do not evict a source still held by Undo or a named version. In-memory
+  // originals too large to embed have no second copy to decode from.
+  const keep = id => !!S.assets?.[id] || steps.some(h => h.includes(JSON.stringify(id)));
+  if (typeof Raw !== 'undefined') Raw.retainDecoded?.(keep);
+  if (typeof Exr !== 'undefined') Exr.retainDecoded?.(keep);
+}
 function clearDocumentAudio() {
   for (const el of CLIPEL.values()) {
     el.pause(); el.muted = true;
@@ -5170,6 +5187,8 @@ function clearDocumentAudio() {
   DECODED.clear(); CLIPSOUND.clear(); DUCKENV.clear(); peaksCache.clear(); SPEEDTAB.clear();
 }
 function clearDocumentMedia() {
+  // RAW/EXR decoders are cleared only after a successful replacement:
+  // rollback may need the old in-memory-only originals.
   clearProjectVideos(); clearDocumentAudio();
   for (const id of Object.keys(IMG)) { IMG[id].onload = null; delete IMG[id]; }
 }
@@ -5192,6 +5211,7 @@ function loadText(text, name, handle = null) {
     Fonts.adopt(S.fonts); assetSig = '';
     refresh(true, false); resetHistory(); if (typeof HistoryPanel !== 'undefined') HistoryPanel.unpack(next.versions);
     setDirty(false); modeAttempted = true; setMode(S.mode || 'video'); status('Opened ' + name);
+    clearSpecialImageCaches();
   } catch (error) {
     // An in-flight renderer must not reuse media decoders that were retired
     // during the failed replacement even though the same document is back.
@@ -5254,6 +5274,7 @@ async function newFile() {
   clearDocumentMedia();
   S = { ...defaultSize(), bg: '#ffffff', dur: 5, layers: [], assets: {}, sounds: {}, audioTracks: [] }; selClip = null; projectName = 'Untitled'; fileHandle = null;
   sel = null; selKey = null; selKeys = []; time = 0; refresh(true, false); resetHistory(); if (typeof HistoryPanel !== 'undefined') HistoryPanel.unpack(null); setDirty(false); setMode('video');
+  clearSpecialImageCaches();
 }
 $('#new').onclick = newFile; $('#open').onclick = openFile; $('#save').onclick = () => save(false);
 // a reload or a swap that Riptide makes itself keeps the work first (Keep, below), so it asks nothing
@@ -6135,6 +6156,7 @@ async function openSwf(f, quiet = false) {
   const L = makeLayer('video', { asset: got.id, x: got.w / 2, y: got.h / 2, w: got.w, h: got.h, radius: 0, strokeWidth: 0 }, projectName);
   L.in = 0; L.out = S.dur;
   refresh(true, false); resetHistory(); if (typeof HistoryPanel !== 'undefined') HistoryPanel.unpack(null); setDirty(true); status(`Opened ${f.name}: ${got.w}×${got.h}, ${fmtTime(a.dur)}`);
+  clearSpecialImageCaches();
 }
 // Some valid WebM recordings (including MediaRecorder and streamed renders) have no duration
 // in their header. Seeking to the end lets the browser discover it without converting the source.

@@ -13,11 +13,12 @@ def tiff_source():
     return "data:image/tiff;base64,"+base64.b64encode(b.getvalue()).decode()
 
 
-def dng_source():
+def dng_source(w=64,h=48,variant=False):
     """Minimal standards-shaped little-endian linear DNG, 16-bit RGB sensor values."""
-    w,h=64,48
-    pixels=b"".join(struct.pack("<HHH",12000+x*300,18000+y*300,26000+x*200)
-                    for y in range(h) for x in range(w))
+    def channels(x,y):
+        r=12000+round(x*18900/max(1,w-1));g=18000+round(y*14100/max(1,h-1));b=26000+round(x*12600/max(1,w-1))
+        return (b,r,g) if variant else (r,g,b)
+    pixels=b"".join(struct.pack("<HHH",*channels(x,y)) for y in range(h) for x in range(w))
     tags=[]
     def put(tag,typ,n,data): tags.append((tag,typ,n,data))
     def short(tag,*v):put(tag,3,len(v),struct.pack("<"+"H"*len(v),*v))

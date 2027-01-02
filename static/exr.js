@@ -291,9 +291,13 @@ const Exr = (() => {
   const toURL = c => c.toDataURL('image/png');
   const readURL = f => new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(r.result); r.onerror = rej; r.readAsDataURL(f); });
   async function decoded(id) {
+    const project = S, A = S.assets?.[id]; if (!A?.exr) return null;
     if (CACHE.has(id)) return CACHE.get(id);
-    const A = S.assets?.[id]; if (!A?.exrSrc) return null;
-    const D = await decode(await (await fetch(A.exrSrc)).arrayBuffer()); CACHE.set(id, D); return D;
+    if (!A.exrSrc) return null;
+    const current = () => S === project && S.assets?.[id] === A;
+    const bytes = await (await fetch(A.exrSrc)).arrayBuffer(); if (!current()) return null;
+    const D = await decode(bytes); if (!current()) return null;
+    CACHE.set(id, D); return D;
   }
   const describe = D => `${D.half ? 'half float' : 'float'}, ${D.comp === 'none' ? 'uncompressed' : D.comp}${D.tiled ? ', tiled' : ''}, ${D.layers.size} layer${D.layers.size === 1 ? '' : 's'}`;
   async function add(f) {
@@ -316,8 +320,10 @@ const Exr = (() => {
     return id;
   }
   async function reshow(id, change = {}) {
-    const A = S.assets?.[id]; if (!A?.exr) throw new Error('that picture is not an EXR file');
-    const D = await decoded(id); if (!D) throw new Error('the EXR file is no longer in the project: drop it in again to show it another way');
+    const project = S, A = S.assets?.[id]; if (!A?.exr) throw new Error('that picture is not an EXR file');
+    const D = await decoded(id);
+    if (S !== project || S.assets?.[id] !== A) throw new Error('The project changed before the HDR picture finished decoding.');
+    if (!D) throw new Error('the EXR file is no longer in the project: drop it in again to show it another way');
     if (change.layer != null && !D.layers.has(change.layer)) throw new Error(`it has no layer "${change.layer}"; it has ${[...D.layers.keys()].map(k => k || '(the main one)').join(', ')}`);
     if (change.view != null && !VIEWS.some(v => v[0] === change.view)) throw new Error(`view is ${VIEWS.map(v => v[0]).join(', ')}`);
     A.exr.view = { ...A.exr.view, ...change }; const c = picture(D, A.exr.view); A.src = toURL(c); A.w = c.width; A.h = c.height;
@@ -395,5 +401,10 @@ const Exr = (() => {
       const b = await encode(c, { alpha: a.alpha !== false }), u8 = new Uint8Array(await b.arrayBuffer()); let bin = ''; for (let i = 0; i < u8.length; i += 0x8000) bin += String.fromCharCode.apply(null, u8.subarray(i, i + 0x8000));
       return { ok: true, width: c.width, height: c.height, bytes: u8.length, exr: btoa(bin) }; },
   });
-  return { is, add, decode, encode, picture, reshow, VIEWS };
+  function clearDecoded() { CACHE.clear(); NOTE.clear(); }
+  function retainDecoded(keep) {
+    for (const id of CACHE.keys()) if (!keep(id)) CACHE.delete(id);
+    for (const id of NOTE.keys()) if (!keep(id)) NOTE.delete(id);
+  }
+  return { is, add, decode, encode, picture, reshow, clearDecoded, retainDecoded, VIEWS };
 })();

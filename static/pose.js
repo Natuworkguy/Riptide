@@ -141,7 +141,7 @@ const Pose = (() => {
   const st = { on: false, bone: '', start: null, turnEnd: false };
   // the handle a hand or foot is moved by: a point of its own in the scene, the move gizmo on it
   const target = new T.Object3D(); target.name = 'reach target';
-  const ed = () => SceneEd.api, P_ = () => SceneEd.selected;
+  const ed = () => SceneEd.api, P_ = () => SceneEd.layer ? SceneEd.selected : null;
   const nodeOf = P => P ? ed().findNode(P.id) : null;
   const customRig = P => P?.type === 'mesh' && !!P.armature?.weights;
   const posable = P => (customRig(P) && Mesh.state.editing !== P.id || P?.type === 'model' || P?.type === 'blocky' || P?.type === 'toon' || (P?.type === 'person' && P.body !== 'mannequin')) && (() => { let y = false; nodeOf(P)?.traverse(n => { if (n.isBone) y = true; }); return y; })();
@@ -273,7 +273,8 @@ const Pose = (() => {
   });
   // the joint picker and the angle fields
   document.addEventListener('change', e => {
-    const P = P_(); if (!P || !e.target.closest?.('.sced')) return;
+    if (!e.target.closest?.('.sced')) return;
+    const P = P_(); if (!P) return;
     if (e.target.matches('[data-posebone]')) { st.bone = e.target.value; SceneEd.refreshUI(); }
     else if (e.target.matches('[data-look]')) { const pose = current(P), a = pose[LOOK] || [0, 0, 0]; a[+e.target.dataset.look] = clampLook(e.target.value, +e.target.dataset.look ? 40 : 30); pose[LOOK] = a; write(P, pose); }
     else if (e.target.matches('[data-poseaxis]') && st.bone) { const pose = current(P), a = pose[st.bone] || [0, 0, 0]; a[+e.target.dataset.poseaxis]=customRig(P)?Math.max(-3600,Math.min(3600,Number.isFinite(+e.target.value)?+e.target.value:0)):(+e.target.value||0); pose[st.bone] = a; write(P, pose); }

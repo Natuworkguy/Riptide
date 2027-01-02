@@ -4925,7 +4925,7 @@ $('#help').onclick = e => UI.menu(e.currentTarget, [{ value: 'guides', label: 'G
 $('#guideBtn').onclick = () => Guides.open();
 // 3D: the solid shapes, a model from a file, and the camera that films them
 $('#add3d').onclick = e => UI.menu(e.currentTarget, [...R3D.SHAPES.map(([value, label]) => ({ value, label, group: 'Shapes' })),
-  { value: 'model', label: 'Import a model…', hint: '.glb .gltf .obj', group: 'Model' }, { value: 'camera', label: 'Camera', group: 'Camera' },
+  { value: 'model', label: 'Import a model…', hint: '.glb .gltf .fbx .obj .stl', group: 'Model' }, { value: 'camera', label: 'Camera', group: 'Camera' },
   ...Object.entries(World.PRESETS).map(([v, P]) => ({ value: 'world:' + v, label: P.label, hint: P.hint, group: 'World' })),
   { value: 'world:', label: 'Empty world', hint: 'Sky, ocean and sun to build on', group: 'World' }], null,
   v => v === 'model' ? modelInput.click() : v === 'camera' ? addCamera() : v.startsWith('world:') ? addWorld(v.slice(6)) : add3d(v),
@@ -5050,7 +5050,7 @@ async function filesFromURL(dt) {
   } catch { status('That site does not allow its image to be copied. Save it first, then drop the file.'); return []; }
 }
 async function importAt(files, e) {
-  const ids = await addAssets(files.filter(isMedia)); const [px, py] = e?.target === cv ? toCanvas(e) : [];
+  const ids = await addAssets(files.some(f => /\.gltf$/i.test(f.name)) ? files : files.filter(isMedia)); const [px, py] = e?.target === cv ? toCanvas(e) : [];
   ids.forEach((id, i) => addImageLayer(id, px != null ? px + i * 30 : undefined, py != null ? py + i * 30 : undefined));
 }
 addEventListener('drop', async e => {
@@ -5895,7 +5895,10 @@ async function seekVideos(t) {
   exporting = false; setTimeout(() => { if (FULLGEN === gen) fullFrames = false; }, 0);
 }
 async function addAssets(files) {
-  S.assets ||= {}; const ids = [];
+  S.assets ||= {}; const ids = [], project = S;
+  try { files = await ModelImport.prepare(files); }
+  catch (e) { status(e.message); UI.alert('Could not import model', e.message); return ids; }
+  if (S !== project) return ids;
   // files a module brings in together as one (window.ASSET_GROUPERS: async files gives { ids, rest }), such as a
   // render's numbered frames as one clip; the rest come in one by one
   for (const G of window.ASSET_GROUPERS || []) { const r = await G(files); ids.push(...r.ids); files = r.rest; }
@@ -5924,12 +5927,14 @@ async function addAssets(files) {
 async function addModelAsset(f) {
   const format = R3D.modelFormat(f.name);
   if (f.size > 150e6) { status(`${f.name} is over 150 MB`); return null; }
-  if (format === 'gltf') {
-    const text = await f.text();
-    if (/"uri"\s*:\s*"(?!data:)/.test(text)) { status(`${f.name} keeps its data in other files: export it as one .glb and import that`); return null; }
+  if (format === 'gltf' && !ModelImport.prepared(f)) {
+    try { [f] = await ModelImport.prepare([f]); }
+    catch (e) { status(e.message); return null; }
   }
+  const project = S, src = await readURL(new File([f], f.name, {type:R3D.MODEL_TYPES[format]}));
+  if (S !== project) return null;
   const id = 'm' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
-  S.assets[id] = { kind: 'model', format, name: f.name, src: await readURL(new File([f], f.name, { type: R3D.MODEL_TYPES[format] })), w: 512, h: 512 };
+  S.assets[id] = { kind: 'model', format, name: f.name, src, w: 512, h: 512 };
   R3D.model(id);
   return id;
 }
@@ -5965,7 +5970,10 @@ function addCamera(quiet = false) {
   return L;
 }
 function addImageLayer(id, x = S.w / 2, y = S.h / 2) {
-  if (S.assets[id]?.kind === 'model') return addModelLayer(id, x, y);
+  if (S.assets[id]?.kind === 'model') {
+    if (S.mode === 'model' && typeof Modeler !== 'undefined' && Modeler.on && SceneEd.layer) return Library.placeModel(id, SceneEd.layer);
+    return addModelLayer(id, x, y);
+  }
   const a = S.assets[id], vid = a.kind === 'video', k = Math.min(1, (Math.min(S.w, S.h) * (vid ? 1 : .6)) / Math.max(a.w, a.h));
   if (vid && a.dur > S.dur + .05) { S.dur = Math.min(600, Math.ceil(a.dur * FPS) / FPS); status(`Timeline extended to ${fmtTime(S.dur)} to fit ${a.name}`); }
   const L = makeLayer(vid ? 'video' : 'image', { asset: id, x: Math.round(x), y: Math.round(y), w: Math.round(a.w * k), h: Math.round(a.h * k), radius: 0, strokeWidth: 0 },
@@ -5988,11 +5996,21 @@ function renderAssets() {
       ${a.kind === 'video' ? `<button class="ib srcopen" data-srcview="${id}" title="Open in the viewer: mark in and out, then insert or overwrite at the playhead">${ICON.expand}</button>` : ''}<button class="ib" data-rm="${id}" title="Remove asset">${ICON.trash}</button></div>`; }).join('')
     : `<button class="assetdrop" id="assetEmpty">${ICON.upload}<b>Import media</b><span>Images, video or audio. You can also drop or paste files.</span></button>`;
 }
-const assetInput = Object.assign(document.createElement('input'), { type: 'file', accept: 'image/*,video/*,audio/*,.mxf,.mts,.m2ts,.mkv,.avi,.dv,.mpg,.mpeg,.vob,.wmv,.flv,.3gp,.mod,.tod,.glb,.gltf,.obj,.swf,.psd,.otio,.edl,.dng,.cr2,.cr3,.nef,.nrw,.arw,.raf,.orf,.rw2,.pef,.srw,.3fr,.iiq,.erf,.x3f', multiple: true });
+const assetInput = Object.assign(document.createElement('input'), { type: 'file', accept: 'image/*,video/*,audio/*,.mxf,.mts,.m2ts,.mkv,.avi,.dv,.mpg,.mpeg,.vob,.wmv,.flv,.3gp,.mod,.tod,.glb,.gltf,.obj,.fbx,.stl,.bin,.swf,.psd,.otio,.edl,.dng,.cr2,.cr3,.nef,.nrw,.arw,.raf,.orf,.rw2,.pef,.srw,.3fr,.iiq,.erf,.x3f', multiple: true });
 // the file picker, taking every kind a module opens itself too (window.FILE_OPENERS, each with its accept: '.ext')
 function pickMedia() { const more = [...(window.FILE_OPENERS || []), ...(window.ASSET_READERS || [])].map(O => O.accept).filter(a => a && !assetInput.accept.split(',').includes(a)); if (more.length) assetInput.accept += ',' + more.join(','); assetInput.click(); }
-const modelInput = Object.assign(document.createElement('input'), { type: 'file', accept: '.glb,.gltf,.obj' });
-modelInput.onchange = async () => { const fs = [...modelInput.files]; modelInput.value = ''; const ids = await addAssets(fs); ids.forEach(id => addImageLayer(id)); };
+const modelInput = Object.assign(document.createElement('input'), { type: 'file', accept: ModelImport.ACCEPT, multiple: true });
+modelInput.onchange = async () => {
+  const fs = [...modelInput.files], project = S, mode = S.mode; modelInput.value = '';
+  if (!fs.some(f => R3D.modelFormat(f.name))) return status('Choose a 3D model (.glb, .gltf, .fbx, .obj or .stl)');
+  try {
+    const models = (await ModelImport.prepare(fs)).filter(f => R3D.modelFormat(f.name));
+    if (S !== project || S.mode !== mode) return status('The workspace changed before import');
+    const ids = await addAssets(models);
+    if (S !== project || S.mode !== mode) return status('Models imported into the library; open their workspace to place them');
+    ids.forEach(id => addImageLayer(id));
+  } catch (e) { status(e.message); UI.alert('Could not import model', e.message); }
+};
 assetInput.onchange = async () => { const fs = [...assetInput.files]; assetInput.value = ''; const opener = (window.FILE_OPENERS || []).find(O => fs.some(O.takes)); if (opener) return opener.open(fs); if (typeof LottieIn !== 'undefined' && fs.length === 1 && await LottieIn.isLottieFile(fs[0])) return LottieIn.open(fs[0], time).catch(err => UI.alert('Could not bring in ' + fs[0].name, err.message)); if (typeof Exchange !== 'undefined' && fs.some(Exchange.takes)) return Exchange.open(fs); await addAssets(fs); };
 $('#assetUpload').onclick = () => pickMedia();
 $('#assetGrid').addEventListener('click', async e => {
@@ -6649,7 +6667,7 @@ const LIVE = (() => {
       return done(`added the 3D world "${L.name}"`, { id: L.id });
     },
     add_model: async a => {
-      const format = R3D.modelFormat(a.file || ''); if (!format) throw new Error('the file must be .glb, .gltf, .fbx or .obj');
+      const format = R3D.modelFormat(a.file || ''); if (!format) throw new Error('the file must be .glb, .gltf, .fbx, .obj or .stl');
       const props = a.props || {}; for (const p in props) if (!PROPS.model.includes(p)) throw new Error(`model layers have no "${p}"`);
       const blob = await (await fetch(a.src)).blob(), ids = await addAssets([new File([blob], a.file, { type: R3D.MODEL_TYPES[format] })]);
       if (!ids.length) throw new Error(`could not add ${a.file}`);

@@ -34,13 +34,41 @@ const Library = (() => {
     const id = newId(); S.assets[id] = { kind: 'material', name: setName(images), maps }; return id;
   }
   async function importModel(file) {
-    const format = R3D.modelFormat(file.name); if (!format) throw new Error(`${file.name} is not a .glb, .gltf, .fbx or .obj model`);
+    const format = R3D.modelFormat(file.name); if (!format) throw new Error(`${file.name} is not a .glb, .gltf, .fbx, .obj or .stl model`);
     const ids = await addAssets([file]); if (!ids.length) throw new Error(`could not read ${file.name}`);
     return ids[0];
   }
+  // Place an existing model asset into the active 3D workspace, rather
+  // than silently making a hidden video layer while in Model mode.
+  function placeModel(id, L, record = true) {
+    const a = S.assets?.[id];
+    if (!a || a.kind !== 'model' || !L?.p || SceneEd.layer !== L) return null;
+    const project = S, first = !(L.p.objects || []).length;
+    const P = { type: 'model', asset: id, name: stem(a.name), at: SceneEd.spot() };
+    (L.p.objects ||= []).push(P); World.ensureIds(L.p.objects); SceneEd.select(P.id);
+    if (typeof Modeler !== 'undefined' && Modeler.on) {
+      Modeler.hideWelcome();
+      if (first) {
+        // Fit a first imported model once its actual metre-scale geometry
+        // is loaded. Do not steal focus from another selected object/page.
+        let polls = 0;
+        const fit = () => {
+          if (S !== project || SceneEd.layer !== L || !Modeler.on || SceneEd.selected?.id !== P.id) return;
+          const info = World.modelInfo(id);
+          if (info?.loaded) Modeler.look();
+          else if (!info?.failed && ++polls < 150) setTimeout(fit, 100);
+        };
+        setTimeout(fit, 100);
+      }
+    }
+    if (record) { World.version++; SceneEd.record(); status(`Imported ${P.name} into the 3D workspace`); }
+    return P;
+  }
   // files of any kind, sorted into what they are; materials from images chosen together
   async function importFiles(files, L) {
-    files = [...files]; const done = [];
+    const project = S; files = await ModelImport.prepare(files);
+    if (S !== project || SceneEd.layer !== L) throw new Error('The workspace changed before the import finished');
+    const done = [];
     const skies = files.filter(f => /\.hdr$/i.test(f.name)), models = files.filter(f => R3D.modelFormat(f.name)), images = files.filter(f => /\.(jpe?g|png|webp|avif)$/i.test(f.name));
     for (const f of skies) { const id = await importSky(f); L.p.hdri = id; if ((L.p.sunPower ?? 100) > 60) L.p.sunPower = 45; done.push(`${S.assets[id].name} lights the world`); }
     if (images.length) { const id = await importMaterial(images), P = SceneEd.selected;
@@ -48,9 +76,13 @@ const Library = (() => {
       else done.push(`${S.assets[id].name} is a finish now: pick a prop and choose it, or use it for the ground`); }
     for (const f of files.filter(f => /\.(nbt|schem|schematic)$/i.test(f.name))) { const id = await Blocks.importFile(f), P = { type: 'structure', asset: id, name: stem(f.name), at: SceneEd.spot(), block: 1 };
       (L.p.objects ||= []).push(P); World.ensureIds(L.p.objects); SceneEd.select(P.id); const a = S.assets[id]; done.push(`${P.name} is built in the scene (${a.size.join(' × ')} blocks)`); }
-    for (const f of models) { const id = await importModel(f), P = { type: 'model', asset: id, name: stem(f.name), at: SceneEd.spot() };
-      (L.p.objects ||= []).push(P); World.ensureIds(L.p.objects); SceneEd.select(P.id); done.push(`${P.name} is in the scene`); }
-    if (!done.length) throw new Error('Riptide takes .hdr sky photos, a material\'s images (.jpg, .png, .webp), .glb, .gltf or .obj models, and block builds (.nbt structure files, .schem)');
+    for (const f of models) {
+      const id = await importModel(f);
+      if (S !== project || SceneEd.layer !== L) throw new Error('The workspace changed before the import finished');
+      const P = placeModel(id, L, false);
+      if (P) done.push(`${P.name} is in the scene`);
+    }
+    if (!done.length) throw new Error('Riptide takes .hdr sky photos, a material\'s images (.jpg, .png, .webp), .glb, .gltf, .fbx, .obj or .stl models, and block builds (.nbt structure files, .schem)');
     World.version++; SceneEd.refreshUI(); refresh(); status(done.join('; '));
   }
 
@@ -183,6 +215,7 @@ const Library = (() => {
         let g;
         if (a.format === 'obj') { g = new T.OBJLoader().parse(new TextDecoder().decode(buf));
           g.traverse(m => { if (m.isMesh) { if (!m.geometry.attributes.normal) m.geometry.computeVertexNormals(); m.material = World.finish('plastic', '#b8b8b8'); } }); }
+        else if (a.format === 'stl') g = ModelImport.stl(T, buf);
         else if (a.format === 'fbx') {
           // an FBX, as Mixamo's characters and moves come: in centimetres, so a person 180 tall is made 1.8 m
           g = new T.FBXLoader().parse(buf, ''); c.clips = g.animations || [];
@@ -251,8 +284,8 @@ const Library = (() => {
       const b = document.createElement('button'); b.className = 'tb small'; b.dataset.lib = '1'; b.textContent = 'Import';
       b.title = 'Sky photos, materials from images, models and block builds, from your files (or drop them on the view)';
       b.onclick = () => UI.menu(b, [{ value: 'sky', label: 'Sky photo…', hint: '.hdr' }, { value: 'mat', label: 'Material from images…', hint: 'colour, normal, roughness, AO' },
-        { value: 'model', label: 'Model…', hint: '.glb .gltf .obj' }, { value: 'blocks', label: 'Block build…', hint: '.nbt structure file, .schem' }], null,
-        v => choose(SceneEd.layer, v === 'sky' ? '.hdr' : v === 'mat' ? 'image/*' : v === 'blocks' ? '.nbt,.schem,.schematic' : '.glb,.gltf,.obj'));
+        { value: 'model', label: 'Model…', hint: '.glb .gltf .fbx .obj .stl' }, { value: 'blocks', label: 'Block build…', hint: '.nbt structure file, .schem' }], null,
+        v => choose(SceneEd.layer, v === 'sky' ? '.hdr' : v === 'mat' ? 'image/*' : v === 'blocks' ? '.nbt,.schem,.schematic' : ModelImport.ACCEPT));
       where.appendChild(b);
       const vp = where.closest('.sced').querySelector('.vp');
       vp.addEventListener('dragover', e => { if (e.dataTransfer?.types?.includes('Files')) { e.preventDefault(); vp.classList.add('drop'); } });
@@ -262,5 +295,5 @@ const Library = (() => {
     },
   });
 
-  return { importFiles, importSky, importMaterial, importModel, choose, roleOf };
+  return { importFiles, importSky, importMaterial, importModel, placeModel, choose, roleOf };
 })();

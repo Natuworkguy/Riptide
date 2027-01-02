@@ -33,6 +33,11 @@ other.write_bytes(b"x")
 (home / "way-out.glb").symlink_to(other)
 for bad in (home / "notes.txt", home / ".keys" / "a.glb", other, home / "way-out.glb", home / "Scans" / ".." / "gone.glb", ""):
     assert refused(bad), bad
+part = home / "Scans" / "Part.stl"
+part.write_bytes(b"fixture")
+assert links.state(str(part))["name"] == "Part.stl"
 links.announce(5173)
-assert json.loads((home / ".model-apps" / "riptide.json").read_text())["open"].endswith("?file={file}")
+note = json.loads((home / ".model-apps" / "riptide.json").read_text())
+assert note["open"].endswith("?file={file}")
+assert "stl" in note["takes"] and "fbx" in note["takes"]
 print("links: ok")

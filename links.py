@@ -12,7 +12,7 @@ import os
 from pathlib import Path
 from urllib.parse import unquote, urlsplit
 
-KINDS = {".glb": "model/gltf-binary", ".gltf": "model/gltf+json", ".obj": "model/obj", ".fbx": "application/octet-stream"}
+KINDS = {".glb": "model/gltf-binary", ".gltf": "model/gltf+json", ".obj": "model/obj", ".fbx": "application/octet-stream", ".stl": "model/stl"}
 MOST = 300 * 1024 * 1024
 
 
@@ -26,7 +26,7 @@ def resolve(given: str) -> Path:
         raise ValueError("No file was named")
     path = Path(given).expanduser().resolve()
     if path.suffix.lower() not in KINDS:
-        raise ValueError(f"{path.name} is not a .glb, .gltf, .obj or .fbx model")
+        raise ValueError(f"{path.name} is not a .glb, .gltf, .obj, .fbx or .stl model")
     home = Path.home().resolve()
     inside = path.relative_to(home).parts if path.is_relative_to(home) else None
     if inside is None or any(p.startswith(".") for p in inside):
@@ -48,7 +48,7 @@ def announce(port: int) -> None:
     """Leave the note that says Riptide can open models, for any app that looks."""
 
     folder = Path(os.environ.get("MODEL_APPS") or Path.home() / ".model-apps").expanduser()
-    note = {"name": "Riptide", "open": f"http://127.0.0.1:{port}/?file={{file}}", "takes": ["glb", "obj"]}
+    note = {"name": "Riptide", "open": f"http://127.0.0.1:{port}/?file={{file}}", "takes": ["glb", "gltf", "obj", "fbx", "stl"]}
     try:
         folder.mkdir(parents=True, exist_ok=True)
         fresh = folder / ".riptide.tmp"

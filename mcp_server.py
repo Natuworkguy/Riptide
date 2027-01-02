@@ -2840,12 +2840,12 @@ async def add_footage(url: str = "", manifest: str = "", name: str | None = None
                                        "at": at_time, "cover": cover}, timeout=600)
 
 
-MODEL_TYPES = {".glb": "model/gltf-binary", ".gltf": "model/gltf+json", ".obj": "model/obj", ".fbx": "application/octet-stream"}
+MODEL_TYPES = {".glb": "model/gltf-binary", ".gltf": "model/gltf+json", ".obj": "model/obj", ".fbx": "application/octet-stream", ".stl": "model/stl"}
 
 
 @mcp.tool()
 async def add_model(path: str, name: str | None = None, props: dict | None = None, rig: bool = False) -> dict:
-    """Add a 3D model from this computer (.glb, .gltf with its data inside it, .fbx such as a Mixamo character and its animation, or .obj; up to 50 MB) as a layer. It
+    """Add a 3D model from this computer (.glb, .gltf with its data inside it, .fbx such as a Mixamo character and its animation, or .obj/.stl; up to 50 MB) as a layer. It
     fills its w × h box without being stretched, and turns and moves like any 3D layer (rotX, rotY, rotation, z),
     lit from lightAngle. rig true gives a character with no skeleton one (it finds the head, arms and legs of a figure
     standing upright), so it can be posed: placed in a world as {"type": "model", "asset": the asset id returned,
@@ -4649,7 +4649,7 @@ async def add_leader(parts: list[Literal["bars", "slate", "countdown"]] | None =
 
 @mcp.tool()
 async def open_model(path: str, into: Literal["model", "world", "layer"] = "model") -> dict:
-    """Bring in a 3D model FILE from this computer (its full path; .glb, .gltf, .obj or .fbx inside the home folder) and
+    """Bring in a 3D model FILE from this computer (its full path; .glb, .gltf, .obj, .fbx or .stl inside the home folder) and
     keep it linked: when the file is saved again it is read again in place. INTO "model" puts it on Model mode's grid at
     its true size, "world" into the 3D scene (a new one if there is none), "layer" as a 3D layer. For a scan, returns
     how its size is known, how far off it may be, and its measures (metres)."""

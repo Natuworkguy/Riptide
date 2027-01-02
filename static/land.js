@@ -9,7 +9,7 @@
 // shape_land.
 const Land = (() => {
   const T = window.RiptideThree; if (!T || typeof World === 'undefined') return null;
-  const M = World.M, N = 128, Q = .05, R = N + 1;              // a grid of N by N squares; heights kept as whole steps of 5 cm
+  const M = World.M, N = 128, Q = .05;              // a grid of N by N squares; heights kept as whole steps of 5 cm
   const STARTS = [['hills', 'Rolling hills'], ['flat', 'Flat ground'], ['mountains', 'Mountains'], ['dunes', 'Dunes'], ['island', 'An island']];
   const MATS = [['grass', 'Grass'], ['rock', 'Rock'], ['sand', 'Sand'], ['snow', 'Snow'], ['dirt', 'Dirt']];
   const COL = { rock: '#6f6a63', sand: '#c9b98a', snow: '#eef2f6', dirt: '#6b5440' };
@@ -30,7 +30,7 @@ const Land = (() => {
       const aa = P[P[xi] + yi], ab = P[P[xi] + yi + 1], ba = P[P[xi + 1] + yi], bb = P[P[xi + 1] + yi + 1], u = f(xf), v = f(yf);
       const l1 = g(aa, xf, yf) + u * (g(ba, xf - 1, yf) - g(aa, xf, yf)), l2 = g(ab, xf, yf - 1) + u * (g(bb, xf - 1, yf - 1) - g(ab, xf, yf - 1)); return l1 + v * (l2 - l1); };
   }
-  function start(kind = 'hills', size = 400, seed = 1) {
+  function start(kind = 'hills', size = 400, seed = 1, N=128) {
     const H = new Float32Array((N + 1) * (N + 1)), n = noise2(seed), fbm = (x, y, o = 5) => { let s = 0, a = 1, w = 0; for (let i = 0; i < o; i++) { s += a * n(x, y); w += a; x *= 2.03; y *= 2.03; a *= .5; } return s / w; };
     for (let j = 0; j <= N; j++) for (let i = 0; i <= N; i++) {
       const x = (i / N - .5) * size, z = (j / N - .5) * size, r = Math.hypot(x, z) / (size / 2); let h = 0;
@@ -50,11 +50,11 @@ const Land = (() => {
   function data(L) {
     const d = L.p.land, sig = d ? d.v + '|' + d.size : 'start';
     let c=LIVE_.get(L);if(c&&c.sig===sig&&c.source===d)return c;
-    const size = d?.size || 400, K = new Uint8Array((N + 1) * (N + 1)), A = new Uint8Array(K.length), G = {}; let H;
+    const n=Number.isInteger(d?.grid)&&d.grid>=128&&d.grid<=512?d.grid:N,size=d?.size||400,K=new Uint8Array((n+1)*(n+1)),A=new Uint8Array(K.length),G={};let H;
     for (const [k] of PLANTS) { G[k] = new Uint8Array(K.length); if (d?.g?.[k]) G[k].set(unb64(d.g[k])); }
     if(d?.h){const raw=unb64(d.h),Type=d.hBits===32?Int32Array:Int16Array;if(raw.byteLength!==K.length*Type.BYTES_PER_ELEMENT)throw Error('Malformed terrain height data');const q=new Type(raw.buffer);H=Float32Array.from(q,v=>v*Q);if(d.k)K.set(unb64(d.k));if(d.a)A.set(unb64(d.a));}
-    else H = start(d?.start || 'hills', size, d?.seed || 1);
-    c={sig,source:d,revision:++dataRevision,size,H,K,A,G,snow:d?.snow??0,water:d?.water??null};LIVE_.set(L,c);return c;
+    else H = start(d?.start || 'hills', size, d?.seed || 1,n);
+    c={sig,source:d,revision:++dataRevision,size,n,H,K,A,G,snow:d?.snow??0,water:d?.water??null};LIVE_.set(L,c);return c;
   }
   // keep the land in the project (one step of undo)
   function save(L, c) {
@@ -66,10 +66,11 @@ const Land = (() => {
     const g = {}; for (const [k] of PLANTS) if (c.G[k].some(x => x)) g[k] = b64(c.G[k]);
     L.p.land = { ...(L.p.land || {}), size: c.size, h: b64(new Uint8Array(q.buffer)), k: b64(c.K), a: b64(c.A), g, v, snow: c.snow, water: c.water };
     if(wide)L.p.land.hBits=32;else delete L.p.land.hBits;
+    if(c.n!==N)L.p.land.grid=c.n;else delete L.p.land.grid;
     c.sig=v+'|'+c.size;c.source=L.p.land;
   }
   const at = (c, x, z) => { // the height at a place (metres), between the grid's points
-    const u = clamp((x / c.size + .5) * N, 0, N), w = clamp((z / c.size + .5) * N, 0, N), i = Math.min(N - 1, Math.floor(u)), j = Math.min(N - 1, Math.floor(w)), fx = u - i, fz = w - j, H = c.H;
+    const N=c.n,R=N+1,u = clamp((x / c.size + .5) * N, 0, N), w = clamp((z / c.size + .5) * N, 0, N), i = Math.min(N - 1, Math.floor(u)), j = Math.min(N - 1, Math.floor(w)), fx = u - i, fz = w - j, H = c.H;
     return (H[j * R + i] * (1 - fx) + H[j * R + i + 1] * fx) * (1 - fz) + (H[(j + 1) * R + i] * (1 - fx) + H[(j + 1) * R + i + 1] * fx) * fz;
   };
 
@@ -90,6 +91,7 @@ const Land = (() => {
     geo.attributes.color.needsUpdate = true;
   }
   function build(c, o) {
+    const N=c.n,R=N+1;
     const geo = new T.PlaneGeometry(c.size * M, c.size * M, N, N); geo.rotateX(-Math.PI / 2);
     const p = geo.attributes.position.array; for (let i = 0; i < c.H.length; i++) p[i * 3 + 1] = c.H[i] * M;
     geo.computeVertexNormals(); geo.setAttribute('color', new T.BufferAttribute(new Float32Array(c.H.length * 3), 3)); colours(c, geo, o);
@@ -130,7 +132,7 @@ const Land = (() => {
   // the plants: scattered over each square as thick as painted, the same every time, none on cliffs (but rocks)
   function plants(c, countOnly = false) {
     if (typeof World.trees !== 'function' || !PLANTS.some(([k]) => c.G[k].some(x => x))) return null;
-    const cell = c.size / N, area = cell * cell, spots = { fir: [], broad: [] }, bush = { fir: [], broad: [] }, rocks = [], made = { firs: 0, leafy: 0, bushes: 0, rocks: 0 };
+    const N=c.n,R=N+1,cell = c.size / N, area = cell * cell, spots = { fir: [], broad: [] }, bush = { fir: [], broad: [] }, rocks = [], made = { firs: 0, leafy: 0, bushes: 0, rocks: 0 };
     const slopeAt = (x, z) => { const e = cell * .5, dx = (at(c, x + e, z) - at(c, x - e, z)) / (2 * e), dz = (at(c, x, z + e) - at(c, x, z - e)) / (2 * e); return Math.hypot(dx, dz); };
     PLANTS.forEach(([k, , each], ki) => {
       const G = c.G[k]; if (!G.some(x => x)) return;
@@ -172,7 +174,7 @@ const Land = (() => {
   // ----- the brush -----
   const brush = { tool: null, size: 24, strength: 50, paint: 'grass', plant: 'firs', L: null, live: false, flat: null, down: false };
   function stroke(c, x, z) {   // one dab of the brush at a place (metres)
-    const rad = Math.max(.5, brush.size / 2), cell = c.size / N, r = Math.ceil(rad / cell) + 1, ci = Math.round((x / c.size + .5) * N), cj = Math.round((z / c.size + .5) * N), s = clamp(brush.strength, 1, 100) / 100;
+    const N=c.n,R=N+1,rad = Math.max(.5, brush.size / 2), cell = c.size / N, r = Math.ceil(rad / cell) + 1, ci = Math.round((x / c.size + .5) * N), cj = Math.round((z / c.size + .5) * N), s = clamp(brush.strength, 1, 100) / 100;
     const H = c.H, old = brush.tool === 'smooth' ? H.slice() : null, rate = s * Math.max(.06, rad * .025);
     for (let j = Math.max(0, cj - r); j <= Math.min(N, cj + r); j++) for (let i = Math.max(0, ci - r); i <= Math.min(N, ci + r); i++) {
       const px = (i / N - .5) * c.size, pz = (j / N - .5) * c.size, d = Math.hypot(px - x, pz - z) / rad; if (d >= 1) continue;
@@ -228,7 +230,7 @@ const Land = (() => {
       h += `<label class="f"><span>Water m</span><input type="number" step=".5" data-landk="water" value="${c.water ?? ''}" placeholder="none" title="A lake or the sea at this height; empty for none"></label>
         <label class="f"><span>Snow line m</span><input type="number" min="0" step="5" data-landk="snow" value="${c.snow || 0}" title="0: no snow"></label>
         <label class="f"><span>Start again</span><select data-landk="start">${STARTS.map(([v, t]) => `<option value="${v}"${(d.start || 'hills') === v ? ' selected' : ''}>${t}</option>`).join('')}</select></label>
-        <label class="f"><span>Across m</span><input type="number" min="20" max="4000" step="10" data-landk="across" value="${c.size}"></label>
+        <label class="f"><span>Across m</span><input type="number" min="20" max="12000" step="10" data-landk="across" value="${c.size}"></label>
         <div class="acts"><button class="tb small" data-land="restart">Start again</button><button class="tb small" data-land="heightmap">From a height map…</button><button class="tb small" data-land="saveheights">Save the heights</button></div>`;
       return h;
     },
@@ -248,24 +250,36 @@ const Land = (() => {
       else if (k === 'snow') { const c = data(L); c.snow = Math.max(0, +i.value || 0); save(L, c); commit(); }
       else if (k === 'water') { const c = data(L); c.water = String(i.value).trim() === '' ? null : +i.value; save(L, c); commit(); }
       else if (k === 'start') { L.p.land = { ...(L.p.land || {}), start: i.value }; }
-      else if (k === 'across') { const c = data(L); c.size = clamp(+i.value || 400, 20, 4000); save(L, c); commit(); }
+      else if (k === 'across') { const c = data(L); c.size = clamp(+i.value || 400, 20, 12000); save(L, c); commit(); }
       return true;
     },
   });
+  function resizeGrid(c,n){
+    if(c.n===n)return;
+    const old=c.n,r=old+1,R=n+1;
+    for(const [k] of PLANTS){const a=c.G[k],b=new Uint8Array(R*R);
+      if(a.some(x=>x))for(let j=0;j<R;j++)for(let i=0;i<R;i++){const u=i*old/n,v=j*old/n,x=Math.floor(u),y=Math.floor(v),x1=Math.min(old,x+1),y1=Math.min(old,y+1),fx=u-x,fy=v-y;b[j*R+i]=Math.round((a[y*r+x]*(1-fx)+a[y*r+x1]*fx)*(1-fy)+(a[y1*r+x]*(1-fx)+a[y1*r+x1]*fx)*fy);}
+      c.G[k]=b;
+    }
+    c.n=n;c.H=new Float32Array(R*R);c.K=new Uint8Array(R*R);c.A=new Uint8Array(R*R);
+  }
   function remake(L, kind, size, seed) {
-    const c = data(L); c.size = size; c.H = start(kind, size, seed || L.p.land?.seed || 1); c.K.fill(0); c.A.fill(0);
+    const c = data(L);resizeGrid(c,N);c.size = size; c.H = start(kind, size, seed || L.p.land?.seed || 1); c.K.fill(0); c.A.fill(0);
     save(L, c); L.p.land.start = kind; commit(); rec();
   }
   // a grey picture as the land's heights: black the lowest, white the highest
   function fromPicture(L, img, high = 60, low = 0) {
-    const cv = document.createElement('canvas'); cv.width = cv.height = R; const g = cv.getContext('2d', { willReadFrequently: true });
-    g.drawImage(img, 0, 0, R, R); const px = g.getImageData(0, 0, R, R).data, c = data(L);
+    const c=data(L),R=c.n+1,cv = document.createElement('canvas'); cv.width = cv.height = R; const g = cv.getContext('2d', { willReadFrequently: true });
+    g.drawImage(img, 0, 0, R, R); const px = g.getImageData(0, 0, R, R).data;
     for (let i = 0; i < R * R; i++) c.H[i] = Math.round((low + (px[i * 4] * .299 + px[i * 4 + 1] * .587 + px[i * 4 + 2] * .114) / 255 * (high - low)) / Q) * Q;
     c.K.fill(0); c.A.fill(0); save(L, c); commit();
   }
   function fromHeightMap(L,map,high=60,low=0,across=null){
     if(!Number.isFinite(high)||!Number.isFinite(low)||high<low||Math.max(Math.abs(high),Math.abs(low))>1e6)throw Error('Invalid height map elevation range');
-    const c=data(L);if(across!=null&&Number.isFinite(across)&&across>=20&&across<=4000)c.size=across;
+    const c=data(L),span=Math.max(map.width,map.height),n=Math.max(128,Math.min(512,span-1));
+    // Retain up to 513² samples from genuine elevation sources, leaving
+    // ordinary 129² procedural projects unchanged. No new editing mode.
+    resizeGrid(c,n);const N=c.n,R=N+1;if(across!=null&&Number.isFinite(across)&&across>=20&&across<=12000)c.size=across;
     for(let j=0;j<R;j++)for(let i=0;i<R;i++)c.H[j*R+i]=Math.round((low+HeightMap16.sample(map,i/N,j/N)*(high-low))/Q)*Q;
     c.K.fill(0);c.A.fill(0);save(L,c);commit();
   }
@@ -308,7 +322,7 @@ const Land = (() => {
   Object.assign(LIVE.ops, {
     shape_land: async a => {
       a ||= {}; const L = worldOf(a); L.p.ground = 'land';
-      if (a.start || a.across) remake(L, a.start || L.p.land?.start || 'hills', clamp(+a.across || L.p.land?.size || 400, 20, 4000), a.seed);
+      if (a.start || a.across) remake(L, a.start || L.p.land?.start || 'hills', clamp(+a.across || L.p.land?.size || 400, 20, 12000), a.seed);
       const c = data(L);
       if (a.snow_line != null) { c.snow = Math.max(0, +a.snow_line || 0); save(L, c); }
       if (a.water_level !== undefined) { c.water = a.water_level === null || a.water_level === 'none' ? null : +a.water_level; save(L, c); }
@@ -342,7 +356,7 @@ const Land = (() => {
       const grown = plants(c, true)?.userData.plants || null;
       let png = null; if (a.save_heights) { const r = await heightPNG(L, +a.save_heights > 1 ? +a.save_heights : 505); let bin = ''; for (let i = 0; i < r.bytes.length; i += 4096) bin += String.fromCharCode.apply(null, r.bytes.subarray(i, i + 4096)); png = { heights_png: btoa(bin), heights_px: r.size, black_m: +r.low.toFixed(2), white_m: +r.high.toFixed(2) }; }
       let under = 0; if (c.water != null) for (const v of c.H) if (v < c.water) under++;
-      return { ok: true, world: L.name, across_m: c.size, lowest_m: +lo.toFixed(2), highest_m: +hi.toFixed(2), snow_line_m: c.snow || 0, water_level_m: c.water, ...(stood ? { props_stood: stood } : {}), ...(c.water != null ? { under_water: `${Math.round(under / c.H.length * 100)}%` } : {}), ...(grown ? { growing: grown } : {}), ...(png || {}), ...(probe.length ? { heights_m: probe } : {}), note: 'Places are metres from the middle: [x, z], z toward the camera at the start' };
+      return { ok: true, world: L.name, across_m: c.size, grid_samples: c.n+1, lowest_m: +lo.toFixed(2), highest_m: +hi.toFixed(2), snow_line_m: c.snow || 0, water_level_m: c.water, ...(stood ? { props_stood: stood } : {}), ...(c.water != null ? { under_water: `${Math.round(under / c.H.length * 100)}%` } : {}), ...(grown ? { growing: grown } : {}), ...(png || {}), ...(probe.length ? { heights_m: probe } : {}), note: 'Places are metres from the middle: [x, z], z toward the camera at the start' };
     },
   });
   return { data, at, start, stroke, brush, save, remake, fromPicture, fromHeightMap, STARTS };

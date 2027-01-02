@@ -6,7 +6,7 @@ const HeightMap16=(()=>{
   const crcT=(()=>{const t=new Uint32Array(256);for(let n=0;n<256;n++){let c=n;for(let k=0;k<8;k++)c=c&1?0xedb88320^(c>>>1):c>>>1;t[n]=c>>>0;}return t;})();
   const crc=bytes=>{let c=0xffffffff;for(const b of bytes)c=crcT[(c^b)&255]^(c>>>8);return (c^0xffffffff)>>>0;};
   const paeth=(a,b,c)=>{const p=a+b-c,pa=Math.abs(p-a),pb=Math.abs(p-b),pc=Math.abs(p-c);return pa<=pb&&pa<=pc?a:pb<=pc?b:c;};
-  function metadata(bytes){const text=new TextDecoder('latin1').decode(bytes);const m=text.match(/^Comment\0Heights from (-?[\d.]+) m \(black\) to (-?[\d.]+) m \(white\), ([\d.]+) m across$/);if(!m)return null;const [low,high,across]=m.slice(1).map(Number);return [low,high,across].every(Number.isFinite)&&low<=high&&across>=20&&across<=4000?{low,high,across}:null;}
+  function metadata(bytes){const text=new TextDecoder('latin1').decode(bytes);const m=text.match(/^Comment\0Heights from (-?[\d.]+) m \(black\) to (-?[\d.]+) m \(white\), ([\d.]+) m across$/);if(!m)return null;const [low,high,across]=m.slice(1).map(Number);return [low,high,across].every(Number.isFinite)&&low<=high&&across>=20&&across<=12000?{low,high,across}:null;}
   async function decode(input){
     const a=input instanceof Uint8Array?input:new Uint8Array(input);
     if(a.length<33||!SIGN.every((v,i)=>a[i]===v))return null;

@@ -267,6 +267,7 @@ let time = 0, playing = false, loop = true, sel = null, selKey = null, uid = 1, 
 let selKeys = [];
 
 function makeLayer(type, p = {}, name) {
+  if(type==='page'&&p.pageId&&typeof Nest!=='undefined')Nest.validatePlacement(p.pageId);
   const fill = PALETTE[S.layers.length % PALETTE.length];
   const L = { id: uid++, type, name: name || type[0].toUpperCase() + type.slice(1) + ' ' + uid,
     p: { ...DEFAULTS, x: S.w / 2, y: S.h / 2, fill, ...(type === 'arc' ? { strokeWidth: 24, stroke: fill } : {}), ...p }, keys: {} };
@@ -355,6 +356,7 @@ function toggleFix(L, which) {
 // keyed at the layer's start and the new one is keyed at the playhead; a value already keyed gets a key here.
 let recording = false;
 function setProp(L, prop, v) {
+  if(L.type==='page'&&prop==='pageId'&&v&&typeof Nest!=='undefined')Nest.validatePlacement(v);
   const now = kidT(L, time);   // a timed group's layer is keyed on its own time
   if (fixed(L, prop)) return;
   if (L.keys[prop]?.length) return setKey(L, prop, now, v);
@@ -3247,8 +3249,12 @@ Pn.addEventListener('click', e => {
     UI.menu(t, R3D.SHAPES.map(([value, label]) => ({ value, label })), L.p.shape, v => { L.p.shape = v; if (v === 'text') R3D.loadFont(); refresh(); });
   else if (t.dataset.cmd === 'nocolor') { L.p[t.dataset.k] = ''; delete L.keys[t.dataset.k]; refresh(); }
   else if (t.dataset.cmd === 'fsw') { const k = t.dataset.k; L.p[k] = !L.p[k]; if (k === 'frame' && L.p.frame) { L.p.w0 = L.p.w; L.p.h0 = L.p.h; } refresh(); }
-  else if (FRAME_CHOICES[t.dataset.menu]) { const k = t.dataset.menu;
-    UI.menu(t, FRAME_CHOICES[k].map(([value, label]) => ({ value, label })), String(L.p[k] || FRAME_CHOICES[k][0][0]), v => { L.p[k] = v; if (k === 'layout' && v !== 'none') L.p.frame = true; refresh(); }); }
+  else if (FRAME_CHOICES[t.dataset.menu]) { const k = t.dataset.menu, options=FRAME_CHOICES[k], owner=S, page=S.page;
+    if(!options.length)return status('No other sequence can be placed here without a cycle.');
+    UI.menu(t, options.map(([value, label]) => ({ value, label })), String(L.p[k] || options[0][0]), v => {
+      if(k==='pageId') { if(S!==owner||S.page!==page||!S.layers.includes(L))return status('The sequence changed. Choose its source again.');
+        try { Nest.validatePlacement(v); } catch(e) { return status(e.message); } }
+      L.p[k] = v; if (k === 'layout' && v !== 'none') L.p.frame = true; refresh(); }); }
   else if (World.CHOICES[t.dataset.menu]) { const k = t.dataset.menu;
     UI.menu(t, World.CHOICES[k].map(([value, label]) => ({ value, label })), String(k === 'filmResponse' ? (L.p[k] ?? 'legacy') : k === 'glacierRelief' ? (L.p[k] ?? 'procedural') : L.p[k]), v => { L.p[k] = v; refresh();
       if (k === 'render' && v === 'path') status('Path traced: exports give every frame all its samples. See it clear up in Edit scene, Path traced view'); }); }
@@ -7347,6 +7353,7 @@ const LIVE = (() => {
     },
     update_layer: a => {
       const L = findL(a), t = a.time != null ? beatTime(a.time) : time, props = a.props || {};
+      if(L.type==='page'&&props.pageId!==undefined){if(a.keyframe)throw new Error('The source sequence cannot be animated.');if(props.pageId)Nest.validatePlacement(props.pageId);}
       for (const [p, v] of Object.entries(props)) {
         checkProp(L, p);
         if (fixed(L, p)) throw new Error(`"${L.name}" has its ${FIX_NAME[FIX_OF[p]].toLowerCase()} locked: unlock it first (lock_${FIX_OF[p] === 'pos' ? 'position' : FIX_OF[p] === 'w' ? 'width' : 'height'}: false)`);

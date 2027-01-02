@@ -52,7 +52,7 @@ def run(browser):
     page.evaluate('window.__old=S');page.locator('#open').dispatch_event('click');page.wait_for_function('S!==__old && !dirty')
     assert page.evaluate('__scan()')==after
     print('PASS: actual portable Save/Open preserves coherent deletion and unrelated layers',flush=True)
-    safe=page.evaluate('''p=>{Pages.open(p.a);const legacy=makeLayer('page',{pageId:p.source,pageBg:'show'},'Legacy missing source');refresh();const fresh=Pages.add({name:'Unrelated blue',background:'#1e42f2'}).id;Pages.open(p.a);return {fresh,old:p.source,pixel:__pixel(legacy.id),layers:__scan()}}''',info)
+    safe=page.evaluate('''p=>{Pages.open(p.a);const legacy=makeLayer('page',{pageBg:'show'},'Legacy missing source');legacy.p.pageId=p.source;refresh();const fresh=Pages.add({name:'Unrelated blue',background:'#1e42f2'}).id;Pages.open(p.a);return {fresh,old:p.source,pixel:__pixel(legacy.id),layers:__scan()}}''',info)
     assert safe['fresh']!=safe['old'] and safe['pixel'] is None,safe
     assert not errors,errors
     print('PASS: legacy dangling reference cannot be silently rebound to newly-created unrelated page',flush=True)

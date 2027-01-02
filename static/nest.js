@@ -11,7 +11,7 @@ const Nest = (() => {
   FRAME_CHOICES.pageLoop = [['once', 'Once'], ['hold', 'Once, then holds'], ['loop', 'Looping']];
   FRAME_CHOICES.pageBg = [['clear', 'See through'], ['show', 'Its own']];
   // the pages there are to show here (never the open one), worked out when the menu opens
-  Object.defineProperty(FRAME_CHOICES, 'pageId', { enumerable: false, configurable: true, get: () => Pages.list().filter(p => p.id !== S.page).map(p => [p.id, p.name]) });
+  Object.defineProperty(FRAME_CHOICES, 'pageId', { enumerable: false, configurable: true, get: () => Pages.list().filter(p => canPlace(p.id)).map(p => [p.id, p.name]) });
   PROPS.page = [...FLAT, 'w', 'h', 'radius', 'stroke', 'strokeWidth', 'pageId', 'pageIn', 'pageLoop', 'pageBg', 'vol', 'mute'];
   GROUPS.splice(1, 0, ['Page', ['pageId', 'pageIn', 'pageLoop', 'pageBg']]);
   ICON.page = ic('<rect x="2" y="3" width="12" height="10" rx="1.5"/><rect x="5" y="6" width="6" height="4" rx=".8"/>');
@@ -36,11 +36,23 @@ const Nest = (() => {
     if (L.p.pageLoop === 'hold') return Math.max(0, Math.min(dur - 1e-4, u));
     return u < 0 || u >= dur ? null : u;
   }
-  // a page that shows (directly or further in) the page with id `target`
-  function shows(pg, target, d = 0) {
-    if (!pg?.data || d > MAX_DEPTH) return false;
-    return (pg.data.layers || []).some(L => L.type === 'page' && (L.p?.pageId === target || shows(Pages.list().find(p => p.id === L.p?.pageId), target, d + 1)));
+  // Placement validation is a graph check, not the renderer's small
+  // recursion budget. An indirect cycle must be refused even through many
+  // pages, and all entry points use the same test (copy, inspector, commands).
+  function shows(pg, target) {
+    const seen=new Set(), todo=pg?[pg]:[];
+    while(todo.length){const p=todo.pop();if(p.id===target)return true;if(seen.has(p.id))continue;seen.add(p.id);
+      const d=p.data||S;for(const L of d.layers||[])if(L.type==='page'&&L.p?.pageId){const child=Pages.list().find(x=>x.id===L.p.pageId);if(child&&!seen.has(child.id))todo.push(child);}}
+    return false;
   }
+  function validatePlacement(source, destination = Pages.current().id) {
+    const pg=Pages.list().find(p=>p.id===String(source)), to=Pages.list().find(p=>p.id===String(destination));
+    if(!pg||!to)throw new Error('Choose an existing source sequence.');
+    if(pg.id===to.id)throw new Error('A sequence cannot be placed inside itself.');
+    if(shows(pg,to.id))throw new Error(`${pg.name} already shows ${to.name}; placing it here would make a cycle.`);
+    return pg;
+  }
+  function canPlace(source,destination=Pages.current().id){try{validatePlacement(source,destination);return true;}catch{return false;}}
 
   // ----- the picture -----
   const CAN = new Map(), NV = new Map();     // placed layer path -> its canvas; a placed page's video -> when it was last shown
@@ -314,8 +326,8 @@ const Nest = (() => {
   function place_(q, at = time) {
     const s = String(q ?? '').trim(), pg = Pages.list().find(p => p.id === s) || Pages.list().find(p => p.name === s) || Pages.list().find(p => p.name.toLowerCase() === s.toLowerCase());
     if (!pg) throw new Error(`No page ${JSON.stringify(q)}. Pages: ${Pages.list().map(p => p.name).join(', ')}`);
-    if (pg.id === S.page || !pg.data) throw new Error('A page can\'t be placed in itself');
-    if (shows(pg, S.page)) throw new Error(`${pg.name} already shows this page, so it can't go in it`);
+    validatePlacement(pg.id);
+    if (!pg.data) throw new Error('A page cannot be placed inside itself.');
     const W = pg.data.w || 1080, H = pg.data.h || 1080, k = Math.min(S.w / W, S.h / H);
     const L = makeLayer('page', { pageId: pg.id, x: S.w / 2, y: S.h / 2, w: Math.round(W * k), h: Math.round(H * k), radius: 0, strokeWidth: 0, fill: '#6a7bd8' }, pg.name);
     const start = Math.max(0, Math.min(S.dur - 1 / FPS, at)); L.in = start; L.out = Math.min(S.dur, start + (pg.data.dur || 5));
@@ -323,8 +335,8 @@ const Nest = (() => {
   }
   const addCmd = (group, label, keys, run_) => { const c = { group, label, keys: keys ? keys.split('|') : [], run: run_ }; COMMANDS.push(c); for (const k of c.keys) BINDINGS.set(k, c); };
   addCmd('File', 'Place another page in this one', '', () => {
-    const others = Pages.list().filter(p => p.id !== S.page);
-    if (!others.length) return status('Make another page first (the page button over the layers)');
+    const others = Pages.list().filter(p => canPlace(p.id));
+    if (!others.length) return status('No other sequence can be placed here without a cycle.');
     UI.menu(document.getElementById('pagebtn') || document.body, others.map(p => ({ value: p.id, label: `Place ${p.name} here` })), null, v => { try { const L = place_(v); status(`${L.name} is placed at the playhead`); } catch (e) { status(e.message); } });
   });
   Object.assign(LIVE.ops, {
@@ -335,5 +347,5 @@ const Nest = (() => {
       refresh(true); return { ok: true, message: `placed ${L.name} as layer ${L.id}`, id: L.id, in: L.in, out: L.out };
     },
   });
-  return { frame, seek, mixInto, syncSound, soundOf, clearAudio, clearPictures, prunePictures, videoKey, place: place_, localTime, shows, playingNow: () => [...EL].map(([id, el]) => ({ id, paused: el.paused, at: +el.currentTime.toFixed(2), volume: el.volume })) };
+  return { frame, seek, mixInto, syncSound, soundOf, clearAudio, clearPictures, prunePictures, videoKey, validatePlacement, canPlace, place: place_, localTime, shows, playingNow: () => [...EL].map(([id, el]) => ({ id, paused: el.paused, at: +el.currentTime.toFixed(2), volume: el.volume })) };
 })();

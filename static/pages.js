@@ -76,6 +76,7 @@ const Pages = (() => {
     const pick = new Set(); const addL = L => { if (!L || pick.has(L)) return; pick.add(L); for (const K of S.layers) if (K.parent === L.id) addL(K); };
     for (const id of ids) addL(S.layers.find(L => L.id === id));
     if (!pick.size) throw new Error('Select the layers to copy first');
+    if (typeof Nest !== 'undefined') for(const L of pick) if(L.type==='page'&&L.p?.pageId)Nest.validatePlacement(L.p.pageId,pg.id);
     const map = new Map(); let next = Math.max(uid, maxId() + 1);
     for (const L of pick) map.set(L.id, next++); uid = next;
     const out = [...pick].sort((a, b) => S.layers.indexOf(a) - S.layers.indexOf(b)).map(L => {
@@ -115,7 +116,7 @@ const Pages = (() => {
       { value: 'rename', label: `Rename ${esc(displayName(cur))}…`, group: 'This project' },
       ...(others.length ? [{ value: 'delete', label: `Delete ${esc(displayName(cur))}`, group: 'This project' }] : []),
       ...(chosen.length && others.length ? others.map(p => ({ value: 'copy:' + p.id, label: `Copy the selected layers to ${esc(displayName(p))}`, group: 'Selected layers' })) : []),
-      ...(typeof Nest !== 'undefined' ? others.map(p => ({ value: 'place:' + p.id, label: `Place ${esc(displayName(p))} here`, group: `Into this ${noun()}`, hint: 'as a layer' })) : []),
+      ...(typeof Nest !== 'undefined' ? others.filter(p=>Nest.canPlace(p.id)).map(p => ({ value: 'place:' + p.id, label: `Place ${esc(displayName(p))} here`, group: `Into this ${noun()}`, hint: 'as a layer' })) : []),
     ], 'open:' + cur.id, async v => {
       try {
         if (v.startsWith('open:')) { const p = open(v.slice(5)); status(`${p.name} is open`); }

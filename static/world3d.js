@@ -1252,7 +1252,7 @@ const World = (() => {
   // swap a part when what it is built from changed
   function rebuild(B, name, key, make) {
     if (B.keys[name] === key) return B[name];
-    if (B[name]) { B.scene.remove(B[name]); const disposed=new Set(); B[name].traverse?.(x => { if ((x.isMesh || x.isPoints) && !x.userData.keep) for(const d of [x.geometry,x.material])if(d&&!disposed.has(d)){d.dispose?.();disposed.add(d)} }); }
+    if (B[name]) { B.scene.remove(B[name]); const disposed=new Set(); B[name].traverse?.(x => { if ((x.isMesh || x.isPoints) && !x.userData.keep) for(const d of [x.geometry,...(Array.isArray(x.material)?x.material:[x.material])])if(d&&!disposed.has(d)){d.dispose?.();disposed.add(d)} }); }
     B.keys[name] = key; B[name] = key == null ? null : make();
     if (B[name]) B.scene.add(B[name]);
     return B[name];

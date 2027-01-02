@@ -30,12 +30,21 @@ sun=bpy.data.objects.new('Sun',bpy.data.lights.new('Sun','SUN'));sc.collection.o
 sun.rotation_euler=(math.radians(40),math.radians(-28),math.radians(15));sun.data.energy=1.6;sun.data.angle=.18
 w.cam=bpy.data.objects.new('Camera',bpy.data.cameras.new('Camera'))
 sc.collection.objects.link(w.cam);sc.camera=w.cam
+w.legacy_sensor_height=w.cam.data.sensor_height
 settings={'glacierRelief':'surveyed','peaks':930,'snow':55,'groundColor':'#87b1c5','filmResponse':'agx','exposure':.18}
 glacier.build(w,settings)
 obj=bpy.data.objects['glacier-ground']
 assert len(obj.data.vertices)==(glacier.N+1)**2
 assert bpy.data.images.get("glacier-photo-grain") is not None
 assert len(obj.data.color_attributes['IceColor'].data)==len(obj.data.vertices)
+assert len(obj.data.materials)==3
+indices=np.empty(len(obj.data.polygons),dtype=np.int32)
+obj.data.polygons.foreach_get('material_index',indices)
+assert set(indices)=={0,1,2}
+assert all(mat.node_tree.nodes.get('Principled BSDF') for mat in obj.data.materials)
+x,y,z,up=glacier.grid(settings)
+fractions=glacier.material_fractions(x,y,z,up,settings)
+assert np.max(np.abs(fractions.sum(axis=-1)-1))<1e-9
 glacier.build(w,settings);assert bpy.data.objects['glacier-ground']==obj
 w.film_response(settings)
 def render(name,pos,target):
@@ -52,6 +61,18 @@ def render(name,pos,target):
 near=render('native-ice-close',[0,float(glacier.height(0,7,settings))+1.75,7],[0,float(glacier.height(0,5.8,settings)),5.8])
 far=render('native-mountain-reveal',[.15,float(glacier.height(.15,-4,settings))+1.75,-4],[0,750,-1800])
 assert np.mean(np.abs(near-far))>.02
+# Authored IDs with similar names are not owned by the generator.
+foreign_mesh=bpy.data.meshes.new('glacier-ground-authored')
+foreign_mat=bpy.data.materials.new('glacier-ice-authored')
+foreign_mesh.materials.append(foreign_mat)
+foreign=bpy.data.objects.new('glacier-ground-authored',foreign_mesh);w.col.objects.link(foreign)
+photo=w._glacier_photo
 glacier.build(w,{**settings,'peaks':600})
-assert len([o for o in bpy.data.objects if o.name.startswith('glacier-ground')])==1
+assert len([o for o in bpy.data.objects if o.name.startswith('glacier-ground')])==2
+assert w._glacier_photo==photo
+glacier.clear(w)
+assert bpy.data.objects.get(foreign.name)==foreign
+assert bpy.data.materials.get(foreign_mat.name)==foreign_mat
+assert w._glacier_ground is None and w._glacier_photo is None
+assert not any(k in w.keys for k in ['glacier'])
 print('PASS native Cycles terrain, ice color/bump, camera change, rebuild and pixel variation',flush=True)

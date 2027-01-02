@@ -23,3 +23,23 @@ Regenerate from the original public-domain GeoTIFF with Python, NumPy, Pillow,
 and SciPy (development-only dependencies):
 
     python tools/make_glacier_relief.py USGS_1_n47w122.tif static/glacier-relief.js
+
+## Ice, snow and rock optics
+
+The terrain keeps the same measured-height and procedural-detail equations.
+The native mesh is built from contiguous numeric arrays instead of Python
+lists of every vertex and polygon. Ice, snow and exposed rock now receive
+different dielectric materials, classified from the existing slope, altitude,
+snow and fracture fields. The ice uses IOR 1.31, a polished-to-frosted
+roughness range and millimetre-scale directional relief; snow has a broad
+near-diffuse lobe and finer grain; rock has a distinct IOR and chip relief.
+The photographic grain is a subtle modulation of ice only, rather than a
+uniform material applied across the whole mountain. WebGL uses three
+contiguous index groups with corresponding materials, not one draw call per
+face. Switching terrain removes only generator-owned meshes, materials and
+the unused grain tile, and leaves authored scene objects intact.
+
+The current foreground is still synthetic height-field geometry and does not
+model translucent ice volumes or undercut crevasses. These material
+improvements alone do not make the landscape indistinguishable from a
+photograph.

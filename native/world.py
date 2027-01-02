@@ -1278,12 +1278,14 @@ class World:
         ground = o.get("ground")
         # A worker may render successive worlds with different ground types.
         if self.changed("ground-kind", ground):
-            for name in ("floor", "land", "road", "forest", "rocks", "glacier-ground", "grass"):
+            for name in ("floor", "land", "road", "forest", "rocks", "grass"):
                 self.clear(name)
             from . import ocean
             ocean.clear(self)
             from . import desert
             desert.clear(self)
+            from . import glacier
+            glacier.clear(self)
             from . import field
             field.clear(self)
             for name in ("plain", "mountains", "land-mesh", "glacier"):

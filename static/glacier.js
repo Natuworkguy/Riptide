@@ -51,19 +51,20 @@
     const blend=sm(20,145,r),fine=(fbm(x*.017,z*.018,5)-.5)*6+ (ridge(x*.053,z*.047)**3-.3)*3;
     return mix(old,real+fine*sm(60,220,r),blend);
   }
-  function tint(x,y,z,up,o,palette,c,rk) {
-    const across=Math.abs(x-9*Math.sin(z*.008)), patch=fbm(x*.85+5,z*.72+11,5), r=Math.hypot(x,z);
+  function tint(x,y,z,up,o,palette,c,rk,masks=null,at=0) {
+    const across=Math.abs(x-9*Math.sin(z*.008)),patch=fbm(x*.85+5,z*.72+11,5),r=Math.hypot(x,z);
     const ridgeSnow=sm(.46,.69,up)*sm(0,1,patch*1.8);
     const snow=sm(.36,.73,patch)*(1-sm(.52,.82,1-up));
-    const high=sm(120,550,y+(50-number(o.snow,60))*5);
+    const high=sm(120,550,y+(50-number(o.snow,60))*5),f=fracture(x,z);
     const rock=surveyed(o)?sm(25,140,r)*sm(.69,.25,up):sm(18,85,across);
+    const snowy=clamp(snow*(1-f)*.9+high*.22,0,1),rockSnow=high*ridgeSnow;
+    const extra=surveyed(o)?sm(25,130,r)*sm(.48,.86,up)*(.65+.35*high):0;
+    const dirt=sm(.35,.50,1-up)*sm(.4,.67,fbm(x*1.6+18,z*1.8,4))*.65*(1-sm(18,90,across));
     c.copy(palette.deep).lerp(palette.ice,sm(.19,.6,patch));
-    c.lerp(palette.white,clamp(snow*(1-fracture(x,z))*.9+high*.22,0,1));
-    c.lerp(rk.copy(palette.stone).lerp(palette.lightStone,patch).lerp(palette.white,high*ridgeSnow),rock);
-    if(surveyed(o))c.lerp(palette.white,sm(25,130,r)*sm(.48,.86,up)*(.65+.35*high));
-    const dirt=sm(.35,.50,1-up)*sm(.4,.67,fbm(x*1.6+18,z*1.8,4));
-    c.lerp(palette.dirt,dirt*.65*(1-sm(18,90,across)));
-    c.multiplyScalar((1-fracture(x,z)*.46*(1-sm(18,90,across)))*(.83+.34*fbm(x*5.6,z*5.2,3)));
+    c.lerp(palette.white,snowy);c.lerp(rk.copy(palette.stone).lerp(palette.lightStone,patch).lerp(palette.white,rockSnow),rock);
+    c.lerp(palette.white,extra);c.lerp(palette.dirt,dirt);
+    c.multiplyScalar((1-f*.46*(1-sm(18,90,across)))*(.83+.34*fbm(x*5.6,z*5.2,3)));
+    if(masks){masks[at]=(1-snowy)*(1-rock)*(1-extra)*(1-dirt);masks[at+1]=((snowy*(1-rock)+rock*rockSnow)*(1-extra)+extra)*(1-dirt);masks[at+2]=rock*(1-rockSnow)*(1-extra)*(1-dirt)+dirt;}
     return c;
   }
   const spread=(u,s,near)=>{const a=Math.abs(u),q=Math.max(0,(a-.6)/.4);
@@ -97,22 +98,54 @@
     photoTile.minFilter=T.LinearMipmapLinearFilter;photoTile.magFilter=T.LinearFilter;photoTile.generateMipmaps=true;
     photoTile.anisotropy=8;photoTile.needsUpdate=true;return photoTile;
   }
+  let photoColorTile;
+  function subtlePhoto(photo){
+    if(photoColorTile)return photoColorTile;
+    const src=photo.image.data,n=photo.image.width,pixels=new Uint8Array(src.length);
+    for(let i=0;i<src.length;i+=4){
+      const v=199+Math.round(.22*(.2126*src[i]+.7152*src[i+1]+.0722*src[i+2]));
+      pixels[i]=pixels[i+1]=pixels[i+2]=v;pixels[i+3]=255;
+    }
+    const tex=new T.DataTexture(pixels,n,n);tex.wrapS=tex.wrapT=T.RepeatWrapping;tex.minFilter=T.LinearMipmapLinearFilter;
+    tex.magFilter=T.LinearFilter;tex.generateMipmaps=true;tex.anisotropy=8;tex.needsUpdate=true;
+    return photoColorTile=tex;
+  }
   function build(o) {
     const g=new T.PlaneGeometry(1,1,N,N);g.rotateX(-Math.PI/2);
-    const p=g.attributes.position, uv=g.attributes.uv, col=new Float32Array(p.count*3);
+    const p=g.attributes.position,uv=g.attributes.uv,col=new Float32Array(p.count*3),weights=new Float32Array(p.count*3);
     for(let i=0;i<p.count;i++){
       const span=surveyed(o)?5950:820,depth=surveyed(o)?5950:1200;
       const x=spread(p.getX(i)*2,span,12),z=1+spread(p.getZ(i)*2,depth,18);
-      p.setXYZ(i,x*M,height(x,z,o)*M,z*M); uv.setXY(i,x*2,z*2);
+      p.setXYZ(i,x*M,height(x,z,o)*M,z*M);uv.setXY(i,x*2,z*2);
     }
     g.computeVertexNormals();
     const palette={deep:new T.Color('#28536d'),ice:new T.Color(o.groundColor||'#87b1c5'),white:new T.Color('#d3e3ed'),stone:new T.Color('#565e67'),lightStone:new T.Color('#89919a'),dirt:new T.Color('#43565f')};
-    const n=g.attributes.normal,c=new T.Color(),rk=new T.Color();for(let i=0;i<p.count;i++){
-      tint(p.getX(i)/M,p.getY(i)/M,p.getZ(i)/M,n.getY(i),o,palette,c,rk);col[i*3]=c.r;col[i*3+1]=c.g;col[i*3+2]=c.b;
+    const n=g.attributes.normal,c=new T.Color(),rk=new T.Color();
+    for(let i=0;i<p.count;i++){
+      tint(p.getX(i)/M,p.getY(i)/M,p.getZ(i)/M,n.getY(i),o,palette,c,rk,weights,i*3);col[i*3]=c.r;col[i*3+1]=c.g;col[i*3+2]=c.b;
     }
     g.setAttribute('color',new T.BufferAttribute(col,3));
-    const photo=surveyed(o)?photoTexture():null;
-    const mesh=new T.Mesh(g,new T.MeshStandardMaterial({vertexColors:true,roughness:photo ? .7 : .59,metalness:0,map:photo,roughnessMap:photo,bumpMap:photo||bumpMap(),bumpScale:photo?2.5:1.7}));
+    // Sort quads into three material batches, rather than thousands of
+    // tiny draw calls where ice, powder and exposed rock meet.
+    const old=g.index.array,quads=old.length/6,classes=new Uint8Array(quads),counts=[0,0,0];
+    for(let i=0;i<quads;i++){
+      const a=old[i*6]*3,b=old[i*6+1]*3,d=old[i*6+2]*3,e=old[i*6+4]*3;
+      let kind=0,best=-1;
+      for(let k=0;k<3;k++){const v=weights[a+k]+weights[b+k]+weights[d+k]+weights[e+k];if(v>best){best=v;kind=k}}
+      classes[i]=kind;counts[kind]+=6;
+    }
+    const offsets=[0,counts[0],counts[0]+counts[1]],cursor=offsets.slice(),index=new Uint32Array(old.length);
+    for(let i=0;i<quads;i++){const k=classes[i],pos=cursor[k];for(let j=0;j<6;j++)index[pos+j]=old[i*6+j];cursor[k]+=6;}
+    g.setIndex(new T.BufferAttribute(index,1));g.clearGroups();
+    for(let i=0;i<3;i++)if(counts[i])g.addGroup(offsets[i],counts[i],i);
+    const photo=surveyed(o)?photoTexture():null,noise=bumpMap();
+    const materials=[
+      new T.MeshPhysicalMaterial({vertexColors:true,roughness:.27,metalness:0,ior:1.31,specularIntensity:.96,map:photo?subtlePhoto(photo):null,roughnessMap:photo,bumpMap:photo||noise,bumpScale:.9}),
+      new T.MeshPhysicalMaterial({vertexColors:true,roughness:.90,metalness:0,ior:1.31,specularIntensity:.74,bumpMap:noise,bumpScale:.30}),
+      new T.MeshPhysicalMaterial({vertexColors:true,roughness:.75,metalness:0,ior:1.52,specularIntensity:.74,bumpMap:noise,bumpScale:1.7})
+    ];
+    materials[0].name='Bare blue ice';materials[1].name='Granular snow';materials[2].name='Exposed rock';
+    const mesh=new T.Mesh(g,materials);mesh.userData.materialCounts=counts;
     mesh.name='Glacier and mountain valley';mesh.castShadow=mesh.receiveShadow=true;mesh.frustumCulled=false;return mesh;
   }
   World.heights=World.heights||{};World.heights.glacier=height;

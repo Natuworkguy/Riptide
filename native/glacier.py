@@ -1,7 +1,8 @@
 """The glacier ground as in static/glacier.js: metre-scale geometry for Cycles.
 
-No downloaded imagery or baked film. The same terrain equation drives both
-renderers, with near detail and a wide non-uniform grid for distant ridges.
+The same terrain equation drives both renderers, with near detail and a
+wide non-uniform grid for distant ridges. The existing public-domain tile
+provides only local ice grain; no replacement photograph or baked film.
 """
 import base64
 import json
@@ -20,11 +21,11 @@ except (OSError, ValueError, KeyError, IndexError):
     _survey = None
 
 
-def photo_tile(bpy):
-    name = "glacier-photo-grain"
-    old = bpy.data.images.get(name)
-    if old:
-        return old
+def photo_tile(world):
+    bpy=world.bpy
+    name="glacier-photo-grain"
+    old=getattr(world,"_glacier_photo",None)
+    if old is not None:return old
     try:
         raw = json.loads((_MAP_PATH.parent / 'glacier-texture.js').read_text().split('window.RiptideGlacierTexture = ',1)[1].strip().rstrip(';'))
         if raw['n'] != 256:
@@ -37,6 +38,7 @@ def photo_tile(bpy):
     im.colorspace_settings.name='Non-Color'
     im.pixels.foreach_set(np.ascontiguousarray(rgba[::-1]).ravel())
     im.update()
+    world._glacier_photo=im
     return im
 
 
@@ -122,6 +124,79 @@ def colours(x, y, z, up, o, srgb):
     return col * ((1 - f * .46 * (1 - smooth(18, 90, across))) * (.83 + .34 * fbm(x * 5.6, z * 5.2, 3)))[..., None]
 
 
+def material_fractions(x,y,z,up,o):
+    """Match the geometric colour transitions, but preserve distinct optics."""
+    across=np.abs(x-9*np.sin(z*.008));r=np.hypot(x,z)
+    patch=fbm(x*.85+5,z*.72+11,5)
+    ridge_snow=smooth(.46,.69,up)*smooth(0,1,patch*1.8)
+    snow=smooth(.36,.73,patch)*(1-smooth(.52,.82,1-up))
+    high=smooth(120,550,y+(50-number(o.get("snow"),60))*5)
+    f=fracture(x,z)
+    snow=np.clip(snow*(1-f)*.9+high*.22,0,1)
+    rock=smooth(25,140,r)*smooth(.69,.25,up) if surveyed(o) else smooth(18,85,across)
+    ice=(1-snow)*(1-rock);snow=snow*(1-rock)+rock*high*ridge_snow;rock=rock*(1-high*ridge_snow)
+    if surveyed(o):
+        extra=smooth(25,130,r)*smooth(.48,.86,up)*(.65+.35*high)
+        ice*=1-extra;rock*=1-extra;snow=snow*(1-extra)+extra
+    dirt=smooth(.35,.50,1-up)*smooth(.4,.67,fbm(x*1.6+18,z*1.8,4))*.65*(1-smooth(18,90,across))
+    ice*=1-dirt;snow*=1-dirt;rock=rock*(1-dirt)+dirt
+    return np.stack([ice,snow,rock],axis=-1)
+
+def clear(world,reset_key=True):
+    from . import resources
+    entry=getattr(world,"_glacier_ground",None)
+    if entry is not None:
+        ob,mats=entry
+        resources.remove_generated_meshes(world.bpy,[ob])
+        for mat in mats:
+            if mat.users==0:world.bpy.data.materials.remove(mat)
+        world._glacier_ground=None
+    if reset_key:
+        im=getattr(world,"_glacier_photo",None)
+        if im is not None and im.users==0:
+            world.bpy.data.images.remove(im);world._glacier_photo=None
+        world.keys.pop("glacier",None)
+
+def surface_material(world,kind,photo):
+    from .world import Nodes
+    bpy=world.bpy
+    mat=bpy.data.materials.new("glacier-"+kind);mat.use_nodes=True;k=Nodes(mat.node_tree)
+    vcol=k.n("ShaderNodeVertexColor",layer_name="IceColor")
+    tex=k.n("ShaderNodeTexCoord").outputs["Object"]
+    # Three physically distinct roughness/microrelief scales. Ice is
+    # dielectric, polished where bare; snow grains are much finer and
+    # near-diffuse; rock has larger irregular chips and a duller lobe.
+    lo,hi,scale,micro,distance,contrast,ior={
+      "ice":(.14,.40,22,145,.011,.17,1.31),
+      "snow":(.79,.96,76,340,.0032,.055,1.31),
+      "rock":(.57,.88,12,74,.036,.26,1.52),
+    }[kind]
+    fine=k.noise(tex,scale,3,.65);grain=k.noise(tex,micro,2,.6)
+    rough=k.math("ADD",lo,k.math("MULTIPLY",fine,hi-lo))
+    base=k.n("ShaderNodeMixRGB",blend_type="MULTIPLY",inputs={0:contrast,1:vcol.outputs["Color"],2:k.mix(k.ramp(fine,.18,.82),(.65,.7,.74,1),(1.07,1.08,1.08,1))})
+    col=base.outputs[0]
+    relief=k.math("ADD",k.math("MULTIPLY",fine,.65),k.math("MULTIPLY",grain,.35))
+    if kind=="ice":
+        # Sub-centimetre frozen flow striations on bare ice, interrupted
+        # by noise rather than identical parallel grooves.
+        direction=k.n("ShaderNodeVectorMath",operation="MULTIPLY",inputs={0:tex,1:(1.8,.4,1.)})
+        striae=k.noise(direction.outputs[0],17,3,.56)
+        relief=k.math("ADD",relief,k.math("MULTIPLY",striae,.32))
+        if photo is not None:
+            coords=k.n("ShaderNodeVectorMath",operation="SCALE",inputs={0:tex,"Scale":2.0})
+            image=k.n("ShaderNodeTexImage",image=photo,projection="BOX",projection_blend=.28,inputs={"Vector":coords.outputs[0]})
+            lum=k.n("ShaderNodeRGBToBW",inputs={0:image.outputs["Color"]})
+            photo_value=k.math("ADD",.78,k.math("MULTIPLY",lum.outputs[0],.23))
+            multiply=k.n("ShaderNodeMixRGB",blend_type="MULTIPLY",inputs={0:1.,1:col,2:photo_value})
+            col=multiply.outputs[0]
+            relief=k.math("ADD",relief,k.math("MULTIPLY",lum.outputs[0],.22))
+    bsdf=k.n("ShaderNodeBsdfPrincipled",inputs={"Base Color":col,"Roughness":rough,"IOR":ior,"Specular IOR Level":.48 if kind=="ice" else .37})
+    bump=k.n("ShaderNodeBump",inputs={"Strength":.70,"Distance":distance,"Height":relief})
+    k.l(bump.outputs["Normal"],bsdf.inputs["Normal"])
+    k.l(bsdf.outputs[0],k.n("ShaderNodeOutputMaterial").inputs["Surface"])
+    return mat
+
+
 def grid(o):
     u = np.linspace(-1, 1, N + 1)
     def spread(span, near):
@@ -141,57 +216,26 @@ def build(world, o):
 
     if not world.changed("glacier", [o.get("peaks"), o.get("snow"), o.get("groundColor"),o.get("glacierRelief")]):
         return
-    bpy = world.bpy
-    world.clear("glacier-ground")
-    old = bpy.data.materials.get("glacier-ice")
-    if old:
-        bpy.data.materials.remove(old)
+    bpy=world.bpy
+    clear(world,reset_key=False)
     x, y, z, up = grid(o)
     verts = np.stack((x, -z, y), axis=-1).reshape(-1, 3)
     ids = np.arange((N + 1) ** 2).reshape(N + 1, N + 1)
     faces = np.stack((ids[:-1, :-1], ids[1:, :-1], ids[1:, 1:], ids[:-1, 1:]), -1).reshape(-1, 4)
-    mesh = bpy.data.meshes.new("glacier-ground")
-    mesh.from_pydata(verts.tolist(), [], faces.tolist())
-    mesh.update()
-    mesh.polygons.foreach_set("use_smooth", np.ones(len(faces), dtype=bool))
-    ob = bpy.data.objects.new("glacier-ground", mesh)
-    world.col.objects.link(ob)
+    # Bulk mesh writes avoid building millions of Python numbers/lists
+    # for a terrain that is already in contiguous numeric arrays.
+    from . import flora
+    ob=flora.mesh_object(bpy,"glacier-ground",verts,faces,collection=world.col,smooth=True)
+    mesh=ob.data
     # Vertex ice/snow/rock colour; fine surface relief is actual BSDF bump and roughness variation.
     rgba = np.concatenate([colours(x, y, z, up, o, srgb), np.ones((*x.shape, 1))], -1)
     attr = mesh.color_attributes.new(name="IceColor", type="FLOAT_COLOR", domain="POINT")
     attr.data.foreach_set("color", np.float32(rgba).ravel())
-    mat = bpy.data.materials.new("glacier-ice")
-    mat.use_nodes = True
-    k = Nodes(mat.node_tree)
-    vcol = k.n("ShaderNodeVertexColor", layer_name="IceColor")
-    tex = k.n("ShaderNodeTexCoord").outputs["Object"]
-    fine = k.noise(tex, 35, 5, .7)
-    grains = k.noise(tex, 130, 2, .6)
-    rough = k.math("ADD", .44, k.math("MULTIPLY", fine, .40))
-    bsdf = k.n("ShaderNodeBsdfPrincipled", inputs={"Roughness": rough, "IOR": 1.31, "Specular IOR Level": .47})
-    mottle = k.ramp(k.noise(tex, 3.7, 5, .72), .22, .8)
-    dark = k.n("ShaderNodeMixRGB", blend_type="MULTIPLY", inputs={0: .37, 2: (.35, .46, .51, 1)})
-    k.l(vcol.outputs["Color"], dark.inputs[1])
-    base_colour = k.mix(mottle, dark.outputs[0], vcol.outputs["Color"])
-    photo = photo_tile(bpy) if surveyed(o) else None
-    if photo:
-        coords = k.n("ShaderNodeVectorMath", operation="SCALE", inputs={"Scale": 2.0})
-        k.l(tex, coords.inputs[0])
-        image = k.n("ShaderNodeTexImage", image=photo, projection="BOX", projection_blend=.28)
-        k.l(coords.outputs[0], image.inputs["Vector"])
-        multiply = k.n("ShaderNodeMixRGB", blend_type="MULTIPLY", inputs={0: .75})
-        k.l(base_colour, multiply.inputs[1])
-        k.l(image.outputs["Color"], multiply.inputs[2])
-        base_colour = multiply.outputs[0]
-    k.l(base_colour, bsdf.inputs["Base Color"])
-    bump = k.n("ShaderNodeBump", inputs={"Strength": .72, "Distance": .08})
-    relief = k.math("ADD", fine, k.math("MULTIPLY", grains, .3))
-    if photo:
-        lum = k.n("ShaderNodeRGBToBW")
-        k.l(image.outputs["Color"], lum.inputs[0])
-        relief = k.math("ADD", relief, k.math("MULTIPLY", lum.outputs[0], .65))
-    k.l(relief, bump.inputs["Height"])
-    k.l(bump.outputs["Normal"], bsdf.inputs["Normal"])
-    out = k.n("ShaderNodeOutputMaterial")
-    k.l(bsdf.outputs[0], out.inputs["Surface"])
-    mesh.materials.append(mat)
+    fractions=material_fractions(x,y,z,up,o)
+    weights=(fractions[:-1,:-1]+fractions[1:,:-1]+fractions[1:,1:]+fractions[:-1,1:])*.25
+    material_ids=np.argmax(weights,axis=-1).ravel().astype(np.int32)
+    photo=photo_tile(world) if surveyed(o) else None
+    mats=[surface_material(world,kind,photo) for kind in ("ice","snow","rock")]
+    for m in mats:mesh.materials.append(m)
+    mesh.polygons.foreach_set("material_index",material_ids)
+    world._glacier_ground=(ob,mats)

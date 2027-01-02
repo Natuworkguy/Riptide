@@ -24,9 +24,9 @@ with sync_playwright() as p:
       const r=new T.WebGLRenderer({preserveDrawingBuffer:true});r.setSize(320,180);r.toneMapping=T.AgXToneMapping;
       const [C,A]=World.PRESETS.glacier.objects(6);
       const shot=i=>{cam.position.fromArray(C.keys.at[i].v).multiplyScalar(100);cam.lookAt(new T.Vector3().fromArray(A.keys.at[i].v).multiplyScalar(100));r.render(s,cam);return r.domElement.toDataURL()};
-      return {photo:!!g.material.map,count:g.geometry.attributes.position.count,near:shot(0),far:shot(3),err:r.getContext().getError()};
+      return {photo:!!g.material[0].map,groups:g.geometry.groups.length,materials:g.material.length,count:g.geometry.attributes.position.count,near:shot(0),far:shot(3),err:r.getContext().getError()};
     }""")
-    assert result["photo"] and result["count"]==385**2 and result["err"]==0,result["err"]
+    assert result["photo"] and result["groups"]==3 and result["materials"]==3 and result["count"]==385**2 and result["err"]==0,result["err"]
     imgs=[]
     for key in ["near","far"]:
         data=base64.b64decode(result[key].split(",")[1]); im=Image.open(io.BytesIO(data)).convert("RGB")

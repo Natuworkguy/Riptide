@@ -14,6 +14,7 @@ assert.notEqual(G.height(0,-1000,o),G.height(0,-1000,{...o,glacierRelief:'proced
 assert(G.fracture(0,0)>=0&&G.fracture(0,0)<=1);
 const [camera,aim]=W.PRESETS.glacier.objects(6);
 assert.equal(camera.lookAt,aim.id);assert.equal(camera.keys.at.length,4);
-for(const {v:[x,y,z]} of camera.keys.at)assert(Math.abs(y-G.height(x,z,o)-1.75)<1e-9);
+for(const {v:[x,y,z]} of camera.keys.at)assert(Math.abs(y-G.surfaceHeight(x,z,o)-1.75)<1e-9 && y-G.height(x,z,o)>=1.75-1e-9);
 assert(camera.keys.at.at(-1).v[2]<camera.keys.at[0].v[2]);
+assert(G.cutField(.22,4)>.78);assert(G.surfaceHeight(.22,4,o)-G.height(.22,4,o)>1.4);
 console.log('PASS deterministic glacier relief and camera clearance',JSON.stringify(values));

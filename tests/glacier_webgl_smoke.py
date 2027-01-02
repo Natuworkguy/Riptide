@@ -24,14 +24,16 @@ with sync_playwright() as p:
       const r=new T.WebGLRenderer({preserveDrawingBuffer:true});r.setSize(320,180);r.toneMapping=T.AgXToneMapping;
       const [C,A]=World.PRESETS.glacier.objects(6);
       const shot=i=>{cam.position.fromArray(C.keys.at[i].v).multiplyScalar(100);cam.lookAt(new T.Vector3().fromArray(A.keys.at[i].v).multiplyScalar(100));r.render(s,cam);return r.domElement.toDataURL()};
-      return {photo:!!g.material[0].map,groups:g.geometry.groups.length,materials:g.material.length,count:g.geometry.attributes.position.count,near:shot(0),far:shot(3),err:r.getContext().getError()};
+      cam.position.set(.22*100,(World.glacier.surfaceHeight(.22,4.4,o)+.48)*100,4.4*100);cam.lookAt(new T.Vector3(.22*100,(World.glacier.height(.22,4,o)+.85)*100,4*100));r.render(s,cam);const lip=r.domElement.toDataURL();
+      return {lip,photo:!!g.material[0].map,groups:g.geometry.groups.length,materials:g.material.length,count:g.geometry.attributes.position.count,cuts:g.userData.crevasse,near:shot(0),far:shot(3),err:r.getContext().getError()};
     }""")
-    assert result["photo"] and result["groups"]==3 and result["materials"]==3 and result["count"]==385**2 and result["err"]==0,result["err"]
+    assert result["photo"] and result["groups"]==3 and result["materials"]==3 and result["count"]>385**2 and result["cuts"]["walls"]>0 and result["cuts"]["cells"]>0 and result["err"]==0,result["err"]
     imgs=[]
-    for key in ["near","far"]:
+    for key in ["near","far","lip"]:
         data=base64.b64decode(result[key].split(",")[1]); im=Image.open(io.BytesIO(data)).convert("RGB")
         assert im.size==(320,180) and im.getextrema()[0][1]-im.getextrema()[0][0]>20
         im.save(out/(key+"-webgl.png"));imgs.append(im)
     assert imgs[0].tobytes()!=imgs[1].tobytes()
+    print("CREVASSE MESH",result["count"],result["cuts"],flush=True)
     print("PASS production glacier preview mesh and PBR material rendered at both real camera keys",flush=True)
     browser.close()

@@ -43,3 +43,39 @@ The current foreground is still synthetic height-field geometry and does not
 model translucent ice volumes or undercut crevasses. These material
 improvements alone do not make the landscape indistinguishable from a
 photograph.
+
+## Crevasses with exposed ice walls
+
+Surveyed foreground ice now uses a physically scaled, smooth flowing sheet
+with interrupted stress cracks, rather than high-frequency pointed blocks
+whose width was smaller than the near-grid sampling rate. The broad surveyed
+mountain elevation and legacy procedural-valley equation are unchanged.
+
+Where an implicit fracture crosses a near cell, both triangle halves are
+clipped at the exact interpolated edge intersection. Adjacent triangles
+reuse each crossing. Only the cut cells acquire exposed walls and a real
+lower floor (roughly 1.4–3.6 m deep), with separate normals at the ice rim,
+layered blue-ice material colour, and vertical rather than stretched planar
+wall UVs. These are genuine mesh surfaces with occlusion and depth, not
+painted black lines. The ordinary terrain contact query reports the lower
+floor inside an active cut; the authored climb camera follows the upper ice
+envelope deliberately so it can look down into the gap.
+
+Both renderers produced exactly 195,488 vertices, including 47,263 added
+near-cut vertices, 4,693 cut cells and 4,908 wall boundary segments in
+the surveyed fixture. Uncut native quads and existing material batches
+remain intact. The preview uses typed index storage for the intact surface,
+adding variable polygon lists only around the clipped cells. Actual camera
+views from the original climb and a close-up looking into the gap were
+rendered in WebGL and Cycles. This is an editable synthetic foreground, not
+a scanned glacier; high-resolution ice formation and lighting still need
+further visual refinement. The height query near a fracture edge is an
+analytic approximation to the discretely clipped surface.
+
+A matched direct-sun render also revealed a thin, almost straight shadow
+from an unresolved geometric meltwater groove. Actual native ray casts
+identified the neighboring terrain face as the occluder (not a shader
+filter). The shallow channel is now wider, more irregular and at most
+1.8 cm deep, with sub-grid relief left to the material. The matched
+material rendering no longer shows that straight mark. No global shadow
+bias, denoising or post-process concealment is used for this correction.

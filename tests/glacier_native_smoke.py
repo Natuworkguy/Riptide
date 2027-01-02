@@ -34,7 +34,9 @@ w.legacy_sensor_height=w.cam.data.sensor_height
 settings={'glacierRelief':'surveyed','peaks':930,'snow':55,'groundColor':'#87b1c5','filmResponse':'agx','exposure':.18}
 glacier.build(w,settings)
 obj=bpy.data.objects['glacier-ground']
-assert len(obj.data.vertices)==(glacier.N+1)**2
+assert len(obj.data.vertices)>(glacier.N+1)**2
+assert obj["crevasse_walls"]>0 and obj["crevasse_cells"]>0
+print("CREVASSE MESH",len(obj.data.vertices),len(obj.data.polygons),obj["crevasse_walls"],obj["crevasse_cells"],flush=True)
 assert bpy.data.images.get("glacier-photo-grain") is not None
 assert len(obj.data.color_attributes['IceColor'].data)==len(obj.data.vertices)
 assert len(obj.data.materials)==3
@@ -58,9 +60,16 @@ def render(name,pos,target):
     bpy.data.images.remove(im)
     assert np.std(pix[::4])>.025,'render missing terrain contrast'
     return pix
-near=render('native-ice-close',[0,float(glacier.height(0,7,settings))+1.75,7],[0,float(glacier.height(0,5.8,settings)),5.8])
-far=render('native-mountain-reveal',[.15,float(glacier.height(.15,-4,settings))+1.75,-4],[0,750,-1800])
+near=render('native-ice-close',[0,float(glacier.surface_height(0,7,settings))+1.75,7],[0,float(glacier.surface_height(0,5.8,settings)),5.8])
+far=render('native-mountain-reveal',[.15,float(glacier.surface_height(.15,-4,settings))+1.75,-4],[0,750,-1800])
 assert np.mean(np.abs(near-far))>.02
+# A camera actually at the crevasse lip looking into the exposed ice walls.
+# Surface contact is measured on the upper ice, not the crack floor.
+lip=[.22,float(glacier.surface_height(.22,4.4,settings))+.48,4.4]
+aim=[.22,float(glacier.height(.22,4,settings))+.85,4.]
+crack=render('native-crevasse-lip',lip,aim)
+assert np.std(crack[::4])>.025
+
 # Authored IDs with similar names are not owned by the generator.
 foreign_mesh=bpy.data.meshes.new('glacier-ground-authored')
 foreign_mat=bpy.data.materials.new('glacier-ice-authored')
@@ -75,4 +84,4 @@ assert bpy.data.objects.get(foreign.name)==foreign
 assert bpy.data.materials.get(foreign_mat.name)==foreign_mat
 assert w._glacier_ground is None and w._glacier_photo is None
 assert not any(k in w.keys for k in ['glacier'])
-print('PASS native Cycles terrain, ice color/bump, camera change, rebuild and pixel variation',flush=True)
+print('PASS native Cycles terrain, ice color/bump, camera change, rebuild and pixel variation' ,flush=True)

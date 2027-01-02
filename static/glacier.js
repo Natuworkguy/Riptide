@@ -30,7 +30,19 @@
     const f=z*.69+x*.21+(fbm(x*.28+8,z*.24,4)-.5)*4.4+Math.sin(x*.34)*.45;
     return 1-sm(.018,.16,Math.abs(Math.sin(f*Math.PI)));
   }
-  function height(x,z,o={}) {
+  function flowFracture(x,z) {
+    const phase=z*.24+x*.065+(noise(x*.11+8,z*.10)-.5)*1.15+Math.sin(x*.16)*.24;
+    const width=.30+.20*noise(x*.17+4,z*.14-5),d=Math.abs(Math.sin(phase*Math.PI));
+    return (1-sm(.06,width,d))*sm(.19,.59,noise(x*.21+13,z*.075+7));
+  }
+  function flowSurface(x,z) {
+    const flow=(noise(x*.15,z*.10)-.5)*1.25+(noise(x*.39+6,z*.24+11)-.5)*.45+(noise(x*.92+8,z*.73)-.5)*.10;
+    const depth=.40+1.05*noise(x*.11,z*.095),cut=flowFracture(x,z);
+    const broken=(noise(x*.82+4,z*.55+19)-.5)*.22*cut;
+    const channel=(1-sm(.045,.42,Math.abs(Math.sin((x*.52+noise(x*.14,z*.17)*.78)*Math.PI))))*.018*sm(.24,.74,noise(x*.31+2,z*.27-9));
+    return flow-cut*depth-channel+broken;
+  }
+  function surfaceHeight(x,z,o={}) {
     const d=-z, centre=9*Math.sin(z*.008), across=Math.abs(x-centre);
     const broad=36*Math.tanh(d/90)+.09*d;
     const wing=sm(18,220,across), far=sm(45,310,Math.hypot(x,z));
@@ -39,10 +51,14 @@
     const peaks=clamp(number(o.peaks,900),0,2500);
     const strata=ridge(x*.018+9,z*.023-4), ribs=ridge(x*.059,z*.061+13);
     const rockHeight=peaks*wing*far*mass*(.16+.57*ar**1.5+.15*strata**2+.06*ribs**2+.06*fbm(x*.025,z*.023));
-    const chipped=ridge(x*1.8+fbm(x*.9,z*.9)*1.3,z*1.6+8);
-    const ice=(fbm(x*.31,z*.28,5)-.5)*1.2+(fbm(x*1.55+5,z*1.35,5)-.5)*.7
-      + (chipped**4-.35)*.30+(fbm(x*5.4+7,z*5.1,3)-.5)*.10
-      - fracture(x,z)*(.16+.65*fbm(x*.16,z*.2));
+    let ice;
+    if(surveyed(o))ice=flowSurface(x,z);
+    else {
+      const chipped=ridge(x*1.8+fbm(x*.9,z*.9)*1.3,z*1.6+8);
+      ice=(fbm(x*.31,z*.28,5)-.5)*1.2+(fbm(x*1.55+5,z*1.35,5)-.5)*.7
+        +(chipped**4-.35)*.30+(fbm(x*5.4+7,z*5.1,3)-.5)*.10
+        -fracture(x,z)*(.16+.65*fbm(x*.16,z*.2));
+    }
     const old=broad+rockHeight+ice*(1-sm(40,105,across))+(fbm(x*.045,z*.045,4)-.5)*5*wing;
     if(!surveyed(o))return old;
     const r=Math.hypot(x,z), real=surveyedHeight(x,z)*peaks/930;
@@ -51,11 +67,17 @@
     const blend=sm(20,145,r),fine=(fbm(x*.017,z*.018,5)-.5)*6+ (ridge(x*.053,z*.047)**3-.3)*3;
     return mix(old,real+fine*sm(60,220,r),blend);
   }
+  const CUT=.78,WALL_LAYERS=6;
+  const cutField=(x,z)=>flowFracture(x,z)*(1-sm(16,28,Math.hypot(x,z)));
+  const cutDepth=(x,z)=>1.4+2.2*noise(x*.12+6,z*.1+8);
+  function height(x,z,o={}) {
+    return surfaceHeight(x,z,o)-(surveyed(o)&&cutField(x,z)>CUT?cutDepth(x,z):0);
+  }
   function tint(x,y,z,up,o,palette,c,rk,masks=null,at=0) {
     const across=Math.abs(x-9*Math.sin(z*.008)),patch=fbm(x*.85+5,z*.72+11,5),r=Math.hypot(x,z);
     const ridgeSnow=sm(.46,.69,up)*sm(0,1,patch*1.8);
     const snow=sm(.36,.73,patch)*(1-sm(.52,.82,1-up));
-    const high=sm(120,550,y+(50-number(o.snow,60))*5),f=fracture(x,z);
+    const high=sm(120,550,y+(50-number(o.snow,60))*5),f=surveyed(o)?flowFracture(x,z):fracture(x,z);
     const rock=surveyed(o)?sm(25,140,r)*sm(.69,.25,up):sm(18,85,across);
     const snowy=clamp(snow*(1-f)*.9+high*.22,0,1),rockSnow=high*ridgeSnow;
     const extra=surveyed(o)?sm(25,130,r)*sm(.48,.86,up)*(.65+.35*high):0;
@@ -110,13 +132,95 @@
     tex.magFilter=T.LinearFilter;tex.generateMipmaps=true;tex.anisotropy=8;tex.needsUpdate=true;
     return photoColorTile=tex;
   }
+  function clipSurface(g,weights,field,depth) {
+    const original=g.index.array,p=g.attributes.position.array,c=g.attributes.color.array,uv=g.attributes.uv.array;
+    const base=p.length/3,extraP=[],extraC=[],extraUV=[],groups=[[],[],[]],edge=new Map(),bottom=new Map(),walls=new Map();
+    let cells=0,wallCount=0;
+    const classes=new Uint8Array(original.length/6),intact=[0,0,0];
+    const point=i=>i<base?[p[i*3],p[i*3+1],p[i*3+2]]:extraP.slice((i-base)*3,(i-base)*3+3);
+    const color=i=>i<base?[c[i*3],c[i*3+1],c[i*3+2]]:extraC.slice((i-base)*3,(i-base)*3+3);
+    const add=(v,col,wallUV=false)=>{const i=base+extraP.length/3;extraP.push(...v);extraC.push(...col);
+      // A vertical wall must sample along altitude, not collapse both
+      // texture coordinates onto the narrow surface opening.
+      if(wallUV)extraUV.push((v[0]*.94+v[2]*.34)/M*2,v[1]/M*2);
+      else extraUV.push(v[0]/M*2,v[2]/M*2);
+      return i;};
+    const inside=i=>field[i]>CUT,iceTint=[.19,.43,.55],wallTint=[.72,.89,.98];
+    const tint=(a,b)=>a.map((v,i)=>v*b[i]);
+    function low(i) {
+      if(!bottom.has(i)){const v=point(i);v[1]-=depth[i]*M;bottom.set(i,add(v,tint(color(i),iceTint)));}
+      return bottom.get(i);
+    }
+    function crossing(i,j){
+      if(i>j)[i,j]=[j,i];
+      const key=i*base+j;if(edge.has(key))return edge.get(key);
+      const f=(CUT-field[i])/(field[j]-field[i]);
+      if(f<=1e-8||f>=1-1e-8){const v=f<=1e-8?i:j,ids=[v,low(v)];edge.set(key,ids);return ids;}
+      const a=point(i),b=point(j),ca=color(i),cb=color(j),col=ca.map((v,k)=>mix(v,cb[k],f));
+      const v=a.map((v,k)=>mix(v,b[k],f)),lo=v.slice();lo[1]-=mix(depth[i],depth[j],f)*M;
+      const ids=[add(v,col),add(lo,tint(col,iceTint))];edge.set(key,ids);return ids;
+    }
+    function wallpair(a,b){
+      if(!walls.has(a)){
+        const v0=point(a),v1=point(b),c0=tint(color(a),wallTint),c1=color(b),ids=[];
+        for(let j=0;j<=WALL_LAYERS;j++){
+          const d=j/WALL_LAYERS,v=v0.map((a,k)=>mix(a,v1[k],d)),col=c0.map((a,k)=>mix(a,c1[k],d));
+          if(j>0&&j<WALL_LAYERS){
+            const x=v[0]/M,z=v[2]/M,h=v[1]/M;
+            const band=.91+.13*Math.sin(11*h+1.6*Math.sin(x*.7)+1.05*Math.sin(z*.5))+.06*Math.sin(4.3*h+Math.sin(x*.32-z*.19));
+            for(let k=0;k<3;k++)col[k]*=band;
+          }
+          ids.push(add(v,col,true));
+        }
+        walls.set(a,ids);
+      }
+      return walls.get(a);
+    }
+    function face(ids,mat){ids=[...new Set(ids)];for(let i=1;i+1<ids.length;i++)groups[mat].push(ids[0],ids[i],ids[i+1]);}
+    function tri(ids,mat){
+      if(ids.every(inside)){face(ids.map(low),0);return}
+      if(!ids.some(inside)){face(ids,mat);return}
+      let top=[],floor=[];const pairs=new Map();
+      for(let k=0;k<3;k++){
+        const i=ids[k],j=ids[(k+1)%3];
+        if(inside(i))floor.push(low(i));else top.push(i);
+        if(inside(i)!==inside(j)){const [a,b]=crossing(i,j);top.push(a);floor.push(b);pairs.set(a,b);}
+      }
+      top=[...new Set(top)];floor=[...new Set(floor)];
+      face(top,mat);face(floor,0);
+      for(let k=0;k<top.length;k++){
+        const a=top[k],b=top[(k+1)%top.length];
+        if(pairs.has(a)&&pairs.has(b)){const at=wallpair(a,pairs.get(a)),bt=wallpair(b,pairs.get(b));
+          for(let j=0;j<WALL_LAYERS;j++)face([bt[j],at[j],at[j+1],bt[j+1]],0);
+          wallCount++;break}
+      }
+    }
+    for(let i=0;i<original.length;i+=6){
+      const a=original[i],b=original[i+1],d=original[i+2],cc=original[i+4];
+      // Keep the same material class and triangle winding for intact quads.
+      let kind=0,best=-1;
+      for(let k=0;k<3;k++){const sum=weights[a*3+k]+weights[b*3+k]+weights[d*3+k]+weights[cc*3+k];if(sum>best){best=sum;kind=k}}
+      if(inside(a)||inside(b)||inside(cc)||inside(d)){classes[i/6]=255;cells++;tri([a,b,d],kind);tri([b,cc,d],kind);}
+      else {classes[i/6]=kind;intact[kind]+=6;}
+    }
+    const grow=(arr,extra)=>{const out=new Float32Array(arr.length+extra.length);out.set(arr);out.set(extra,arr.length);return out};
+    if(extraP.length){g.setAttribute('position',new T.BufferAttribute(grow(p,extraP),3));g.setAttribute('color',new T.BufferAttribute(grow(c,extraC),3));g.setAttribute('uv',new T.BufferAttribute(grow(uv,extraUV),2));g.deleteAttribute('normal');}
+    const counts=groups.map((v,i)=>v.length+intact[i]),index=new Uint32Array(counts.reduce((a,b)=>a+b,0));
+    const offsets=[0,counts[0],counts[0]+counts[1]],cursor=offsets.slice();
+    for(let i=0;i<original.length;i+=6){const k=classes[i/6];if(k===255)continue;const pos=cursor[k];for(let j=0;j<6;j++)index[pos+j]=original[i+j];cursor[k]+=6;}
+    g.clearGroups();for(let k=0;k<3;k++){index.set(groups[k],cursor[k]);if(counts[k])g.addGroup(offsets[k],counts[k],k)}
+    g.setIndex(new T.BufferAttribute(index,1));g.computeVertexNormals();
+    return {counts,cells,walls:wallCount,added:extraP.length/3};
+  }
+
   function build(o) {
     const g=new T.PlaneGeometry(1,1,N,N);g.rotateX(-Math.PI/2);
-    const p=g.attributes.position,uv=g.attributes.uv,col=new Float32Array(p.count*3),weights=new Float32Array(p.count*3);
+    const p=g.attributes.position,uv=g.attributes.uv,col=new Float32Array(p.count*3),weights=new Float32Array(p.count*3),field=new Float32Array(p.count),depths=new Float32Array(p.count);
     for(let i=0;i<p.count;i++){
       const span=surveyed(o)?5950:820,depth=surveyed(o)?5950:1200;
-      const x=spread(p.getX(i)*2,span,12),z=1+spread(p.getZ(i)*2,depth,18);
-      p.setXYZ(i,x*M,height(x,z,o)*M,z*M);uv.setXY(i,x*2,z*2);
+      const x=spread(-1+2*(i%(N+1))/N,span,12),z=1+spread(-1+2*Math.floor(i/(N+1))/N,depth,18);
+      p.setXYZ(i,x*M,surfaceHeight(x,z,o)*M,z*M);uv.setXY(i,x*2,z*2);
+      if(surveyed(o)){field[i]=cutField(x,z);depths[i]=cutDepth(x,z)}
     }
     g.computeVertexNormals();
     const palette={deep:new T.Color('#28536d'),ice:new T.Color(o.groundColor||'#87b1c5'),white:new T.Color('#d3e3ed'),stone:new T.Color('#565e67'),lightStone:new T.Color('#89919a'),dirt:new T.Color('#43565f')};
@@ -125,19 +229,8 @@
       tint(p.getX(i)/M,p.getY(i)/M,p.getZ(i)/M,n.getY(i),o,palette,c,rk,weights,i*3);col[i*3]=c.r;col[i*3+1]=c.g;col[i*3+2]=c.b;
     }
     g.setAttribute('color',new T.BufferAttribute(col,3));
-    // Sort quads into three material batches, rather than thousands of
-    // tiny draw calls where ice, powder and exposed rock meet.
-    const old=g.index.array,quads=old.length/6,classes=new Uint8Array(quads),counts=[0,0,0];
-    for(let i=0;i<quads;i++){
-      const a=old[i*6]*3,b=old[i*6+1]*3,d=old[i*6+2]*3,e=old[i*6+4]*3;
-      let kind=0,best=-1;
-      for(let k=0;k<3;k++){const v=weights[a+k]+weights[b+k]+weights[d+k]+weights[e+k];if(v>best){best=v;kind=k}}
-      classes[i]=kind;counts[kind]+=6;
-    }
-    const offsets=[0,counts[0],counts[0]+counts[1]],cursor=offsets.slice(),index=new Uint32Array(old.length);
-    for(let i=0;i<quads;i++){const k=classes[i],pos=cursor[k];for(let j=0;j<6;j++)index[pos+j]=old[i*6+j];cursor[k]+=6;}
-    g.setIndex(new T.BufferAttribute(index,1));g.clearGroups();
-    for(let i=0;i<3;i++)if(counts[i])g.addGroup(offsets[i],counts[i],i);
+    const cut=clipSurface(g,weights,field,depths);
+    const counts=cut.counts;
     const photo=surveyed(o)?photoTexture():null,noise=bumpMap();
     const materials=[
       new T.MeshPhysicalMaterial({vertexColors:true,roughness:.27,metalness:0,ior:1.31,specularIntensity:.96,map:photo?subtlePhoto(photo):null,roughnessMap:photo,bumpMap:photo||noise,bumpScale:.9}),
@@ -145,7 +238,7 @@
       new T.MeshPhysicalMaterial({vertexColors:true,roughness:.75,metalness:0,ior:1.52,specularIntensity:.74,bumpMap:noise,bumpScale:1.7})
     ];
     materials[0].name='Bare blue ice';materials[1].name='Granular snow';materials[2].name='Exposed rock';
-    const mesh=new T.Mesh(g,materials);mesh.userData.materialCounts=counts;
+    const mesh=new T.Mesh(g,materials);mesh.userData.materialCounts=counts;mesh.userData.crevasse={cells:cut.cells,walls:cut.walls,added:cut.added};
     mesh.name='Glacier and mountain valley';mesh.castShadow=mesh.receiveShadow=true;mesh.frustumCulled=false;return mesh;
   }
   World.heights=World.heights||{};World.heights.glacier=height;
@@ -157,13 +250,13 @@
   const p={ground:'glacier',glacierRelief:'surveyed',groundColor:'#8aa6b8',peaks:930,snow:55,sky:'day',sunEl:24,sunAz:65,sunPower:95,
     clouds:70,fog:.6,haze:5,hazeFall:600,hazeGlow:55,eye:1.7,filmResponse:'agx',exposure:.18,bloom:4,grain:12,fringe:1,
     lens:20,dof:0,ao:25,render:'preview',samples:64,letterbox:'none',shutter:90,pov:false};
-  const at=(x,z)=>[x,height(x,z,p)+1.75,z];
+  const at=(x,z)=>[x,surfaceHeight(x,z,p)+1.75,z];
   World.PRESETS.glacier={label:'Glacier ascent',hint:'Blue ice fractures, a glacial valley and a handheld climb from close ice to distant peaks',p,
     objects:d=>[
       {id:'glacier-camera',name:'Climb camera',type:'camera',at:at(0,7),lens:20,shake:18,lookAt:'glacier-aim',
         keys:{at:[{t:0,v:at(0,7),ease:'linear'},{t:d*.28,v:at(.22,4),ease:'linear'},{t:d*.58,v:at(-.1,1),ease:'linear'},{t:d,v:at(.15,-4)}]}},
-      {id:'glacier-aim',name:'Camera aim',type:'group',hidden:true,at:[0,height(0,5.8,p),5.8],
-        keys:{at:[{t:0,v:[0,height(0,5.8,p),5.8],ease:'sineInOut'},{t:d*.30,v:[0,height(0,-2,p),-2],ease:'sineInOut'},{t:d*.65,v:[-4,22,-60],ease:'sineInOut'},{t:d,v:[0,750,-1800]}]}}
+      {id:'glacier-aim',name:'Camera aim',type:'group',hidden:true,at:[0,surfaceHeight(0,5.8,p),5.8],
+        keys:{at:[{t:0,v:[0,surfaceHeight(0,5.8,p),5.8],ease:'sineInOut'},{t:d*.30,v:[0,surfaceHeight(0,-2,p),-2],ease:'sineInOut'},{t:d*.65,v:[-4,22,-60],ease:'sineInOut'},{t:d,v:[0,750,-1800]}]}}
     ]};
-  World.glacier={height,build,fracture,surveyedHeight};
+  World.glacier={height,surfaceHeight,cutField,cutDepth,build,fracture,surveyedHeight};
 })();

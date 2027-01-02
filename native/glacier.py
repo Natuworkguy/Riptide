@@ -72,7 +72,29 @@ def fracture(x, z):
     return 1 - smooth(.018, .16, np.abs(np.sin(f * np.pi)))
 
 
-def height(x, z, o):
+def flow_fracture(x,z):
+    # Smooth curved transverse stress lines: resolved at the actual near mesh
+    # sampling rate, with variable spacing, depth and interruptions.
+    phase=z*.24+x*.065+(noise(x*.11+8,z*.10)-.5)*1.15+np.sin(x*.16)*.24
+    width=.30+.20*noise(x*.17+4,z*.14-5)
+    d=np.abs(np.sin(phase*np.pi))
+    active=smooth(.19,.59,noise(x*.21+13,z*.075+7))
+    return (1-smooth(.06,width,d))*active
+
+
+def flow_surface(x,z):
+    flow=(noise(x*.15,z*.10)-.5)*1.25+(noise(x*.39+6,z*.24+11)-.5)*.45+(noise(x*.92+8,z*.73)-.5)*.10
+    depth=.40+1.05*noise(x*.11,z*.095)
+    cut=flow_fracture(x,z)
+    # Broken smaller blocks near the active stress line, without sub-grid spikes.
+    broken=(noise(x*.82+4,z*.55+19)-.5)*.22*cut
+    # Fine water channels in the direction of glacial flow, not sharp
+    # sub-grid spikes. Surface relief below this scale belongs in BSDF bump.
+    channel=(1-smooth(.045,.42,np.abs(np.sin((x*.52+noise(x*.14,z*.17)*.78)*np.pi))))*.018*smooth(.24,.74,noise(x*.31+2,z*.27-9))
+    return flow-cut*depth-channel+broken
+
+
+def surface_height(x, z, o):
     x, z = np.asarray(x, float), np.asarray(z, float)
     d, across = -z, np.abs(x - 9 * np.sin(z * .008))
     broad = 36 * np.tanh(d / 90) + .09 * d
@@ -83,11 +105,14 @@ def height(x, z, o):
     strata = 1 - np.abs(noise(x * .018 + 9, z * .023 - 4) * 2 - 1)
     ribs = 1 - np.abs(noise(x * .059, z * .061 + 13) * 2 - 1)
     rock_height = peaks * wing * far * mass * (.16 + .57 * ar ** 1.5 + .15 * strata ** 2 + .06 * ribs ** 2 + .06 * fbm(x * .025, z * .023))
-    chipped = 1 - np.abs(noise(x * 1.8 + fbm(x * .9, z * .9) * 1.3, z * 1.6 + 8) * 2 - 1)
-    ice = ((fbm(x * .31, z * .28, 5) - .5) * 1.2
-           + (fbm(x * 1.55 + 5, z * 1.35, 5) - .5) * .7
-           + (chipped ** 4 - .35) * .30 + (fbm(x * 5.4 + 7, z * 5.1, 3) - .5) * .10
-           - fracture(x, z) * (.16 + .65 * fbm(x * .16, z * .2)))
+    if surveyed(o):
+        ice=flow_surface(x,z)
+    else:
+        chipped = 1 - np.abs(noise(x * 1.8 + fbm(x * .9, z * .9) * 1.3, z * 1.6 + 8) * 2 - 1)
+        ice = ((fbm(x * .31, z * .28, 5) - .5) * 1.2
+               + (fbm(x * 1.55 + 5, z * 1.35, 5) - .5) * .7
+               + (chipped ** 4 - .35) * .30 + (fbm(x * 5.4 + 7, z * 5.1, 3) - .5) * .10
+               - fracture(x, z) * (.16 + .65 * fbm(x * .16, z * .2)))
     old = broad + rock_height + ice * (1 - smooth(40, 105, across)) + (fbm(x * .045, z * .045, 4) - .5) * 5 * wing
     if not surveyed(o):
         return old
@@ -96,6 +121,20 @@ def height(x, z, o):
     blend = smooth(20,145,r)
     fine = (fbm(x*.017,z*.018,5)-.5)*6 + ((1-np.abs(noise(x*.053,z*.047)*2-1))**3-.3)*3
     return old*(1-blend) + (real+fine*smooth(60,220,r))*blend
+
+
+def crevasse_field(x,z):
+    return flow_fracture(x,z)*(1-smooth(16,28,np.hypot(x,z)))
+
+def crevasse_depth(x,z):
+    return 1.4+2.2*noise(x*.12+6,z*.1+8)
+
+def height(x,z,o):
+    result=surface_height(x,z,o)
+    if surveyed(o):
+        from .crevasse import LIMIT
+        return result-np.where(crevasse_field(x,z)>LIMIT,crevasse_depth(x,z),0)
+    return result
 
 
 def colours(x, y, z, up, o, srgb):
@@ -113,7 +152,7 @@ def colours(x, y, z, up, o, srgb):
     def mix(a, b, t):
         return a + (b - a) * np.asarray(t)[..., None]
 
-    f = fracture(x, z)
+    f = flow_fracture(x,z) if surveyed(o) else fracture(x, z)
     col = mix(c("#28536d"), c(o.get("groundColor") or "#87b1c5"), smooth(.19, .6, patch))
     col = mix(col, c("#d3e3ed"), np.clip(snow * (1 - f) * .9 + high * .22, 0, 1))
     col = mix(col, mix(mix(c("#565e67"), c("#89919a"), patch), c("#d3e3ed"), high * ridge_snow), rock)
@@ -131,7 +170,7 @@ def material_fractions(x,y,z,up,o):
     ridge_snow=smooth(.46,.69,up)*smooth(0,1,patch*1.8)
     snow=smooth(.36,.73,patch)*(1-smooth(.52,.82,1-up))
     high=smooth(120,550,y+(50-number(o.get("snow"),60))*5)
-    f=fracture(x,z)
+    f=flow_fracture(x,z) if surveyed(o) else fracture(x,z)
     snow=np.clip(snow*(1-f)*.9+high*.22,0,1)
     rock=smooth(25,140,r)*smooth(.69,.25,up) if surveyed(o) else smooth(18,85,across)
     ice=(1-snow)*(1-rock);snow=snow*(1-rock)+rock*high*ridge_snow;rock=rock*(1-high*ridge_snow)
@@ -205,7 +244,7 @@ def grid(o):
         return np.sign(u) * np.where(a <= .6, near * a / .6, near + (span - near) * (.02 * q + .98 * q * q))
     xs, zs = spread(5950 if surveyed(o) else 820, 12), 1 + spread(5950 if surveyed(o) else 1200, 18)
     x, z = np.meshgrid(xs, zs)
-    y = height(x, z, o)
+    y = surface_height(x, z, o)
     dz, dx = np.gradient(y, zs, xs)
     up = 1 / np.sqrt(1 + dx * dx + dz * dz)
     return x, y, z, up
@@ -222,18 +261,22 @@ def build(world, o):
     verts = np.stack((x, -z, y), axis=-1).reshape(-1, 3)
     ids = np.arange((N + 1) ** 2).reshape(N + 1, N + 1)
     faces = np.stack((ids[:-1, :-1], ids[1:, :-1], ids[1:, 1:], ids[:-1, 1:]), -1).reshape(-1, 4)
-    # Bulk mesh writes avoid building millions of Python numbers/lists
-    # for a terrain that is already in contiguous numeric arrays.
-    from . import flora
-    ob=flora.mesh_object(bpy,"glacier-ground",verts,faces,collection=world.col,smooth=True)
-    mesh=ob.data
-    # Vertex ice/snow/rock colour; fine surface relief is actual BSDF bump and roughness variation.
-    rgba = np.concatenate([colours(x, y, z, up, o, srgb), np.ones((*x.shape, 1))], -1)
-    attr = mesh.color_attributes.new(name="IceColor", type="FLOAT_COLOR", domain="POINT")
-    attr.data.foreach_set("color", np.float32(rgba).ravel())
+    rgba=np.concatenate([colours(x,y,z,up,o,srgb),np.ones((*x.shape,1))],-1).reshape(-1,4)
     fractions=material_fractions(x,y,z,up,o)
     weights=(fractions[:-1,:-1]+fractions[1:,:-1]+fractions[1:,1:]+fractions[:-1,1:])*.25
     material_ids=np.argmax(weights,axis=-1).ravel().astype(np.int32)
+    stats={"walls":0,"cut_cells":0,"added_vertices":0}
+    if surveyed(o):
+        from .crevasse import cut
+        verts,faces,rgba,material_ids,stats=cut(verts,faces,rgba,material_ids,crevasse_field(x,z),crevasse_depth(x,z))
+    # Bulk mesh writes retain uncut quads at full resolution. Only
+    # fracture-crossing cells add geometry for actual walls and floors.
+    from . import flora
+    ob=flora.mesh_object(bpy,"glacier-ground",verts,faces,collection=world.col,smooth=True)
+    mesh=ob.data
+    ob["crevasse_walls"]=stats["walls"];ob["crevasse_cells"]=stats["cut_cells"]
+    attr=mesh.color_attributes.new(name="IceColor",type="FLOAT_COLOR",domain="POINT")
+    attr.data.foreach_set("color",np.float32(rgba).ravel())
     photo=photo_tile(world) if surveyed(o) else None
     mats=[surface_material(world,kind,photo) for kind in ("ice","snow","rock")]
     for m in mats:mesh.materials.append(m)

@@ -28,6 +28,8 @@ jobs:
         run: node tests/cad_test.js && node tests/parts_test.js && node tests/band_test.js && node tests/subject_test.js && node tests/icc_test.js && node tests/calc_test.js && node tests/physics_test.js
       - name: Native preview lifecycle
         run: node tests/native_preview_test.js
+      - name: Native frame cache bounds
+        run: python tests/native_cache_test.py
       - name: Body motion retargeting
         run: node tests/motion_capture_test.js
       - name: Glacial landscape and camera

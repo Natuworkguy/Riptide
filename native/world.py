@@ -143,8 +143,10 @@ class World:
         sc.view_settings.view_transform = "AgX"
         sc.view_settings.look = "AgX - Medium High Contrast"
         vl = sc.view_layers[0]
-        vl.use_pass_z = True
-        vl.use_pass_position = True
+        # Depth and position are only needed for the screen-space haze/fog
+        # composite, not for the path tracer's real participating media.
+        vl.use_pass_z = False
+        vl.use_pass_position = False
         self.col = bpy.data.collections.new("riptide")
         sc.collection.children.link(self.col)
         self.lib = bpy.data.collections.new("library")    # what instances are made from, not drawn itself
@@ -1178,6 +1180,8 @@ class World:
         sc.cycles.adaptive_threshold = .008 if self.close else .02
         vl = sc.view_layers[0]
         vl.cycles.denoising_store_passes = vl.use_pass_object_index = self.close
+        atmosphere = self.atmosphere_needed(o)
+        vl.use_pass_z = vl.use_pass_position = atmosphere
         b = q["bounces"]
         sc.cycles.max_bounces, sc.cycles.diffuse_bounces, sc.cycles.glossy_bounces = b, max(2, b // 2), max(2, b // 2)
         sc.cycles.transmission_bounces, sc.cycles.transparent_max_bounces, sc.cycles.volume_bounces = b, 8, 0
@@ -1221,19 +1225,31 @@ class World:
         from . import people
         people.lamps(self, job.get("lights"), 2 ** 1.75)
         lap("props")
-        exr = Path(out_png).with_suffix(".exr")
-        sc.render.image_settings.media_type = "MULTI_LAYER_IMAGE"
-        sc.render.image_settings.file_format = "OPEN_EXR_MULTILAYER"
-        sc.render.image_settings.color_depth = "32"
-        sc.render.filepath = str(exr)
         t0 = time.time()
-        self.bpy.ops.render.render(write_still=True)
-        lap("trace")
-        img = self.air(exr, o, pos)
-        lap("air")
-        self.save(img, out_png)
-        exr.unlink(missing_ok=True)
-        lap("save")
+        if not self.close and not atmosphere:
+            # No linear post-processing: Cycles can write the same colour-
+            # managed PNG directly. Avoid a full multilayer EXR round-trip,
+            # its decoded arrays and a duplicate float RGBA image in RAM.
+            self.release_output_image()
+            self.png_settings()
+            sc.render.filepath = str(out_png)
+            self.bpy.ops.render.render(write_still=True)
+            lap("trace+save")
+        else:
+            exr = Path(out_png).with_suffix(".exr")
+            sc.render.image_settings.media_type = "MULTI_LAYER_IMAGE"
+            sc.render.image_settings.file_format = "OPEN_EXR_MULTILAYER"
+            sc.render.image_settings.color_depth = "32"
+            sc.render.filepath = str(exr)
+            try:
+                self.bpy.ops.render.render(write_still=True)
+                lap("trace")
+                img = self.air(exr, o, pos)
+                lap("air")
+                self.save(img, out_png)
+                lap("save")
+            finally:
+                exr.unlink(missing_ok=True)
         self.log(f"{W}x{H} at {sc.cycles.samples} samples on {self.device}: "
                  + ", ".join(f"{k} {v:.2f}s" for k, v in took.items()))
         return {"ms": int((time.time() - t0) * 1000), "device": self.device}
@@ -1261,6 +1277,13 @@ class World:
         b.inputs["Roughness"].default_value = .8
         me.materials.append(m)
 
+    @staticmethod
+    def atmosphere_needed(o):
+        """True only for the legacy linear-space distance/height composite.
+        A real bounded Cycles volume already includes haze in traced light."""
+        return ((float(o.get("volume") or 0) <= 0 and float(o.get("haze") or 0) > 0)
+                or float(o.get("fog") or 0) > 0)
+
     def air(self, exr, o, cam):
         """The air between the camera and everything: thicker low down, thinning with height, tinted the colour
         of the sky at the horizon and lit towards the sun (as the editor's height fog, from the same settings),
@@ -1270,7 +1293,7 @@ class World:
         with OpenEXR.File(str(exr), separate_channels=True) as f:
             for part in f.parts:
                 for name, c in part.channels.items():
-                    ch[name] = np.array(c.pixels)
+                    ch[name] = np.asarray(c.pixels)
         names = list(ch)
 
         def get(*cands):
@@ -1284,13 +1307,13 @@ class World:
             # cleaning the grain away takes the finest strands and pores with it: part of their light and shade goes back
             from . import people
             rgb = people.fine(rgb, np.stack([get("Noisy Image.R"), get("Noisy Image.G"), get("Noisy Image.B")], -1), get("Object Index.X", "IndexOB.X", "Object Index.V"))
+        if not self.atmosphere_needed(o):
+            return rgb
         P = np.stack([get("Position.X"), get("Position.Y"), get("Position.Z")], -1)
         Z = get("Depth.Z", ".Z")
         sky = Z > 1e8
         haze = 0. if float(o.get("volume") or 0) > 0 else float(o.get("haze") or 0)
         fog = float(o.get("fog") or 0)
-        if haze <= 0 and fog <= 0:
-            return rgb
         v = P - cam[None, None, :]
         dist = np.linalg.norm(v, axis=-1)
         dirs = v / np.maximum(dist, 1e-6)[..., None]
@@ -1324,20 +1347,34 @@ class World:
         col = air[None, None, :] + sun_col * (to_sun ** 6 * .6 + to_sun ** 40 * 1.4) * glow
         return rgb * (1 - amount[..., None]) + col * amount[..., None]
 
+    def png_settings(self):
+        settings = self.sc.render.image_settings
+        settings.media_type = "IMAGE"
+        settings.file_format = "PNG"
+        settings.color_depth = "8"
+        settings.color_mode = "RGB"
+
+    def release_output_image(self):
+        """Drop only our own float staging image when it is no longer needed."""
+        img = getattr(self, "_output_image", None)
+        if img is not None:
+            self.bpy.data.images.remove(img)
+            self._output_image = None
+
     def save(self, rgb, out_png):
         bpy = self.bpy
         H, W, _ = rgb.shape
-        img = bpy.data.images.get("frame") or bpy.data.images.new("frame", W, H, float_buffer=True)
+        img = getattr(self, "_output_image", None)
+        if img is None:
+            # Never reuse a glTF asset image merely because it is named frame.
+            self._output_image = img = bpy.data.images.new("riptide-output", W, H, float_buffer=True)
         if img.size[0] != W or img.size[1] != H:
             img.scale(W, H)
         px = np.ones((H, W, 4), np.float32)
         px[..., :3] = rgb[::-1]
         img.pixels.foreach_set(px.ravel())
         sc = self.sc
-        sc.render.image_settings.media_type = "IMAGE"
-        sc.render.image_settings.file_format = "PNG"
-        sc.render.image_settings.color_depth = "8"
-        sc.render.image_settings.color_mode = "RGB"
+        self.png_settings()
         img.save_render(str(out_png), scene=sc)
 
     @staticmethod

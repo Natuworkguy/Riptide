@@ -80,3 +80,81 @@ Run the actual editor regression against a disposable local Riptide server:
 
 Use RIPTIDE_BASELINE=1 when testing the corresponding unpatched editor; the
 test script itself should come from the fixed source.
+
+## Native frame output: skip unused render passes and intermediate files
+
+The pinned native Cycles worker now writes its color-managed PNG directly
+when neither the distance/height fog composite nor the close-up hair/skin
+detail recovery is needed. True participating volumes are still path traced
+with their original light bounces. A volume without separate height fog
+does not need the screen-space depth or position passes; a shot with fog
+retains both. A close-up retains noisy image/object-index data even without
+fog. Nothing changes the output size, sample count, denoising or materials.
+The composited path still writes a full-resolution linear EXR, now with
+depth/position only when necessary, and cleans it up on failure. The
+postprocessing arrays no longer make redundant copies of decoded channels.
+Its generated float staging image is explicitly owned and released when
+returning to direct output. Imported images named "frame" are not reused,
+resized or deleted.
+
+On the host, the recent-frame LRU is bounded by **both** 24 results and 64 MiB
+of encoded PNG payloads (plus bounded metadata). An exceptionally large
+result is returned unchanged and simply not retained. Same-content requests
+still reuse final images; the cache key retains geometry and ignores only
+the redundant timeline timestamp. Matching queued requests recheck the cache
+before tracing. The host no longer concatenates a large GLB with the encoded
+job solely to hash it. Stopping the worker clears the image cache and rejects
+late cache inserts from the old worker generation.
+
+### Measured output and resource use
+
+Actual pinned **bpy 5.3.0 / OpenEXR 3.5.5**, Linux CPU, four render threads,
+original editable beveled metal/ceramic fixture imported from GLB; 1920×1080,
+four Cycles samples, same AgX, camera, lights, materials and denoising.
+Three alternating original/patched fresh process runs:
+
+| Metric | Original | Updated |
+| --- | ---: | ---: |
+| Median peak process RSS (MiB) | 2325.1 | 2080.9 |
+| Temporary multilayer EXR per clean frame (MiB) | 47.1 | 0 |
+| Median trace/output time (seconds) | 19.67 | 21.68 |
+| Range of trace/output time (seconds) | 18.20–20.46 | 17.87–22.39 |
+
+The median CPU process memory saving is 244.2 MiB (10.5%). The direct
+path did **not** demonstrate a consistent speed-up for new individual
+frames on this CPU: the runs vary, and median time was slower. Its
+intermediate disk traffic is eliminated. Cached or duplicate queued
+requests avoid a repeat trace. GPU memory, 5060 Ti and M4 speed have not been
+measured. Do not extrapolate CPU RSS or render time to GPU hardware.
+
+Real 640×360 six-frame sequence (clean, distance haze/fog, true volume,
+volume plus separate fog, close-up, clean again) verified pass flags, actual
+PNG effects, no leftover EXR, source image ownership and pixel-identical
+clean restoration after switching render paths within the same worker.
+Compared with the original implementation, haze/fog and close-up PNGs
+are exactly equal; direct PNG variants differ by at most one 8-bit channel
+value from the EXR/image-save route (mean about 0.28/255 from rounding/dither).
+At 1080p the same one-level maximum holds on all three pairs. The original
+close-up intermediates were 9,961,022 bytes; with the unused geometric
+passes removed they are 8,491,072 bytes. This is an engineering fixture,
+not a claim of photographic quality.
+
+Run with the **same native Python environment as Riptide**, with optional
+Pillow installed for test-only PNG comparisons:
+
+    python tests/native_cache_test.py
+    RIPTIDE_SMOKE_OUT=/tmp/riptide-patched python tests/native_frame_pass_smoke.py
+
+For baseline comparison, use a disposable original checkout at the prior
+commit, and run this test script from the updated checkout while choosing
+the baseline's native module:
+
+    RIPTIDE_SOURCE_ROOT=/path/to/original RIPTIDE_BASELINE=1 RIPTIDE_SMOKE_OUT=/tmp/riptide-original python tests/native_frame_pass_smoke.py
+    RIPTIDE_COMPARE_OUT=/tmp/riptide-original RIPTIDE_SMOKE_OUT=/tmp/riptide-patched python tests/native_frame_pass_smoke.py
+
+Set RIPTIDE_FRAME_SIZE=1920x1080 and RIPTIDE_CLEAN_ONLY=1 for the single
+1080p frame. Alternate separate fresh processes, repeat three or more times
+and compare each run's results.json; the result includes peak native
+process RSS on Unix-like platforms, actual intermediate pass names/bytes,
+trace/output time and pixel discrepancy when a baseline is supplied. User
+projects are not opened.

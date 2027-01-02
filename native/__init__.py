@@ -298,6 +298,8 @@ class Renderer:
     frame. One frame at a time; a new one waits for the last."""
 
     MARK = "@@riptide-native "
+    CACHE_FRAMES = 24
+    CACHE_BYTES = 64 * 1024 * 1024  # encoded PNG payloads, not only a frame count
 
     def __init__(self):
         self.proc: subprocess.Popen | None = None
@@ -307,6 +309,9 @@ class Renderer:
         self.dir = Path(tempfile.mkdtemp(prefix="riptide-native-"))
         self.log: list[str] = []
         self.made: dict[str, dict] = {}     # recent pictures, by what was asked (oldest first)
+        self.made_bytes = 0
+        self.cache_lock = threading.Lock()
+        self.cache_generation = 0
 
     def _complete(self, exe: str) -> None:
         """The renderer's Python with all it imports (bpy, numpy, OpenEXR): what is missing installed into it, once."""
@@ -358,41 +363,81 @@ class Renderer:
         # through an export, scrubbing back) is the same picture, so it is not traced again.
         import hashlib
 
-        same = hashlib.sha1(json.dumps({k: v for k, v in job.items() if k != "t"}, sort_keys=True, default=str).encode()
-                            + (glb or b"")).hexdigest()
-        if same in self.made:
-            self.made[same] = self.made.pop(same)
-            return {**self.made[same], "ms": 0, "again": True}
-        out = self._frame(job, glb, timeout)
-        self.made[same] = out
-        while len(self.made) > 24:
-            self.made.pop(next(iter(self.made)))
-        return out
+        # Hash two inputs without allocating a second copy of a potentially
+        # huge binary model alongside the serialized descriptor.
+        digest = hashlib.sha1()
+        digest.update(json.dumps({k: v for k, v in job.items() if k != "t"},
+                                 sort_keys=True, default=str).encode())
+        if glb:
+            digest.update(glb)
+        same = digest.hexdigest()
+        cached = self._cached(same)
+        if cached is not None:
+            return cached
+        with self.lock:
+            # A matching request may have finished while this request waited
+            # for the serial native worker. Do not render that frame twice.
+            cached = self._cached(same)
+            if cached is not None:
+                return cached
+            with self.cache_lock:
+                generation = self.cache_generation
+            out = self._frame(job, glb, timeout)
+            self._remember(same, out, generation)
+            return out
+
+    def _cached(self, key: str) -> dict | None:
+        with self.cache_lock:
+            if key in self.made:
+                self.made[key] = self.made.pop(key)
+                return {**self.made[key], "ms": 0, "again": True}
+        return None
+
+    def _remember(self, key: str, result: dict, generation: int | None = None) -> None:
+        # The encoded PNG is ASCII: each character is one payload byte.
+        # A single exceptionally large frame is returned intact but uncached.
+        size = len(result["image"])
+        with self.cache_lock:
+            if generation is not None and generation != self.cache_generation:
+                return
+            previous = self.made.pop(key, None)
+            if previous is not None:
+                self.made_bytes -= len(previous["image"])
+            if size > self.CACHE_BYTES:
+                return
+            while self.made and (len(self.made) >= self.CACHE_FRAMES or
+                                 self.made_bytes + size > self.CACHE_BYTES):
+                oldest = self.made.pop(next(iter(self.made)))
+                self.made_bytes -= len(oldest["image"])
+            self.made[key] = result
+            self.made_bytes += size
 
     def _frame(self, job: dict, glb: bytes | None = None, timeout: float = 1800) -> dict:
-        with self.lock:
-            if not self.proc or self.proc.poll() is not None:
-                self._start()
-            n = next(self.ids)
-            out = self.dir / f"frame-{n}.png"
-            job = dict(job)
-            if glb:
-                path = self.dir / f"props-{n}.glb"
+        if not self.proc or self.proc.poll() is not None:
+            self._start()
+        n = next(self.ids)
+        out = self.dir / f"frame-{n}.png"
+        job = dict(job)
+        job.pop("glb", None)  # only the host's own temporary GLB is passed
+        path = self.dir / f"props-{n}.glb" if glb else None
+        try:
+            if path is not None:
                 path.write_bytes(glb)
                 job["glb"] = str(path)
             assert self.proc and self.proc.stdin
             self.proc.stdin.write(json.dumps({"id": n, "job": job, "out": str(out)}) + "\n")
             self.proc.stdin.flush()
             ans = self._answer(timeout)
-            if job.get("glb"):
-                Path(job["glb"]).unlink(missing_ok=True)
             if not ans.get("ok"):
                 raise NativeError(ans.get("error") or "the frame could not be rendered")
             self.device = ans.get("device", "")
             data = out.read_bytes()
-            out.unlink(missing_ok=True)
             return {"image": "data:image/png;base64," + base64.b64encode(data).decode(), "ms": ans.get("ms"),
                     "device": self.device}
+        finally:
+            if path is not None:
+                path.unlink(missing_ok=True)
+            out.unlink(missing_ok=True)
 
     def status(self) -> dict:
         why = available()
@@ -403,3 +448,7 @@ class Renderer:
         if self.proc and self.proc.poll() is None:
             self.proc.kill()
         self.proc = None
+        with self.cache_lock:
+            self.cache_generation += 1
+            self.made.clear()
+            self.made_bytes = 0

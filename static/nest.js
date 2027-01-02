@@ -83,8 +83,7 @@ const Nest = (() => {
         // its clips keep up while playing (silent: the page's sound is mixed and played as one, below)
         if (playing && !exporting) for (const V of S.layers) {
           if (V.type !== 'video' || V.hidden || !visibleAt(V, u)) continue; const v = videoEl(V); if (!v) continue;
-          const ct = clipT(V, u); NV.set(v, performance.now()); v.muted = true;
-          if (v.paused) { try { v.currentTime = ct; } catch {} v.play().catch(() => {}); } else if (Math.abs(v.currentTime - ct) > .3) { try { v.currentTime = ct; } catch {} }
+          NV.set(v, performance.now()); syncVideoPlayback(V, v, u, true);
         }
         renderScene(g, u, k, { frame: true, nested: true, transparent: L.p.pageBg !== 'show' });
       });

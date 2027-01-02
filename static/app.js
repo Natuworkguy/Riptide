@@ -6325,27 +6325,34 @@ function videoFrame(L, t) {
   if (!playing && !exporting && !activeMovieExport?.preparing) { const ct = clipT(L, t); if (Math.abs(v.currentTime - ct) > .02 && !v.seeking) v.currentTime = ct; }
   return v;
 }
-// While playing, each video plays at its speed with its sound; backwards, frozen or too fast or slow for the
-// browser, it is stepped frame by frame instead, silent, as its sound is in the export only.
+// One preview clock for direct and nested footage. Nested decoders must stay
+// silent because the placed sequence's separately rendered audio mix plays.
+function syncVideoPlayback(L, v, t, silent = false) {
+  const ct = clipT(L, t), o = state(L, t), gr = L.parent != null ? groupRate(groupOf(L), t) : 1, sp = Math.max(0, o.speed ?? 100) / 100 * Math.abs(gr);
+  // Browsers cannot play reverse, frozen, or out-of-range rates. Step the
+  // same source-time mapping used by exports, silent, as on the direct timeline.
+  if (L.p.reverse || gr < 0 || sp < .0625 || sp > 16) {
+    if (!v.paused) v.pause(); v.muted = true;
+    if (Math.abs(v.currentTime - ct) > .03 && !v.seeking) v.currentTime = ct;
+    return;
+  }
+  v.preservesPitch = !!L.p.keepPitch; v.playbackRate = sp;
+  if (silent) v.muted = true;
+  else {
+    const vv = Math.min(1, clipVolume(L, t));
+    v.muted = !!o.mute || hushAll || (soundSolo() && !L.solo); if (!(typeof AudioFX !== 'undefined' && AudioFX.bind(v, 'v:' + L.id, L.afx, vv, Math.max(-100, Math.min(100, +o.apan || 0)) / 100))) v.volume = vv;
+  }
+  if (v.paused) { v.currentTime = ct; v.play().catch(() => {}); }
+  else if (Math.abs(v.currentTime - ct) > .25) v.currentTime = ct;
+}
 function syncVideos() {
   const next = new Map();
   for (const L of S.layers) {
     if (L.type !== 'video') continue; const v = videoEl(L); if (!v) continue;
     next.set(v, { id: L.id, asset: L.p.asset });
-    const on = playing && visibleAt(L, time), ct = clipT(L, time);
+    const on = playing && visibleAt(L, time);
     if (!on) { if (!v.paused) v.pause(); v.muted = true; continue; }
-    const o = state(L, time), gr = L.parent != null ? groupRate(groupOf(L), time) : 1, sp = Math.max(0, o.speed ?? 100) / 100 * Math.abs(gr);
-    if (L.p.reverse || gr < 0 || sp < .0625 || sp > 16) {
-      if (!v.paused) v.pause(); v.muted = true;
-      if (Math.abs(v.currentTime - ct) > .03 && !v.seeking) v.currentTime = ct;
-      continue;
-    }
-    // as the export plays it: faster is higher, slower is lower, unless it keeps its pitch
-    v.preservesPitch = !!L.p.keepPitch; v.playbackRate = sp;
-    const vv = Math.min(1, clipVolume(L, time));
-    v.muted = !!o.mute || hushAll || (soundSolo() && !L.solo); if (!(typeof AudioFX !== 'undefined' && AudioFX.bind(v, 'v:' + L.id, L.afx, vv, Math.max(-100, Math.min(100, +o.apan || 0)) / 100))) v.volume = vv;
-    if (v.paused) { v.currentTime = ct; v.play().catch(() => {}); }
-    else if (Math.abs(v.currentTime - ct) > .25) v.currentTime = ct;
+    syncVideoPlayback(L, v, time);
   }
   for (const [v, ref] of directVideoOwners) if (!next.has(v)) retireDirectVideo(v, ref);
   directVideoOwners.clear();

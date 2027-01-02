@@ -63,7 +63,7 @@ assert.deepEqual(summary(again),A);
 // garment detail are bounded mesh work, not painted full-screen surfaces.
 const headHeights=P.height/(2*a.userData.toon.B.head*a.userData.toon.B.skull[1]*a.userData.toon.k);
 assert(headHeights>6&&headHeights<8.5,headHeights);
-let iris=0,locks=0,skinned=0,totalVertices=0;
+let iris=0,locks=0,skinned=0,totalVertices=0,textile=0,pocket=0,complexion=0;
 a.traverse(n=>{
   if(!n.isMesh||!n.geometry.attributes.position)return;
   totalVertices+=n.geometry.attributes.position.count;
@@ -73,15 +73,24 @@ a.traverse(n=>{
     assert(Array.from(colours.array).every(v=>Number.isFinite(v)&&v>=0&&v<=1));
   }
   if(n.material.vertexColors&&n.material.userData.toon==='hair')locks++;
+  if(n.material.vertexColors&&n.material.userData.toon==='cloth'){
+    const rgb=n.geometry.attributes.color;assert(rgb&&rgb.count===n.geometry.attributes.position.count);
+    assert(Math.min(...rgb.array)<.985&&Math.max(...rgb.array)>.95);textile++;
+  }
+  if(n.material.vertexColors&&n.material.userData.toon==='skin'){
+    const rgb=n.geometry.attributes.color;assert(rgb&&rgb.count===n.geometry.attributes.position.count);
+    assert(Math.min(...rgb.array)<.97&&Math.max(...rgb.array)===1);complexion++;
+  }
+  if(n.userData.animeGarment==='pocket'){assert(n.isSkinnedMesh&&n.geometry.index.count>0);pocket++;}
   if(n.isSkinnedMesh){skinned++;assert(n.geometry.attributes.skinWeight&&n.geometry.index.count>0);}
 });
-assert.equal(iris,2);assert(locks>=5);assert(skinned>=3);assert(totalVertices<250000);
+assert.equal(iris,2);assert(locks>=16);assert(skinned>=7);assert(textile>=1&&pocket===1&&complexion===1);assert(totalVertices<250000);
 // Scrub hundreds of distinct gaze positions in the same actor. Dynamic
 // surface-patch memory (including reserved iris vertex colours) is bounded.
 for(let i=0;i<320;i++){const x=Math.sin(i*.81),y=Math.cos(i*.33);for(const e of skull.userData.drawnEyes)e.place(x,y);}
 const cache=Toon.animeCacheUsage();assert(cache.bytes<=cache.limit&&cache.entries<=1152,cache);
 console.log('Dynamic facial cache budget',cache);
-console.log('Authored adult proportions and bounded geometry',{headHeights,iris,locks,skinned,totalVertices});
+console.log('Authored adult proportions and bounded geometry',{headHeights,iris,locks,skinned,totalVertices,textile,pocket,complexion});
 // Existing Look keys are the sole direction input. The pupils acquire the
 // new fixation first, the head/neck then follow, and rooted hair tips lag
 // and settle. With no simulation history, arbitrary scrub/revisit is exact.

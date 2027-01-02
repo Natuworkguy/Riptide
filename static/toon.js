@@ -112,15 +112,26 @@ const Toon = (() => {
   const trunkGeo = (key, rings, Lt) => once(key + '|skin', () => {
     const g = blob(key, rings).clone(), y = g.attributes.position, n = y.count, si = new Uint16Array(n * 4), sw = new Float32Array(n * 4);
     if(key.startsWith('anime|')){
+      const colors=new Float32Array(n*3),G=x=>Math.exp(-x*x);
       for(let i=0;i<n;i++){
-        const x=y.getX(i),v=y.getY(i),z=y.getZ(i),u=v/Lt+.3,a=Math.atan2(x,z),r=Math.hypot(x,z);
-        // Loose fabric gathers at the hem and under both arms, rather than
-        // covering the whole chest with arbitrary corrugations.
-        const hem=Math.exp(-(((u-.24)/.10)**2))*(.0038*Math.sin(a*6+.8)+.0018*Math.cos(a*9-.4));
-        const arm=Math.exp(-(((u-.68)/.16)**2))*Math.pow(Math.abs(Math.sin(a)),5)*(.004*Math.sin(u*34+Math.cos(a)*2));
-        if(r>1e-5)y.setXYZ(i,x+(x/r)*(hem+arm),v,z+(z/r)*(hem+arm));
+        const x=y.getX(i),v=y.getY(i),z=y.getZ(i),u=v/Lt+.3,a=Math.atan2(x,z),r=Math.hypot(x,z),side=Math.abs(Math.sin(a)),front=Math.max(0,Math.cos(a)),back=Math.max(0,-Math.cos(a));
+        // Garment drape is made of broad directional folds from the
+        // shoulder/armhole to the compressed waist, with separate raised
+        // ridge and recessed valley. Not uniform noise across the chest.
+        const hem=G((u-.24)/.105)*(.0045*Math.sin(a*6+.65)+.0017*Math.cos(a*9-.4));
+        const arm=G((u-.70)/.17)*side**5*(.004*Math.sin(u*32+Math.cos(a)*2));
+        const lane=.72-.22*(1-side)+.023*Math.sin(a),reach=front*G((Math.abs(a)-.78)/.48);
+        const diagonal=.009*reach*(G((u-lane)/.038)-.78*G((u-lane+.052)/.043));
+        const waistLane=.38+.065*Math.sin(a*1.7-.35),waist=.0065*front*G((a-.25)/.92)*(G((u-waistLane)/.038)-.70*G((u-waistLane+.05)/.05));
+        const rear=.0038*back*(G((u-.57-.03*Math.cos(a*2))/.05)-.62*G((u-.51-.03*Math.cos(a*2))/.05));
+        const drape=hem+arm+diagonal+waist+rear;if(r>1e-5)y.setXYZ(i,x+(x/r)*drape,v,z+(z/r)*drape);
+        // Restrained art-directed textile colour on actual vertices: the
+        // crease stays legible over varied lights without a repeated noise
+        // pattern or painted-on shadow that contradicts the geometry.
+        const tone=clamp(.955+.025*front+5.5*(diagonal+waist+rear)+2*hem,.78,1);
+        colors.set([tone,tone,tone],i*3);
       }
-      g.computeVertexNormals();
+      g.setAttribute('color',new T.BufferAttribute(colors,3));g.computeVertexNormals();
     }
     for (let i = 0; i < n; i++) { const u = y.getY(i) / Lt + .3, w = smooth((u - .45) / .3); si[i * 4 + 1] = 1; sw[i * 4] = 1 - w; sw[i * 4 + 1] = w; }
     g.setAttribute('skinIndex', new T.Uint16BufferAttribute(si, 4)); g.setAttribute('skinWeight', new T.Float32BufferAttribute(sw, 4)); return g;
@@ -174,6 +185,10 @@ const Toon = (() => {
     m.userData.toon = kind; if (kind !== 'glow') withRim(m); mats.set(key, m); return m;
   }
   const shade = (hex, f) => { const c = new T.Color(hex); c.multiplyScalar(f); return '#' + c.getHexString(); };
+  function animeClothMat(col){
+    const key='anime-draped-cloth|'+col;if(mats.has(key))return mats.get(key);
+    const source=mat('cloth',col),m=source.clone();m.vertexColors=true;m.userData={...source.userData};withRim(m);mats.set(key,m);return m;
+  }
   const mesh = (g, m, at, scale) => { const x = new T.Mesh(g, m); if (at) x.position.set(...at); if (scale) x.scale.set(...(Array.isArray(scale) ? scale : [scale, scale, scale])); return x; };
 
   // ----- hair: a ball just bigger than the head, pulled inside it where there is no hair -----
@@ -426,7 +441,7 @@ const Toon = (() => {
   // A sewn ribbon in the same skinned coordinate system as the shirt.
   // It follows both spine and chest; the original pose/rig is unchanged.
   const seamRayMaterial=new T.MeshBasicMaterial({side:T.DoubleSide});
-  function animeSeamGeo(key,garment,Lt,points,width){
+  function animeSeamGeo(key,garment,Lt,points,width,raise=.0022){
     return once('anime-seam|'+key,()=>{
       const count=28,pos=[],idx=[],si=[],sw=[],valid=[],surface=new T.Mesh(garment,seamRayMaterial),ray=new T.Raycaster();
       surface.updateMatrixWorld(true);
@@ -439,10 +454,23 @@ const Toon = (() => {
           // ellipse. This keeps stitches above gathered cloth and prevents
           // intersecting/flickering seam triangles when the sleeve turns.
           ray.set(new T.Vector3(x,y,2),new T.Vector3(0,0,-1));const hit=ray.intersectObject(surface,false)[0];
-          valid.push(!!hit);pos.push(x,y,hit?hit.point.z+.0022:0);si.push(0,1,0,0);const wt=smooth((u-.45)/.3);sw.push(1-wt,wt,0,0);
+          valid.push(!!hit);pos.push(x,y,hit?hit.point.z+raise:0);si.push(0,1,0,0);const wt=smooth((u-.45)/.3);sw.push(1-wt,wt,0,0);
         }
       }
       for(let i=0;i<count;i++){const a=i*2;if(valid[a]&&valid[a+1]&&valid[a+2]&&valid[a+3])idx.push(a,a+2,a+3,a,a+3,a+1);}
+      const g=animeGeometry(pos,idx);g.setAttribute('skinIndex',new T.Uint16BufferAttribute(si,4));g.setAttribute('skinWeight',new T.Float32BufferAttribute(sw,4));return g;
+    });
+  }
+  function animeGarmentPatch(key,garment,Lt,cx,width,low,high){
+    return once('anime-pocket|'+key,()=>{
+      const N=12,R=12,pos=[],idx=[],si=[],sw=[],valid=[],surface=new T.Mesh(garment,seamRayMaterial),ray=new T.Raycaster();surface.updateMatrixWorld(true);
+      for(let j=0;j<=R;j++){const f=j/R,u=mix(low,high,f),y=(u-.3)*Lt,w=width*mix(.84,1,smooth(f));
+        for(let i=0;i<=N;i++){
+          const x=cx+w*(i/N-.5),wt=smooth((u-.45)/.3);ray.set(new T.Vector3(x,y,2),new T.Vector3(0,0,-1));const hit=ray.intersectObject(surface,false)[0];
+          valid.push(!!hit);pos.push(x,y,hit?hit.point.z+.0040+.002*Math.sin(Math.PI*i/N)*Math.sin(Math.PI*f):0);si.push(0,1,0,0);sw.push(1-wt,wt,0,0);
+        }
+      }
+      for(let j=0;j<R;j++)for(let i=0;i<N;i++){const a=j*(N+1)+i,b=a+1,c=a+N+2,d=a+N+1;if(valid[a]&&valid[b]&&valid[c]&&valid[d])idx.push(a,b,c,a,c,d);}
       const g=animeGeometry(pos,idx);g.setAttribute('skinIndex',new T.Uint16BufferAttribute(si,4));g.setAttribute('skinWeight',new T.Float32BufferAttribute(sw,4));return g;
     });
   }
@@ -454,8 +482,8 @@ const Toon = (() => {
   // built in head-local coordinates and clipped to the eyelid opening. There
   // are no textures, photos, camera-facing sprites or painted eye backgrounds.
   const animeRings = [
-    [-1,0,0,.13],[-.91,.29,.32,.12],[-.76,.42,.49,.055],[-.58,.61,.64,.015],
-    [-.35,.765,.79,0],[-.10,.865,.88,-.015],[.15,.905,.9,-.035],[.39,.88,.87,-.05],
+    [-1,0,0,.14],[-.91,.32,.35,.13],[-.76,.46,.52,.075],[-.58,.625,.665,.025],
+    [-.35,.773,.80,0],[-.10,.865,.88,-.015],[.15,.905,.9,-.035],[.39,.88,.87,-.05],
     [.63,.75,.73,-.055],[.83,.55,.55,-.065],[.96,.25,.27,-.08],[1,0,0,-.08],
   ];
   function animeProfile(y) {
@@ -465,15 +493,24 @@ const Toon = (() => {
     const val=j=>{const p=b[j],q=c[j],m=(c[j]-a[j])/(c[0]-a[0])*(c[0]-b[0]),n=(d[j]-b[j])/(d[0]-b[0])*(c[0]-b[0]);return (2*f*f*f-3*f*f+1)*p+(f*f*f-2*f*f+f)*m+(-2*f*f*f+3*f*f)*q+(f*f*f-f*f)*n;};
     return [Math.max(0,val(1)),Math.max(0,val(2)),val(3)];
   }
-  const noseBulge=(x,y)=>.151*Math.exp(-((x/.091)**2+((y+.225)/.105)**2))+.069*Math.exp(-((x/.085)**2+((y-.005)/.24)**2));
+  const noseBulge=(x,y)=>.126*Math.exp(-((x/.101)**2+((y+.225)/.115)**2))+.058*Math.exp(-((x/.090)**2+((y-.005)/.25)**2));
+  // Authored cheek and orbital planes are actual shallow surface relief,
+  // not a face image pasted onto an ellipse. Every eyelid/iris/mouth patch
+  // projects onto the very same shaped skin so three-quarter silhouettes
+  // and lighting remain coherent.
+  function animeRelief(x,y){
+    const ax=Math.abs(x),G=v=>Math.exp(-v*v),orbit=-.030*G((ax-.36)/.23)*G((y+.005)/.16),
+      brow=.018*G((ax-.35)/.26)*G((y-.23)/.13),cheek=.022*G((ax-.46)/.24)*G((y+.31)/.22);
+    return noseBulge(x,y)+orbit+brow+cheek;
+  }
   function animeFaceZ(x,y) {
-    const [w,d,z]=animeProfile(clamp(y,-1,1));return z+d*Math.sqrt(Math.max(0,1-(x/Math.max(w,.001))**2))+noseBulge(x,y);
+    const [w,d,z]=animeProfile(clamp(y,-1,1));return z+d*Math.sqrt(Math.max(0,1-(x/Math.max(w,.001))**2))+animeRelief(x,y);
   }
   function animeHeadGeo(){
-    return once('anime-head-v1',()=>{
+    return once('anime-head-v3',()=>{
       const rows=Array.from({length:81},(_,i)=>{const y=-1+i/40,[rx,rz,z]=animeProfile(y);return [y,rx,rz,0,z];});
       const g=loft(rows,80), p=g.attributes.position;
-      for(let i=0;i<p.count;i++) {const x=p.getX(i),y=p.getY(i),z=p.getZ(i),[w,d,center]=animeProfile(y);if(z>center+d*.45)p.setZ(i,z+noseBulge(x,y));}
+      for(let i=0;i<p.count;i++) {const x=p.getX(i),y=p.getY(i),z=p.getZ(i),[w,d,center]=animeProfile(y);if(z>center+d*.45)p.setZ(i,z+animeRelief(x,y));}
       g.computeVertexNormals();
       // Anime faces use authored shading normals: keep the real nose/jaw
       // silhouette and skin topology, but soften the front-facing cheek and
@@ -485,12 +522,27 @@ const Toon = (() => {
         const x=p.getX(i),y=p.getY(i),z=p.getZ(i),[w,d,center]=animeProfile(y),front=(z-center)/Math.max(.001,d);
         const region=smooth((front-.24)/.66)*smooth((y+.90)/.34)*smooth((.82-y)/.39);
         if(region<=0)continue;
-        const nose=smooth((1-Math.abs(x)/.23))*Math.exp(-(((y+.10)/.43)**2)),amount=region*(.23+.44*nose);
-        guide.set(x*1.12,(y+.065)*.89,(z-center-noseBulge(x,y))*.97).normalize();
+        const nose=smooth((1-Math.abs(x)/.23))*Math.exp(-(((y+.10)/.43)**2)),amount=region*(.35+.40*nose);
+        guide.set(x*1.12,(y+.065)*.89,(z-center-animeRelief(x,y))*.97).normalize();
         n.fromBufferAttribute(normals,i).lerp(guide,amount).normalize();normals.setXYZ(i,n.x,n.y,n.z);
       }
-      normals.needsUpdate=true;return g;
+      normals.needsUpdate=true;
+      // Soft, deliberately placed anime skin colour on the actual sculpted
+      // vertices: warmth on cheek planes/nose, very subtle cooler orbital
+      // shading and chin. No random skin speckles or generated face image.
+      const rgb=new Float32Array(p.count*3),G=v=>Math.exp(-v*v);
+      for(let i=0;i<p.count;i++){
+        const x=p.getX(i),y=p.getY(i),z=p.getZ(i),[w,d,c]=animeProfile(y),f=smooth(((z-c)/Math.max(.001,d)-.38)/.48),ax=Math.abs(x);
+        const warmth=f*(.62*G((ax-.43)/.28)*G((y+.22)/.24)+.36*G(x/.18)*G((y+.23)/.23)),
+          shade=f*(.40*G((ax-.35)/.24)*G((y-.055)/.18)+.35*G(x/.27)*G((y+.72)/.19));
+        rgb.set([clamp(1-.045*shade,.9,1),clamp(1-.095*warmth-.055*shade,.8,1),clamp(1-.065*warmth-.025*shade,.83,1)],i*3);
+      }
+      g.setAttribute('color',new T.BufferAttribute(rgb,3));return g;
     });
+  }
+  function animeSkinMat(col){
+    const key='anime-authored-face|'+col;if(mats.has(key))return mats.get(key);
+    const source=mat('skin',col),m=source.clone();m.vertexColors=true;m.userData={...source.userData};withRim(m);mats.set(key,m);return m;
   }
   // The patch follows the skin and can wrap around the eye from three-quarter
   // view. A small physical offset prevents coincident triangles in both GL and
@@ -565,10 +617,10 @@ const Toon = (() => {
     const iris=P.eyes||'#5b3a22', dark=P.lashes||shade(P.hair||'#25202c',.17), eyes=[], mature=!!BUILDS[P.build]&&!['kid','tiny'].includes(P.build);
     const add=(k,x0,x1,lo,hi,off,material)=>{const n=mesh(animePatch(k,x0,x1,lo,hi,off),material);n.userData.animePigment=true;skull.add(n);return n;};
     for(const sx of [1,-1]){
-      const cx=sx*(mature?.361:.372),cy=-.023,w=mature?.267:.283,h=aq((mature?.91:1)*clamp((m.lidU-m.lidL)/84,.10,1.35)*(1-.985*blink)*(1+sx*clamp(m.arch,-.14,.14)*.9)),tilt=aq(.041+m.lidTilt*.002),shift=aq((m.lidU+m.lidL)*.0008),happyCurve=aq(Math.max(0,m.smile)*.038*(1-Math.min(h,1))+.012*blink);
+      const cx=sx*(mature?.358:.372),cy=-.023,w=mature?.248:.283,h=aq((mature?.90:1)*clamp((m.lidU-m.lidL)/84,.10,1.35)*(1-.985*blink)*(1+sx*clamp(m.arch,-.14,.14)*.9)),tilt=aq(.041+m.lidTilt*.002),shift=aq((m.lidU+m.lidL)*.0008),happyCurve=aq(Math.max(0,m.smile)*.038*(1-Math.min(h,1))+.012*blink);
       const u=x=>clamp((x-cx)/w,-1,1),arc=x=>Math.pow(Math.max(0,1-u(x)**2),.72);
       const mid=x=>cy+shift+sx*u(x)*tilt+happyCurve*arc(x);
-      const lo=x=>mid(x)-(mature?.072:.086)*h*arc(x)*(1-.16*sx*u(x)),hi=x=>mid(x)+(mature?.161:.185)*h*arc(x)*(1+.18*sx*u(x));
+      const lo=x=>mid(x)-(mature?.060:.086)*h*arc(x)*(1-.16*sx*u(x)),hi=x=>mid(x)+(mature?.139:.185)*h*arc(x)*(1+.18*sx*u(x));
       const key=['anime-eye',mature?'adult':'child',sx,h,tilt,shift,happyCurve].join('|');
       const white=animeFaceMat(P.eyeWhite||'#f5eee6');
       if(h>.035)add(key+'white',cx-w,cx+w,lo,hi,.010,white);
@@ -602,15 +654,15 @@ const Toon = (() => {
       const browFn=x=>browY+bt*((x-cx)/bw)+.041*(1-((x-cx)/bw)**2),browThickness=x=>.022*Math.pow(Math.max(0,1-((x-cx)/bw)**2),.6)+.006;
       add(['anime-brow',sx,browY,bt].join('|'),cx-bw,cx+bw,x=>browFn(x)-browThickness(x),x=>browFn(x)+browThickness(x),.009,inkMat(P.brows||shade(P.hair||'#25202c',.4),1));
       const pieces=[
-        {id:'rim',r:mature?.112:.124,z:.020,material:inkMat(shade(iris,.17),1)},
-        {id:'iris',r:mature?.100:.108,z:.024,material:animeIrisMat(iris),fibers:true},
-        {id:'pupil',r:(mature?.045:.051)*clamp(m.pupil,.7,1.35),z:.030,material:inkMat('#17101a',1)},
-        {id:'catch',r:mature?.026:.032,z:.033,dx:-.044,dy:mature?.057:.071,material:inkMat('#fff9ec',1)},
-        {id:'catch2',r:mature?.011:.014,z:.035,dx:.043,dy:mature?-.053:-.065,material:inkMat('#fff9ec',1)},
+        {id:'rim',r:mature?.090:.124,z:.020,material:inkMat(shade(iris,.17),1)},
+        {id:'iris',r:mature?.078:.108,z:.024,material:animeIrisMat(iris),fibers:true},
+        {id:'pupil',r:(mature?.034:.051)*clamp(m.pupil,.7,1.35),z:.030,material:inkMat('#17101a',1)},
+        {id:'catch',r:mature?.018:.032,z:.033,dx:mature?-.035:-.047,dy:mature?.048:.071,material:inkMat('#fff9ec',1)},
+        {id:'catch2',r:mature?.008:.014,z:.035,dx:mature?.036:.048,dy:mature?-.046:-.065,material:inkMat('#fff9ec',1)},
       ];
       for(const piece of pieces){piece.node=new T.Mesh(animeEmpty,piece.material);piece.node.userData.animePigment=true;skull.add(piece.node);}
       const place=(nx,ny)=>{
-        const px=aq(cx+clamp(nx,-1,1)*.104),py=aq(cy+shift+.028+clamp(ny,-1,1)*.064);
+        const px=aq(cx+clamp(nx,-1,1)*(mature?.093:.104)),py=aq(cy+shift+.028+clamp(ny,-1,1)*.064);
         for(const q of pieces){
           const xx=px+(q.dx||0), yy=py+(q.dy||0), rx=q.r,ry=q.r*(mature?1.14:1.23), x0=Math.max(cx-w,xx-rx),x1=Math.min(cx+w,xx+rx);
           q.node.visible=h>.105 && x1>x0;if(!q.node.visible)continue;
@@ -633,11 +685,11 @@ const Toon = (() => {
         // Spread vowels and narrowed, softly protruding O/U lips are
         // genuinely different curved meshes. At a closed consonant the
         // dark oral cavity is replaced by only a thin lip-contact seam.
-        w=aq(clamp(.114+.15*wide-.072*round-.015*tuck,.060,.255)),cy=-.57+.012*round;
+        w=aq(clamp(.124+.15*wide-.067*round-.015*tuck,.075,.255)),cy=-.57+.012*round;
       const u=x=>clamp(x/w,-1,1),shape=x=>Math.pow(Math.max(0,1-u(x)**2),mix(.75,.52,round)),
         mid=x=>cy+.057*sm*u(x)**2+.024*sk*u(x),closed=line||op<.028||seal>.90,
-        lowGap=closed?.0028:(.006+.117*op)*(1-.60*tuck)+.018*round*op,
-        highGap=closed?.0022:.003+.046*op+.024*round*op,
+        lowGap=closed?.0043:(.006+.117*op)*(1-.60*tuck)+.018*round*op,
+        highGap=closed?.0037:.003+.046*op+.024*round*op,
         lo=x=>mid(x)-lowGap*shape(x),hi=x=>mid(x)+highGap*shape(x),offset=.015+.014*round,
         k=['anime-mouth-v2',op,wide,round,tuck,press,seal,sm,sk,w,line?1:0].join('|');
       const inner=add(k,-w,w,lo,hi,offset,inkMat(P.mouthColor||'#562b35',1));inner.userData.animeArticulation='aperture';
@@ -668,7 +720,7 @@ const Toon = (() => {
       const pos=[],idx=[],N=72,R=32;
       for(let j=0;j<=R;j++)for(let i=0;i<N;i++){
         const a=i/N*TAU,front=Math.cos(a),side=Math.sin(a), fringe=style==='bob'?.53:.55;
-        const sideY=style==='bob'?(side>0?-.68:-.32):-.14;
+        const sideY=style==='bob'?(side>0?-.72:-.47):-.20;
         const bottom=front>=0?mix(sideY,fringe+.055*side,Math.pow(front,1.5)):mix(sideY,style==='bob'?-.77:-.61,Math.pow(-front,.8));
         const v=j/R,y=mix(bottom,1,v),[rx,rz,cz]=animeProfile(y),bulk=1.07+.085*Math.sin(Math.PI*v)+.025*Math.cos(a*3+.8)*Math.sin(Math.PI*v);
         const part=-.065*smooth(v),crown=.11*smooth(v)+.035*Math.sin(a*2+.3)*Math.sin(Math.PI*v);
@@ -709,7 +761,7 @@ const Toon = (() => {
         const dx=2*q*(B[0]-A[0])+2*f*(C[0]-B[0]),dy=2*q*(B[1]-A[1])+2*f*(C[1]-B[1]),len=Math.max(.001,Math.hypot(dx,dy)),nx=-dy/len,ny=dx/len;
         const w=Math.max(.002,width*Math.pow(Math.sin(Math.PI*(.12+.88*f)),.76)),z=animeFaceZ(x,clamp(y,-.97,.99))+.023+lift*Math.sin(Math.PI*(.14+.86*f));
         for(let i=0;i<N;i++){const a=i/N*TAU;pos.push(x+nx*w*Math.cos(a),y+ny*w*Math.cos(a),z+Math.sin(a)*w*.39);
-          const ridge=Math.pow(Math.max(0,Math.sin(a)),4),shine=.22*ridge*Math.exp(-(((f-.46)/.31)**2)),k=clamp(.66+.17*Math.max(0,Math.sin(a))+shine,.54,1);
+          const ridge=Math.pow(Math.max(0,Math.sin(a)),4),shine=.18*ridge*Math.exp(-(((f-.46)/.31)**2)),k=clamp(.66+.17*Math.max(0,Math.sin(a))+shine,.54,1);
           cols.push(k,k*.99,k);}
 
       }
@@ -718,8 +770,36 @@ const Toon = (() => {
       return hairMorphs(g,R,N,clamp(.028+Math.hypot(C[0]-A[0],C[1]-A[1])*.055,.04,.12));
     });
   }
+  // Three-dimensional temple and nape hair, following the actual side and
+  // rear head profile. Front-only fringe patches left a broad bare cheek/
+  // temple wedge in close-ups. These independently swept, tapered locks
+  // frame the face and remain solid when filmed from profile or behind.
+  function animeWrapLock(key,A,B,C,width,lift){
+    return once('anime-wrap|'+key,()=>{
+      const R=22,N=12,pos=[],idx=[],cols=[];
+      const sample=f=>{
+        const q=1-f,az=q*q*A[0]+2*q*f*B[0]+f*f*C[0],y=clamp(q*q*A[1]+2*q*f*B[1]+f*f*C[1],-.93,.98),[rx,rz,z]=animeProfile(y);
+        const radial=new T.Vector3(Math.sin(az),0,Math.cos(az)),stand=.020+lift*Math.sin(Math.PI*(.10+.90*f));
+        return {p:new T.Vector3(radial.x*rx*1.065,y+.045*Math.max(y,0),radial.z*rz*1.065+z).addScaledVector(radial,stand),radial};
+      };
+      for(let j=0;j<=R;j++){
+        const f=j/R,q=sample(f),a=sample(Math.max(0,f-.005)).p,b=sample(Math.min(1,f+.005)).p,
+          tangent=b.sub(a).normalize(),side=new T.Vector3().crossVectors(tangent,q.radial).normalize(),normal=new T.Vector3().crossVectors(side,tangent).normalize();
+        const w=Math.max(.002,width*Math.pow(Math.sin(Math.PI*(.11+.89*f)),.69));
+        for(let i=0;i<N;i++){
+          const t=i/N*TAU,p=q.p.clone().addScaledVector(side,w*Math.cos(t)).addScaledVector(normal,w*.34*Math.sin(t));
+          pos.push(p.x,p.y,p.z);
+          const ridge=Math.pow(Math.max(0,Math.sin(t)),4),shine=.18*ridge*Math.exp(-(((f-.43)/.29)**2)),v=clamp(.67+.16*Math.max(0,Math.sin(t))+shine,.55,.99);
+          cols.push(v,v*.995,v);
+        }
+      }
+      for(let j=0;j<R;j++)for(let i=0;i<N;i++){const a=j*N+i,b=j*N+(i+1)%N;idx.push(a,b,b+N,a,b+N,a+N);}
+      const g=animeGeometry(pos,idx);g.setAttribute('color',new T.Float32BufferAttribute(cols,3));
+      return hairMorphs(g,R,N,clamp(.038+Math.abs(C[1]-A[1])*.054,.04,.115));
+    });
+  }
   function animeLockMat(col){const key='anime-lock-mat|'+col;if(mats.has(key))return mats.get(key);
-    const m=new T.MeshPhysicalMaterial({color:World.lin(shade(col,1.45)),vertexColors:true,roughness:.44,sheen:.35,sheenColor:World.lin(shade(col,1.25)),sheenRoughness:.4});m.userData.toon='hair';withRim(m);mats.set(key,m);return m;}
+    const m=new T.MeshPhysicalMaterial({color:World.lin(shade(col,1.28)),vertexColors:true,roughness:.44,sheen:.35,sheenColor:World.lin(shade(col,1.25)),sheenRoughness:.4});m.userData.toon='hair';withRim(m);mats.set(key,m);return m;}
   function hairFollow(skull,x,z){
     for(const n of skull.children){
       if(n.userData.hairFollow==null||!n.morphTargetInfluences)continue;
@@ -748,6 +828,18 @@ const Toon = (() => {
       lock(animeLock('bob-side-tucked',[-.65,.76],[-.89,.13],[-.69,-.38],.125,.08),animeLockMat(col),.78);
       lock(animeLock('bob-side-long',[.66,.74],[.98,.02],[.55,-.76],.188,.105),animeLockMat(col),1);
       lock(animeLock('bob-side-tip',[.76,.40],[.92,-.20],[.64,-.69],.085,.09),animeLockMat(shade(col,1.12)),.92);
+      const wraps=[
+        [[-.76,.91],[-.96,.25],[-1.04,-.43],.132,.055,.89],
+        [[-1.10,.88],[-1.37,.13],[-1.16,-.62],.176,.074,.96],
+        [[-1.60,.78],[-1.92,.05],[-1.70,-.72],.164,.068,1],
+        [[.82,.91],[1.12,.17],[.94,-.66],.145,.062,.96],
+        [[1.36,.87],[1.59,.13],[1.36,-.72],.174,.080,1],
+        [[1.94,.79],[2.19,.05],[1.91,-.79],.152,.069,1],
+      ];
+      wraps.forEach(([a,b,c,w,l,follow],i)=>lock(animeWrapLock('bob-temple-'+i,a,b,c,w,l),animeLockMat(shade(col,i%2?1.08:.96)),follow));
+    }else{
+      const tail=style==='ponytail'||style==='bun'?-.27:-.08;
+      for(const sx of [-1,1])lock(animeWrapLock(style+'-temple'+sx,[sx*.85,.91],[sx*1.18,.38],[sx*1.04,tail],.12,.065),animeLockMat(col),.58);
     }
     if(style==='bun')skull.add(mesh(sphere(32),base,[0,1,-.40],[.36,.34,.38]));
     if(style==='ponytail'){const tail=mesh(limb(.77,.19,.06,.3),base,[0,.57,-.89]);tail.rotation.x=deg(-28-8*Math.sin(t*2.6));skull.add(tail);}
@@ -793,18 +885,32 @@ const Toon = (() => {
     const hem = ringsAt([.17], .3, 1.08); hem[0][2] = Math.max(hem[0][2], hd * 1.04);
     // one piece from the hem to the shoulders, skinned to both bones: it bends smoothly where the spine bends, with
     // no seam between belly and chest
-    const shirt = new T.SkinnedMesh(trunkGeo(anime?`anime|trunk|${P.build}`:`trunk|${P.build}`, [...hem, ...ringsAt(RING_US, .3)], Lt), mTop);
+    const shirt = new T.SkinnedMesh(trunkGeo(anime?`anime|trunk|${P.build}`:`trunk|${P.build}`, [...hem, ...ringsAt(RING_US, .3)], Lt), anime?animeClothMat(top):mTop);
     shirt.frustumCulled = false; spine.add(shirt);
     const skinned = [shirt];
     if(anime&&!suit&&!office){
       const details=[
-        ['neckline',[[-cw*.137,.998],[-cw*.09,.978],[0,.963],[cw*.09,.978],[cw*.137,.998]],.006,shade(top,.59)],
+        ['neckline',[[-cw*.137,.998],[-cw*.09,.978],[0,.963],[cw*.09,.978],[cw*.137,.998]],.009,shade(top,.63)],
+        ['collar-stitch',[[-cw*.155,.985],[-cw*.09,.965],[0,.947],[cw*.09,.965],[cw*.155,.985]],.0035,shade(top,1.07)],
         ['hem',[[-ww*.42,.225],[-ww*.23,.197],[0,.192],[ww*.23,.197],[ww*.42,.225]],.008,shade(top,.76)],
-        ...[1,-1].map(sx=>['shoulder'+sx,[[sx*cw*.39,.965],[sx*cw*.39,.893],[sx*cw*.32,.82]],.0035,shade(top,.78)])
+        ...[1,-1].map(sx=>['shoulder'+sx,[[sx*cw*.39,.965],[sx*cw*.39,.893],[sx*cw*.32,.82]],.0045,shade(top,.75)])
       ];
       for(const [name,curve,width,color] of details){
         const geo=animeSeamGeo(buildKey+'|'+name,shirt.geometry,Lt,curve,width);if(!geo.index.count)continue;
         const piece=new T.SkinnedMesh(geo,mat('cloth',color));piece.frustumCulled=false;spine.add(piece);skinned.push(piece);
+      }
+      // A casual top has one real cloth pocket sewn into the upper chest.
+      // Its raised panel and narrow seams follow the same two-bone skin;
+      // the tee retains the unadorned silhouette.
+      if((P.outfit||'casual')==='casual'){
+        const cx=-cw*.25,w=cw*.19,low=.64,high=.785;
+        const pocket=animeGarmentPatch(buildKey,shirt.geometry,Lt,cx,w,low,high);
+        if(pocket.index.count){const piece=new T.SkinnedMesh(pocket,mat('cloth',shade(top,1.025)));piece.frustumCulled=false;piece.userData.animeGarment='pocket';spine.add(piece);skinned.push(piece);}
+        const left=cx-w*.5,right=cx+w*.5,edge=[[left,high],[left+.008,low+.018],[cx,low],[right-.008,low+.018],[right,high]],upper=[[left,high],[cx,high],[right,high]];
+        for(const [name,curve] of [['pocket-edge',edge],['pocket-opening',upper]]){
+          const geo=animeSeamGeo(buildKey+'|'+name,shirt.geometry,Lt,curve,.0038,.006);if(!geo.index.count)continue;
+          const piece=new T.SkinnedMesh(geo,mat('cloth',shade(top,.75)));piece.frustumCulled=false;spine.add(piece);skinned.push(piece);
+        }
       }
     }
     // a suit's shirt and tie: laid down the front of the top, just clear of it, and bent with it
@@ -873,7 +979,7 @@ const Toon = (() => {
       // The underlying head has real tapered jaw/nose topology. Mark the
       // character for the renderer's already-existing fine-edge multisampling.
       skull.userData.fine=true;
-      skull.add(mesh(animeHeadGeo(),mSkin));
+      skull.add(mesh(animeHeadGeo(),animeSkinMat(skin)));
       for(const sx of [1,-1]){const ear=mesh(sphere(24),mSkin,[sx*.86,-.125,-.07],[.13,.21,.16]);ear.rotation.z=deg(-sx*12);skull.add(ear);}
       animeHair(skull,hairStyle,hair,t);
       const beforeT=Math.max(0,t-.075),before=actingAt(P,beforeT,{...c,t:beforeT}).pose;

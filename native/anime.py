@@ -18,9 +18,9 @@ _TAPER = "Riptide authored stroke tips"
 # distinguish skin, matte cloth, hair and gloss without rewriting base maps.
 _PROFILES = {
     "base": (.62,.045,(.88,.92,1.0),.30,.025),
-    "skin": (.64,.065,(1.0,.83,.93),.30,.012),
+    "skin": (.64,.078,(1.0,.89,.95),.43,.012),
     "face": (.65,.065,(.97,.91,.97),.35,.005),
-    "hair": (.58,.028,(.77,.86,1.0),.28,.085),
+    "hair": (.58,.028,(.77,.86,1.0),.28,.068),
     "cloth": (.62,.05,(.85,.91,1.0),.29,.015),
     "gloss": (.58,.028,(.88,.92,1.0),.28,.16),
     "shoe": (.60,.04,(.86,.91,1.0),.29,.045),
@@ -142,7 +142,7 @@ def _convert(mat):
     tint.inputs[2].default_value = (*shadow_tint,1.0)
     ambient = node("ShaderNodeEmission", "shadow-tone")
     tree.links.new(tint.outputs[0], ambient.inputs["Color"])
-    ambient.inputs["Strength"].default_value = .85
+    ambient.inputs["Strength"].default_value = .97 if kind == "skin" else .85
     lit = toon.outputs["BSDF"]
     if highlight > 0:
         # A real graphic glossy band for hair/gloss, a much weaker reflection

@@ -960,8 +960,8 @@ class World:
         haze = {"day": 1.0, "sunset": 1.6, "dusk": 2.0, "haze": 4.0, "overcast": 8.0, "night": 1.0}.get(kind, 1.0)
         sky = k.n("ShaderNodeTexSky", sky_type="MULTIPLE_SCATTERING")
         sky.sun_elevation = math.radians(el)
-        # Riptide's sun is at azimuth A from straight ahead (-z), turning right; Blender's sky turns from +y
-        sky.sun_rotation = math.radians(-az) % (2 * math.pi)
+        # Riptide's positive azimuth is to the camera's right (+x). Actual rendered solar discs match that direction.
+        sky.sun_rotation = math.radians(az) % (2 * math.pi)
         sky.sun_disc = kind not in ("overcast",)
         sky.sun_intensity = power
         sky.altitude = 900
@@ -1301,6 +1301,8 @@ class World:
         if self.changed("ground-kind", ground):
             for name in ("floor", "land", "road", "forest", "rocks", "glacier-ground", "grass"):
                 self.clear(name)
+            from . import ocean
+            ocean.clear(self)
             for name in ("plain", "mountains", "land-mesh", "glacier"):
                 self.keys.pop(name, None)
             self.grass_at = None
@@ -1309,10 +1311,18 @@ class World:
         elif ground == "glacier":
             from . import glacier
             glacier.build(self, o)
-        else:
+        elif ground != "ocean":
             self.plain_ground(o)
         lap("ground")
         pos, fwd = self.camera(job["camera"], W, H)
+        if ground == "ocean":
+            from . import ocean
+            try:
+                ocean.build(self,o,job["camera"]["pos"],job.get("worldTime",job.get("t",0)))
+            except Exception:
+                ocean.clear(self)
+                raise
+            lap("ocean")
         if self.participating_air(o, pos):
             sc.cycles.volume_bounces = 2
         if ground == "mountains":

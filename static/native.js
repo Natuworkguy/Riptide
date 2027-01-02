@@ -91,6 +91,7 @@ const Native = (() => {
     // (a backdrop all round gives its own colour back to what stands in it)
     const cyc = (Array.isArray(o.objects) ? o.objects : []).find(P => P?.type === 'cyc' && !P.hidden); if (cyc) world.backdrop = typeof cyc.color === 'string' ? cyc.color : '#efede8';
     const job = { world, width: W, height: H, quality, t,
+      worldTime: World.worldTime ? World.worldTime(L,t) : t,
       camera: { pos: pos.toArray(), dir: dir.toArray(), up: up.toArray(), fov: cam.fov, aspect: W / H,
         focus: (cam.userData.focus || cam.userData.d || 1000) / M, dof: +(cam.userData.dof ?? o.dof) || 0 },
       props: { scale: 1 / M, lift: eye } };

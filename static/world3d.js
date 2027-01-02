@@ -325,7 +325,7 @@ const World = (() => {
 
   // ----- the ocean: waves summed (Gerstner), near the camera finely, out to the horizon coarsely -----
   const WAVES = `
-    uniform float uWaves, uChop, uGround;
+    uniform float uWaves, uChop, uGround, uWaveQ;
     const int NW = 7;
     vec3 wave(int i) { // direction (x, z) and wavelength in metres
       if (i == 0) return vec3(.8, .6, 48.); if (i == 1) return vec3(.95, -.31, 27.); if (i == 2) return vec3(.6, .8, 15.);
@@ -333,11 +333,12 @@ const World = (() => {
     // height and its slope at p (metres); far away the small waves are left out, which would only shimmer
     vec3 sea(vec2 p, float t, float far, out vec2 shift) {
       float h = 0.; vec2 g = vec2(0.); shift = vec2(0.);
+      float amplitude = clamp(uWaves,0.,6.);
       for (int i = 0; i < NW; i++) {
         vec3 w = wave(i); float k = 6.2832 / w.z, c = sqrt(9.8 / k);
-        float a = (i < 3 ? uWaves * (1. - float(i) * .22) : uWaves * .22 * uChop / float(i - 1)) * smoothstep(w.z * 40., w.z * 8., far);
+        float a = (i < 3 ? amplitude * (1. - float(i) * .22) : amplitude * .22 * uChop / float(i - 1)) * (1.-smoothstep(w.z * 5.,w.z * 12.,far));
         float ph = k * dot(w.xy, p) - c * k * t + float(i) * 1.7;
-        h += a * sin(ph); g += a * k * w.xy * cos(ph); shift -= w.xy * a * .6 * cos(ph);
+        h += a * sin(ph); g += a * k * w.xy * cos(ph); shift += w.xy * a * uWaveQ * cos(ph);
       }
       return vec3(h, g);
     }`;
@@ -364,7 +365,7 @@ const World = (() => {
         vec2 rb = vec2(fbm3(qb + vec2(e, 0)) - fbm3(qb - vec2(e, 0)), fbm3(qb + vec2(0, e)) - fbm3(qb - vec2(0, e))) / (2. * e);
         N = normalize(N + (t1 * rb.x + t2 * rb.y) * .22);
       #else
-        N = normalize(N + vec3(-rg.x, 0., -rg.y) * .2 * (.4 + uChop) * (.25 + .75 * fd));
+        N = normalize(N + vec3(-rg.x, 0., -rg.y) * .105 * (.4 + uChop) * (.25 + .75 * fd));
       #endif
       float ndv = max(dot(N, V), 0.);
       float F = .02 + .98 * pow(1. - ndv, 5.);
@@ -393,11 +394,13 @@ const World = (() => {
       #endif
       vec3 col = mix(body, refl, F);
       // the sun on the water: its reflection, and glints that come and go
-      float spec = pow(max(dot(Rf, uSunDir), 0.), 700.);
-      vec2 cell = floor(vW.xz / 100. * 22.);
-      vec2 fp = fract(vW.xz / 100. * 22.) - .5;
-      float glint = step(.97, h21(cell + floor(uTime * 6.))) * smoothstep(.1, 0., length(fp)) * pow(max(dot(Rf, uSunDir), 0.), 20.) * fd;
-      col += uSun * (spec * 40. + glint * 6.) * uDisk;
+      float spec = pow(max(dot(Rf, uSunDir), 0.), mix(1000.,420.,clamp(uChop,0.,1.)));
+      // World-space capillary glints move continuously. No random change
+      // every sixth of a second, which caused flicker in animated shots.
+      vec2 gp = vW.xz / 100. * 22. + uTime * vec2(.17,-.11);
+      vec2 cell = floor(gp), fp = fract(gp) - .5;
+      float glint = step(.985, h21(cell)) * (1.-smoothstep(0.,.14,length(fp))) * pow(max(dot(Rf, uSunDir), 0.), 35.) * fd;
+      col += uSun * (spec * 18. + glint * 1.3) * uDisk;
       // foam on the crests, and on a breaking wave's face
       float foam = smoothstep(uWaves * .9, uWaves * 1.6 + .1, vH) * smoothstep(.45, .7, fbm(p * 1.4 + sh));
       #ifdef BREAKER
@@ -413,8 +416,8 @@ const World = (() => {
     }`;
   function oceanMesh(uniforms) {
     // rings around the camera, closer together near it
-    const rings = 150, segs = 256, pos = [], idx = [];
-    for (let i = 0; i <= rings; i++) { const r = .5 * (Math.pow(1.06, i) - 1) / .06;          // metres: half a metre apart near it, wider out
+    const rings = 172, segs = 192, pos = [], idx = [];
+    for (let i = 0; i <= rings; i++) { const r = .25 * (Math.pow(1.06, i) - 1) / .06;          // metres: quarter metre apart near it, wider out
       for (let j = 0; j < segs; j++) { const a = j / segs * Math.PI * 2; pos.push(Math.cos(a) * r * M, 0, Math.sin(a) * r * M); } }
     for (let i = 0; i < rings; i++) for (let j = 0; j < segs; j++) {
       const a = i * segs + j, b = i * segs + (j + 1) % segs, c = a + segs, d = b + segs; idx.push(a, b, c, b, d, c); }
@@ -423,7 +426,7 @@ const World = (() => {
       vertexShader: `${WAVES} uniform float uTime; varying vec3 vW; varying float vH, vThin, vFoam, vCurl; varying vec3 vN;
         void main() { vec3 w = vec3(position.x + cameraPosition.x, uGround, position.z + cameraPosition.z);
           float far = length(position.xz) / 100.; vec2 sh; vec3 s = sea(w.xz / 100., uTime, far, sh);
-          w.y += s.x * 100.; w.xz += sh * 100. * smoothstep(400., 100., far); vH = s.x; vW = w; vN = vec3(0, 1, 0); vThin = 0.; vFoam = 0.; vCurl = 0.;
+          w.y += (s.x - far * far / (2. * 6371000.) * smoothstep(500.,1000.,far)) * 100.; w.xz += sh * 100. * (1.-smoothstep(100.,400.,far)); vH = s.x; vW = w; vN = vec3(0, 1, 0); vThin = 0.; vFoam = 0.; vCurl = 0.;
           gl_Position = projectionMatrix * viewMatrix * vec4(w, 1.); }`,
       fragmentShader: `${NOISE}${SKY}${WAVES}${WATER_FRAG}` });
     const m = new T.Mesh(g, mat); m.frustumCulled = false; m.receiveShadow = false; return m;
@@ -1156,7 +1159,7 @@ const World = (() => {
   const built = new Map();      // world layer id -> { scene, parts, keys }
   function worldFor(L) {
     let B = built.get(L.id);
-    if (!B) { const uniforms = { ...skyUniforms(), uWaves: { value: .6 }, uChop: { value: .5 }, uGround: { value: 0 }, uWater: { value: new T.Color() }, uLight: { value: 1 } };
+    if (!B) { const uniforms = { ...skyUniforms(), uWaves: { value: .6 }, uChop: { value: .5 }, uWaveQ: { value: .6 }, uGround: { value: 0 }, uWater: { value: new T.Color() }, uLight: { value: 1 } };
       const scene = new T.Scene(), sun = new T.DirectionalLight(0xffffff, 3), hemi = new T.HemisphereLight(0xffffff, 0x444444, .6);
       sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048); sun.shadow.bias = -.0004; sun.shadow.normalBias = 2; sun.shadow.radius = 4;
       const sc = sun.shadow.camera; sc.left = sc.bottom = -2500; sc.right = sc.top = 2500; sc.near = 10; sc.far = 40000;
@@ -1202,7 +1205,7 @@ const World = (() => {
     U.uSunDir.value.copy(sun); U.uZen.value.copy(lk.zen); U.uHor.value.copy(lk.hor); U.uSun.value.copy(lk.skySun).multiplyScalar((o.sunPower ?? 100) / 100);
     U.uLit.value.copy(lk.lit); U.uShade.value.copy(lk.shade); U.uPhys.value = lk.air ? lk.airMix ?? 1 : 0; U.uAir.value = lk.air?.tex || null; U.uClouds.value = o.sky === 'studio' || o.sky === 'space' ? 0 : clamp((o.sky === 'overcast' ? Math.max(80, o.clouds) : +o.clouds) / 100, 0, 1);
     U.uTime.value = t; U.uWind.value = +o.wind || 0; U.uStars.value = o._stars != null ? o._stars : o.sky === 'night' ? 1 : o.sky === 'space' ? 2 : 0; U.uDisk.value = lk.disk; U.uFog.value = Math.max(0, +o.fog || 0) / 100 * .02;
-    U.uGround.value = ground; U.uWaves.value = Math.max(0, +o.waves || 0); U.uChop.value = clamp((+o.chop || 0) / 100, 0, 1.5);
+    U.uGround.value = ground; U.uWaves.value = Math.max(0, +o.waves || 0); U.uChop.value = clamp((+o.chop || 0) / 100, 0, 1.5); U.uWaveQ.value = OceanSpectrum.waveQ(U.uWaves.value,U.uChop.value);
     U.uWater.value.copy(lin(o.water)); U.uLight.value = lk.uLight ?? (lk.air ? .2 + .9 * lk.light : .35 + .9 * elev * lk.power);
     B.sky.position.copy(cam.position);
     // the light: the sun, and the sky all round

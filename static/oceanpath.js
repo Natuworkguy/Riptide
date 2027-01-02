@@ -1,0 +1,58 @@
+// Real animated wave geometry for the browser path tracer. The raster sea
+// shader remains a fast preview; this replaces the former static plane.
+const OceanPath=(()=>{
+  const T=window.RiptideThree,M=World.M;
+  let surf=null,breaker=null,grid=null,last='',lastBreaker=null;
+  const foamColor=new T.Color('#e5ebdf');
+  const medium=()=>new T.MeshPhysicalMaterial({color:0xffffff,vertexColors:true,metalness:0,ior:1.333,roughness:.04,side:T.DoubleSide});
+  function make(){
+    grid=OceanSpectrum.grid();const g=new T.BufferGeometry();
+    g.setAttribute('position',new T.BufferAttribute(new Float32Array(grid.count*3),3));
+    g.setAttribute('color',new T.BufferAttribute(new Float32Array(grid.count*3),3));
+    g.setIndex(new T.BufferAttribute(grid.indices,1));surf=new T.Mesh(g,medium());surf.name='Animated sea surface';
+    surf.frustumCulled=false;
+  }
+  function snapshot(B,o,cam,ground){
+    if(!surf)make();
+    const t=B.uniforms?.uTime?.value||0,chop=Math.max(0,Math.min(1.5,(+o.chop||0)/100));
+    const cx=Math.round(cam.position.x/M),cz=Math.round(cam.position.z/M);
+    const key=JSON.stringify([cx,cz,t,o.waves,chop,o.water,ground]);
+    const color=World.lin(o.water||'#0b4a46');
+    if(key!==last){
+      const sample=OceanSpectrum.sampler(o.waves,chop,t),p=surf.geometry.attributes.position,c=surf.geometry.attributes.color,tmp=color.clone();
+      for(let i=0;i<grid.count;i++){
+        const x=grid.px[i]+cx,z=grid.pz[i]+cz,[h,sx,sz,foam]=sample(x,z,grid.far[i]);
+        p.setXYZ(i,(x+sx)*M,ground+h*M,(z+sz)*M);
+        // Break up broad whitecap bands in world space. The native shader
+        // supplies additional ripple normals and mottled foam at close range.
+        const fleck=.5+.5*Math.sin(x*2.9+Math.sin(z*5.1))*Math.sin(z*2.3);
+        tmp.copy(color).lerp(foamColor,Math.max(0,Math.min(1,foam*fleck*1.8)));
+        c.setXYZ(i,tmp.r,tmp.g,tmp.b);
+      }
+      p.needsUpdate=c.needsUpdate=true;surf.geometry.computeVertexNormals();surf.geometry.computeBoundingSphere();
+      surf.material.roughness=.015+.024*chop;last=key;
+    }
+    const items=[surf], src=B.breaker;
+    if(src&&+o.swell>0){
+      const tag=JSON.stringify([src.geometry.uuid,o.water]);
+      if(tag!==lastBreaker){
+        if(breaker)breaker.geometry.dispose();
+        const g=src.geometry.clone(),thin=g.attributes.aThin,flow=g.attributes.aFoam,curl=g.attributes.aCurl;
+        const colors=new Float32Array(g.attributes.position.count*3),tmp=color.clone(),lip=new T.Color('#248b79');
+        for(let i=0;i<thin.count;i++){
+          const a=thin.getX(i),f=flow.getX(i),cr=curl.getX(i);
+          const foam=(.2+.8*a)*OceanSpectrum.smooth(.15,.6,cr)*(a>.5?1:OceanSpectrum.smooth(.55,.82,f));
+          tmp.copy(color).lerp(lip,a*.7).lerp(foamColor,Math.min(1,foam));
+          colors.set([tmp.r,tmp.g,tmp.b],i*3);
+        }
+        g.setAttribute('color',new T.BufferAttribute(colors,3));
+        if(breaker)breaker.geometry=g;else breaker=new T.Mesh(g,medium());
+        breaker.name='Authored breaking wave';lastBreaker=tag;
+      }
+      breaker.position.copy(src.position);breaker.quaternion.copy(src.quaternion);
+      breaker.material.roughness=.027+.018*chop;items.push(breaker);
+    }
+    return {items,key:[key,src&&+o.swell>0?lastBreaker:'',o.waveDist,o.waveAngle].join('|')};
+  }
+  return {snapshot};
+})();

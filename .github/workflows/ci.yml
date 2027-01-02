@@ -26,6 +26,8 @@ jobs:
         run: for f in static/*.js; do node --check "$f"; done
       - name: Precise parts, drop test and print files
         run: node tests/cad_test.js && node tests/parts_test.js && node tests/band_test.js && node tests/subject_test.js && node tests/icc_test.js && node tests/calc_test.js && node tests/physics_test.js
+      - name: Animated ocean spectrum
+        run: node tests/ocean_test.js
       - name: Physical camera optics
         run: node tests/optics_test.js
       - name: Model import bundles and print scale

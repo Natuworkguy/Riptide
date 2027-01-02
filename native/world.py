@@ -123,6 +123,11 @@ class World:
         self.keys = {}
         self.props = []
         self.grass_at = None
+        self.grass_look = None
+        self._mountain_scatters={}
+        self._mountain_sources={}
+        self._mountain_materials=set()
+        self._mountain_images=set()
         bpy.ops.wm.read_factory_settings(use_empty=True)
         sc = bpy.context.scene
         self.sc = sc
@@ -195,7 +200,42 @@ class World:
 
     def clear(self, prefix):
         bpy = self.bpy
+        # Scatter objects own a mesh, node tree and a linked collection of
+        # shared source objects. Removing only the mesh leaks the collection
+        # and retains that node tree on every camera move. Never use a name
+        # prefix to remove a user's imported object that happens to match.
+        if prefix in ("forest","rocks","grass"):
+            owned=self._mountain_scatters.pop(prefix,None)
+            if owned is None:return
+            ob,group,ng=owned
+            resources.remove_generated_meshes(bpy,[ob])
+            if ng.users==0:bpy.data.node_groups.remove(ng,do_unlink=False)
+            # The library collection is linked once; its shared source
+            # objects are independently linked in self.lib and survive.
+            if group.users<=1:bpy.data.collections.remove(group,do_unlink=True)
+            return
         resources.remove_generated_meshes(bpy, [o for o in bpy.data.objects if o.name.startswith(prefix)])
+
+    def mountain_sources(self,name,make):
+        sources=self._mountain_sources.get(name)
+        if sources is not None:return sources
+        bpy=self.bpy;materials=set(bpy.data.materials);images=set(bpy.data.images)
+        sources=make();self._mountain_sources[name]=sources
+        self._mountain_materials.update(set(bpy.data.materials)-materials)
+        self._mountain_images.update(set(bpy.data.images)-images)
+        return sources
+
+    def release_mountain_sources(self):
+        # Leave the user's objects and shared/non-owned materials untouched.
+        bpy=self.bpy
+        resources.remove_generated_meshes(bpy,[ob for sources in self._mountain_sources.values() for ob in sources])
+        self._mountain_sources.clear()
+        for mat in list(self._mountain_materials):
+            if mat.users==0:bpy.data.materials.remove(mat,do_unlink=False)
+        self._mountain_materials.clear()
+        for im in list(self._mountain_images):
+            if im.users==0:bpy.data.images.remove(im,do_unlink=False)
+        self._mountain_images.clear()
 
     # ----- the land -----
     def land(self, o):
@@ -358,8 +398,9 @@ class World:
     def build_mountains(self, o):
         if not self.changed("mountains", [o.get("peaks"), o.get("road"), o.get("snow"), o.get("trees"), o.get("groundColor")]):
             return
-        for name in ("land", "road", "forest", "rocks"):
+        for name in ("land", "road", "forest", "rocks", "grass"):
             self.clear(name)
+        self.grass_at=self.grass_look=None
         old = self.bpy.data.materials.get("land")
         if old:
             self.bpy.data.materials.remove(old)
@@ -520,6 +561,7 @@ class World:
         """An object whose points each draw one of SOURCES (objects in the library), turned by ROT (radians, xyz)
         and sized by SCALE: Blender's geometry nodes making instances, so a forest costs one tree's memory."""
         bpy = self.bpy
+        if name in self._mountain_scatters:self.clear(name)
         me = bpy.data.meshes.new(name)
         me.vertices.add(len(places))
         me.vertices.foreach_set("co", np.asarray(places, np.float32).ravel())
@@ -549,6 +591,7 @@ class World:
         k.l(inst.outputs[0], gout.inputs[0])
         mod = ob.modifiers.new("scatter", "NODES")
         mod.node_group = ng
+        self._mountain_scatters[name]=(ob,group,ng)
         return ob
 
     def library_object(self, name, mesh, material):
@@ -640,17 +683,20 @@ class World:
                 & (rng.random(n) < terrain.smooth(.38, .58, stand) * .95 + .04))
         x, y, z = x[keep], y[keep], z[keep]
         self.log(f"{len(x)} trees")
-        bark, needles = self.bark_material(), self.needle_material()
-        kinds = []
-        for i in range(6):
-            tr, nd = flora.spruce_cards(100 + i, 16 + i * 2.5)
-            t_ob = self.library_object(f"spruce{i}", tr, bark)
-            n_ob = flora.mesh_object(self.bpy, f"spruce{i}-needles", *nd, collection=self.lib, smooth=True)
-            n_ob.data.materials.append(needles)
-            n_ob.parent = t_ob
-            # one object per kind: needles joined to the trunk
-            me = self.join(t_ob, n_ob)
-            kinds.append(me)
+        def make_spruces():
+            bark, needles = self.bark_material(), self.needle_material()
+            kinds = []
+            for i in range(6):
+                tr, nd = flora.spruce_cards(100 + i, 16 + i * 2.5)
+                t_ob = self.library_object(f"spruce{i}", tr, bark)
+                n_ob = flora.mesh_object(self.bpy, f"spruce{i}-needles", *nd, collection=self.lib, smooth=True)
+                n_ob.data.materials.append(needles)
+                n_ob.parent = t_ob
+                # one object per kind: needles joined to the trunk
+                me = self.join(t_ob, n_ob)
+                kinds.append(me)
+            return kinds
+        kinds=self.mountain_sources("forest",make_spruces)
         m = len(x)
         rot = np.stack([rng.normal(0, .03, m), rng.normal(0, .03, m), rng.random(m) * 2 * np.pi], 1)
         size = (.55 + rng.random(m) ** .7 * .75) * np.where(alt[keep] > treeline * .7, .7, 1.0) if m else np.zeros(0)
@@ -675,8 +721,7 @@ class World:
         me.polygons.foreach_set("material_index", idx)
         ob = bpy.data.objects.new(a.name + "-tree", me)
         self.lib.objects.link(ob)
-        bpy.data.objects.remove(b, do_unlink=True)
-        bpy.data.objects.remove(a, do_unlink=True)
+        resources.remove_generated_meshes(bpy,[b,a])
         return ob
 
     def boulder(self, name, seed):
@@ -716,12 +761,15 @@ class World:
 
     def rocks(self, o):
         rng = np.random.default_rng(9)
-        mat = self.rock_material()
-        kinds = []
-        for i in range(6):
-            ob = self.boulder(f"rock{i}", 30 + i)
-            ob.data.materials.append(mat)
-            kinds.append(ob)
+        def make_rocks():
+            mat = self.rock_material()
+            kinds = []
+            for i in range(6):
+                ob = self.boulder(f"rock{i}", 30 + i)
+                ob.data.materials.append(mat)
+                kinds.append(ob)
+            return kinds
+        kinds=self.mountain_sources("rocks",make_rocks)
         n = 7000
         half = float(o.get("road") or 7) / 2 + 2
         s = rng.random(n) * 3200 - 150
@@ -844,21 +892,23 @@ class World:
     def grass(self, o, cam_pos, look_dir):
         """Grass tufts round the camera and in front of it, thick near and thinning off; none on the road or
         where the land is too steep. Placed again only when the camera has moved far enough to need it."""
-        if self.grass_at is not None and np.linalg.norm(np.array(cam_pos) - self.grass_at) < 25:
+        cam=np.asarray(cam_pos,float);horizontal=np.asarray([look_dir[0],look_dir[2]],float)
+        length=np.linalg.norm(horizontal)
+        if length<1e-6:horizontal=self.grass_look if self.grass_look is not None else np.array([0.,-1.])
+        else:horizontal/=length
+        if (self.grass_at is not None and self.grass_look is not None and "grass" in self._mountain_scatters and
+                np.linalg.norm(cam-self.grass_at)<25 and np.dot(horizontal,self.grass_look)>math.cos(math.radians(20))):
             return
-        self.grass_at = np.array(cam_pos)
+        self.grass_at=cam;self.grass_look=horizontal.copy()
         self.clear("grass")
-        bpy = self.bpy
-        kinds = [o_ for o_ in bpy.data.objects if o_.name.startswith("tuft")]
-        if not kinds:
-            mat = self.grass_material()
-            kinds = [self.library_object(f"tuft{i}", flora.grass_clump(60 + i), mat) for i in range(8)]
+        def make_tufts():
+            mat=self.grass_material()
+            return [self.library_object(f"tuft{i}",flora.grass_clump(60+i),mat) for i in range(8)]
+        kinds=self.mountain_sources("grass",make_tufts)
         rng = np.random.default_rng(int(abs(cam_pos[0]) * 7 + abs(cam_pos[1]) * 13) % 2**31)
         # tufts at the density of a real meadow: about 30 a square metre near the camera, thinning with distance
         # (past 60 m the land's own colour carries the grass), across the view and a margin
-        fx, fz = look_dir[0], look_dir[2]
-        ln = math.hypot(fx, fz) or 1
-        fx, fz = fx / ln, fz / ln
+        fx,fz=horizontal
         span = 1.9                                    # radians across: the view and a margin either side
         rings = [(0.3, 15, 40), (15, 60, 26), (60, 240, 7)]
         xs, zs = [], []
@@ -1328,6 +1378,7 @@ class World:
             liquid.clear(self)
             for name in ("floor", "land", "road", "forest", "rocks", "grass"):
                 self.clear(name)
+            if ground!="mountains":self.release_mountain_sources()
             from . import ocean
             ocean.clear(self)
             from . import desert
@@ -1338,7 +1389,7 @@ class World:
             field.clear(self)
             for name in ("plain", "mountains", "land-mesh", "glacier"):
                 self.keys.pop(name, None)
-            self.grass_at = None
+            self.grass_at=self.grass_look=None
         if ground == "mountains":
             self.build_mountains(o)
         elif ground == "glacier":

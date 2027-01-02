@@ -243,19 +243,18 @@
   }
 
   // ----- up close: grass along the road, swaying in the wind, and rocks in it and on the slopes -----
-  // a tuft: a dozen blades from one spot, leaning out, each its own height, darker at the root
-  function bladeGeometry() {
-    const g = new T.BufferGeometry(), segs = 3, pos = [], idx = [], col = [], rand = World.rng(9);
-    for (let b = 0; b < 12; b++) {
-      const a = rand() * Math.PI * 2, lean = .15 + rand() * .45, h = .55 + rand() * .45, w = .025 + rand() * .02, ox = (rand() - .5) * .25, oz = (rand() - .5) * .25, base = pos.length / 3;
-      const cx = Math.cos(a), sz = Math.sin(a);
-      for (let i = 0; i <= segs; i++) { const f = i / segs, bend = lean * f * f, ww = w * (1 - f * .9);
-        const x = ox + cx * bend, z = oz + sz * bend, y = h * f;
-        pos.push(x - sz * ww, y, z + cx * ww, x + sz * ww, y, z - cx * ww); const c = .45 + .55 * f; col.push(c, c, c, c, c, c); }
-      for (let i = 0; i < segs; i++) { const q = base + i * 2; idx.push(q, q + 1, q + 2, q + 1, q + 3, q + 2); }
+  // A small real-scale clump; subpixel blades are grouped into fewer,
+  // slightly wider surfaces at distance, preserving the covered area.
+  function bladeGeometry(level=0) {
+    const g=new T.BufferGeometry(),segs=level===0?4:2,blades=level===0?24:8,pos=[],idx=[],col=[],rand=World.rng(9);
+    for(let b=0;b<blades;b++){
+      const a=rand()*Math.PI*2,lean=.15+rand()*.45,h=.10+rand()**1.8*.55,w=(.0025+rand()*.0020)*(level===0?2.3:7),ox=(rand()-.5)*.14,oz=(rand()-.5)*.14,base=pos.length/3;
+      const cx=Math.cos(a),sz=Math.sin(a);
+      for(let i=0;i<=segs;i++){const f=i/segs,bend=lean*h*f*f,ww=w*(1-f*.9),x=ox+cx*bend,z=oz+sz*bend,y=h*f;
+        pos.push(x-sz*ww,y,z+cx*ww,x+sz*ww,y,z-cx*ww);const c=.38+.52*f;col.push(c,c,c,c,c,c);}
+      for(let i=0;i<segs;i++){const q=base+i*2;idx.push(q,q+1,q+2,q+1,q+3,q+2);}
     }
-    g.setAttribute('position', new T.Float32BufferAttribute(pos, 3)); g.setAttribute('color', new T.Float32BufferAttribute(col, 3));
-    g.setIndex(idx); g.computeVertexNormals(); return g;
+    g.setAttribute('position',new T.Float32BufferAttribute(pos,3));g.setAttribute('color',new T.Float32BufferAttribute(col,3));g.setIndex(idx);g.computeVertexNormals();return g;
   }
   function rockGeometry(seed) {
     const g = new T.IcosahedronGeometry(1, 2), p = g.attributes.position, rand = World.rng(seed), v = new T.Vector3();
@@ -265,28 +264,20 @@
       v.multiplyScalar(r * (.92 + rand() * .08)); v.y *= .62; p.setXYZ(i, v.x, v.y, v.z); }
     g.computeVertexNormals(); return g;
   }
+  const meadowStates=new WeakMap();
   function meadow(o) {
-    const rand = World.rng(77), half = (+o.road > 0 ? +o.road / 2 : 0) + 1.2, group = new T.Group();
-    // grass: thickest by the road, thinning out across the meadow, none on the road or the steep
-    const n = 60000, blades = new T.InstancedMesh(bladeGeometry(), new T.MeshStandardMaterial({ color: 0xffffff, vertexColors: true, roughness: .85, side: T.DoubleSide }), n);
-    const uniforms = { uTime: { value: 0 }, uWind: { value: 3 } };
-    blades.material.onBeforeCompile = sh => { Object.assign(sh.uniforms, uniforms);
-      sh.vertexShader = 'uniform float uTime, uWind;\n' + sh.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
-        vec4 ip = instanceMatrix * vec4(0., 0., 0., 1.);
-        float sway = (sin(uTime * 1.9 + ip.x * .011 + ip.z * .007) * .7 + sin(uTime * 3.3 + ip.z * .04) * .3) * uWind * .05 * position.y * position.y;
-        transformed.x += sway; transformed.z += sway * .5;`); };
-    const m4 = new T.Matrix4(), q = new T.Quaternion(), e = new T.Euler(), c = new T.Color(), greens = ['#5f7f34', '#6d8a3a', '#7d8f45', '#55702f', '#8a9152'].map(World.lin);
-    let k = 0;
-    for (let i = 0; i < n * 3 && k < n; i++) {
-      const sAt = -40 + rand() * 360, side = rand() < .5 ? -1 : 1, off = half + Math.pow(rand(), 1.6) * 40;
-      const p = roadAt(sAt, side * off), x = p[0] + (rand() - .5) * 1.5, z = p[2] + (rand() - .5) * 1.5, y = height(x, z, o);
-      if (Math.abs(height(x + 1, z, o) - y) + Math.abs(height(x, z + 1, o) - y) > 1.2) continue;
-      const h = (.25 + rand() * .4) * (off < half + 3 ? .7 : 1), w = .7 + rand() * .8;
-      e.set((rand() - .5) * .5, rand() * 6.28, (rand() - .5) * .5); q.setFromEuler(e);
-      m4.compose(new T.Vector3(x * M, (y - .02) * M, z * M), q, new T.Vector3(w * M, h * M, w * M));
-      blades.setMatrixAt(k, m4); c.copy(greens[(rand() * greens.length) | 0]).offsetHSL((rand() - .5) * .03, (rand() - .5) * .1, (rand() - .5) * .08); blades.setColorAt(k, c); k++;
-    }
-    blades.count = k; blades.receiveShadow = true; blades.frustumCulled = false; blades.userData.uniforms = uniforms; group.add(blades);
+    const rand=World.rng(77),half=(+o.road>0?+o.road/2:0)+1.2,group=new T.Group();
+    const uniforms={uTime:{value:0},uWind:{value:3}},grassMat=new T.MeshStandardMaterial({color:0xffffff,vertexColors:true,roughness:1,metalness:0,envMapIntensity:.35,side:T.DoubleSide});
+    grassMat.onBeforeCompile=sh=>{Object.assign(sh.uniforms,uniforms);
+      sh.vertexShader='uniform float uTime, uWind;\n'+sh.vertexShader.replace('#include <begin_vertex>',`#include <begin_vertex>
+        vec4 ip=instanceMatrix*vec4(0.,0.,0.,1.);
+        float sway=(sin(uTime*1.9+ip.x*.011+ip.z*.007)*.7+sin(uTime*3.3+ip.z*.04)*.3)*uWind*.08*position.y*position.y;
+        transformed.x+=sway;transformed.z+=sway*.5;`);};
+    const state={tiles:new Map(),key:null,uniforms,geometry:[bladeGeometry(0),bladeGeometry(1)],material:grassMat};meadowStates.set(group,state);
+    // Register shared source geometry even when no tile is currently in
+    // view, so the normal World disposal releases its GPU resources.
+    for(const geo of state.geometry){const source=new T.Mesh(geo,grassMat);source.visible=false;group.add(source);}
+    const m4=new T.Matrix4(),q=new T.Quaternion(),e=new T.Euler(),c=new T.Color();
     // rocks: a few by the road, more up the slopes, half sunk in the ground
     const shapes = [11, 23, 37].map(rockGeometry), mat = new T.MeshStandardMaterial({ color: 0xffffff, roughness: .95, flatShading: true });
     const per = 260, greys = ['#7d7a74', '#8e8a83', '#6a6761', '#9a958c'].map(World.lin);
@@ -302,6 +293,56 @@
       rocks.count = j; rocks.castShadow = rocks.receiveShadow = true; rocks.frustumCulled = false; group.add(rocks); void si;
     });
     return group;
+  }
+
+  // Camera-centred preview tiles use absolute world seeds. Each density
+  // ring is a prefix of its tile sequence; nearby tiles retain the same
+  // source positions across a camera turn or cut. Far tiles are culled by
+  // their actual instanced bounds instead of drawing a distant road meadow.
+  const MEADOW_TILE=8,MEADOW_RADIUS=96;
+  function meadowSpecs(cx,cz,fx,fz,radius,halfAngle,full){
+    const specs=new Map(),edge=MEADOW_TILE*Math.sqrt(.5);
+    for(let tz=Math.floor((cz-radius)/MEADOW_TILE);tz<=Math.floor((cz+radius)/MEADOW_TILE);tz++)for(let tx=Math.floor((cx-radius)/MEADOW_TILE);tx<=Math.floor((cx+radius)/MEADOW_TILE);tx++){
+      const dx=(tx+.5)*MEADOW_TILE-cx,dz=(tz+.5)*MEADOW_TILE-cz,d=Math.hypot(dx,dz),near=Math.max(0,d-edge);
+      if(near>radius)continue;
+      if(!full&&near>8&&(dx*fx+dz*fz)/Math.max(d,1e-8)<Math.cos(Math.min(Math.PI,halfAngle+Math.asin(Math.min(1,edge/Math.max(d,edge))))))continue;
+      const lod=near<14?0:near<40?1:2;specs.set(`${tx},${tz},${lod}`,{tx,tz,lod});
+    }return specs;
+  }
+  function meadowTile(o,state,spec){
+    const {tx,tz,lod}=spec,seed=Math.round(hash(tx,tz)*0xffffffff)>>>0,rand=World.rng(seed),count=Math.floor(MEADOW_TILE*MEADOW_TILE*[28,8,2][lod]);
+    const matrices=new Float32Array(count*16),colors=new Float32Array(count*3),m4=new T.Matrix4(),q=new T.Quaternion(),e=new T.Euler(),c=new T.Color(),greens=['#3e5428','#4d652f','#596b36','#40572a','#74764a'].map(World.lin);
+    const half=(+o.road>0?+o.road/2:0)+1.2;let k=0;
+    for(let i=0;i<count;i++){
+      // Draw every attribute before filtering: another LOD always gets the
+      // identical prefix, including wind phase, orientation and coloration.
+      const x=(tx+rand())*MEADOW_TILE,z=(tz+rand())*MEADOW_TILE,rd=rand(),accept=rand(),scale=rand(),rx=rand(),ry=rand(),rz=rand(),tint=rand(),sat=rand(),val=rand();
+      const d=roadDist(x,z);if(d<half+rd*.6)continue;
+      const patch=fbm(x*.08+3,z*.08-5,3);if(accept>smooth(.25,.6,patch)*.5+.5)continue;
+      const y=height(x,z,o);if(Math.abs(height(x+1,z,o)-y)+Math.abs(height(x,z+1,o)-y)>1.8)continue;
+      const size=(.6+scale**2*.6)*(.75+patch*.5)*(d<half+2.5?.65:1);
+      e.set((rx-.5)*.16,ry*6.28,(rz-.5)*.16);q.setFromEuler(e);
+      m4.compose(new T.Vector3(x*M,(y-.02)*M,z*M),q,new T.Vector3(size*M,size*M,size*M));m4.toArray(matrices,k*16);
+      c.copy(greens[Math.min(greens.length-1,Math.floor(tint*greens.length))]).offsetHSL(0,(sat-.5)*.08,(val-.5)*.05);c.toArray(colors,k*3);k++;
+    }
+    if(!k)return null;
+    const blades=new T.InstancedMesh(state.geometry[lod===0?0:1],state.material,k);
+    blades.instanceMatrix.array.set(matrices.subarray(0,k*16));blades.instanceMatrix.needsUpdate=true;
+    blades.instanceColor=new T.InstancedBufferAttribute(colors.slice(0,k*3),3);blades.instanceColor.needsUpdate=true;
+    blades.receiveShadow=true;blades.frustumCulled=true;blades.computeBoundingSphere();blades.userData.meadowTile={tx,tz,lod,count:k};return blades;
+  }
+  function updateMeadow(group,o,cam,t){
+    const state=meadowStates.get(group);state.uniforms.uTime.value=t;state.uniforms.uWind.value=Math.max(0,+o.wind||0);
+    if(!cam)return;
+    const x=cam.position.x/M,z=cam.position.z/M,dir=cam.getWorldDirection(new T.Vector3()),flat=Math.hypot(dir.x,dir.z),full=flat<.2;
+    const cx=Math.round(x/MEADOW_TILE)*MEADOW_TILE,cz=Math.round(z/MEADOW_TILE)*MEADOW_TILE,sector=full?-1:Math.round(Math.atan2(dir.z,dir.x)/(Math.PI/12)),angle=sector*Math.PI/12;
+    const fy=clamp(cam.fov||50,5,150),halfAngle=Math.max(.98,Math.PI*fy/360+.4),groundY=height(x,z,o)-(+(o.eye)||1.7),altitude=Math.max(0,cam.position.y/M-groundY);
+    const radius=full?Math.min(MEADOW_RADIUS,Math.max(24,Math.ceil((altitude*Math.tan(fy*Math.PI/360)*1.5+12)/MEADOW_TILE)*MEADOW_TILE)):Math.min(180,Math.max(MEADOW_RADIUS,MEADOW_RADIUS*50/fy));
+    const key=[cx,cz,sector,Math.ceil(fy/10),radius].join(':');if(state.key===key)return;state.key=key;
+    const wanted=meadowSpecs(cx,cz,Math.cos(angle),Math.sin(angle),radius,halfAngle,full);
+    for(const [id,mesh] of state.tiles)if(!wanted.has(id)){if(mesh){group.remove(mesh);mesh.dispose();}state.tiles.delete(id);}
+    for(const [id,spec] of wanted)if(!state.tiles.has(id)){const mesh=meadowTile(o,state,spec);state.tiles.set(id,mesh);if(mesh)group.add(mesh);}
+    group.userData.meadowTileCount=state.tiles.size;group.userData.meadowClumps=[...state.tiles.values()].reduce((n,m)=>n+(m?.count||0),0);
   }
 
   // the land's height and its close-up detail, for what else lies on it (liquid running over it: liquid.js)
@@ -320,7 +361,7 @@
     const pines=World.rebuild(B,'mountainPines',on&&+o.trees>0?[o.trees,o.snow,heightKey].join('|'):null,()=>forest(o));
     const near=World.rebuild(B,'mountainMeadow',on?heightKey:null,()=>meadow(o));
     for (const m of [land, road, pines, near]) if (m) m.position.set(0, ground, 0);
-    if (near) { const u = near.children[0].userData.uniforms; u.uTime.value = t; u.uWind.value = Math.max(0, +o.wind || 0); }
+    if(near)updateMeadow(near,o,cam,t);
     // the sun's shadows reach further here: a car on a road is seen from further off than a prop in a field
     if (on) { const sc = B.sun.shadow.camera; if (sc.right !== 6000) { sc.left = sc.bottom = -6000; sc.right = sc.top = 6000; sc.far = 60000; sc.updateProjectionMatrix(); } }
   });

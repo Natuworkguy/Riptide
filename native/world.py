@@ -19,6 +19,8 @@ import json
 import math
 import os
 import time
+import tempfile
+import zipfile
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
@@ -197,27 +199,67 @@ class World:
 
     # ----- the land -----
     def land(self, o):
-        """Heights for the mountain road world: terrain.js's land, the mountains worn by water. Cached on disk."""
+        """One immutable erosion/flow pair shared by height queries for the
+        active mountain world. Do not inflate the cache once per worker.
+        The unused original height grid is never loaded or stored again.
+        """
         peaks, road = float(o.get("peaks") or 0), float(o.get("road") or 0)
-        # (the code that shapes the land is part of the key: change the mountains and they are worn again)
-        src = Path(terrain.__file__).read_bytes()
-        key = hashlib.sha1(json.dumps([peaks, road]).encode() + src).hexdigest()[:16]
-        path = CACHE / f"land-{key}.npz"
+        settings=(peaks,road)
+        active=getattr(self,"_land_fields",None)
+        if active is not None and active[0]==settings:
+            return active[1]
+        self._land_fields=None;active=None
+        # Geometry code participates in the disk identity. Existing full
+        # grid/delta/flow caches remain compatible; read only needed fields.
+        src=Path(terrain.__file__).read_bytes()
+        key=hashlib.sha1(json.dumps([peaks,road]).encode()+src).hexdigest()[:16]
+        path=CACHE/f"land-{key}.npz"
+        N,x0,x1,z0,z1=1280,-12000.,12000.,-18000.,6000.
+        box=(x0,x1,z0,z1)
+        def retain(delta,flow):
+            delta=np.asarray(delta,dtype=np.float32);flow=np.asarray(flow,dtype=np.float32)
+            if delta.shape!=(N,N) or flow.shape!=(N,N) or not (np.isfinite(delta).all() and np.isfinite(flow).all()):
+                raise ValueError("invalid terrain cache fields")
+            delta.flags.writeable=False;flow.flags.writeable=False
+            fields=(delta,flow,box);self._land_fields=(settings,fields)
+            return fields
         if path.exists():
-            d = np.load(path)
-            return d["grid"], d["delta"], d["flow"], tuple(d["box"])
-        CACHE.mkdir(parents=True, exist_ok=True)
-        N, x0, x1, z0, z1 = 1280, -12000.0, 12000.0, -18000.0, 6000.0
-        xs, zs = np.linspace(x0, x1, N), np.linspace(z0, z1, N)
-        X, Z = np.meshgrid(xs, zs)
-        low, mt, rise = terrain.parts(X, Z, o)
-        h = low + mt
-        worn, flow = terrain.erode(h, (x1 - x0) / N, drops=900000, steps=30, mask=np.clip(rise * 3, 0, 1))
-        worn = terrain.thermal(worn, (x1 - x0) / N, talus=1.1, rounds=16)
-        delta = (worn - h) * np.clip(rise * 3, 0, 1)
-        flow = np.log1p(flow) / max(np.log1p(flow).max(), 1e-6)
-        np.savez_compressed(path, grid=np.float32(h), delta=np.float32(delta), flow=np.float32(flow), box=np.array([x0, x1, z0, z1]))
-        return h, delta, flow, (x0, x1, z0, z1)
+            try:
+                with np.load(path,allow_pickle=False) as data:
+                    stored_box=tuple(data["box"])
+                    if stored_box!=box:raise ValueError("invalid terrain cache extent")
+                    return retain(data["delta"],data["flow"])
+            except (OSError,ValueError,KeyError,TypeError,zipfile.BadZipFile):
+                # A stopped/older worker may have left an incomplete cache.
+                # Rebuild the owned derived data without deleting source art.
+                pass
+        # The previous parameter set has already been released before the
+        # decompression/simulation, not retained in a multi-world cache.
+        xs,zs=np.linspace(x0,x1,N),np.linspace(z0,z1,N)
+        X,Z=np.meshgrid(xs,zs)
+        low,mt,rise=terrain.parts(X,Z,o);h=low+mt
+        worn,flow=terrain.erode(h,(x1-x0)/N,drops=900000,steps=30,mask=np.clip(rise*3,0,1))
+        worn=terrain.thermal(worn,(x1-x0)/N,talus=1.1,rounds=16)
+        delta=(worn-h)*np.clip(rise*3,0,1)
+        flow=np.log1p(flow);flow/=max(flow.max(),1e-6)
+        fields=retain(delta,flow)
+        # Publish complete canonical float32 arrays atomically. Cold and
+        # warm height queries use identical precision, and a failed cache
+        # write (e.g. full disk) does not invalidate a rendered shot.
+        tmp=None
+        try:
+            CACHE.mkdir(parents=True,exist_ok=True)
+            with tempfile.NamedTemporaryFile(dir=CACHE,prefix=f"land-{key}-",suffix=".npz",delete=False) as handle:
+                tmp=Path(handle.name)
+            np.savez_compressed(tmp,delta=fields[0],flow=fields[1],box=np.array(box))
+            os.replace(tmp,path);tmp=None
+        except OSError as exc:
+            self.log(f"terrain cache write skipped: {exc}")
+        finally:
+            if tmp is not None:
+                try:tmp.unlink(missing_ok=True)
+                except OSError:pass
+        return fields
 
     @staticmethod
     def sample(grid, box, x, z):
@@ -238,20 +280,20 @@ class World:
         their steep faces: buttresses, ledges and broken ground, tens of metres down to a few. Many points are
         worked out on every core at once (numpy lets go of Python's lock while it counts)."""
         x, z = np.asarray(x, float).ravel(), np.asarray(z, float).ravel()
-        self.land(o)    # made (or read) once, before the threads share it
+        fields=self.land(o)  # once; pass the same readonly arrays to all workers
         k = min(os.cpu_count() or 1, 16)
         if k < 2 or x.size < 200_000:
-            return self._height_at(x, z, o, with_flow)
+            return self._height_at(x, z, o, with_flow,fields)
         cuts = np.linspace(0, x.size, k + 1).astype(int)
         with ThreadPoolExecutor(k) as ex:
-            parts = list(ex.map(lambda i: self._height_at(x[cuts[i]:cuts[i + 1]], z[cuts[i]:cuts[i + 1]], o, with_flow),
+            parts = list(ex.map(lambda i: self._height_at(x[cuts[i]:cuts[i + 1]], z[cuts[i]:cuts[i + 1]], o, with_flow,fields),
                                 range(k)))
         if with_flow:
             return np.concatenate([p[0] for p in parts]), np.concatenate([p[1] for p in parts])
         return np.concatenate(parts)
 
-    def _height_at(self, x, z, o, with_flow=False):
-        _, delta, flow, box = self.land(o)
+    def _height_at(self, x, z, o, with_flow=False,fields=None):
+        delta,flow,box=fields if fields is not None else self.land(o)
         low, mt, rise = terrain.parts(x, z, o)
         peaks = max(1.0, float(o.get("peaks") or 0))
         rocky = np.clip(rise * 2, 0, 1) * np.clip(mt / (peaks * .25), 0, 1)
@@ -1281,6 +1323,7 @@ class World:
         ground = o.get("ground")
         # A worker may render successive worlds with different ground types.
         if self.changed("ground-kind", ground):
+            self._land_fields=None
             from . import liquid
             liquid.clear(self)
             for name in ("floor", "land", "road", "forest", "rocks", "grass"):

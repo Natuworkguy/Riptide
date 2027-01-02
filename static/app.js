@@ -4320,6 +4320,42 @@ function panInto(ctx, L, g, dest, a, b, t0) {
   if (L.keys.apan?.length && b - a > 1e-3) { const n = Math.max(2, Math.ceil((b - a) * 100) + 1), c = []; for (let k = 0; k < n; k++) c.push(at(a + (b - a) * k / (n - 1))); pn.curve(c, a - t0, b - a); }
   else pn.set(at(a));
 }
+// A movie's video stream can outlast the decoded audio by milliseconds or
+// seconds. Reversed playback then starts in a silent part of the source.
+// Integrate the actual positive playback-rate curve until its audio exists,
+// rather than dropping the entire remaining clip for a negative offset.
+function audioEntryDelay(rate, duration, missing) {
+  if (missing <= 0) return 0;
+  const step=duration/(rate.length-1);
+  for(let i=0;i<rate.length-1;i++) {
+    const p=rate[i], q=rate[i+1], area=(p+q)*step/2;
+    if(missing>area){missing-=area;continue;}
+    let lo=0,hi=step;
+    for(let j=0;j<36;j++){const m=(lo+hi)/2, v=p*m+(q-p)*m*m/(2*step);if(v<missing)lo=m;else hi=m;}
+    return i*step+(lo+hi)/2;
+  }
+  return null;
+}
+// Keep the original piecewise-linear automation after a clipped silent lead.
+// Only the initial fractional sample interval is split; the remaining curve
+// uses its original sample positions and does not allocate PCM copies.
+function remainingAudioCurve(param,curve,start,duration,delay) {
+  if(delay<=1e-9){param.setValueCurveAtTime(curve,start,duration);return;}
+  const step=duration/(curve.length-1), at=delay/step, i=Math.min(curve.length-2,Math.floor(at)), f=at-i;
+  if(f<1e-8){param.setValueCurveAtTime(curve.slice(i),start+i*step,duration-i*step);return;}
+  const boundary=(i+1)*step;
+  param.setValueAtTime(curve[i]+(curve[i+1]-curve[i])*f,start+delay);
+  param.linearRampToValueAtTime(curve[i+1],start+boundary);
+  if(i+1<curve.length-1)param.setValueCurveAtTime(curve.slice(i+1),start+boundary,duration-boundary);
+}
+function startMappedAudio(src,g,from,start,duration,gain,rate,keyed=true) {
+  if(!src.buffer||from>=src.buffer.duration||duration<1e-3)return false;
+  const delay=audioEntryDelay(rate,duration,-from);
+  if(delay==null||duration-delay<1e-6)return false;
+  if(keyed)remainingAudioCurve(src.playbackRate,rate,start,duration,delay);else src.playbackRate.value=rate[0];
+  remainingAudioCurve(g.gain,gain,start,duration,delay);
+  src.start(start+delay,Math.max(0,from));src.stop(start+duration);return true;
+}
 async function mixBuffer(t0, t1, only = null) {
   if (typeof Split !== 'undefined') Split.follow();
   // six channels when the mix is in surround (surround.js), two otherwise
@@ -4363,11 +4399,8 @@ async function mixBuffer(t0, t1, only = null) {
       const at = a + (b - a) * k / (n - 1), sp = Math.max(0, state(L, at).speed ?? 100) / 100;
       rate[k] = Math.max(.0001, sp); gain[k] = sp < .01 ? 0 : clipVolume(L, at);
     }
-    g.gain.setValueCurveAtTime(gain, a - t0, b - a);
-    if (L.keys.speed?.length) src.playbackRate.setValueCurveAtTime(rate, a - t0, b - a); else src.playbackRate.value = rate[0];
     const from = L.p.reverse ? buf.duration - srcTime(L, a) : srcTime(L, a);
-    if (from >= buf.duration || from < 0) continue;
-    src.start(a - t0, Math.max(0, from)); src.stop(b - t0); any = true;
+    if(startMappedAudio(src,g,from,a-t0,b-a,gain,rate,!!L.keys.speed?.length)) any=true;
   }
   // pages placed in this one: each one's own mix, where it plays
   if (!only && typeof Nest !== 'undefined' && await Nest.mixInto(ctx, t0, t1)) any = true;
@@ -4422,12 +4455,11 @@ async function renderTimedClip(ctx, plan, t0, FX, only, current = () => true) {
     if(!current()) return false;
     const raw=back?await clipSound(L.p.asset,true):fwd; if(!raw||!current()) continue;
     const buf=FX?await FX.sourceBuffer(L,raw):raw; if(!buf||!current()) continue;
-    const from=back?buf.duration-s0:s0;if(from<0||from>=buf.duration)continue;
+    const from=back?buf.duration-s0:s0;
     const src=ctx.createBufferSource(),g=ctx.createGain();src.buffer=buf;src.connect(g);
     const dest=FX?await FX.input(ctx,L,!!only):ctx.destination; if(!current())return false;
     if(FX&&pan){const pn=FX.balance(ctx);g.connect(pn.in);pn.out.connect(dest);if(pan.length>1)pn.curve(pan,pa-t0,pb-pa);else pn.set(pan[0]);}else g.connect(dest);
-    src.playbackRate.setValueCurveAtTime(rate,pa-t0,pb-pa);g.gain.setValueCurveAtTime(gain,pa-t0,pb-pa);
-    src.start(pa-t0,from);src.stop(pb-t0);any=true;
+    if(startMappedAudio(src,g,from,pa-t0,pb-pa,gain,rate))any=true;
   }
   return current()&&any;
 }

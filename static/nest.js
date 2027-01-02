@@ -222,10 +222,8 @@ const Nest = (() => {
       const src = ctx.createBufferSource(), g = ctx.createGain(); src.buffer = buf; src.connect(g);
       const dest = FX ? await FX.input(ctx, q.L, false) : ctx.destination;
       if (FX && q.pan) { const pn = FX.balance(ctx); g.connect(pn.in); pn.out.connect(dest); if (q.pan.length > 1) pn.curve(q.pan, q.a, q.b - q.a); else pn.set(q.pan[0]); } else g.connect(dest);
-      g.gain.setValueCurveAtTime(q.gain, q.a, q.b - q.a);
-      if (q.keyed) src.playbackRate.setValueCurveAtTime(q.rate, q.a, q.b - q.a); else src.playbackRate.value = q.rate[0];
-      const from = q.reverse ? buf.duration - q.from : q.from; if (from >= buf.duration || from < 0) continue;
-      src.start(q.a, Math.max(0, from)); src.stop(q.b); any = true;
+      const from = q.reverse ? buf.duration - q.from : q.from;
+      if(startMappedAudio(src,g,from,q.a,q.b-q.a,q.gain,q.rate,q.keyed))any=true;
     }
     for (const q of P.timedVids) { if (!current()) return null; if(await renderTimedClip(ctx,q,0,FX,false,current)) any=true; }
     for (const q of P.pages) { if (!current()) return null; if (await place(ctx, q, 0)) any = true; }

@@ -44,15 +44,17 @@ const Land = (() => {
   }
   const b64 = u8 => { let s = ''; for (let i = 0; i < u8.length; i += 4096) s += String.fromCharCode.apply(null, u8.subarray(i, i + 4096)); return btoa(s); };
   const unb64 = s => { const bin = atob(s), u = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i); return u; };
-  const LIVE_ = new Map();           // per world layer: the heights and paint as numbers, and what they were read from
+  // Project IDs can repeat on Open/Undo. Own decoded fields by actual live
+  // layer identity and source object, never a permanent map of layer IDs.
+  const LIVE_=new WeakMap();let dataRevision=0;
   function data(L) {
     const d = L.p.land, sig = d ? d.v + '|' + d.size : 'start';
-    let c = LIVE_.get(L.id); if (c && c.sig === sig) return c;
+    let c=LIVE_.get(L);if(c&&c.sig===sig&&c.source===d)return c;
     const size = d?.size || 400, K = new Uint8Array((N + 1) * (N + 1)), A = new Uint8Array(K.length), G = {}; let H;
     for (const [k] of PLANTS) { G[k] = new Uint8Array(K.length); if (d?.g?.[k]) G[k].set(unb64(d.g[k])); }
     if (d?.h) { const q = new Int16Array(unb64(d.h).buffer); H = Float32Array.from(q, v => v * Q); if (d.k) K.set(unb64(d.k)); if (d.a) A.set(unb64(d.a)); }
     else H = start(d?.start || 'hills', size, d?.seed || 1);
-    c = { sig, size, H, K, A, G, snow: d?.snow ?? 0, water: d?.water ?? null }; LIVE_.set(L.id, c); return c;
+    c={sig,source:d,revision:++dataRevision,size,H,K,A,G,snow:d?.snow??0,water:d?.water??null};LIVE_.set(L,c);return c;
   }
   // keep the land in the project (one step of undo)
   function save(L, c) {
@@ -60,7 +62,7 @@ const Land = (() => {
     const v = ((L.p.land?.v || 0) + 1);
     const g = {}; for (const [k] of PLANTS) if (c.G[k].some(x => x)) g[k] = b64(c.G[k]);
     L.p.land = { ...(L.p.land || {}), size: c.size, h: b64(new Uint8Array(q.buffer)), k: b64(c.K), a: b64(c.A), g, v, snow: c.snow, water: c.water };
-    c.sig = v + '|' + c.size;
+    c.sig=v+'|'+c.size;c.source=L.p.land;
   }
   const at = (c, x, z) => { // the height at a place (metres), between the grid's points
     const u = clamp((x / c.size + .5) * N, 0, N), w = clamp((z / c.size + .5) * N, 0, N), i = Math.min(N - 1, Math.floor(u)), j = Math.min(N - 1, Math.floor(w)), fx = u - i, fz = w - j, H = c.H;
@@ -154,7 +156,7 @@ const Land = (() => {
   }
   World.stageHooks.push(({ L, B, o, ground, t }) => {
     const on = o.ground === 'land' && L; const c = on ? data(L) : null;
-    const m = World.rebuild(B, 'shapedLand', on ? [L.id, c.sig, o.groundColor, c.snow, c.water, o.water].join('|') : null, () => build(c, o));
+    const m = World.rebuild(B, 'shapedLand', on ? [L.id,c.revision,c.sig,o.groundColor,c.snow,c.water,o.water].join('|') : null, () => build(c, o));
     if (m) { m.position.set(0, ground, 0); B.solid = [m]; } else if (B.solid) B.solid = B.solid.filter(x => !x.userData.land);
     const lake = m?.children.find(x => x.userData.water); if (lake) { const wind = Math.max(.3, +o.wind || 2); lake.material.normalMap.offset.set(t * .012 * wind, t * .007 * wind); }
     if (m && brush.live && brush.L === L) { update(m.children[0], c, o); brush.live = false; }

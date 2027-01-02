@@ -89,6 +89,12 @@ const Native = (() => {
     const world = {};
     for (const k of World.FIELDS) if (k !== 'objects' && k !== 'shots') world[k] = o[k];
     if(o.ground==='desert'&&Array.isArray(B.duneCenter))world.duneCenter=B.duneCenter.slice();
+    // Editable Shaped land is already the real user-authored terrain in
+    // the staged scene. Native must film those exact painted/sculpted
+    // meshes, not synthesize a flat fallback floor underneath them. The
+    // existing GLB transport works even with older native render workers.
+    const shaped=o.ground==='land';
+    if(shaped){if(!B.shapedLand)throw new Error('Shaped land is not prepared for the native frame');world.ground='none';world.shapedLand=true;}
     // (a backdrop all round gives its own colour back to what stands in it)
     const cyc = (Array.isArray(o.objects) ? o.objects : []).find(P => P?.type === 'cyc' && !P.hidden); if (cyc) world.backdrop = typeof cyc.color === 'string' ? cyc.color : '#efede8';
     const job = { world, width: W, height: H, quality, t,
@@ -104,7 +110,7 @@ const Native = (() => {
     const optical = World.optics(cam,o);
     if (optical) Object.assign(job.camera,{fStop:optical.fStop,sensorHeight:optical.sensorHeight,focus:optical.focus});
     if (quality === 'final' && +o.samples > 0) job.samples = +o.samples;
-    Object.assign(job, await propsGlb(B, eye, binary));
+    Object.assign(job, await propsGlb(B, eye, binary,shaped));
     if (hdr) {
       const bytes = await hdr;
       job.hdriData = binary ? bytes : b64(new Uint8Array(bytes));
@@ -115,8 +121,8 @@ const Native = (() => {
   }
   // the props and 3D layers as a glTF: what is only for the editor (camera guides, light beams drawn as cones,
   // dust drawn as points) is left out, as the renderer makes its own light and air
-  async function propsGlb(B, eye, binary = false) {
-    const roots = [B.props, ...(B.members || [])].filter(Boolean);
+  async function propsGlb(B, eye, binary = false,shaped=false) {
+    const roots = [shaped?B.shapedLand:null,B.props,...(B.members||[])].filter(Boolean);
     if (!roots.length || !T.GLTFExporter) return {};
     const hidden = [], more = { hair: [], tiles: {}, eyes: [] };
     // made people go as plain meshes, posed as they stand (humansolid.js)

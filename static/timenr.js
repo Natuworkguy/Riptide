@@ -15,34 +15,30 @@ const TimeNR = (() => {
   const on = L => L.type === 'video' && +L.p.tnr > 0 && !(L.p.tween && L.p.tween !== 'none');
 
   // ----- the footage's own frames, read without moving the clip -----
-  const els = {}, cache = new Map(), busy = new Set(), FRAMES = new Map();
+  const readers=derivedFootageReaders(),cache=new Map(),busy=new Set(),FRAMES=new Map();
   const urlOf = id => (!exporting && !fullFrames && typeof Proxies !== 'undefined' && Proxies.url(id)) || VURL[id];
-  function el(id) {
-    const url = urlOf(id); if (!url) return null; let v = els[id];
-    if (!v || v._url !== url) { v = document.createElement('video'); v.muted = true; v.preload = 'auto'; v.playsInline = true; v._url = url; v.src = url; els[id] = v; }
-    return v;
-  }
-  const ready = v => v.readyState >= 2 ? Promise.resolve() : new Promise(r => { const go = () => { v.removeEventListener('loadeddata', go); r(); }; v.addEventListener('loadeddata', go); setTimeout(go, 6000); });
+  const sourceKey=id=>{const url=urlOf(id);return url?readers.key(id,url):null;};
+  const ready = v => v.readyState >= 2 ? Promise.resolve() : new Promise(r => { const go=()=>{v.removeEventListener('loadeddata',go);clearTimeout(to);r();},to=setTimeout(go,6000);v.addEventListener('loadeddata',go); });
   async function seek(v, t) {
     await ready(v); t = Math.max(0, Math.min(t, (v.duration || t) - .001));
     if (Math.abs(v.currentTime - t) < 1e-4 && v.readyState >= 2) return;
-    await new Promise(r => { const done = () => { v.removeEventListener('seeked', done); clearTimeout(to); r(); }, to = setTimeout(done, 3000); v.addEventListener('seeked', done); v.currentTime = t; });
+    await new Promise(r => { const done = () => { v.removeEventListener('seeked', done); clearTimeout(to); r(); }, to = setTimeout(done, 3000); v.addEventListener('seeked',done);try{v.currentTime=t;}catch{done();} });
   }
   const span = o => Math.max(1, Math.min(3, Math.round(+o.tnrSpan || 2)));
-  const keyOf = (L, i) => `${L.p.asset}|${i}|${span(L.p)}|${Math.round(+L.p.tnr)}|${Math.round(+(L.p.tnrMotion ?? 50))}`;
-  function put(k, v) { cache.set(k, v); while (cache.size > 30) cache.delete(cache.keys().next().value); }
+  const keyOf=(L,i)=>{const key=sourceKey(L.p.asset);return key?`${key}|${i}|${span(L.p)}|${Math.round(+L.p.tnr)}|${Math.round(+(L.p.tnrMotion??50))}`:null;};
+  function put(k,v){const old=cache.get(k);if(old!==v)readers.canvasFree(old);cache.set(k,v);while(cache.size>30){const id=cache.keys().next().value;readers.canvasFree(cache.get(id));cache.delete(id);}}
   // which of the footage's frames shows at t, and the grid its frames sit on
-  async function at(L, t) { const g = await Tween.grid(L.p.asset), ct = clipT(L, t); return { g, i: Math.floor((ct - g.b) / g.dur + 1e-6) }; }
+  async function at(L,t) { const ct=clipT(L,t),g=await Tween.grid(L.p.asset); return { g, i: Math.floor((ct - g.b) / g.dur + 1e-6) }; }
   const quickAt = (L, t) => { const g = S.assets[L.p.asset]?.tgrid; if (!g) return null; return Math.floor((clipT(L, t) - g.b) / g.dur + 1e-6); };
 
   // the cleaned frame showing at t, if it is ready (and, while paused, it is set going)
   function frame(L, t) {
-    if (!on(L)) return null; const i = quickAt(L, t); if (i == null) { if (!playing && !exporting) Tween.grid(L.p.asset).then(() => render()).catch(() => {}); return null; }
-    const k = keyOf(L, i), hit = cache.get(k); if (hit !== undefined) return hit || null;
-    if (!playing && !exporting && !busy.has(k)) { busy.add(k); make(L, t).catch(() => {}).finally(() => { busy.delete(k); render(); }); }
+    if(!on(L))return null;const i=quickAt(L,t),doc=S,source=sourceKey(L.p.asset);if(!source)return null;if(i==null){if(!playing&&!exporting)Tween.grid(L.p.asset).then(()=>{if(S===doc&&sourceKey(L.p.asset)===source)render();}).catch(()=>{});return null;}
+    const k=keyOf(L,i),hit=cache.get(k);if(hit!==undefined)return hit||null;
+    if(!playing&&!exporting&&!busy.has(k)){busy.add(k);make(L,t).catch(()=>{}).finally(()=>{busy.delete(k);if(S===doc&&sourceKey(L.p.asset)===source)render();});}
     return null;
   }
-  async function prepare(t) { for (const L of S.layers) if (on(L) && visibleAt(L, t)) { const { i } = await at(L, t); if (!cache.has(keyOf(L, i))) await make(L, t).catch(() => {}); } }
+  async function prepare(t){const doc=S;for(const L of S.layers){if(S!==doc)return;if(on(L)&&visibleAt(L,t)){const {i}=await at(L,t);if(S!==doc)return;if(!cache.has(keyOf(L,i)))await make(L,t).catch(()=>{});}}}
 
   // ----- where each part of A has gone to in B: a grid of moves, followed both ways to be sure -----
   function field(A, B) {
@@ -97,17 +93,19 @@ const TimeNR = (() => {
 
   // ----- one frame cleaned -----
   async function make(L, t) {
-    const id = L.p.asset, a = S.assets[id], v = el(id); if (!a || !v) return null;
-    const { g, i } = await at(L, t), k = keyOf(L, i), n = span(L.p), amt = Math.max(0, Math.min(1, +L.p.tnr / 100)), care = Math.max(0, Math.min(1, (+(L.p.tnrMotion ?? 50)) / 100));
+    const id=L.p.asset,o=readers.capture(id,urlOf(id));if(!o)return null;const a=o.a,v=o.v,n=span(L.p),amt=Math.max(0,Math.min(1,+L.p.tnr/100)),care=Math.max(0,Math.min(1,(+(L.p.tnrMotion??50))/100));
+    const settings=`${n}|${Math.round(+L.p.tnr)}|${Math.round(+(L.p.tnrMotion??50))}`;
+    const {g,i}=await at(L,t),k=`${o.key}|${i}|${settings}`;if(!readers.current(o))return null;
     const dur = v.duration || a.dur || 0, W = Math.min(a.w || v.videoWidth, 1920), H = Math.round(W * (a.h || v.videoHeight) / (a.w || v.videoWidth));
     const tOf = j => g.b + (j + .5) * g.dur, okAt = j => tOf(j) >= 0 && tOf(j) < dur - g.dur * .25;
-    const grab = async at2 => { const fk = `${id}|${W}|${at2.toFixed(4)}`, hit = FRAMES.get(fk); if (hit) return hit; await seek(v, at2); const c = document.createElement('canvas'); c.width = W; c.height = H; c.getContext('2d', { willReadFrequently: true }).drawImage(v, 0, 0, W, H);
-      FRAMES.set(fk, c); while (FRAMES.size > 9) FRAMES.delete(FRAMES.keys().next().value); return c; };
-    const Cc = await grab(tOf(i)), C = Cc.getContext('2d').getImageData(0, 0, W, H), cd = C.data;
+    const grab=async at2=>{const fk=`${o.key}|${W}|${at2.toFixed(4)}`,hit=FRAMES.get(fk);if(hit)return hit;if(!readers.current(o))return null;
+      const c=await readers.read(o,async v=>{await seek(v,at2);if(!readers.current(o)||v.readyState<2)return null;const x=document.createElement('canvas');x.width=W;x.height=H;x.getContext('2d',{willReadFrequently:true}).drawImage(v,0,0,W,H);return x;});
+      if(!c||!readers.current(o)){readers.canvasFree(c);return null;}FRAMES.set(fk,c);while(FRAMES.size>9)FRAMES.delete(FRAMES.keys().next().value);return c;};
+    const Cc=await grab(tOf(i));if(!Cc||!readers.current(o))return null;const C=Cc.getContext('2d').getImageData(0,0,W,H),cd=C.data;
     const sum = new Float32Array(W * H * 3), ws = new Float32Array(W * H).fill(1);
     for (let p = 0, q = 0; p < cd.length; p += 4, q += 3) { sum[q] = cd[p]; sum[q + 1] = cd[p + 1]; sum[q + 2] = cd[p + 2]; }
     for (let d = -n; d <= n; d++) { if (!d || !okAt(i + d)) continue;
-      const Nc = await grab(tOf(i + d)), F = field(Cc, Nc), Wp = warp(Nc.getContext('2d').getImageData(0, 0, W, H).data, F, W, H);
+      const Nc=await grab(tOf(i+d));if(!Nc||!readers.current(o))return null;const F=field(Cc,Nc),Wp=warp(Nc.getContext('2d').getImageData(0,0,W,H).data,F,W,H);
       // where the lined-up frame agrees with this one (by more than the grain alone would part them), it counts
       // in colour, not brightness alone: a purple thing over red is as bright as the red
       const D = new Float32Array(W * H); for (let p = 0, q = 0, m = 0; m < D.length; p += 4, q += 3, m++) D[m] = (Math.abs(Wp[q] - cd[p]) + Math.abs(Wp[q + 1] - cd[p + 1]) + Math.abs(Wp[q + 2] - cd[p + 2])) / 3;
@@ -118,8 +116,8 @@ const TimeNR = (() => {
       for (let m = 0, q = 0; m < Db.length; m++, q += 3) { const w = Db[m] <= lo ? 1 : Db[m] >= hi ? 0 : 1 - (Db[m] - lo) / (hi - lo); if (w <= 0) continue;
         sum[q] += Wp[q] * w; sum[q + 1] += Wp[q + 1] * w; sum[q + 2] += Wp[q + 2] * w; ws[m] += w; }
     }
-    const out = document.createElement('canvas'); out.width = W; out.height = H; const og = out.getContext('2d'), im = og.createImageData(W, H), o = im.data;
-    for (let m = 0, p = 0, q = 0; m < ws.length; m++, p += 4, q += 3) { for (let ch = 0; ch < 3; ch++) { const avg = sum[q + ch] / ws[m]; o[p + ch] = cd[p + ch] + (avg - cd[p + ch]) * amt; } o[p + 3] = cd[p + 3]; }
+    const out = document.createElement('canvas'); out.width = W; out.height = H; const og = out.getContext('2d'), im = og.createImageData(W, H), pixels = im.data;
+    for (let m = 0, p = 0, q = 0; m < ws.length; m++, p += 4, q += 3) { for (let ch = 0; ch < 3; ch++) { const avg = sum[q + ch] / ws[m]; pixels[p + ch] = cd[p + ch] + (avg - cd[p + ch]) * amt; } pixels[p + 3] = cd[p + 3]; }
     og.putImageData(im, 0, 0); put(k, out); return out;
   }
 
@@ -137,5 +135,7 @@ const TimeNR = (() => {
       return { ok: true, layer: L.id, amount: L.p.tnr, frames_each_side: span(L.p), care: +L.p.tnrMotion, message: amt > 0 ? `${L.name}: noise over time ${amt}%, ${span(L.p)} frames each side` : `${L.name}: noise over time off` };
     },
   });
-  return { frame, prepare, make, field, warp, noiseOf, on, clear: () => { cache.clear(); FRAMES.clear(); } };
+  function releaseAsset(id){readers.release(id);const pre=JSON.stringify(id)+'|';for(const map of [cache,FRAMES])for(const [k,c] of map)if(k.startsWith(pre)){readers.canvasFree(c);map.delete(k);}}
+  function clear(){readers.clear();for(const map of [cache,FRAMES]){for(const c of map.values())readers.canvasFree(c);map.clear();}busy.clear();}
+  return {frame,prepare,make,field,warp,noiseOf,on,releaseAsset,clear};
 })();

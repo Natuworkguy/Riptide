@@ -6191,6 +6191,26 @@ const readURL = f => new Promise((res, rej) => { const r = new FileReader(); r.o
 // Each video asset keeps its file as a Blob (VBLOB) with an object URL (VURL); each video layer gets its own
 // <video> element so two layers can show different moments of the same clip.
 const VBLOB = {}, VURL = {}, VEL = {}, VLOAD = {};
+// Hidden readers used by derived video effects. A frame belongs to the exact
+// source URL (including preview proxy versus original), not a recyclable
+// asset ID. Serialize seeks on each decoder and reject late old-document work.
+function derivedFootageReaders() {
+  const slots=new Map(), revisions=new Map(), queues=new WeakMap();let epoch=0;
+  const key=(id,url)=>JSON.stringify(id)+'|'+epoch+'|'+(revisions.get(id)||0)+'|'+url;
+  const discard=v=>{v.pause();v.muted=true;v.removeAttribute('src');v.load();};
+  const canvasFree=c=>{if(c instanceof HTMLCanvasElement){c.width=0;c.height=0;}};
+  function capture(id,url){const a=S.assets[id];if(!url||!a)return null;let v=slots.get(id);
+    if(!v||v._url!==url){if(v)discard(v);v=document.createElement('video');v.muted=true;v.playsInline=true;v.preload='auto';v._url=url;v.src=url;slots.set(id,v);}
+    return {id,url,v,a,doc:S,key:key(id,url)};}
+  const current=o=>!!o&&S===o.doc&&S.assets[o.id]===o.a&&key(o.id,o.url)===o.key&&slots.get(o.id)===o.v&&(VURL[o.id]===o.url||(typeof Proxies!=='undefined'&&Proxies.url(o.id)===o.url));
+  async function read(o,work){if(!current(o))return null;const prev=queues.get(o.v)||Promise.resolve();const job=prev.catch(()=>{}).then(async()=>{
+    if(!current(o))return null;const result=await work(o.v);if(!current(o)){canvasFree(result);return null;}return result;});queues.set(o.v,job);
+    try{return await job;}finally{if(queues.get(o.v)===job)queues.delete(o.v);}}
+  function release(id){revisions.set(id,(revisions.get(id)||0)+1);const v=slots.get(id);if(v)discard(v);slots.delete(id);}
+  function clear(){epoch++;for(const v of slots.values())discard(v);slots.clear();revisions.clear();}
+  return {key,capture,current,read,release,clear,canvasFree};
+}
+
 // Only direct timeline playback owns these elements. Nested pages start and
 // stop theirs in Nest.frame, so retiring a direct decoder must happen once,
 // not every frame that the old layer is absent from the current page.
@@ -6221,10 +6241,12 @@ function releaseVideoElements(url) {
   for (const v of Object.values(VEL)) if (url == null || v._url === url) disposeVideoElement(v);
 }
 function dropVideoCache(id) {
+  if(typeof Tween!=='undefined')Tween.releaseAsset?.(id);if(typeof TimeNR!=='undefined')TimeNR.releaseAsset?.(id);
   delete VLOAD[id]; delete VBLOB[id];
   if (VURL[id]) { releaseVideoElements(VURL[id]); URL.revokeObjectURL(VURL[id]); delete VURL[id]; }
 }
 function clearProjectVideos(except = null) {
+  if(typeof Tween!=='undefined')Tween.clear?.();if(typeof TimeNR!=='undefined')TimeNR.clear?.();
   releaseVideoElements(null); directVideoOwners.clear();
   for (const id of new Set([...Object.keys(VBLOB), ...Object.keys(VLOAD), ...Object.keys(VURL)])) if (id !== except) dropVideoCache(id);
 }
@@ -6645,6 +6667,7 @@ $('#assetGrid').addEventListener('click', async e => {
     // A removed clip's original media is still needed by Undo and named
     // versions. Stop its decoder now; the bounded history owns the Blob.
     if (VURL[rm]) releaseVideoElements(VURL[rm]);
+    if(typeof Tween!=='undefined')Tween.releaseAsset?.(rm);if(typeof TimeNR!=='undefined')TimeNR.releaseAsset?.(rm);
     if (!cur()) sel = null; refresh(); return;
   }
 });

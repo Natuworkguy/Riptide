@@ -7,69 +7,64 @@
 // footage itself, the first time.
 const Tween = (() => {
   const cache = new Map(), busy = new Set(), RATES = [12, 15, 23.976, 24, 25, 29.97, 30, 48, 50, 59.94, 60, 100, 120];
-  const els = {};       // a hidden player per footage, for reading frames without moving the clip's own
+  const readers=derivedFootageReaders(), grids=new Map();
   const urlOf = id => (!exporting && !fullFrames && typeof Proxies !== 'undefined' && Proxies.url(id)) || VURL[id];
-  function el(id) {
-    const url = urlOf(id); if (!url) return null; let v = els[id];
-    if (!v || v._url !== url) { v = document.createElement('video'); v.muted = true; v.preload = 'auto'; v.playsInline = true; v._url = url; v.src = url; els[id] = v; }
-    return v;
-  }
-  const ready = v => v.readyState >= 1 ? Promise.resolve() : new Promise(r => { const go = () => { v.removeEventListener('loadeddata', go); r(); }; v.addEventListener('loadeddata', go); setTimeout(go, 6000); });
+  const sourceKey=id=>{const url=urlOf(id);return url?readers.key(id,url):null;};
+  const ready = v => v.readyState >= 1 ? Promise.resolve() : new Promise(r => { const go=()=>{v.removeEventListener('loadeddata',go);clearTimeout(to);r();},to=setTimeout(go,6000);v.addEventListener('loadeddata',go); });
   async function seek(v, t) {
     await ready(v);
     t = Math.max(0, Math.min(t, (v.duration || t) - .001));
     if (Math.abs(v.currentTime - t) < 1e-4 && v.readyState >= 2) return;
-    await new Promise(r => { const done = () => { v.removeEventListener('seeked', done); clearTimeout(to); r(); }, to = setTimeout(done, 3000); v.addEventListener('seeked', done); v.currentTime = t; });
+    await new Promise(r => { const done = () => { v.removeEventListener('seeked', done); clearTimeout(to); r(); }, to = setTimeout(done, 3000); v.addEventListener('seeked',done);try{v.currentTime=t;}catch{done();} });
   }
   // a small grey thumbnail, to tell one frame from the next
   const thumb = document.createElement('canvas'); thumb.width = 48; thumb.height = 27; const tg = thumb.getContext('2d', { willReadFrequently: true });
-  async function look(v, t) { await seek(v, t); tg.drawImage(v, 0, 0, 48, 27); return tg.getImageData(0, 0, 48, 27).data; }
+  async function look(o, t) { return readers.read(o,async v=>{await seek(v,t);if(!readers.current(o)||v.readyState<2)return null;tg.drawImage(v,0,0,48,27);return tg.getImageData(0,0,48,27).data;}); }
   const differ = (a, b) => { let d = 0; for (let i = 0; i < a.length; i += 4) d += Math.abs(a[i] - b[i]) + Math.abs(a[i + 1] - b[i + 1]) + Math.abs(a[i + 2] - b[i + 2]); return d / (a.length / 4) > .6; };
   // the first moment after T where the picture changes (to about a quarter of a millisecond), or null
-  async function boundary(v, t, step, limit) {
-    const a = await look(v, t); let lo = t, hi = null;
-    for (let s = t + step; s < Math.min(limit, v.duration - .001); s += step) { if (differ(a, await look(v, s))) { hi = s; break; } lo = s; }
+  async function boundary(o, t, step, limit) {
+    const v=o.v,a=await look(o,t);if(!a)return null;let lo=t,hi=null;
+    for (let s = t + step; s < Math.min(limit, v.duration - .001); s += step) { const next=await look(o,s);if(!next)return null;if(differ(a,next)){hi=s;break;}lo=s; }
     if (hi == null) return null;
-    for (let i = 0; i < 7; i++) { const m = (lo + hi) / 2; if (differ(a, await look(v, m))) hi = m; else lo = m; }
+    for (let i = 0; i < 7; i++) { const m = (lo + hi) / 2; const next=await look(o,m);if(!next)return null;if(differ(a,next))hi=m;else lo=m; }
     return hi;
   }
   // the footage's frame rate and where its frames start: { dur, b } (frames start at b + k dur)
   async function grid(id) {
-    const a = S.assets[id]; if (a.tgrid) return a.tgrid;
-    const v = el(id); let g = { dur: 1 / (a.fps || 30), b: 0 };
-    try {
-      const t0 = Math.min(Math.max(0, (v.duration || a.dur) / 3), 2), b1 = await boundary(v, t0, 1 / 60, t0 + .6), b2 = b1 != null ? await boundary(v, b1 + 1e-3, 1 / 60, b1 + .6) : null;
-      if (b1 != null && b2 != null && b2 > b1) {
-        let d = b2 - b1; const near = RATES.find(r => Math.abs(1 / r - d) / d < .01); if (near) d = 1 / near;
-        g = { dur: d, b: b1 - Math.floor(b1 / d) * d };
-      }
-    } catch { /* the guess stands */ }
-    a.tgrid = g; a.fps = Math.round(1000 / g.dur) / 1000; return g;
+    const a=S.assets[id];if(!a)return {dur:1/30,b:0};if(a.tgrid)return a.tgrid;
+    const o=readers.capture(id,urlOf(id));let guess={dur:1/(a.fps||30),b:0};if(!o)return guess;
+    if(grids.has(o.key))return grids.get(o.key);
+    const task=(async()=>{let g=guess;const v=o.v;
+      try{const t0=Math.min(Math.max(0,(v.duration||a.dur)/3),2),b1=await boundary(o,t0,1/60,t0+.6),b2=b1!=null?await boundary(o,b1+1e-3,1/60,b1+.6):null;
+        if(b1!=null&&b2!=null&&b2>b1){let d=b2-b1;const near=RATES.find(r=>Math.abs(1/r-d)/d<.01);if(near)d=1/near;g={dur:d,b:b1-Math.floor(b1/d)*d};}
+      }catch{}
+      if(readers.current(o)){a.tgrid=g;a.fps=Math.round(1000/g.dur)/1000;}return g;})();
+    grids.set(o.key,task);try{return await task;}finally{if(grids.get(o.key)===task)grids.delete(o.key);}
   }
-  const keyOf = (L, t) => `${L.p.asset}|${L.p.tween}|${clipT(L, t).toFixed(4)}`;
+  const keyOf = (L, t) => {const key=sourceKey(L.p.asset);return key?`${key}|${L.p.tween}|${clipT(L,t).toFixed(4)}`:null;};
   // the made frame for the clip at T, if it is ready (and, while paused, it is set going)
   function frame(L, t) {
     const mode = L.p.tween; if (!mode || mode === 'none' || L.type !== 'video') return null;
-    const k = keyOf(L, t), hit = cache.get(k); if (hit !== undefined) return hit || null;
-    if (!playing && !exporting && !busy.has(k)) { busy.add(k); make(L, t).catch(() => {}).finally(() => { busy.delete(k); render(); }); }
+    const k=keyOf(L,t);if(!k)return null;const hit=cache.get(k);if(hit!==undefined) return hit || null;
+    if(!playing&&!exporting&&!busy.has(k)){const doc=S;busy.add(k);make(L,t).catch(()=>{}).finally(()=>{busy.delete(k);if(S===doc&&keyOf(L,t)===k)render();});}
     return null;
   }
   // make the frames for every slowed clip on screen at T (before an exported frame is drawn)
   async function prepare(t) {
-    for (const L of S.layers) if (L.type === 'video' && L.p.tween && L.p.tween !== 'none' && visibleAt(L, t) && !cache.has(keyOf(L, t))) await make(L, t).catch(() => {});
+    const doc=S;for(const L of S.layers){if(S!==doc)return;if(L.type==='video'&&L.p.tween&&L.p.tween!=='none'&&visibleAt(L,t)&&!cache.has(keyOf(L,t)))await make(L,t).catch(()=>{});}
   }
   async function make(L, t) {
-    const id = L.p.asset, a = S.assets[id], v = el(id); if (!a || !v) return null;
-    const k = keyOf(L, t), ct = clipT(L, t), g = await grid(id);
-    const fa = g.b + Math.floor((ct - g.b) / g.dur + 1e-6) * g.dur, u = (ct - fa) / g.dur;
-    if (u < .02 || u > .98 || fa + g.dur > (v.duration || a.dur) - g.dur / 2) { put(k, false); return null; }
-    const W = Math.min(a.w || v.videoWidth, 1920), H = Math.round(W * (a.h || v.videoHeight) / (a.w || v.videoWidth));
-    const grab = async at => { await seek(v, at); const c = document.createElement('canvas'); c.width = W; c.height = H; c.getContext('2d').drawImage(v, 0, 0, W, H); return c; };
-    const A = await grab(fa + g.dur * .25), B = await grab(fa + g.dur * 1.25);
-    const out = L.p.tween === 'flow' ? flow(A, B, u) : blend(A, B, u);
-    put(k, out); return out;
+    const id=L.p.asset,o=readers.capture(id,urlOf(id));if(!o)return null;const a=o.a,v=o.v,k=keyOf(L,t),ct=clipT(L,t),mode=L.p.tween,g=await grid(id);
+    if(!readers.current(o)||!k)return null;
+    const fa=g.b+Math.floor((ct-g.b)/g.dur+1e-6)*g.dur,u=(ct-fa)/g.dur;
+    if(u<.02||u>.98||fa+g.dur>(v.duration||a.dur)-g.dur/2){put(cache,k,false,24);return null;}
+    const W=Math.min(a.w||v.videoWidth,1920),H=Math.round(W*(a.h||v.videoHeight)/(a.w||v.videoWidth));
+    const grab=at=>readers.read(o,async v=>{await seek(v,at);if(!readers.current(o)||v.readyState<2)return null;const c=document.createElement('canvas');c.width=W;c.height=H;c.getContext('2d').drawImage(v,0,0,W,H);return c;});
+    const A=await grab(fa+g.dur*.25),B=await grab(fa+g.dur*1.25);
+    if(!A||!B||!readers.current(o)){readers.canvasFree(A);readers.canvasFree(B);return null;}
+    const out=mode==='flow'?flow(A,B,u):blend(A,B,u);readers.canvasFree(A);readers.canvasFree(B);put(cache,k,out,24);return out;
   }
-  function put(k, v) { cache.set(k, v); while (cache.size > 24) cache.delete(cache.keys().next().value); }
+  function put(map,k,v,max){const old=map.get(k);if(old!==v)readers.canvasFree(old);map.set(k,v);while(map.size>max){const id=map.keys().next().value;readers.canvasFree(map.get(id));map.delete(id);}}
   function blend(A, B, u) {
     const c = document.createElement('canvas'); c.width = A.width; c.height = A.height; const g = c.getContext('2d');
     g.drawImage(A, 0, 0); g.globalAlpha = u; g.drawImage(B, 0, 0); return c;
@@ -152,26 +147,27 @@ const Tween = (() => {
     const lead = 2 * half(), raw = tr.out ? 1 - tr.p : tr.p, u = raw * raw * (3 - 2 * raw);
     const A = tr.out ? [L, clipT(L, lout(L) - (L.tout.dur || 0))] : [P, clipT(P, Math.max(lin(P), lout(P) - lead))];
     const B = tr.out ? [P, clipT(P, lin(P))] : [L, clipT(L, lin(L) + (L.tin.dur || 0))];
-    return { A, B, u, key: `${A[0].p.asset}@${A[1].toFixed(4)}>${B[0].p.asset}@${B[1].toFixed(4)}|${u.toFixed(3)}` };
+    const ak=sourceKey(A[0].p.asset),bk=sourceKey(B[0].p.asset);if(!ak||!bk)return null;return {A,B,u,ak,bk,key:`${ak}@${A[1].toFixed(4)}>${bk}@${B[1].toFixed(4)}|${u.toFixed(3)}`};
   }
-  async function makeCut(L, c) {
-    const a = S.assets[L.p.asset], W = Math.min(a.w || 1280, 1920), H = Math.round(W * (a.h || 720) / (a.w || 1280));
-    const grab = async ([X, at]) => { const v = el(X.p.asset); if (!v) return null; await seek(v, at); const k = document.createElement('canvas'); k.width = W; k.height = H; k.getContext('2d').drawImage(v, 0, 0, W, H); return k; };
-    const A = await grab(c.A), B = await grab(c.B); if (!A || !B) return null;
-    const out = c.u < .001 ? A : c.u > .999 ? B : flow(A, B, c.u, true);
-    cuts.set(c.key, out); while (cuts.size > 64) cuts.delete(cuts.keys().next().value);
-    return out;
+  async function makeCut(L,c){
+    const a=S.assets[L.p.asset];if(!a)return null;const W=Math.min(a.w||1280,1920),H=Math.round(W*(a.h||720)/(a.w||1280));
+    const owner=([X],key)=>{const o=readers.capture(X.p.asset,urlOf(X.p.asset));return o?.key===key?o:null;},oa=owner(c.A,c.ak),ob=owner(c.B,c.bk);if(!oa||!ob)return null;
+    const grab=(o,at)=>readers.read(o,async v=>{await seek(v,at);if(!readers.current(o)||v.readyState<2)return null;const k=document.createElement('canvas');k.width=W;k.height=H;k.getContext('2d').drawImage(v,0,0,W,H);return k;});
+    const A=await grab(oa,c.A[1]),B=await grab(ob,c.B[1]);if(!A||!B||!readers.current(oa)||!readers.current(ob)){readers.canvasFree(A);readers.canvasFree(B);return null;}
+    const out=c.u<.001?A:c.u>.999?B:flow(A,B,c.u,true);if(out!==A)readers.canvasFree(A);if(out!==B)readers.canvasFree(B);put(cuts,c.key,out,64);return out;
   }
   // the smooth cut's frame for L at T, if it is ready (while paused or exporting it is set going)
   function cut(L, t) {
     const c = cutAt(L, t); if (!c) return null;
     const hit = cuts.get(c.key); if (hit) return hit;
-    if (!playing && !exporting && !cutBusy.has(c.key)) { cutBusy.add(c.key); makeCut(L, c).catch(() => {}).finally(() => { cutBusy.delete(c.key); render(); }); }
+    if(!playing&&!exporting&&!cutBusy.has(c.key)){const doc=S;cutBusy.add(c.key);makeCut(L,c).catch(()=>{}).finally(()=>{cutBusy.delete(c.key);if(S===doc&&cutAt(L,t)?.key===c.key)render();});}
     return null;
   }
   async function prepareCuts(t) {
-    for (const L of S.layers) { if (L.type !== 'video' || !visibleAt(L, t)) continue; const c = cutAt(L, t); if (c && !cuts.has(c.key)) await makeCut(L, c).catch(() => {}); }
+    const doc=S;for(const L of S.layers){if(S!==doc)return;if(L.type!=='video'||!visibleAt(L,t))continue;const c=cutAt(L,t); if (c && !cuts.has(c.key)) await makeCut(L, c).catch(() => {}); }
   }
-  async function prepareAll(t) { await prepare(t); await prepareCuts(t); }
-  return { frame, prepare: prepareAll, grid, make, cut, cutAt, partner, clear: () => { cache.clear(); cuts.clear(); } };
+  async function prepareAll(t) { const doc=S;await prepare(t);if(S===doc)await prepareCuts(t); }
+  function releaseAsset(id){readers.release(id);const pre=JSON.stringify(id)+'|';for(const map of [cache,cuts])for(const [k,c] of map)if(k.startsWith(pre)||k.includes('>'+pre)){readers.canvasFree(c);map.delete(k);}for(const k of grids.keys())if(k.startsWith(pre))grids.delete(k);}
+  function clear(){readers.clear();for(const map of [cache,cuts]){for(const c of map.values())readers.canvasFree(c);map.clear();}grids.clear();busy.clear();cutBusy.clear();}
+  return { frame, prepare: prepareAll, grid, make, cut, cutAt, partner, releaseAsset, clear };
 })();

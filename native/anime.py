@@ -11,6 +11,8 @@ import math
 _PREFIX = "RiptideCel."
 _FLAG = "_riptide_native_cel"
 _MASK = "_riptide_native_cel_mask"
+_SOURCE = "_riptide_native_cel_source_socket"
+_MTOON = "_riptide_native_mtoon_subset"
 _COLLECTION = "Riptide Cel Contour Selection"
 _TAPER = "Riptide authored stroke tips"
 # Same artistic material roles as the interactive cel shader. Native Cycles
@@ -56,13 +58,17 @@ def _clear(mat):
     surface = _surface(mat)
     original = tree.nodes.get(mat.get(_FLAG, ""))
     if original and surface:
-        tree.links.new(original.outputs["BSDF"], surface)
+        authored = any(n.get(_FLAG) and n.name.startswith(_PREFIX + "mtoon-") for n in tree.nodes)
+        output = original.outputs.get(mat.get(_SOURCE, "BSDF") if authored else "BSDF")
+        if output:
+            tree.links.new(output, surface)
     for n in list(tree.nodes):
         if n.get(_FLAG):
             tree.nodes.remove(n)
     del mat[_FLAG]
-    if mat.get(_MASK):
-        del mat[_MASK]
+    for flag in (_MASK, _SOURCE, _MTOON):
+        if flag in mat:
+            del mat[flag]
 
 
 def _copy_input(tree, source, dest):
@@ -126,6 +132,166 @@ def _alpha_cutout(socket):
     return False
 
 
+
+def _mtoon_factors(mat):
+    """Validated constant lighting portion of VRMC_materials_mtoon 1.0.
+
+    The glTF exporter keeps unknown extension metadata in material extras;
+    Blender reads it as an IDPropertyGroup. Shade/shift textures, matcap,
+    rim, outline and UV animation are not implemented by this subset.
+    """
+    extensions = mat.get("gltfExtensions")
+    ext = extensions.get("VRMC_materials_mtoon") if hasattr(extensions, "get") else None
+    if (not hasattr(ext, "get") or ext.get("specVersion") != "1.0"
+            or ext.get("shadeMultiplyTexture") is not None or ext.get("shadingShiftTexture") is not None):
+        return None
+    try:
+        shade = tuple(ext.get("shadeColorFactor"))
+        shift, toony = ext.get("shadingShiftFactor", 0.0), ext.get("shadingToonyFactor", .9)
+        number = lambda v: isinstance(v, (int, float)) and not isinstance(v, bool) and math.isfinite(v)
+        if (len(shade) != 3 or not all(number(x) and 0 <= x <= 1 for x in shade)
+                or not number(shift) or not number(toony) or not 0 <= toony <= 1):
+            return None
+        return shade, max(-2., min(2., shift)), toony
+    except (TypeError, ValueError):
+        return None
+
+
+def _unlit_color(node):
+    """Recognize Blender's exact KHR_materials_unlit camera-ray fallback.
+
+    This graph, not arbitrary user emission material, is the source of
+    the artist's base texture/color when MToon takes precedence in Cel.
+    """
+    if node.type != "MIX_SHADER":
+        return None
+    fac, first, second = node.inputs[:3]
+    if not all(s.is_linked for s in (fac, first, second)):
+        return None
+    a, b, c = fac.links[0], first.links[0], second.links[0]
+    if (a.from_node.type != "LIGHT_PATH" or a.from_socket.name != "Is Camera Ray"
+            or b.from_node.type != "BSDF_TRANSPARENT" or c.from_node.type != "EMISSION"):
+        return None
+    strength = c.from_node.inputs["Strength"]
+    if strength.is_linked or strength.default_value != 1:
+        return None
+    return c.from_node.inputs["Color"]
+
+
+def _mtoon_source(original):
+    if original.type == "BSDF_PRINCIPLED":
+        tr, alpha = original.inputs.get("Transmission Weight"), original.inputs.get("Alpha")
+        if tr and (tr.is_linked or tr.default_value > .02):
+            return None
+        cutout = _alpha_cutout(alpha)
+        if alpha and (alpha.is_linked or alpha.default_value < .995) and not cutout:
+            return None
+        return original.inputs["Base Color"], original.inputs["Normal"], alpha if cutout else None, original
+    color = _unlit_color(original)
+    if color:
+        return color, None, None, None
+    # Blender wraps a masked KHR_unlit fallback in an outer transparent
+    # mix using the same exact binary Alpha graph as glTF PBR.
+    if original.type == "MIX_SHADER":
+        fac, first, second = original.inputs[:3]
+        if (_alpha_cutout(fac) and first.is_linked and second.is_linked
+                and first.links[0].from_node.type == "BSDF_TRANSPARENT"):
+            color = _unlit_color(second.links[0].from_node)
+            if color:
+                return color, None, fac, None
+    return None
+
+
+
+def _uses_vertex_color(socket):
+    # The MToon spec ignores vertex colors. Until the imported fallback
+    # graph's vertex multiplier can be losslessly stripped, leave these
+    # materials on their prior fallback instead of diverging from preview.
+    seen = set()
+    todo = [socket]
+    while todo:
+        s = todo.pop()
+        if not s or not s.is_linked:
+            continue
+        n = s.links[0].from_node
+        key = n.as_pointer()
+        if key in seen:
+            continue
+        seen.add(key)
+        if n.type in {"VERTEX_COLOR", "ATTRIBUTE"}:
+            return True
+        todo.extend(i for i in n.inputs if i.is_linked)
+    return False
+
+
+def _convert_mtoon(mat, surface, original, factors):
+    source = _mtoon_source(original)
+    if not source:
+        return False
+    color, normal, alpha, pbr = source
+    if _uses_vertex_color(color) or _uses_vertex_color(alpha):
+        return False
+    shade, shift, toony = factors
+    tree = mat.node_tree
+
+    def node(kind, name):
+        n = tree.nodes.new(kind)
+        n.name = _PREFIX + "mtoon-" + name
+        n.label = "MToon constant lighting (native)"
+        n[_FLAG] = True
+        return n
+
+    # Cycles cannot evaluate an arbitrary incident-light dot product
+    # through a color shader. Map the MToon transition bounds into the
+    # native Toon BSDF's documented angular size/smooth lobe. Negative
+    # cosine bounds clamp at the physical hemisphere. This is a genuine
+    # native approximation, not a claim of full VRM shader equivalence.
+    # https://docs.blender.org/manual/en/latest/render/shader_nodes/shader/toon.html
+    lo = max(0., min(1., -1. + toony - shift))
+    hi = max(0., min(1., 1. - toony - shift))
+    size = 2. * math.acos(hi) / math.pi
+    feather = 2. * math.acos(lo) / math.pi - size
+    lit = node("ShaderNodeBsdfToon", "lit")
+    lit.component = "DIFFUSE"
+    _copy_input(tree, color, lit.inputs["Color"])
+    lit.inputs["Size"].default_value = size
+    lit.inputs["Smooth"].default_value = max(.002, min(1., feather))
+    if normal and normal.is_linked:
+        _copy_input(tree, normal, lit.inputs["Normal"])
+    # Independent authored shade color, never multiplied by the lit texture.
+    ambient = node("ShaderNodeEmission", "shade")
+    ambient.inputs["Color"].default_value = (*shade, 1.)
+    ambient.inputs["Strength"].default_value = 1.
+    mix = node("ShaderNodeMixShader", "combine")
+    mix.inputs[0].default_value = .42
+    tree.links.new(lit.outputs[0], mix.inputs[1])
+    tree.links.new(ambient.outputs[0], mix.inputs[2])
+    final = mix.outputs[0]
+    if pbr:
+        emission, strength = pbr.inputs.get("Emission Color"), pbr.inputs.get("Emission Strength")
+        if emission and strength and (strength.is_linked or strength.default_value > 0):
+            emit = node("ShaderNodeEmission", "authored-emission")
+            _copy_input(tree, emission, emit.inputs["Color"])
+            _copy_input(tree, strength, emit.inputs["Strength"])
+            add = node("ShaderNodeAddShader", "emission-combine")
+            tree.links.new(final, add.inputs[0])
+            tree.links.new(emit.outputs[0], add.inputs[1])
+            final = add.outputs[0]
+    if alpha:
+        transparent = node("ShaderNodeBsdfTransparent", "cutout-transparent")
+        masked = node("ShaderNodeMixShader", "cutout")
+        _copy_input(tree, alpha, masked.inputs[0])
+        tree.links.new(transparent.outputs[0], masked.inputs[1])
+        tree.links.new(final, masked.inputs[2])
+        final = masked.outputs[0]
+        mat[_MASK] = True
+    mat[_SOURCE] = surface.links[0].from_socket.name
+    tree.links.new(final, surface)
+    mat[_FLAG] = original.name
+    mat[_MTOON] = True
+    return True
+
+
 def _convert(mat):
     if mat.get(_FLAG):
         return False
@@ -133,6 +299,9 @@ def _convert(mat):
     if not surface or not surface.is_linked:
         return False
     original = surface.links[0].from_node
+    authored = _mtoon_factors(mat)
+    if authored and not mat.get("noToon") and _convert_mtoon(mat, surface, original, authored):
+        return True
     # Unlit decals/emission, special procedural node materials and true
     # blend/transmissive/metallic surfaces retain their original response.
     if original.type != "BSDF_PRINCIPLED" or mat.get("noToon"):

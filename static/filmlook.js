@@ -281,11 +281,55 @@ void RE_IndirectDiffuse_Toon(const in vec3 irradiance,const in vec3 geometryPosi
 }
 #define RE_Direct RE_Direct_Toon
 #define RE_IndirectDiffuse RE_IndirectDiffuse_Toon`;
+  // VRMC_materials_mtoon 1.0 constant lighting subset. GLTFLoader
+  // retains this extension on the original material, including Basic
+  // fallbacks exported with KHR_materials_unlit. Shade/shift textures,
+  // matcap/rim/outline/UV animation and full GI are not implemented here.
+  // Leave texture-based shade/shift, vertex-color fallback graphs and true blend on their old fallback.
+  // Official spec: vrm-c/vrm-specification, VRMC_materials_mtoon-1.0.
+  function mtoonOf(m){
+    const e=m?.userData?.gltfExtensions?.VRMC_materials_mtoon;
+    if(!e||e.specVersion!=='1.0'||e.shadeMultiplyTexture!=null||e.shadingShiftTexture!=null||
+       m.userData?.noToon||m.transparent||m.vertexColors||m.transmission>.02||!(m.isMeshStandardMaterial||m.isMeshBasicMaterial))return null;
+    const a=e.shadeColorFactor,shift=e.shadingShiftFactor??0,toony=e.shadingToonyFactor??.9;
+    if(!Array.isArray(a)||a.length!==3||!a.every(v=>Number.isFinite(v)&&v>=0&&v<=1)||
+       !Number.isFinite(shift)||!Number.isFinite(toony)||toony<0||toony>1)return null;
+    return {shade:a,shift:clamp(shift,-2,2),toony};
+  }
+  const MTOON_LIGHT=`uniform vec3 uMtoonShade;
+uniform vec2 uMtoonShiftToony;
+varying vec3 vViewPosition;
+struct ToonMaterial { vec3 diffuseColor; };
+void RE_Direct_Toon(const in IncidentLight directLight,const in vec3 geometryPosition,const in vec3 geometryNormal,const in vec3 geometryViewDir,const in vec3 geometryClearcoatNormal,const in ToonMaterial material,inout ReflectedLight reflectedLight){
+  float nl=dot(normalize(geometryNormal),normalize(directLight.direction));
+  // MToon lighting is an independent shade and lit color with a linear
+  // feather around the authored shift. A tiny derivative floor only
+  // antialiases transitions narrower than a pixel.
+  float feather=max(1.-uMtoonShiftToony.y,max(.0001,.5*fwidth(nl)));
+  float rate=clamp((nl+uMtoonShiftToony.x+feather)/(2.*feather),0.,1.);
+  vec3 authored=mix(uMtoonShade,material.diffuseColor,rate);
+  reflectedLight.directDiffuse+=directLight.color*BRDF_Lambert(authored);
+}
+void RE_IndirectDiffuse_Toon(const in vec3 irradiance,const in vec3 geometryPosition,const in vec3 geometryNormal,const in vec3 geometryViewDir,const in vec3 geometryClearcoatNormal,const in ToonMaterial material,inout ReflectedLight reflectedLight){
+  // Ordinary scene environment lighting, not the full VRM GI model.
+  reflectedLight.indirectDiffuse+=irradiance*BRDF_Lambert(uMtoonShade);
+}
+#define RE_Direct RE_Direct_Toon
+#define RE_IndirectDiffuse RE_IndirectDiffuse_Toon`;
   const toonMats = new WeakMap(), celSurfaces=new WeakMap();
-  const plain = m => m && m.isMeshStandardMaterial && (m.userData?.toon || m.onBeforeCompile === T.Material.prototype.onBeforeCompile) && !m.userData?.noToon &&
-    (m.userData?.toon || (!(m.transmission>.02)&&!(m.metalness>.35)&&!(m.transparent&&m.opacity<.995)));
+  const plain = m => !!mtoonOf(m) || (m && m.isMeshStandardMaterial && (m.userData?.toon || m.onBeforeCompile === T.Material.prototype.onBeforeCompile) && !m.userData?.noToon &&
+    (m.userData?.toon || (!(m.transmission>.02)&&!(m.metalness>.35)&&!(m.transparent&&m.opacity<.995))));
   const profileOf=m=>CEL_PROFILES[m.userData?.toon]||CEL_PROFILES.base;
   function shadeCel(x,m){
+    const authored=mtoonOf(m);
+    if(authored){
+      x.onBeforeCompile=sh=>{
+        sh.uniforms.uMtoonShade={value:new T.Vector3(...authored.shade)};
+        sh.uniforms.uMtoonShiftToony={value:new T.Vector2(authored.shift,authored.toony)};
+        sh.fragmentShader=sh.fragmentShader.replace('#include <lights_toon_pars_fragment>',MTOON_LIGHT);
+      };
+      x.customProgramCacheKey=()=> 'riptide-mtoon-constant-v1';return;
+    }
     const p=profileOf(m),surface={value:new T.Vector3(m.roughness??.6,m.clearcoat??0,m.clearcoatRoughness??.1)};
     celSurfaces.set(x,surface);
     x.onBeforeCompile=sh=>{
@@ -305,14 +349,15 @@ void RE_IndirectDiffuse_Toon(const in vec3 irradiance,const in vec3 geometryPosi
     x.customProgramCacheKey=()=> 'riptide-cel-light-v3';
   }
   function syncCel(x,m){
-    let changed=false;
+    let changed=false;const authored=mtoonOf(m);
     for(const k of ['map','normalMap','normalMapType','bumpMap','roughnessMap','aoMap','lightMap','alphaMap','emissiveMap','transparent','side','vertexColors','alphaTest','alphaHash','depthWrite','flatShading']){
-      if(x[k]!==m[k]){x[k]=m[k];changed=true;}
+      const value=authored&&k==='vertexColors'?false:m[k];
+      if(x[k]!==value){x[k]=value;changed=true;}
     }
     x.color.copy(m.color);if(m.emissive)x.emissive.copy(m.emissive);
-    x.opacity=m.opacity;x.emissiveIntensity=m.emissiveIntensity;
+    x.opacity=m.opacity;x.emissiveIntensity=m.emissiveIntensity??1;
     if(m.normalScale)x.normalScale.copy(m.normalScale);
-    x.bumpScale=m.bumpScale;x.aoMapIntensity=m.aoMapIntensity;x.lightMapIntensity=m.lightMapIntensity;
+    x.bumpScale=m.bumpScale??1;x.aoMapIntensity=m.aoMapIntensity??1;x.lightMapIntensity=m.lightMapIntensity??1;
     x.userData={...m.userData};
     celSurfaces.get(x)?.value.set(m.roughness??.6,m.clearcoat??0,m.clearcoatRoughness??.1);
     if(x.roughnessMap?.matrixAutoUpdate)x.roughnessMap.updateMatrix();
@@ -320,14 +365,14 @@ void RE_IndirectDiffuse_Toon(const in vec3 irradiance,const in vec3 geometryPosi
   }
   function toonOf(m) {
     let x = toonMats.get(m); if (x) {syncCel(x,m);return x;}
-    x = new T.MeshToonMaterial({ color: m.color.clone(), map: m.map, gradientMap: bands, emissive: m.emissive?.clone(), emissiveMap: m.emissiveMap, emissiveIntensity: m.emissiveIntensity,
-      alphaMap: m.alphaMap, transparent: m.transparent, opacity: m.opacity, side: m.side, vertexColors: m.vertexColors, alphaTest: m.alphaTest, depthWrite: m.depthWrite, normalMap: m.normalMap });
+    x = new T.MeshToonMaterial({ color: m.color.clone(), map: m.map, gradientMap: bands, emissive: m.emissive?.clone()||new T.Color(0), emissiveMap: m.emissiveMap||null, emissiveIntensity: m.emissiveIntensity??1,
+      alphaMap: m.alphaMap, transparent: m.transparent, opacity: m.opacity, side: m.side, vertexColors: mtoonOf(m)?false:m.vertexColors, alphaTest: m.alphaTest, depthWrite: m.depthWrite, normalMap: m.normalMap||null });
     // the glossy bits keep a spark of shine: an eye's glint is drawn on its own
     if('flatShading' in x)x.flatShading=!!m.flatShading;
     x.userData={...m.userData};x.polygonOffset=m.polygonOffset;x.polygonOffsetFactor=m.polygonOffsetFactor;x.polygonOffsetUnits=m.polygonOffsetUnits;
     // Preserve ordinary source material texture/normal/alpha sampling. The
     // geometry, joints, morph weights, skinning, and material slots are untouched.
-    x.normalScale.copy(m.normalScale||new T.Vector2(1,1));x.normalMapType=m.normalMapType;x.alphaHash=m.alphaHash;x.roughnessMap=m.roughnessMap;x.bumpMap=m.bumpMap;x.bumpScale=m.bumpScale;x.aoMap=m.aoMap;x.aoMapIntensity=m.aoMapIntensity;x.lightMap=m.lightMap;x.lightMapIntensity=m.lightMapIntensity;
+    x.normalScale.copy(m.normalScale||new T.Vector2(1,1));x.normalMapType=m.normalMapType;x.alphaHash=m.alphaHash;x.roughnessMap=m.roughnessMap;x.bumpMap=m.bumpMap;x.bumpScale=m.bumpScale??1;x.aoMap=m.aoMap;x.aoMapIntensity=m.aoMapIntensity??1;x.lightMap=m.lightMap;x.lightMapIntensity=m.lightMapIntensity??1;
     shadeCel(x,m);
     toonMats.set(m, x); return x;
   }

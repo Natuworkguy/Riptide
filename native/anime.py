@@ -277,7 +277,7 @@ def _mtoon_factors(mat):
 
     The glTF exporter keeps unknown extension metadata in material extras;
     Blender reads it as an IDPropertyGroup. Shade/shift images must have validated, attached embedded source nodes.
-    Matcap, outline and UV animation are not implemented by this subset.
+    Matcap and UV animation are outside this subset; authored outlines are handled by separate geometry.
     """
     extensions = mat.get("gltfExtensions")
     ext = extensions.get("VRMC_materials_mtoon") if hasattr(extensions, "get") else None
@@ -638,7 +638,7 @@ def _contours(world, enabled, ink):
         world._cel_collection = collection
     desired = {}
     for ob in world.props:
-        if ob.type != "MESH":
+        if ob.type != "MESH" or ob.as_pointer() in getattr(world,"_mtoon_outline_sources",set()):
             continue
         mats = list(ob.data.materials)
         if mats and all(m and not m.get("noInk") and not m.get("noToon") and m.get(_FLAG) and not m.get(_MASK) for m in mats):
@@ -758,6 +758,8 @@ def apply(world, settings):
             _convert(mat)
         else:
             _clear(mat)
+    from . import mtoon_outline
+    mtoon_outline.apply(world, enabled)
     _studio_key(world, enabled, settings)
     contours = _contours(world, enabled, ink)
     return {"enabled": enabled, "converted": sum(bool(m.get(_FLAG)) for m in mats), "contours": contours}

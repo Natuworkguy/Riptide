@@ -44,6 +44,10 @@ const FilmLook = (() => {
 #ifdef RIPTIDE_ALPHA_MASK
         vec4 raw0=texture2D(tNormal,vUv);vec3 n0=normalize(raw0.xyz*2.-1.);
         float mask0=1.-step(.75,raw0.a);
+#ifdef RIPTIDE_AUTHORED_OUTLINE
+        float authored0=1.-step(.375,raw0.a);
+        mask0*=1.-authored0;
+#endif
 #else
         vec3 n0=normalize(nrm(vUv));
 #endif
@@ -57,7 +61,12 @@ const FilmLook = (() => {
           // discontinuity creates the broad inner silhouette.
           float ia=inv(vUv+wide),ib=inv(vUv-wide);nearDepth=max(nearDepth,max(ia,ib));
           float occlusion=smoothstep(.035,.115,abs(ia+ib-2.*i0)/max(max(i0,ia),max(ib,1e-9)));
+#ifdef RIPTIDE_AUTHORED_OUTLINE
+          float authoredA=1.-step(.375,texture2D(tNormal,vUv+wide).a),authoredB=1.-step(.375,texture2D(tNormal,vUv-wide).a);
+          outer=max(outer,max(exterior*.94,occlusion*(1.-sky0))*(1.-max(authored0,max(authoredA,authoredB))));
+#else
           outer=max(outer,max(exterior*.94,occlusion*(1.-sky0)));
+#endif
           if(sky0<.5){
             float na=1.-step(.999999,texture2D(tDepth,vUv+narrow).r),nb=1.-step(.999999,texture2D(tDepth,vUv-narrow).r);
 #ifdef RIPTIDE_ALPHA_MASK
@@ -68,6 +77,9 @@ const FilmLook = (() => {
             // target. Its true cutout edge can be inked even when it lies
             // very close to another surface (hair over a forehead).
             float ma=1.-step(.75,rawA.a),mb=1.-step(.75,rawB.a);
+#ifdef RIPTIDE_AUTHORED_OUTLINE
+            ma*=step(.375,rawA.a);mb*=step(.375,rawB.a);
+#endif
             float cut=max(abs(mask0-ma)*na,abs(mask0-mb)*nb)*.72;
             inner=max(inner,max(max(creaseA,creaseB),cut));
 #else
@@ -133,7 +145,15 @@ const FilmLook = (() => {
   // in the depth/normal pass, including texture UV transform, opacity and
   // vertex alpha. Opaque scenes retain the original one-material fast path.
   const masked=m=>m&&m.alphaTest>0,maskFacing=new Map();
-  function facingFor(m,used){
+  const authoredFacing=new Map(),authoredHullSources=new WeakSet();
+  function outlineFacing(m){
+    let x=authoredFacing.get(m.side);if(x)return x;
+    x=new T.MeshNormalMaterial({side:m.side});
+    x.onBeforeCompile=shader=>{shader.fragmentShader=shader.fragmentShader.replace('gl_FragColor.a = 1.0;','gl_FragColor.a = 0.25;');};
+    x.customProgramCacheKey=()=> 'riptide-authored-outline-normal-v1';authoredFacing.set(m.side,x);return x;
+  }
+  function facingFor(m,used,authored=false){
+    if(authored&&!masked(m))return outlineFacing(m);
     if(!masked(m))return facing;
     used.add(m);let x=maskFacing.get(m);
     if(!x){
@@ -179,17 +199,17 @@ const FilmLook = (() => {
       target?.dispose(); target = new T.WebGLRenderTarget(W, H, { type: T.HalfFloatType }); target.depthTexture = new T.DepthTexture(W, H, T.FloatType);
     }
     // glows, sprites, dust and see-through things are not surfaces: no lines round them
-    const hidden = [],meshes=[],used=new Set();let anyMask=false;
+    const hidden = [],meshes=[],used=new Set();let anyMask=false,anyOutline=false;
     scene.traverse(n => { if (!n.visible) return; const m = n.material, ms = Array.isArray(m) ? m : [m];
       if (n.isSprite || n.isPoints || n.isLine || n.userData.guide || ((n.isMesh) && ms.some(x => x && (x.blending === T.AdditiveBlending || (x.transparent && !x.depthWrite) || x.userData?.noInk)))) { n.visible = false; hidden.push(n); }
-      else if(n.isMesh&&ms.some(masked))anyMask=true;
+      else if(n.isMesh){if(ms.some(masked))anyMask=true;if(authoredHullSources.has(n))anyOutline=true;}
     });
     const sm=renderer.shadowMap,was = { rt: renderer.getRenderTarget(), over: scene.overrideMaterial, bg: scene.background, col: renderer.getClearColor(new T.Color()), a: renderer.getClearAlpha(), auto: renderer.autoClear,shadowAuto:sm.autoUpdate,shadowDirty:sm.needsUpdate };
     try {
-      if(anyMask){
+      if(anyMask||anyOutline){
         scene.overrideMaterial=null;
         scene.traverseVisible(n=>{if(n.isMesh)meshes.push([n,n.material]);});
-        for(const [n,m] of meshes)n.material=Array.isArray(m)?m.map(x=>facingFor(x,used)):facingFor(m,used);
+        for(const [n,m] of meshes)n.material=Array.isArray(m)?m.map(x=>facingFor(x,used,authoredHullSources.has(n))):facingFor(m,used,authoredHullSources.has(n));
         // A depth/normal post pass must not rebuild the scene's real shadow
         // atlas using its temporary materials.
         sm.autoUpdate=false;sm.needsUpdate=false;
@@ -197,18 +217,19 @@ const FilmLook = (() => {
       scene.background = null; renderer.autoClear = true;
       renderer.setRenderTarget(target); renderer.setClearColor(0x8080ff, 1); renderer.clear(); renderer.render(scene, cam);
     } finally {
-      if(anyMask){for(const [n,m] of meshes)n.material=m;sm.autoUpdate=was.shadowAuto;sm.needsUpdate=was.shadowDirty;}
+      if(anyMask||anyOutline){for(const [n,m] of meshes)n.material=m;sm.autoUpdate=was.shadowAuto;sm.needsUpdate=was.shadowDirty;}
       scene.overrideMaterial = was.over; scene.background = was.bg; renderer.setRenderTarget(was.rt); renderer.setClearColor(was.col, was.a); renderer.autoClear = was.auto;
       for (const n of hidden) n.visible = true;
       // Drop stale material/texture references across scenes and project opens.
       releaseFacing(used);
     }
-    target.riptideAlphaMask=anyMask;return target;
+    target.riptideAlphaMask=anyMask;target.riptideAuthoredOutline=anyOutline;return target;
   }
-  function maskInkVariant(p,on){
-    const defines=p.material.defines ||= {},was=!!defines.RIPTIDE_ALPHA_MASK;
-    if(was===on)return;
+  function maskInkVariant(p,on,outline=false){
+    const defines=p.material.defines ||= {},was=!!defines.RIPTIDE_ALPHA_MASK,wasOutline=!!defines.RIPTIDE_AUTHORED_OUTLINE;
+    if(was===on&&wasOutline===outline)return;
     if(on)defines.RIPTIDE_ALPHA_MASK=1;else delete defines.RIPTIDE_ALPHA_MASK;
+    if(outline)defines.RIPTIDE_AUTHORED_OUTLINE=1;else delete defines.RIPTIDE_AUTHORED_OUTLINE;
     p.material.needsUpdate=true;
   }
   function shoot({ pass: p, B, cam, o, t, W, H, renderer }) {
@@ -221,7 +242,7 @@ const FilmLook = (() => {
     u.uFocus.value=optical?optical.focus*World.M:(cam.userData.focus??(o.focus>0?o.focus*World.M:cam.userData.d||0));
     u.uBlurCoef.value=optical?optical.previewCoefficient:clamp(dof/100,0,2)*3e-5;
     u.uPhysical.value=optical?1:0;
-    if (mode >= 2 && ink > 0) { const tg = drawFacing(renderer, B.scene, cam, W, H); u.tNormal.value = tg.texture; u.tDepth.value = tg.depthTexture; u.uNear.value = cam.near; u.uFar.value = cam.far; maskInkVariant(p,mode===2&&!!tg.riptideAlphaMask); }
+    if (mode >= 2 && ink > 0) { const tg = drawFacing(renderer, B.scene, cam, W, H); u.tNormal.value = tg.texture; u.tDepth.value = tg.depthTexture; u.uNear.value = cam.near; u.uFar.value = cam.far; maskInkVariant(p,mode===2&&!!(tg.riptideAlphaMask||tg.riptideAuthoredOutline),mode===2&&!!tg.riptideAuthoredOutline); }
     else {u.uInk.value = 0;maskInkVariant(p,false);}
   }
   World.filmLook = { pass, shoot };
@@ -284,7 +305,8 @@ void RE_IndirectDiffuse_Toon(const in vec3 irradiance,const in vec3 geometryPosi
   // VRMC_materials_mtoon 1.0 authored lighting subset. GLTFLoader
   // retains this extension on the original material, including Basic
   // fallbacks exported with KHR_materials_unlit. Authored shade, shift
-  // and parametric rim are supported; matcap, outline, UV animation and
+  // and parametric rim are supported; unlit outlines use a separate hull.
+  // Matcap, UV animation and
   // full GI remain outside this subset. Unsupported texture resources,
   // vertex-color graphs and true blend retain their previous fallback.
   // Official spec: vrm-c/vrm-specification, VRMC_materials_mtoon-1.0.
@@ -418,6 +440,54 @@ void RE_IndirectDiffuse_Toon(const in vec3 irradiance,const in vec3 geometryPosi
     shadeCel(x,m);
     toonMats.set(m, x); return x;
   }
+  // Authored unlit MToon outline hulls. These are renderer-owned children
+  // sharing the original mesh's geometry, live bones and morph weights,
+  // not new scene/model objects or a postprocessed imitation of the line.
+  const hulls=new WeakMap(),hullMaterials=new WeakMap();
+  function outlineOf(m){
+    const e=m?.userData?.gltfExtensions?.VRMC_materials_mtoon;
+    if(!mtoonOf(m)||m.alphaTest>0||m.transparent||m.userData?.noInk||e.outlineWidthMultiplyTexture)return null;
+    const mode=e.outlineWidthMode,width=e.outlineWidthFactor??0,color=e.outlineColorFactor??[0,0,0],mix=e.outlineLightingMixFactor??1;
+    if(!['worldCoordinates','screenCoordinates'].includes(mode)||!Number.isFinite(width)||width<=0||width>(mode==='worldCoordinates'?1:.25)||
+       !Array.isArray(color)||color.length!==3||!color.every(v=>Number.isFinite(v)&&v>=0&&v<=1)||
+       !Number.isFinite(mix)||mix<0||mix>1||(mix!==0&&color.some(v=>v!==0)))return null;
+    // A black outline multiplied by any lighting is exactly black.
+    return {mode,width,color};
+  }
+  function hullMaterial(source,info){
+    let m=hullMaterials.get(source);if(m)return m;
+    const uniforms=T.UniformsUtils.clone(T.ShaderLib.basic.uniforms);
+    uniforms.diffuse.value.setRGB(...info.color);uniforms.uOutlineWidth={value:info.width*(info.mode==='worldCoordinates'?World.M:1)};
+    let vertex='uniform float uOutlineWidth;\n'+T.ShaderLib.basic.vertexShader
+      .replace('#if defined ( USE_ENVMAP ) || defined ( USE_SKINNING )','#if 1')
+      .replace('#include <project_vertex>',`#include <project_vertex>
+        // BackSide flips the shading normal. The hull extrudes along the
+        // original outward normal, after skin and normal-morph deformation.
+        vec3 outward=-transformedNormal/max(length(transformedNormal),1e-8);
+        ${info.mode==='worldCoordinates'?`mvPosition.xyz+=outward*uOutlineWidth;
+          gl_Position=projectionMatrix*mvPosition;`:`vec4 nd=projectionMatrix*vec4(outward,0.);
+          vec2 tangent=nd.xy*gl_Position.w-gl_Position.xy*nd.w;
+          float aspect=max(1e-6,abs(projectionMatrix[1][1]/max(abs(projectionMatrix[0][0]),1e-6)));
+          vec2 screen=tangent*vec2(aspect,1.);
+          screen/=max(length(screen),1e-8);
+          gl_Position.xy+=screen/vec2(aspect,1.)*(2.*uOutlineWidth*gl_Position.w);`}`);
+    m=new T.ShaderMaterial({uniforms,vertexShader:vertex,fragmentShader:T.ShaderLib.basic.fragmentShader,side:T.BackSide,fog:true,depthWrite:true,depthTest:true});
+    m.userData.noInk=true;m.userData.noToon=true;hullMaterials.set(source,m);return m;
+  }
+  function syncOutline(n,source,info){
+    let hull=hulls.get(n);
+    if(!info){if(hull)hull.visible=false;authoredHullSources.delete(n);return;}
+    if(!hull){
+      const m=hullMaterial(source,info);
+      hull=n.isSkinnedMesh?new T.SkinnedMesh(n.geometry,m):new T.Mesh(n.geometry,m);
+      if(n.isSkinnedMesh){hull.skeleton=n.skeleton;hull.bindMode=n.bindMode;hull.bindMatrix.copy(n.bindMatrix);hull.bindMatrixInverse.copy(n.bindMatrixInverse);}
+      hull.name='Authored outline (render only)';hull.userData.mtoonOutlineHull=true;
+      hull.raycast=()=>{};hull.frustumCulled=false;hull.castShadow=hull.receiveShadow=false;
+      n.add(hull);hulls.set(n,hull);
+    }
+    hull.material=hullMaterial(source,info);hull.morphTargetInfluences=n.morphTargetInfluences;
+    hull.morphTargetDictionary=n.morphTargetDictionary;hull.visible=true;authoredHullSources.add(n);
+  }
   // The ordinary outdoor shadow volume spans fifty metres. A head in a
   // close anime shot may otherwise cover only a handful of shadow texels.
   // Keep the same map dimensions/memory but devote its spatial coverage to a
@@ -473,17 +543,23 @@ void RE_IndirectDiffuse_Toon(const in vec3 irradiance,const in vec3 geometryPosi
     const mode = modeOf(o), scene = B.scene;
     fitAnimeShadow(B,o,cam,mode);
     // cel shading: every plain surface drawn in bands; put back as it was when the look changes
+    const outlineItems=[];
     scene.traverse(n => {
-      if (!n.isMesh) return;
+      if (!n.isMesh||n.userData.mtoonOutlineHull) return;
       // Curved pigment patches are drawn detail on a continuous face, not
       // floating objects that should cast millimetre-scale shadow-map acne.
       if(n.userData.animePigment)n.castShadow=false;
       if (mode === 2 && o.render !== 'native') {
         const was = n.userData.preToon || n.material, ms = Array.isArray(was) ? was : [was];
+        // glTF primitive meshes normally each have their own material. Do
+        // not invent hulls for mixed-material slots, instances or cards.
+        const info=o.render!=='path'&&!n.isInstancedMesh&&!Array.isArray(was)&&n.geometry?.attributes.normal?outlineOf(was):null;
+        outlineItems.push([n,was,info]);
         if (!ms.some(plain)) return;
         n.userData.preToon = was; n.material = Array.isArray(was) ? was.map(m => plain(m) ? toonOf(m) : m) : toonOf(was);
-      } else if (n.userData.preToon) { n.material = n.userData.preToon; delete n.userData.preToon; }
+      } else {if(n.userData.preToon){n.material=n.userData.preToon;delete n.userData.preToon;}outlineItems.push([n,null,null]);}
     });
+    for(const item of outlineItems)syncOutline(...item);
     // the animated feature: a soft cool fill from beside the camera, more light bouncing about (the shade never goes
     // black), and the characters' rim of light from behind (toon.js)
     let L = B.filmLights;

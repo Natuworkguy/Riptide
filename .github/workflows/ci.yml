@@ -27,7 +27,7 @@ jobs:
       - name: Precise parts, drop test and print files
         run: node tests/cad_test.js && node tests/parts_test.js && node tests/band_test.js && node tests/subject_test.js && node tests/icc_test.js && node tests/calc_test.js && node tests/physics_test.js
       - name: Animated oceans, dunes and crop terrain
-        run: node tests/ocean_test.js && node tests/dunes_test.js && node tests/field_test.js && node tests/cloud_atlas_test.js
+        run: node tests/ocean_test.js && node tests/dunes_test.js && node tests/field_test.js && node tests/cloud_atlas_test.js && node tests/mountain_clipmap_test.js
       - name: Anime storyboard pose exposures
         run: node tests/anime_timing_test.js && node tests/anime_geometry_test.js
       - name: Physical camera optics

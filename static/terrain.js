@@ -72,22 +72,27 @@
     const rise = smooth(onset, onset + 1700, d) ** 1.15;
     // past the edge of the land the mountains sink into the horizon rather than ending in a wall
     const edge = smooth(SPAN * .97, SPAN * .72, Math.max(Math.abs(x), Math.abs(z - CZ)));
-    return base + meadow + hills + peaks * rise * edge * (.5 + .7 * mass) * (detail ** 1.3 * 1.5 + .15);
+    const mountain=peaks*rise*edge*(.5+.7*mass)*(detail**1.3*1.5+.15);
+    // Native height_at adds this same sub-erosion rock relief. The browser
+    // keeps the deterministic pre-erosion shape and exact road contact.
+    const rocky=clamp(rise*2,0,1)*clamp(mountain/(Math.max(1,+o.peaks||0)*.25),0,1);
+    const fine=(ridged(x*.009+1.7,z*.009-4.2,5)-.42)*40+(fbm(x*.04,z*.04+7,3)-.5)*9;
+    return base+meadow+hills+mountain+rocky*fine;
   }
 
-  // a grid fine near the road and coarse far off: ±24 km round the valley, so its edge is past the horizon haze
-  const N = 640, SPAN = 24000, CZ = -500, FINE = .055;
-  const spread = u => Math.sign(u) * SPAN * (FINE * Math.abs(u) + (1 - FINE) * Math.abs(u) ** 2);
-  function landMesh(o) {
-    const g = new T.PlaneGeometry(1, 1, N, N); g.rotateX(-Math.PI / 2);
-    const p = g.attributes.position, cols = new Float32Array(p.count * 3),rockMasks=new Float32Array(p.count);
-    for (let i = 0; i < p.count; i++) { const x = spread(p.getX(i) * 2), z = CZ + spread(p.getZ(i) * 2);
-      p.setXYZ(i, x * M, height(x, z, o) * M, z * M); }
-    g.computeVertexNormals();
+  // The old road-centred grid had metre-to-hundred-metre cells on an
+  // off-road closeup. Build nested world-aligned rings at the actual camera.
+  const SPAN=24000,CZ=-500;
+  function landMesh(o,cx,cz,previous,heightKey) {
+    const grid=MountainGrid.build(cx,cz,(x,z)=>height(x,z,o),M,previous),g=new T.BufferGeometry();
+    g.setAttribute('position',new T.BufferAttribute(grid.positions,3));g.setIndex(new T.BufferAttribute(grid.indices,1));
+    const p=g.attributes.position,cols=new Float32Array(p.count*3),rockMasks=new Float32Array(p.count);
+    g.computeVertexNormals();MountainGrid.stitch(g.attributes.normal.array,3,grid.seams,true);
     // colours: meadow low down, darker forest floor, rock where it is steep or high, snow above the snow line
     const nrm = g.attributes.normal, top = Math.max(1, +o.peaks || 0), snowAt = top * clamp(+o.snow, 0, 100) / 100;
     const meadow = World.lin(o.groundColor || '#4f6b2f'), dry = World.lin('#8a8a4c'), forest = World.lin('#253a1f'), rock = World.lin('#5f5a54'), rock2 = World.lin('#78736b'), snow = World.lin('#eef2f6'), c = new T.Color(), rk = new T.Color();
     for (let i = 0; i < p.count; i++) {
+      if(!grid.active[i])continue;
       const x = p.getX(i) / M, y = p.getY(i) / M, z = p.getZ(i) / M, up = nrm.getY(i), alt = y - roadY(clamp(z, Z1, Z0)), n = fbm(x * .02 + y * .03, z * .02 - y * .02, 3);
       c.copy(meadow).lerp(dry, smooth(.5, .75, fbm(x * .013 + 2, z * .013 - 4, 3)) * .55);
       c.lerp(forest, smooth(.45, .62, fbm(x * .006 + 7, z * .006, 3)) * smooth(15, 60, alt) * .85);
@@ -99,9 +104,11 @@
       c.multiplyScalar(.92 + n * .16);
       cols[i * 3] = c.r; cols[i * 3 + 1] = c.g; cols[i * 3 + 2] = c.b;
     }
-    g.setAttribute('color', new T.BufferAttribute(cols, 3));g.setAttribute('terrainRockMask',new T.BufferAttribute(rockMasks,1));
-    // the detail of grass and soil, laid by place (a tile every 6 m), not by the grid, which is coarse far off
-    const uv = g.attributes.uv; for (let i = 0; i < p.count; i++) uv.setXY(i, p.getX(i) / M / 14, p.getZ(i) / M / 14);
+    MountainGrid.stitch(cols,3,grid.seams);MountainGrid.stitch(rockMasks,1,grid.seams);
+    g.setAttribute('color',new T.BufferAttribute(cols,3));g.setAttribute('terrainRockMask',new T.BufferAttribute(rockMasks,1));
+    // Texture coordinates remain absolute across mesh rebuilds/camera cuts.
+    const uv=new Float32Array(p.count*2);for(let i=0;i<p.count;i++){uv[i*2]=p.getX(i)/M/14;uv[i*2+1]=p.getZ(i)/M/14;}
+    g.setAttribute('uv',new T.BufferAttribute(uv,2));
     const mat = new T.MeshStandardMaterial({ vertexColors: true, roughness: .96, metalness: 0, map: grassTex() });
     // Existing meadow remains planar; real exposed rock uses a compact
     // physically scaled, three-axis photo microstructure on steep faces.
@@ -121,7 +128,7 @@
         diffuseColor.rgb*=mix(1.,.45+1.10*rockMicro.r,vRockMask);
       `).replace('#include <roughnessmap_fragment>','#include <roughnessmap_fragment>\n roughnessFactor=mix(roughnessFactor,rockMicro.g,vRockMask);');
     };
-    const m = new T.Mesh(g, mat); m.receiveShadow = true; m.castShadow = false; m.frustumCulled = false; return m;
+    const m = new T.Mesh(g,mat);m.receiveShadow=true;m.castShadow=false;m.frustumCulled=false;m.userData.mountainClipmap={centre:grid.centre,vertices:grid.count,sampled:grid.sampled,reused:grid.reused,levels:grid.levels,heightKey};return m;
   }
 
   let rockTile=null;
@@ -301,12 +308,17 @@
   World.heights = World.heights || {}; World.heights.mountains = height; World.grassTex = () => grassTex();
 
   // ----- each frame: the land, the road and the pines, built when what they are made from changes -----
-  World.stageHooks.push(({ B, o, ground, t }) => {
-    const on = o.ground === 'mountains', key = on ? [o.peaks, o.snow, o.groundColor].join('|') : null;
-    const land = World.rebuild(B, 'mountainLand', key, () => landMesh(o));
-    const road = World.rebuild(B, 'mountainRoad', on && +o.road > 0 ? [o.road, key].join('|') : null, () => roadMesh(o));
-    const pines = World.rebuild(B, 'mountainPines', on && +o.trees > 0 ? [o.trees, o.road, key].join('|') : null, () => forest(o));
-    const near = World.rebuild(B, 'mountainMeadow', on ? [o.road, key].join('|') : null, () => meadow(o));
+  World.stageHooks.push(({ B, o, ground, t, cam }) => {
+    const on=o.ground==='mountains',heightKey=on?[o.peaks,o.road].join('|'):null,key=on?[heightKey,o.snow,o.groundColor].join('|'):null;
+    const [cx,cz]=MountainGrid.centre((cam?.position.x||0)/M,cam?cam.position.z/M:CZ);
+    const prior=B.mountainLand,info=prior?.userData.mountainClipmap;
+    const previous=info?.heightKey===heightKey?{centre:info.centre,positions:prior.geometry.attributes.position.array}:null;
+    const land=World.rebuild(B,'mountainLand',on?[key,cx,cz].join('|'):null,()=>landMesh(o,cx,cz,previous,heightKey));
+    // A color or snowline edit need not rebuild the road, vegetation or
+    // analytic heights that its appearance never changed.
+    const road=World.rebuild(B,'mountainRoad',on&&+o.road>0?String(o.road):null,()=>roadMesh(o));
+    const pines=World.rebuild(B,'mountainPines',on&&+o.trees>0?[o.trees,o.snow,heightKey].join('|'):null,()=>forest(o));
+    const near=World.rebuild(B,'mountainMeadow',on?heightKey:null,()=>meadow(o));
     for (const m of [land, road, pines, near]) if (m) m.position.set(0, ground, 0);
     if (near) { const u = near.children[0].userData.uniforms; u.uTime.value = t; u.uWind.value = Math.max(0, +o.wind || 0); }
     // the sun's shadows reach further here: a car on a road is seen from further off than a prop in a field

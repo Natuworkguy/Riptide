@@ -107,9 +107,16 @@ const Tiff = (() => {
   }
   async function add(f) {
     if (f.size > 300e6) { status(`${f.name} is over 300 MB`); return null; }
-    status(`Reading ${f.name}…`);
+    const project = S; status(`Reading ${f.name}…`);
     let c = await native(f), how = 'shown as this system shows it', info = '';
-    if (!c) { try { const r = await decode(await f.arrayBuffer()); c = r.canvas; info = r.info; how = `read by Riptide (${r.info})`; } catch (e) { status(`Could not read ${f.name}: ${e.message || e}`); return null; } }
+    if (S !== project) return null;
+    if (!c) {
+      try {
+        const bytes = await f.arrayBuffer(); if (S !== project) return null;
+        const r = await decode(bytes); c = r.canvas; info = r.info; how = `read by Riptide (${r.info})`;
+      } catch (e) { if (S === project) status(`Could not read ${f.name}: ${e.message || e}`); return null; }
+    }
+    if (S !== project) return null;
     const id = 'a' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
     S.assets[id] = { name: f.name.replace(/\.[^.]+$/, '') + '.png', src: c.toDataURL('image/png'), w: c.width, h: c.height, ...(info ? { tiff: info } : {}) };
     NOTE.set(id, `Opened ${f.name}, ${how}`);

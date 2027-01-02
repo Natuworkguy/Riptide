@@ -486,15 +486,18 @@ const Raw = (() => {
   const readURL = f => new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(r.result); r.onerror = rej; r.readAsDataURL(f); });
   // a raw file as a picture: { src, w, h, raw } for a DNG (with what it needs to be developed again), or the camera's
   // own picture from inside other raw files ({ src, w, h, preview: true })
-  async function load(f) {
-    const buf = await f.arrayBuffer(), T = tiff(buf), dng = T && T.list.some(d => T.has(d, 50706));
+  async function load(f, current = () => true) {
+    const buf = await f.arrayBuffer(); if (!current()) return null;
+    const T = tiff(buf), dng = T && T.list.some(d => T.has(d, 50706));
     let why = '';
     if (dng) {
-      try { const D = await decodeDng(buf, T), c = develop(D, DEV);
+      try { const D = await decodeDng(buf, T); if (!current()) return null;
+        const c = develop(D, DEV);
         return { D, src: toURL(c), w: c.width, h: c.height, raw: { file: f.name, dev: { ...DEV }, shot: D.shot, camera: D.info.model && D.info.make && D.info.model.toLowerCase().startsWith(D.info.make.toLowerCase()) ? D.info.model : [D.info.make, D.info.model].filter(Boolean).join(' ').trim() } }; }
       catch (e) { why = e.message || String(e); }
     }
-    const c = await preview(buf, T);
+    if (!current()) return null;
+    const c = await preview(buf, T); if (!current()) return null;
     if (!c) throw new Error(why || `${f.name} has no picture in it that Riptide can read`);
     return { src: toURL(c), w: c.width, h: c.height, preview: true, why };
   }
@@ -506,11 +509,21 @@ const Raw = (() => {
   }
   // a dropped file: into the project as a picture, the raw kept with it (up to LIMIT) to develop again
   async function add(f) {
-    status(`Developing ${f.name}…`);
-    let r; try { r = await load(f); } catch (e) { status(`Could not read ${f.name}: ${e.message || e}`); return null; }
+    const project = S; status(`Developing ${f.name}…`);
+    let r, asset;
+    try {
+      r = await load(f, () => S === project); if (S !== project || !r) return null;
+      asset = { name: f.name.replace(/\.[^.]+$/, '') + '.jpg', src: r.src, w: r.w, h: r.h };
+      if (r.raw) {
+        asset.raw = r.raw;
+        if (f.size <= LIMIT) asset.rawSrc = await readURL(new File([f], f.name, { type: 'image/x-adobe-dng' }));
+      }
+    } catch (e) { if (S === project) status(`Could not read ${f.name}: ${e.message || e}`); return null; }
+    if (S !== project) return null;
     const id = 'a' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
-    S.assets[id] = { name: f.name.replace(/\.[^.]+$/, '') + '.jpg', src: r.src, w: r.w, h: r.h };
-    if (r.raw) { S.assets[id].raw = r.raw; CACHE.set(id, r.D); if (f.size <= LIMIT) S.assets[id].rawSrc = await readURL(new File([f], f.name, { type: 'image/x-adobe-dng' })); }
+    // Publish the developed picture, original sensor bytes and decoder
+    // together, only to the document that requested this import.
+    S.assets[id] = asset; if (r.raw) CACHE.set(id, r.D);
     NOTE.set(id, r.raw ? `Developed ${f.name}${r.raw.camera ? ` from ${r.raw.camera}` : ''}: its Raw photo section develops it again${f.size > LIMIT ? ' until you close the project (the file is too big to keep in it)' : ''}`
       : `${f.name} opened as the full-size picture its camera stored in it${r.why ? ` (${r.why})` : ''}. Riptide develops DNG raw files from the sensor data itself`);
     return id;

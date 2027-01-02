@@ -297,12 +297,21 @@ const Exr = (() => {
   }
   const describe = D => `${D.half ? 'half float' : 'float'}, ${D.comp === 'none' ? 'uncompressed' : D.comp}${D.tiled ? ', tiled' : ''}, ${D.layers.size} layer${D.layers.size === 1 ? '' : 's'}`;
   async function add(f) {
-    status(`Reading ${f.name}…`);
-    let D; try { D = await decode(await f.arrayBuffer()); } catch (e) { status(`Could not read ${f.name}: ${e.message || e}`); return null; }
-    const id = 'a' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6), view = { ev: 0, view: 'standard', layer: firstLayer(D) };
-    const c = picture(D, view);
-    S.assets[id] = { name: f.name.replace(/\.[^.]+$/, '') + '.png', src: toURL(c), w: c.width, h: c.height, exr: { view, info: describe(D), layers: [...D.layers.keys()] } };
-    CACHE.set(id, D); if (f.size <= LIMIT) S.assets[id].exrSrc = await readURL(new File([f], f.name, { type: 'image/x-exr' }));
+    const project = S; status(`Reading ${f.name}…`);
+    let D, view, asset;
+    try {
+      const bytes = await f.arrayBuffer(); if (S !== project) return null;
+      D = await decode(bytes); if (S !== project) return null;
+      view = { ev: 0, view: 'standard', layer: firstLayer(D) };
+      const c = picture(D, view);
+      asset = { name: f.name.replace(/\.[^.]+$/, '') + '.png', src: toURL(c), w: c.width, h: c.height, exr: { view, info: describe(D), layers: [...D.layers.keys()] } };
+      // Stage the original HDR file as well as its display picture. A Save
+      // during import must not see a half-finished asset or a stale decoder.
+      if (f.size <= LIMIT) asset.exrSrc = await readURL(new File([f], f.name, { type: 'image/x-exr' }));
+    } catch (e) { if (S === project) status(`Could not read ${f.name}: ${e.message || e}`); return null; }
+    if (S !== project) return null;
+    const id = 'a' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+    S.assets[id] = asset; CACHE.set(id, D);
     NOTE.set(id, `Opened ${f.name} (${describe(D)}): its HDR picture section sets the exposure and how its light is shown${f.size > LIMIT ? ' until you close the project (the file is too big to keep in it)' : ''}`);
     return id;
   }

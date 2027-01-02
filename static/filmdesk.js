@@ -85,7 +85,8 @@ const FilmDesk = (() => {
       result.hairStyle = c.hairStyle ?? current.hairStyle ?? 'swoop';
       if (!Toon.hairStyles.some(([id]) => id === result.hairStyle)) fail('Unknown hair style');
       for (const [k,v] of Object.entries({skin:'#dbb3a0',hair:'#222333',eyes:'#6b5144',top:'#374960',bottom:'#263247',shoes:'#27262c'})) result[k]=colour(c[k]??current[k]??v);
-      result.style = 'round';
+      result.style = c.style ?? current.style ?? 'anime';
+      if (!['anime','round','mannequin'].includes(result.style)) fail('Unknown character style');
     }
     return result;
   }
@@ -311,12 +312,12 @@ const FilmDesk = (() => {
   function list(film) {
     const result={shots:[],cast:[],props:[]}, cast=new Map(), props=new Map();
     const add=(map,id,P,L,kind)=>{
-      if (!map.has(id)) map.set(id,kind==='cast'?{identity:id,name:P.name,body:P.body??P.build,height:P.height,...(P.type==='toon'?{kind:'toon',hairStyle:P.hairStyle,skin:P.skin,hair:P.hair,eyes:P.eyes,top:P.top,bottom:P.bottom,shoes:P.shoes}:{}),instances:[]}:
+      if (!map.has(id)) map.set(id,kind==='cast'?{identity:id,name:P.name,body:P.body??P.build,height:P.height,...(P.type==='toon'?{kind:'toon',style:P.style||'round',hairStyle:P.hairStyle,skin:P.skin,hair:P.hair,eyes:P.eyes,top:P.top,bottom:P.bottom,shoes:P.shoes}:{}),instances:[]}:
         {identity:id,name:P.name,type:P.type,color:P.color,asset:P.asset,instances:[]});
       const item=map.get(id);
       item.instances.push({layer:L.id,part:P.id});
       if (kind==='cast' && (item.body!==(P.body??P.build) || item.height!==P.height || item.name!==P.name ||
-        item.kind==='toon' && ['hairStyle','skin','hair','eyes','top','bottom','shoes'].some(k=>item[k]!==P[k]))) item.inconsistent=true;
+        item.kind==='toon' && (item.style!==(P.style||'round') || ['hairStyle','skin','hair','eyes','top','bottom','shoes'].some(k=>item[k]!==P[k])))) item.inconsistent=true;
       if (kind==='prop' && (item.asset!==P.asset || item.color!==P.color || item.name!==P.name)) item.inconsistent=true;
     };
     for (const L of S.layers.filter(l=>l.type==='world'&&l.filmShot&&(!film||l.filmShot.film===film))) {

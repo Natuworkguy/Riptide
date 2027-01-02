@@ -1244,7 +1244,8 @@ async def add_world(scene: Literal["wave", "bigsun", "afterglow", "goldfield", "
     side) | "rain" (over the patch; turn the world's rain up to see it fall), "flow" (%, keyable to start and stop it),
     "carve" (%). Delete the part to take it away. The "desert" scene has one pouring from its monolith.
     Animated films: a "toon" is a stylized cartoon character: "build" "kid" | "tiny" | "adult" | "strong" | "round" |
-    "tall", "height" (m), "style" "round" (smooth, big eyes, the default) | "mannequin" (low poly: flat facets, a tall
+    "tall", "height" (m), "style" "round" (smooth, big eyes, the default) | "anime" (sculpted jaw/nose, almond eye
+    geometry, tapered hair locks, expressions and gaze) | "mannequin" (low poly: flat facets, a tall
     pill head, big white eyes, pupils and brows drawn on its face, no mouth unless "mouth" says so, bald unless given a
     hairStyle), "mouth" "full" | "line" | "none", "hairStyle" "short" | "spiky" | "swoop" | "bob" | "bun" | "ponytail" |
     "curly" | "bald", colours "skin", "hair", "eyes", "top", "bottom", "shoes", "outfit" "casual" | "tee" (T-shirt and

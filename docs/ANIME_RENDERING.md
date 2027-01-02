@@ -1,0 +1,11 @@
+# Anime characters in the normal 3D editor
+
+In a 3D scene, add a **Character**. Select its existing **Style → Anime, sculpted face** control. No separate workspace is required. The normal limbs, pose keys, acting, eyes, editing, camera and timeline controls still work. Choose hair, skin, eye colour and clothing colours as for any other character. The face is editable 3D geometry: shaped jaw and nose, surface-following eyes, lashes, pupils, brows and mouth, plus solid tapered hair locks. Expressions, blinks and gaze act on the geometry rather than swapping a generated picture.
+
+In the world's existing **Look → Cel shaded**, surfaces use broad light bands. Narrow band transitions and fine-edge sampling reduce single-pixel flicker. The source facial ink deliberately avoids a second screen-space outline. Existing Round and Mannequin characters are not replaced. The title/cast tools also pick the same Anime style for newly created anime characters.
+
+The native Cycles route uses the actual character GLB and camera rather than a preview screenshot. In Cel shaded, suitable opaque imported diffuse surfaces use a toon BSDF with texture and normal links retained. Transparent/metallic/transmissive and authored unlit ink surfaces keep their own materials. Native visible silhouettes exclude the face's ink meshes; ink weight is the ordinary Look control. A studio's existing sun angle and power supply the native cel key; outdoor/HDR lighting is not supplemented. Switching to Natural restores the original material nodes and removes the cel-only key.
+
+Preview and native don't have identical lighting, contour algorithms or tone response, and browser path-tracing style matching has not been demonstrated. The default Anime character is still a stylized starting model, not a production-ready cast of custom anime characters. Import/sculpt your own character for a unique design; nothing here turns a generic character into a finished film.
+
+Visual regression: run `tests/anime_character_smoke.py` against a real local editor, then `tests/anime_native_smoke.py <output-folder>` under the pinned native Python. They render matched round/anime portraits and a three-quarter reaction, inspect the actual finite face geometry, export the real GLB, and compare Cycles natural/cel/natural on the same persistent renderer.

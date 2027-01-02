@@ -1344,6 +1344,8 @@ class World:
             self.grass(o, rp, (fwd[0], fwd[2], -fwd[1]))
             lap("grass")
         self.import_props(job.get("glb"), job.get("props") or {}, job)
+        from . import anime
+        anime.apply(self, o)
         from . import particles
         particles.build(self, job.get("particles"))
         from . import people

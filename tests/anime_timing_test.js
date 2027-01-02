@@ -12,6 +12,8 @@ vm.createContext(ws);
 vm.runInContext(fs.readFileSync('static/filmdesk.js','utf8')+'\nthis.testDesk=FilmDesk;',ws);
 const desk=ws.testDesk, scene=desk.check(desk.animeDraft());
 assert.equal(scene.shots.length,3);
+assert.equal(scene.cast[0].style,'anime');
+{const old=desk.animeDraft();old.cast[0].style='round';assert.equal(desk.check(old).cast[0].style,'round');}
 for(const exposure of [1,2,3]){
   for(let n=0;n<36;n++){
     const t=n/24, expected=Math.floor(n/exposure)*exposure/24;

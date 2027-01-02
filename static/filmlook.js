@@ -102,7 +102,14 @@ const FilmLook = (() => {
   World.filmLook = { pass, shoot };
 
   // ----- the light: a rim from behind and a soft fill for the animated look; flat bands for cel shading -----
-  const bands = (() => { const d = new T.DataTexture(new Uint8Array([70, 150, 215, 255]), 4, 1, T.RedFormat); d.minFilter = d.magFilter = T.NearestFilter; d.needsUpdate = true; return d; })();
+  // Four deliberately flat tones with narrow smooth transitions instead of
+  // a hard four-texel step. Subtle normal motion no longer creates full-band
+  // single-pixel flicker, while the broad areas remain graphic and flat.
+  const bands = (() => {
+    const vals=new Uint8Array(256),s=(a,b,v)=>{const f=clamp((v-a)/(b-a),0,1);return f*f*(3-2*f);};
+    for(let i=0;i<vals.length;i++){const x=i/255;vals[i]=Math.round(70+80*s(.239,.261,x)+65*s(.489,.511,x)+40*s(.739,.761,x));}
+    const d=new T.DataTexture(vals,256,1,T.RedFormat);d.minFilter=d.magFilter=T.LinearFilter;d.needsUpdate=true;return d;
+  })();
   const toonMats = new WeakMap();
   const plain = m => m && m.isMeshStandardMaterial && (m.userData?.toon || m.onBeforeCompile === T.Material.prototype.onBeforeCompile) && !m.userData?.noToon;
   function toonOf(m) {
@@ -110,6 +117,7 @@ const FilmLook = (() => {
     x = new T.MeshToonMaterial({ color: m.color.clone(), map: m.map, gradientMap: bands, flatShading: !!m.flatShading, emissive: m.emissive?.clone(), emissiveMap: m.emissiveMap, emissiveIntensity: m.emissiveIntensity,
       alphaMap: m.alphaMap, transparent: m.transparent, opacity: m.opacity, side: m.side, vertexColors: m.vertexColors, alphaTest: m.alphaTest, depthWrite: m.depthWrite, normalMap: m.normalMap });
     // the glossy bits keep a spark of shine: an eye's glint is drawn on its own
+    x.userData={...m.userData};x.polygonOffset=m.polygonOffset;x.polygonOffsetFactor=m.polygonOffsetFactor;x.polygonOffsetUnits=m.polygonOffsetUnits;
     toonMats.set(m, x); return x;
   }
   World.stageHooks.push(({ B, o, cam }) => {
@@ -117,7 +125,7 @@ const FilmLook = (() => {
     // cel shading: every plain surface drawn in bands; put back as it was when the look changes
     scene.traverse(n => {
       if (!n.isMesh) return;
-      if (mode === 2) {
+      if (mode === 2 && o.render !== 'native') {
         const was = n.userData.preToon || n.material, ms = Array.isArray(was) ? was : [was];
         if (!ms.some(plain)) return;
         n.userData.preToon = was; n.material = Array.isArray(was) ? was.map(m => plain(m) ? toonOf(m) : m) : toonOf(was);

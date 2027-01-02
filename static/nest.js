@@ -5,7 +5,7 @@
 // place it is used shows the change. A page can't show itself, or a page that shows it.
 const Nest = (() => {
   const SHARED = Pages.SHARED, MAX_DEPTH = 4, seen = new WeakSet();
-  let depth = 0; const visiting = [], videoPath = [];
+  let depth = 0; const visiting = [], videoPath = [], pictureRates = [];
   Object.assign(DEFAULTS, { pageId: '', pageIn: 0, pageLoop: 'once', pageBg: 'clear' });
   Object.assign(LABEL, { pageId: 'Page', pageIn: 'Start at s', pageLoop: 'Plays', pageBg: 'Background' });
   FRAME_CHOICES.pageLoop = [['once', 'Once'], ['hold', 'Once, then holds'], ['loop', 'Looping']];
@@ -24,12 +24,14 @@ const Nest = (() => {
     const d = pg.data; Object.assign(S, d);
     S.layers ||= (d.layers = []); S.audioTracks ||= []; S.markers ||= []; S.w ||= 1080; S.h ||= 1080; S.dur ||= 5; S.bg ||= '#ffffff';
     for (const L of S.layers) if (!seen.has(L)) { L.p = { ...DEFAULTS, ...L.p }; L.keys ||= {}; seen.add(L); }
-    const rf = RFPS;
-    try { return fn(); } finally { for (const k of Object.keys(S)) if (!SHARED.has(k)) delete S[k]; Object.assign(S, keep); RFPS = rf; }
+    const rf = RFPS, outer = [INNER, OUTER]; INNER = OUTER = null;
+    try { return fn(); } finally { for (const k of Object.keys(S)) if (!SHARED.has(k)) delete S[k]; Object.assign(S, keep); RFPS = rf; [INNER, OUTER] = outer; }
   }
   // where in the placed page the layer is at time t (null: past its end, playing once)
+  const sourceTime = (L, t) => kidT(L, t) - lin(L) + (+L.p.pageIn || 0);
+  const placedRate = (L, t) => { const G = groupOf(L); return groupRate(G, G && INNER === G.id && OUTER != null ? OUTER : t); };
   function localTime(L, t, pg) {
-    const dur = pg.data.dur || 5, u = t - lin(L) + (+L.p.pageIn || 0);
+    const dur = pg.data.dur || 5, u = sourceTime(L, t);
     if (L.p.pageLoop === 'loop') return ((u % dur) + dur) % dur;
     if (L.p.pageLoop === 'hold') return Math.max(0, Math.min(dur - 1e-4, u));
     return u < 0 || u >= dur ? null : u;
@@ -77,18 +79,20 @@ const Nest = (() => {
     const key = canvasKey(L); let cv = CAN.get(key); if (!cv) { cv = document.createElement('canvas'); CAN.set(key, cv); }
     const cw = Math.max(1, Math.round(W * k)), ch = Math.max(1, Math.round(H * k)); if (cv.width !== cw || cv.height !== ch) { cv.width = cw; cv.height = ch; }
     const g = cv.getContext('2d');
-    depth++; visiting.push(pg.id); videoPath.push([L.id, pg.id]);
+    const raw = sourceTime(L, t), held = L.p.pageLoop === 'hold' && (raw < 0 || raw >= (pg.data.dur || 5));
+    const rate = held ? 0 : (pictureRates.at(-1) ?? 1) * placedRate(L, t);
+    depth++; visiting.push(pg.id); videoPath.push([L.id, pg.id]); pictureRates.push(rate);
     try {
       within(pg, () => {
         // its clips keep up while playing (silent: the page's sound is mixed and played as one, below)
         if (playing && !exporting) for (const V of S.layers) {
           if (V.type !== 'video' || V.hidden || !visibleAt(V, u)) continue; const v = videoEl(V); if (!v) continue;
-          NV.set(v, performance.now()); syncVideoPlayback(V, v, u, true);
+          NV.set(v, performance.now()); syncVideoPlayback(V, v, u, true, rate);
         }
         renderScene(g, u, k, { frame: true, nested: true, transparent: L.p.pageBg !== 'show' });
       });
     } catch (e) { console.warn('page layer', e); return null; }
-    finally { depth--; visiting.pop(); videoPath.pop(); }
+    finally { depth--; visiting.pop(); videoPath.pop(); pictureRates.pop(); }
     return cv;
   }
   // a placed page's clips stop when the playing does or when they are no longer shown
@@ -124,7 +128,7 @@ const Nest = (() => {
   function soundDependency(pg, d = depth, ancestors = visiting) {
     if (!pg?.data || d >= MAX_DEPTH || ancestors.includes(pg.id)) return null;
     const data = pg.data, trail = [...ancestors, pg.id];
-    return [pg.id, data.dur, data.audioTracks || [], (data.layers || []).filter(L => L.type === 'video' || L.type === 'page').map(L => [L.id, L.type, L.in, L.out, L.hidden, L.p.asset, L.p.vin, L.p.speed, L.p.reverse, L.p.keepPitch, L.p.vol, L.p.mute, L.p.afadeIn, L.p.afadeOut, L.p.apan, L.p.pageId, L.p.pageIn, L.p.pageLoop, L.keys.speed, L.keys.vol, L.keys.apan, L.type === 'page' && !L.hidden && !L.p.mute ? soundDependency(Pages.list().find(p => p.id === L.p.pageId), d + 1, trail) : null])];
+    return [pg.id, data.dur, data.audioTracks || [], (data.layers || []).filter(L => L.type === 'video' || L.type === 'page').map(L => [L.id, L.type, L.in, L.out, L.hidden, L.p.asset, L.p.vin, L.p.speed, L.p.reverse, L.p.keepPitch, L.p.vol, L.p.mute, L.p.afadeIn, L.p.afadeOut, L.p.apan, L.p.pageId, L.p.pageIn, L.p.pageLoop, L.keys.speed, L.keys.vol, L.keys.apan, (() => { const G = (data.layers || []).find(g => g.id === L.parent && g.type === 'group'); return G ? [G.id, G.in, G.out, G.hidden, G.p.gstart, G.p.gspeed, G.p.gloop, G.keys.gtime] : null; })(), L.type === 'page' && !L.hidden && !L.p.mute ? soundDependency(Pages.list().find(p => p.id === L.p.pageId), d + 1, trail) : null])];
   }
   const soundKey = pg => JSON.stringify([audioCacheEpoch, depth, soundDependency(pg)]);
   const MIX = new Map();
@@ -167,6 +171,29 @@ const Nest = (() => {
   }
   // a page layer's part of the time from t0 to t1: where it starts and stops, from where in its page, and how loud
   function placement(L, pg, t0, t1) {
+    const G = groupOf(L);
+    if (timedGroup(G)) {
+      if (G.hidden) return { a:0, b:0, segments:[], buf:Promise.resolve(null) };
+      const a = Math.max(t0, lin(G)), b = Math.min(t1, lout(G)), segments = [], U = t => innerTime(G, t), loop = L.p.pageLoop === 'loop';
+      const offset = +L.p.pageIn || 0, dur = pg.data.dur || 5;
+      // Every monotonic stretch has its own source offset, direction and
+      // sampled rate/gain; hold/freeze contributes no audio, just like footage.
+      const when = (q, u) => { let lo=q.pa, hi=q.pb; const up=q.ub>q.ua;
+        for (let i=0;i<40;i++) { const m=(lo+hi)/2; if ((U(m)<u)===up) lo=m; else hi=m; } return (lo+hi)/2; };
+      if (b-a > 1e-3) for (const q of groupPieces(G,a,b)) {
+        const up=q.ub>q.ua, mn=Math.min(q.ua,q.ub), mx=Math.max(q.ua,q.ub);
+        const low=Math.max(mn,lin(L),loop?-Infinity:lin(L)-offset), high=Math.min(mx,lout(L),loop?Infinity:lin(L)-offset+dur);
+        if (high-low<1e-3) continue;
+        const pa=up?(low<=mn+1e-9?q.pa:when(q,low)):(high>=mx-1e-9?q.pa:when(q,high));
+        const pb=up?(high>=mx-1e-9?q.pb:when(q,high)):(low<=mn+1e-9?q.pb:when(q,low));
+        if (pb-pa<1e-3) continue;
+        const n=Math.max(2,Math.ceil((pb-pa)*200)+1), gain=new Float32Array(n), rate=new Float32Array(n), h=Math.min(.004,(pb-pa)/4);
+        for (let k=0;k<n;k++) { const at=pa+(pb-pa)*k/(n-1), tc=Math.max(pa+h,Math.min(pb-h,at));
+          rate[k]=Math.max(.0001,Math.abs(U(tc+h)-U(tc-h))/(2*h)); gain[k]=Math.max(0,(state(L,at).vol??100)/100); }
+        segments.push({a:pa,b:pb,gain,rate,reverse:!up,u0:(up?low:high)-lin(L)+offset,loop});
+      }
+      return {a,b,segments,buf:segments.length?soundOf(pg):Promise.resolve(null)};
+    }
     const a = Math.max(lin(L), t0), b = Math.min(lout(L), t1), n = Math.max(2, Math.ceil(Math.max(0, b - a) * 200) + 1), gain = new Float32Array(n);
     for (let k = 0; k < n; k++) { const at = a + (b - a) * k / (n - 1); gain[k] = Math.max(0, (state(L, at).vol ?? 100) / 100); }
     return { L, a, b, gain, u0: a - lin(L) + (+L.p.pageIn || 0), loop: L.p.pageLoop === 'loop', buf: b - a > 1e-3 ? soundOf(pg) : Promise.resolve(null) };
@@ -203,8 +230,29 @@ const Nest = (() => {
     return current() && any ? ctx.startRendering() : null;
   }
   // a page layer's mix into ctx (whose time 0 is t0), looping or once
+  const mirroredMix = new WeakMap();
+  function reversedMix(buf) {
+    let out=mirroredMix.get(buf); if (out) return out;
+    out=new AudioBuffer({length:buf.length,numberOfChannels:buf.numberOfChannels,sampleRate:buf.sampleRate});
+    for(let c=0;c<buf.numberOfChannels;c++) { const src=buf.getChannelData(c), dst=out.getChannelData(c); for(let i=0;i<src.length;i++) dst[i]=src[src.length-1-i]; }
+    mirroredMix.set(buf,out); return out;
+  }
   async function place(ctx, q, t0) {
     if (q.b - q.a < 1e-3) return false; const buf = await q.buf; if (!buf) return false;
+    if (q.segments) {
+      let any=false;
+      for (const part of q.segments) {
+        const audio=part.reverse?reversedMix(buf):buf, src=ctx.createBufferSource(), g=ctx.createGain();
+        let off=part.reverse?buf.duration-part.u0:part.u0;
+        if (part.loop) off=((off%buf.duration)+buf.duration)%buf.duration;
+        else off=Math.min(buf.duration-1/buf.sampleRate,Math.max(0,off));
+        src.buffer=audio; src.loop=part.loop; src.connect(g).connect(ctx.destination);
+        src.playbackRate.setValueCurveAtTime(part.rate,part.a-t0,part.b-part.a);
+        g.gain.setValueCurveAtTime(part.gain,part.a-t0,part.b-part.a);
+        src.start(part.a-t0,off);src.stop(part.b-t0);any=true;
+      }
+      return any;
+    }
     let b = q.b, off = q.u0;
     if (q.loop) off = ((off % buf.duration) + buf.duration) % buf.duration;
     else { if (off >= buf.duration) return false; b = Math.min(b, q.a + buf.duration - Math.max(0, off)); }
@@ -239,8 +287,10 @@ const Nest = (() => {
       if (!el) { el = new Audio(); el.preload = 'auto'; EL.set(L.id, el); }
       if (el._src !== url) { el.src = url; el._src = url; }
       el.muted = !!L.p.mute || L.hidden || hushAll || (soundSolo() && !L.solo); el.volume = Math.max(0, Math.min(1, (state(L, time).vol ?? 100) / 100));
-      const u = localTime(L, time, pg), inside = time >= lin(L) && time < lout(L) && u != null && (L.p.pageLoop !== 'hold' || time - lin(L) + (+L.p.pageIn || 0) < (pg.data.dur || 5));
-      if (!on || !inside) { if (!el.paused) el.pause(); continue; }
+      const u = localTime(L, time, pg), raw=sourceTime(L,time), rate=placedRate(L,time), G=groupOf(L);
+      const inside = visibleAt(L,time) && (!G || visibleAt(G,time)) && u != null && (L.p.pageLoop !== 'hold' || raw >= 0 && raw < (pg.data.dur || 5));
+      if (!on || !inside || rate < .0625 || rate > 16) { if (!el.paused) el.pause(); continue; }
+      el.preservesPitch=false; el.playbackRate=rate;
       if (force || Math.abs(el.currentTime - u) > .08) { try { el.currentTime = u; } catch {} }
       if (el.paused) el.play().catch(() => {});
     }

@@ -6327,8 +6327,8 @@ function videoFrame(L, t) {
 }
 // One preview clock for direct and nested footage. Nested decoders must stay
 // silent because the placed sequence's separately rendered audio mix plays.
-function syncVideoPlayback(L, v, t, silent = false) {
-  const ct = clipT(L, t), o = state(L, t), gr = L.parent != null ? groupRate(groupOf(L), t) : 1, sp = Math.max(0, o.speed ?? 100) / 100 * Math.abs(gr);
+function syncVideoPlayback(L, v, t, silent = false, parentRate = 1) {
+  const ct = clipT(L, t), o = state(L, t), gr = (L.parent != null ? groupRate(groupOf(L), t) : 1) * parentRate, sp = Math.max(0, o.speed ?? 100) / 100 * Math.abs(gr);
   // Browsers cannot play reverse, frozen, or out-of-range rates. Step the
   // same source-time mapping used by exports, silent, as on the direct timeline.
   if (L.p.reverse || gr < 0 || sp < .0625 || sp > 16) {

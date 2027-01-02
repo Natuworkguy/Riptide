@@ -64,3 +64,50 @@ saved project. `blender -b --python tests/film_response_native_smoke.py`
 traces an HDR chart and checks neutral highlight steps, the exposure shift,
 channel clipping and switching back to the original look. These tests
 measure tonal response, not the realism of the room materials or actors.
+
+## Native fog and shot-to-shot continuity
+
+The existing native legacy Fog / Height fog compositing pass now takes its
+ambient tint from the actual scene-linear background radiance for the uniform
+studio, space and city skies. A black studio stays black even when the camera
+looks down and there is no visible horizon; a warm seamless backdrop keeps
+its intended color. Rebuilding a sky resets the previous sun's direction and
+glow strength. Solar glow follows Sun % (zero means no direct solar glow).
+The atmosphere settings still persist normally between frames.
+
+Use **Volumetric mist** rather than legacy Fog / Height fog when practical
+lights should illuminate particles in the air, for example a spotlight in a
+black studio or a lamp in a dark room. Legacy fog is a distance/height
+approximation, not multiple scattering from local light sources; the true
+participating medium and direct Cycles render path are unchanged.
+
+Regression: `tests/native_sky_continuity_smoke.py` constructs an original
+8-part, metre-scale, brass/ceramic lamp as a GLB and runs 13 native frames
+in one persistent World. No photographic plate or generated image is used.
+It switches through black, warm studio, city and outdoor skies, changes the
+camera away from the horizon, and verifies zero solar glow when Sun is 0.
+Pinned bpy 5.3.0 / OpenEXR 3.5.5, CPU, 640×360, identical 12 samples:
+
+| Repeat shot (max 8-bit channel difference) | Before | After |
+| --- | ---: | ---: |
+| Black studio, downward camera | 54 | 0 |
+| Warm backdrop | 45 | 0 |
+| City | 6 | 0 |
+| Daylight | 0 | 0 |
+| Sun 0%, glow enabled vs disabled | 54 | 0 |
+
+A black-space background outside the lamp at the downward angle used to
+have an average channel value of 93.3/255 (maximum 103); it is now 0.
+Daylight at Sun 100% and Fog off are unchanged in the matched test.
+This is a lighting correctness regression, not a demonstration of
+photographic human realism or GPU performance.
+
+Run with the same native Python environment as Riptide (Pillow is needed
+only for the test):
+
+    RIPTIDE_SMOKE_OUT=/tmp/sky-study python tests/native_sky_continuity_smoke.py
+
+For an original implementation in a separate checkout, set
+`RIPTIDE_SOURCE_ROOT=/path/to/original` and `RIPTIDE_SKY_BASELINE=1` to
+record the old behavior. The output contains the actual PNGs and result JSON
+for review; the editable GLB is also generated, outside existing projects.

@@ -850,24 +850,37 @@ class World:
             return
         k = Nodes(self.world.node_tree)
         out = k.n("ShaderNodeOutputWorld")
+        # A worker carries its scene between frames and even between shots.
+        # Never let the previous outdoor sun tint a non-solar environment.
+        self.sun_dir = None
+        self.sun_glow_power = 0.
+        self.air_fill = None
+
+        def flat_sky(color, strength):
+            linear = srgb(color)
+            bg = k.n("ShaderNodeBackground", inputs={"Color": linear, "Strength": strength})
+            k.l(bg.outputs[0], out.inputs["Surface"])
+            # The legacy distance fog is a simple ambient-scattering
+            # approximation. For a uniform world we know its actual linear
+            # radiance, even when the horizon is outside the shot. A black
+            # world has no ambient radiance. For practical-light scattering
+            # the renderer uses the separate true participating-air volume.
+            self.air_fill = np.array(linear[:3]) * strength
+
         if kind == "city":
             # a city's night sky: no sun or stars, low cloud glowing dull orange-brown from the streets
-            bg = k.n("ShaderNodeBackground", inputs={"Color": srgb("#2c221d"), "Strength": 0.12})
-            k.l(bg.outputs[0], out.inputs["Surface"])
+            flat_sky("#2c221d", .12)
             return
         if o.get("backdrop") and kind in ("studio", "space"):
             # a seamless backdrop goes on all round, out of the picture: its colour comes back as a soft fill
-            bg = k.n("ShaderNodeBackground", inputs={"Color": srgb(o["backdrop"]), "Strength": .68})
-            k.l(bg.outputs[0], out.inputs["Surface"])
+            flat_sky(o["backdrop"], .68)
             return
         if kind == "studio":
-            bg = k.n("ShaderNodeBackground", inputs={"Color": srgb("#3a3c42"), "Strength": 1.0})
-            k.l(bg.outputs[0], out.inputs["Surface"])
+            flat_sky("#3a3c42", 1.)
             return
         if kind == "space":
             # black: a product on black, lit only by the studio's own lights
-            bg = k.n("ShaderNodeBackground", inputs={"Color": srgb("#000000"), "Strength": 0.0})
-            k.l(bg.outputs[0], out.inputs["Surface"])
+            flat_sky("#000000", 0.)
             return
         haze = {"day": 1.0, "sunset": 1.6, "dusk": 2.0, "haze": 4.0, "overcast": 8.0, "night": 1.0}.get(kind, 1.0)
         sky = k.n("ShaderNodeTexSky", sky_type="MULTIPLE_SCATTERING")
@@ -916,6 +929,7 @@ class World:
         k.l(bg.outputs[0], out.inputs["Surface"])
         self.sun_dir = np.array(to_b((math.sin(math.radians(az)) * math.cos(math.radians(el)), math.sin(math.radians(el)),
                                       -math.cos(math.radians(az)) * math.cos(math.radians(el)))))
+        self.sun_glow_power = max(0., power)
 
     def film_response(self, o):
         """Match the shot's chosen highlight response, preserving legacy scenes.
@@ -1339,10 +1353,14 @@ class World:
         amount = 1 - np.exp(-density * math.exp(-b * h0) * dist * k)
         amount = np.where(sky, amount * np.clip(1 - dirs[..., 2] / .3, 0, 1) * .85, amount)
         # the air's own colour: the sky's, just above the horizon, where the picture shows it
-        band = sky & (dirs[..., 2] > 0) & (dirs[..., 2] < .12)
-        air = rgb[band].mean(0) if band.sum() > 50 else np.array([.55, .65, .8]) * .5
+        air = getattr(self, "air_fill", None)
+        if air is None:
+            band = sky & (dirs[..., 2] > 0) & (dirs[..., 2] < .12)
+            air = rgb[band].mean(0) if band.sum() > 50 else np.array([.55, .65, .8]) * .5
         glow = float(o.get("hazeGlow") if o.get("hazeGlow") is not None else 60) / 100
-        to_sun = np.clip(dirs @ self.sun_dir, 0, 1)[..., None] if hasattr(self, "sun_dir") else 0
+        sun_dir = getattr(self, "sun_dir", None)
+        glow *= getattr(self, "sun_glow_power", 0.)
+        to_sun = np.clip(dirs @ sun_dir, 0, 1)[..., None] if sun_dir is not None and glow else 0
         sun_col = air * np.array([1.25, 1.05, .8])
         col = air[None, None, :] + sun_col * (to_sun ** 6 * .6 + to_sun ** 40 * 1.4) * glow
         return rgb * (1 - amount[..., None]) + col * amount[..., None]

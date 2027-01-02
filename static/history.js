@@ -225,5 +225,5 @@ const HistoryPanel = (() => {
     save_version: a => { const v = saveVersion(a?.name); return { ok: true, message: `saved ${v.name}`, id: v.id }; },
     restore_version: a => { const v = pick(a, 'version'); restore(v); return { ok: true, message: `back to ${v.name}; undo brings the project forward again`, current: hi }; },
   });
-  return { capture, pack, unpack, saveVersion, restore, versions: () => VERS, nameOf, toggle, describe };
+  return { capture, pack, unpack, saveVersion, restore, restoreList: list => { VERS = list; if (open) paint(); }, versions: () => VERS, nameOf, toggle, describe };
 })();

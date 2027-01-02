@@ -4188,7 +4188,7 @@ function syncAudio(force) {
   if (typeof Nest !== 'undefined') Nest.syncSound(on, force);
 }
 // projects saved before multi-track audio had one soundtrack, S.audio, with its bytes inline; sounds keep theirs in .src
-function adoptAudio(P) {
+function adoptAudio(P, cache = SND) {
   if (P.audio && P.audio.src) {
     const A = P.audio, sid = newId('s'), start = A.offset || 0, len = Math.max(1 / FPS, Math.min(A.dur, (P.dur || A.dur) - start));
     (P.sounds ||= {})[sid] = { name: A.name, dur: A.dur, src: A.src };
@@ -4197,7 +4197,7 @@ function adoptAudio(P) {
   }
   delete P.audio;
   P.sounds ||= {}; P.audioTracks ||= [];
-  for (const [sid, s] of Object.entries(P.sounds)) if (s.src) { SND[sid] = s.src; delete s.src; }
+  for (const [sid, s] of Object.entries(P.sounds)) if (s.src) { cache[sid] = s.src; delete s.src; }
 }
 // add a sound (a data: URL) as a clip: on a new track unless `trackId` names one, starting at `at`, trimmed to the timeline
 async function addSound(name, src, at = time, trackId = null) {
@@ -5028,20 +5028,153 @@ async function save(as = false) {
     if (e.name !== 'AbortError') UI.alert('Could not save', e.message);
   } finally { savingProject = false; }
 }
-function loadText(text, name, handle = null) {
-  const d = JSON.parse(text), p = d.format === 'riptide' || d.format === 'wobble' ? d.project : d;
-  if (!p || !Array.isArray(p.layers) || !(p.w > 0) || !(p.h > 0)) throw new Error('This file is not a Riptide project.');
-  // the old fluid layers were removed: drop any a saved project still has (today's fluid layers carry flKind)
-  p.layers = p.layers.filter(L => L.type !== 'fluid' || L.p?.flKind != null);
-  p.layers.forEach(L => { L.p = { ...DEFAULTS, ...L.p }; L.keys ||= {}; }); p.assets ||= {}; p.markers ||= []; p.vars ||= {};
-  clearProjectVideos();
-  for (const [id, a] of Object.entries(p.assets)) if (a.kind === 'video' && a.src) {
-    const src = a.src; delete a.src; loadVideoSource(id, src);
+// Treat opening a document as a replacement transaction. Parse, validate and
+// normalize the candidate without touching the current project's media or undo.
+const documentRecord = x => x != null && typeof x === 'object' && !Array.isArray(x);
+function prepareDocument(text) {
+  const d = JSON.parse(text), p = d?.format === 'riptide' || d?.format === 'wobble' ? d.project : d;
+  const bad = detail => { throw new Error(`This file is not a valid Riptide project: ${detail}.`); };
+  const box = (value, label, required = false) => { if ((required || value != null) && !documentRecord(value)) bad(label + ' must be an object'); };
+  const list = (value, label, required = false) => { if ((required || value != null) && !Array.isArray(value)) bad(label + ' must be a list'); };
+  const mediaMap = (map, label) => {
+    box(map, label);
+    for (const [id, item] of Object.entries(map || {})) {
+      if (['__proto__', 'constructor', 'prototype'].includes(id)) bad(label + ' contains an invalid media identifier');
+      if (!documentRecord(item)) bad(label + ' contains an invalid media entry');
+      if (item.src != null && typeof item.src !== 'string') bad(label + ' contains an invalid media source');
+    }
+  };
+  function checkLayers(layers, label, required) {
+    list(layers, label, required);
+    const seen = new Set();
+    for (const L of layers || []) {
+      if (!documentRecord(L) || typeof L.type !== 'string' || !L.type) bad(label + ' contains an invalid layer');
+      const id = +L.id;
+      if (L.id == null || !Number.isSafeInteger(id) || id < 0 || seen.has(id)) bad(label + ' contains an invalid or duplicate layer id');
+      seen.add(id); L.id = id;
+      box(L.p, label + ' layer properties'); box(L.keys, label + ' layer keyframes');
+      for (const keys of Object.values(L.keys || {})) if (keys != null && (!Array.isArray(keys) || keys.some(k => !documentRecord(k)))) bad(label + ' contains invalid keyframes');
+    }
   }
-  adoptAudio(p); selClip = null; Fonts.adopt(p.fonts);
-  S = { dur: 5, bg: '#0b1026', ...p }; projectName = name.replace(/\.(rip|wob)$/i, ''); fileHandle = handle;
-  uid = (typeof Pages !== 'undefined' ? Pages.maxId() : Math.max(0, ...S.layers.map(l => l.id))) + 1; sel = null; selKey = null; selKeys = []; time = 0;
-  refresh(true, false); resetHistory(); if (typeof HistoryPanel !== 'undefined') HistoryPanel.unpack(d.versions); setDirty(false); setMode(S.mode || 'video'); status('Opened ' + name);
+  function checkPage(P, label, primary = false) {
+    box(P, label, true);
+    for (const k of ['w', 'h']) if (primary || P[k] != null) {
+      const n = Number(P[k]);
+      if (!Number.isInteger(n) || n < 1 || n > 8192) bad(label + ' canvas dimensions must be between 1 and 8192');
+      P[k] = n;
+    }
+    if (P.dur != null) { const n = +P.dur; if (!Number.isFinite(n) || n <= 0) bad(label + ' duration is invalid'); P.dur = n; }
+    if (P.bg != null && typeof P.bg !== 'string') bad(label + ' background is invalid');
+    checkLayers(P.layers, label + ' layers', primary);
+    list(P.markers, label + ' markers'); if (P.markers?.some(m => !documentRecord(m))) bad(label + ' contains an invalid marker');
+    list(P.audioTracks, label + ' audio tracks');
+    for (const T of P.audioTracks || []) {
+      if (!documentRecord(T) || !Array.isArray(T.clips) || T.clips.some(c => !documentRecord(c))) bad(label + ' contains an invalid audio track or clip');
+    }
+    mediaMap(P.assets, label + ' media'); mediaMap(P.sounds, label + ' sounds');
+    for (const snd of Object.values(P.sounds || {})) if (snd.src) {
+      if (!Number.isFinite(+snd.dur) || +snd.dur <= 0 || typeof snd.name !== 'string') bad(label + ' contains invalid audio metadata');
+      snd.dur = +snd.dur;
+    }
+    box(P.vars, label + ' variables');
+    if (P.fonts != null && (!Array.isArray(P.fonts) || P.fonts.some(f => !documentRecord(f) || typeof f.name !== 'string' || typeof f.data !== 'string'))) bad(label + ' contains an invalid font');
+  }
+  checkPage(p, 'Document', true);
+  list(p.pages, 'Pages');
+  const pageIds = new Set();
+  for (const pg of p.pages || []) {
+    if (!documentRecord(pg) || !['string','number'].includes(typeof pg.id) || !String(pg.id) || pageIds.has(String(pg.id)) || typeof pg.name !== 'string') bad('Pages contains an invalid or duplicate sequence');
+    pg.id = String(pg.id); pageIds.add(pg.id); if (pg.data != null) checkPage(pg.data, `Sequence “${pg.name}”`);
+  }
+  if (p.page != null) p.page = String(p.page);
+  if (p.audio != null) {
+    box(p.audio, 'Legacy audio');
+    if (p.audio.src && (typeof p.audio.src !== 'string' || typeof p.audio.name !== 'string' || !Number.isFinite(+p.audio.dur) || +p.audio.dur <= 0)) bad('Legacy audio is invalid');
+    if (p.audio.dur != null) p.audio.dur = +p.audio.dur;
+  }
+  if (d?.versions != null) {
+    box(d.versions, 'Versions'); list(d.versions.list, 'Version list', true);
+    for (const version of d.versions.list) {
+      if (!documentRecord(version) || typeof version.snap !== 'string') bad('A named version is invalid');
+      try { if (!documentRecord(JSON.parse(version.snap))) bad('A named version is invalid'); } catch { bad('A named version is invalid'); }
+    }
+    for (const kind of ['files', 'sounds', 'videos']) {
+      box(d.versions[kind], 'Version ' + kind);
+      for (const [id, src] of Object.entries(d.versions[kind] || {})) if (['__proto__', 'constructor', 'prototype'].includes(id) || typeof src !== 'string') bad('A named version contains invalid media');
+    }
+  }
+  // Old fluid layers were removed; current ones identify their kind.
+  p.layers = p.layers.filter(L => L.type !== 'fluid' || L.p?.flKind != null);
+  // makeLayer supplies these three basics separately from DEFAULTS. A
+  // minimal older layer may omit them; fill only missing fields, never
+  // replace the colours or positions actually stored in the document.
+  const basics = (L, w, h, index) => {
+    L.p ||= {};
+    if (L.p.x == null) L.p.x = w / 2;
+    if (L.p.y == null) L.p.y = h / 2;
+    if (L.p.fill == null) L.p.fill = PALETTE[index % PALETTE.length];
+  };
+  p.layers.forEach((L, i) => { basics(L, p.w, p.h, i); L.p = { ...DEFAULTS, ...L.p }; L.keys ||= {}; });
+  for (const pg of p.pages || []) (pg.data?.layers || []).forEach((L, i) => basics(L, pg.data.w || p.w, pg.data.h || p.h, i));
+  p.assets ||= {}; p.markers ||= []; p.vars ||= {};
+  const videos = Object.create(null), sounds = Object.create(null);
+  for (const [id, a] of Object.entries(p.assets)) if (a.kind === 'video' && a.src) { videos[id] = a.src; delete a.src; }
+  adoptAudio(p, sounds);
+  let highId = 0;
+  for (const layers of [p.layers, ...(p.pages || []).map(pg => pg.data?.layers || [])]) for (const L of layers) highId = Math.max(highId, +L.id || 0);
+  return { project: { ...p, dur:p.dur ?? 5, bg:p.bg ?? '#0b1026' }, videos, sounds, nextId:highId + 1, versions:d?.versions };
+}
+function clearDocumentAudio() {
+  for (const k of Object.keys(SND)) delete SND[k];
+  DECODED.clear(); CLIPSOUND.clear(); DUCKENV.clear(); peaksCache.clear(); SPEEDTAB.clear();
+}
+function clearDocumentMedia() {
+  clearProjectVideos(); clearDocumentAudio();
+  for (const id of Object.keys(IMG)) { IMG[id].onload = null; delete IMG[id]; }
+}
+function loadText(text, name, handle = null) {
+  const next = prepareDocument(text);
+  // Retain original references, not decoded frame copies or duplicate file
+  // data. Only the attempted candidate can be discarded on a rendering or
+  // version-adoption failure. A successful replacement releases old caches.
+  const old = {
+    S, projectName, fileHandle, uid, sel, selClip, selKey, selKeys, multi, freshLayer, openRows, tab, zoom, time, dirty, hist, hi,
+    big:new Map(BIG), bigNames:new Map(BIGNAME), versions:typeof HistoryPanel !== 'undefined' ? HistoryPanel.versions().slice() : null,
+    videoBlobs:{ ...VBLOB }, videoSources:Object.fromEntries(Object.entries(VLOAD).map(([id,v]) => [id,v.src])), sounds:{ ...SND },
+  };
+  let modeAttempted = false;
+  try {
+    clearDocumentMedia(); Object.assign(SND, next.sounds);
+    S = next.project; projectName = name.replace(/\.(rip|wob)$/i, ''); fileHandle = handle; uid = next.nextId;
+    sel = null; selClip = null; selKey = null; selKeys = []; multi = new Set(); freshLayer = null; openRows = new Set(); time = 0;
+    for (const [id, src] of Object.entries(next.videos)) loadVideoSource(id, src);
+    Fonts.adopt(S.fonts); assetSig = '';
+    refresh(true, false); resetHistory(); if (typeof HistoryPanel !== 'undefined') HistoryPanel.unpack(next.versions);
+    setDirty(false); modeAttempted = true; setMode(S.mode || 'video'); status('Opened ' + name);
+  } catch (error) {
+    // An in-flight renderer must not reuse media decoders that were retired
+    // during the failed replacement even though the same document is back.
+    documentRevision++;
+    clearDocumentMedia();
+    S = old.S; projectName = old.projectName; fileHandle = old.fileHandle; uid = old.uid; sel = old.sel;
+    selClip = old.selClip; selKey = old.selKey; selKeys = old.selKeys; multi = old.multi; freshLayer = old.freshLayer;
+    openRows = old.openRows; tab = old.tab; zoom = old.zoom; time = old.time; hist = old.hist; hi = old.hi;
+    BIG.clear(); for (const [k, v] of old.big) BIG.set(k, v);
+    BIGNAME.clear(); for (const [k, v] of old.bigNames) BIGNAME.set(k, v);
+    Object.assign(SND, old.sounds);
+    for (const [id, b] of Object.entries(old.videoBlobs)) { VBLOB[id] = b; VURL[id] = URL.createObjectURL(b); }
+    for (const [id, src] of Object.entries(old.videoSources)) if (!VBLOB[id]) loadVideoSource(id, src);
+    assetSig = '';
+    try { if (modeAttempted) setMode(S.mode || 'video'); refresh(true, false); syncAudio(true); } catch (restoreError) { console.warn('Could not redraw the preserved project', restoreError); }
+    // History is the final rollback step, even if an inspector/mode redraw
+    // tried to reset or record a step while restoring the old editor.
+    hist = old.hist; hi = old.hi;
+    BIG.clear(); for (const [k, v] of old.big) BIG.set(k, v);
+    BIGNAME.clear(); for (const [k, v] of old.bigNames) BIGNAME.set(k, v);
+    if (old.versions && typeof HistoryPanel !== 'undefined') try { HistoryPanel.restoreList(old.versions); } catch (restoreError) { console.warn('Could not redraw the preserved version list', restoreError); }
+    setDirty(old.dirty); updateHistoryButtons();
+    throw error;
+  }
 }
 async function confirmDiscard() { if (savingProject) { status('Wait for the project save to finish.'); return false; } return !dirty || await UI.dialog({ title: 'Discard unsaved changes?', body: `${projectName}.rip has changes that are not saved.`, ok: 'Discard' }); }
 const picker = Object.assign(document.createElement('input'), { type: 'file', accept: '.rip,.wob,.swf,application/json' });

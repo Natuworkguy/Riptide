@@ -157,14 +157,14 @@ def ww_fold(w: float, t: float) -> float:
     return w * .55 * (1 - t) ** 1.2
 
 
-def grass_clump(seed: int, blades: int = 56):
+def grass_clump(seed: int, blades: int = 56, *, segments: int = 6, stride: int = 1):
     """A tuft of meadow grass: thin blades a few millimetres wide, from short and curled to knee high, leaning
     out from the middle and bending under their own weight, each folded along its midrib; a few taller stems with
     seed heads. UV u is the blade's number (0 to 99; 100 a stem, 101 a seed head) plus where across it, v runs up
     it."""
     rng = np.random.default_rng(seed)
     b = Builder()
-    for _ in range(blades):
+    for blade in range(blades):
         a = rng.random() * 2 * math.pi
         r = rng.random() ** .6 * .07
         base = np.array([math.cos(a) * r, math.sin(a) * r, 0])
@@ -174,8 +174,14 @@ def grass_clump(seed: int, blades: int = 56):
         face = np.array([-dirn[1], dirn[0], 0])
         twist = rng.normal(0, .5)
         w = .0022 + rng.random() * .0025
+        # The exact same source blade sequence is used by every distance
+        # representation. Group subpixel blades into a wider representative
+        # surface, keeping projected coverage instead of thinning the meadow.
+        k = float(int(rng.random() * 100))
+        if blade%stride:continue
+        w *= stride
         left, mid, right = [], [], []
-        segs = 6
+        segs = segments
         prev = base
         for i in range(segs + 1):
             t = i / segs
@@ -191,7 +197,6 @@ def grass_clump(seed: int, blades: int = 56):
             mid.append(p - fold)
             right.append(p + f * ww)
         # UV u: the blade's own number (whole part, for its colour) and where across it (fraction, for its veins)
-        k = float(int(rng.random() * 100))
         b.strip(left, mid, k, k + .5)
         b.strip(mid, right, k + .5, k + .999)
     for _ in range(int(rng.integers(0, 4))):

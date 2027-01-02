@@ -124,6 +124,7 @@ class World:
         self.props = []
         self.grass_at = None
         self.grass_look = None
+        self.grass_lod = None
         self._mountain_scatters={}
         self._mountain_sources={}
         self._mountain_materials=set()
@@ -400,7 +401,7 @@ class World:
             return
         for name in ("land", "road", "forest", "rocks", "grass"):
             self.clear(name)
-        self.grass_at=self.grass_look=None
+        self.grass_at=self.grass_look=self.grass_lod=None
         old = self.bpy.data.materials.get("land")
         if old:
             self.bpy.data.materials.remove(old)
@@ -889,49 +890,48 @@ class World:
         k.l(mixs.outputs[0], k.n("ShaderNodeOutputMaterial").inputs["Surface"])
         return m
 
-    def grass(self, o, cam_pos, look_dir):
+    def grass(self, o, cam_pos, look_dir, width=1920, fov=50.):
         """Grass tufts round the camera and in front of it, thick near and thinning off; none on the road or
         where the land is too steep. Placed again only when the camera has moved far enough to need it."""
+        from . import mountain_grass
         cam=np.asarray(cam_pos,float);horizontal=np.asarray([look_dir[0],look_dir[2]],float)
-        length=np.linalg.norm(horizontal)
-        if length<1e-6:horizontal=self.grass_look if self.grass_look is not None else np.array([0.,-1.])
+        length=np.linalg.norm(horizontal);vertical=length<.20
+        radius=mountain_grass.RADIUS;altitude=0.
+        if vertical:
+            horizontal=np.zeros(2)
+            height=float(self.height_at([cam[0]],[cam[2]],o)[0])
+            altitude=max(0.,cam[1]-height)
+            radius=min(radius,max(24.,math.ceil((altitude*math.tan(math.radians(fov)/2)*1.5+15.)/8)*8))
         else:horizontal/=length
-        if (self.grass_at is not None and self.grass_look is not None and "grass" in self._mountain_scatters and
-                np.linalg.norm(cam-self.grass_at)<25 and np.dot(horizontal,self.grass_look)>math.cos(math.radians(20))):
+        lod_key=(*mountain_grass.distances(width,fov),radius,int(altitude//16) if vertical else 0,math.ceil(fov/10))
+        same_view=self.grass_look is not None and ((vertical and not self.grass_look.any()) or np.dot(horizontal,self.grass_look)>math.cos(math.radians(20)))
+        if (self.grass_at is not None and same_view and self.grass_lod==lod_key and "grass" in self._mountain_scatters and
+                np.linalg.norm(cam-self.grass_at)<25):
             return
-        self.grass_at=cam;self.grass_look=horizontal.copy()
+        self.grass_at=cam;self.grass_look=horizontal.copy();self.grass_lod=lod_key
         self.clear("grass")
         def make_tufts():
             mat=self.grass_material()
-            return [self.library_object(f"tuft{i}",flora.grass_clump(60+i),mat) for i in range(8)]
+            # Same eight source seeds at three subpixel-coverage levels.
+            # Names are zero-padded in the same order as the instance index.
+            return [self.library_object(f"tuft{level*8+i:02d}",flora.grass_clump(60+i,segments=segments,stride=stride),mat)
+                    for level,(segments,stride) in enumerate(((6,1),(3,3),(2,7))) for i in range(8)]
         kinds=self.mountain_sources("grass",make_tufts)
-        rng = np.random.default_rng(int(abs(cam_pos[0]) * 7 + abs(cam_pos[1]) * 13) % 2**31)
-        # tufts at the density of a real meadow: about 30 a square metre near the camera, thinning with distance
-        # (past 60 m the land's own colour carries the grass), across the view and a margin
-        fx,fz=horizontal
-        span = 1.9                                    # radians across: the view and a margin either side
-        rings = [(0.3, 15, 40), (15, 60, 26), (60, 240, 7)]
-        xs, zs = [], []
-        for r0, r1, per in rings:
-            count = int(per * span / 2 * (r1 * r1 - r0 * r0))
-            r = np.sqrt(r0 * r0 + rng.random(count) * (r1 * r1 - r0 * r0))     # even over the area
-            ang = (rng.random(count) - .5) * span
-            ca, sa = np.cos(ang), np.sin(ang)
-            xs.append(cam_pos[0] + (fx * ca - fz * sa) * r)
-            zs.append(cam_pos[2] + (fz * ca + fx * sa) * r)
-        x, z = np.concatenate(xs), np.concatenate(zs)
-        n = len(x)
-        half = float(o.get("road") or 0) / 2 + .9
-        d = terrain.road_dist(x, z)
-        y = self.height_at(x, z, o)
-        slope = np.abs(self.height_at(x + 1, z, o) - y) + np.abs(self.height_at(x, z + 1, o) - y)
-        patch = terrain.fbm(x * .08 + 3, z * .08 - 5, 3)
-        keep = (d > half + rng.random(n) * .6) & (slope < 1.8) & (rng.random(n) < terrain.smooth(.25, .6, patch) * .5 + .5)
-        x, y, z = x[keep], y[keep], z[keep]
-        m = len(x)
-        size = (.6 + rng.random(m) ** 2 * .6) * (.75 + patch[keep] * .5) * np.where(d[keep] < half + 2.5, .65, 1)
-        rot = np.stack([rng.normal(0, .08, m), rng.normal(0, .08, m), rng.random(m) * 6.28], 1)
-        self.scatter("grass", kinds, np.stack([x, -z, y - .02], 1), rot, size, rng.integers(0, len(kinds), m))
+        rows,lod=mountain_grass.candidates(cam,horizontal,width,fov,radius,altitude)
+        x,z=rows[:,0].astype(float),rows[:,1].astype(float)
+        half=float(o.get("road") or 0)/2+.9;d=terrain.road_dist(x,z)
+        y=self.height_at(x,z,o)
+        slope=np.abs(self.height_at(x+1,z,o)-y)+np.abs(self.height_at(x,z+1,o)-y)
+        patch=terrain.fbm(x*.08+3,z*.08-5,3)
+        keep=(d>half+rows[:,2]*.6)&(slope<1.8)&(rows[:,3]<terrain.smooth(.25,.6,patch)*.5+.5)
+        x,y,z=x[keep],y[keep],z[keep];r=rows[keep];level=lod[keep]
+        size=(.6+r[:,4]**2*.6)*(.75+patch[keep]*.5)*np.where(d[keep]<half+2.5,.65,1)
+        # Stable attributes are hashed in the same per-cell sequence as
+        # position; box-muller provides two real Gaussian tilt components.
+        tilt=np.sqrt(-2*np.log(np.maximum(r[:,5],1e-12)))*.08;angle=r[:,6]*2*np.pi
+        rot=np.stack([tilt*np.cos(angle),tilt*np.sin(angle),r[:,7]*2*np.pi],1)
+        which=np.minimum(7,(r[:,8]*8).astype(np.int32))+level.astype(np.int32)*8
+        self.scatter("grass",kinds,np.stack([x,-z,y-.02],1),rot,size,which)
 
     # ----- sky and sun -----
     def _release_hdri(self):
@@ -1389,7 +1389,7 @@ class World:
             field.clear(self)
             for name in ("plain", "mountains", "land-mesh", "glacier"):
                 self.keys.pop(name, None)
-            self.grass_at=self.grass_look=None
+            self.grass_at=self.grass_look=self.grass_lod=None
         if ground == "mountains":
             self.build_mountains(o)
         elif ground == "glacier":
@@ -1424,7 +1424,7 @@ class World:
             rp = (pos[0], pos[2], -pos[1])
             self.land_mesh(o, (pos[0], pos[2], -pos[1]), math.atan2(-fwd[1], fwd[0]), job.get("quality") or "good")
             lap("land")
-            self.grass(o, rp, (fwd[0], fwd[2], -fwd[1]))
+            self.grass(o,rp,(fwd[0],fwd[2],-fwd[1]),W,job["camera"].get("fov") or 50.)
             lap("grass")
         self.import_props(job.get("glb"), job.get("props") or {}, job)
         from . import anime

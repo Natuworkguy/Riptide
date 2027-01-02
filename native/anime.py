@@ -1,7 +1,7 @@
 """Native rendering of the existing Cel shaded look.
 
 Cycles can render a real toon BSDF rather than inheriting the GLTF exporter's
-PBR fallback. Only imported, opaque diffuse Principled surfaces are restyled.
+PBR fallback. Only imported, opaque or binary alpha-masked diffuse Principled surfaces are restyled.
 Textures, base colours, normal inputs, and authored unlit face ink remain
 attached to the original material. This is reversible when a persistent
 worker switches to a natural look; no user mesh or material is rewritten.
@@ -10,6 +10,7 @@ import math
 
 _PREFIX = "RiptideCel."
 _FLAG = "_riptide_native_cel"
+_MASK = "_riptide_native_cel_mask"
 _COLLECTION = "Riptide Cel Contour Selection"
 _TAPER = "Riptide authored stroke tips"
 # Same artistic material roles as the interactive cel shader. Native Cycles
@@ -60,6 +61,8 @@ def _clear(mat):
         if n.get(_FLAG):
             tree.nodes.remove(n)
     del mat[_FLAG]
+    if mat.get(_MASK):
+        del mat[_MASK]
 
 
 def _copy_input(tree, source, dest):
@@ -94,6 +97,35 @@ def _metallic_active(socket):
     return True
 
 
+
+def _alpha_cutout(socket):
+    """Recognize the exact binary glTF alpha mask node topology.
+
+    Blender imports MASK as 1 - LESS_THAN(texture alpha, cutoff). Some
+    versions use GREATER_THAN directly. These comparators are binary,
+    unlike true blend/translucency; do not reinterpret arbitrary linked
+    Alpha graphs. Keep the actual socket connection, including its factor,
+    UVs and threshold, rather than rebuilding or approximating the mask.
+    """
+    if not socket or not socket.is_linked:
+        return False
+
+    def compare(n):
+        if n.type != "MATH" or n.operation not in {"LESS_THAN", "GREATER_THAN"}:
+            return False
+        a, b = n.inputs[:2]
+        return ((a.is_linked and not b.is_linked and 0 <= b.default_value <= 1)
+                or (b.is_linked and not a.is_linked and 0 <= a.default_value <= 1))
+
+    n = socket.links[0].from_node
+    if compare(n):
+        return True
+    if n.type == "MATH" and n.operation == "SUBTRACT":
+        a, b = n.inputs[:2]
+        return not a.is_linked and a.default_value == 1 and b.is_linked and compare(b.links[0].from_node)
+    return False
+
+
 def _convert(mat):
     if mat.get(_FLAG):
         return False
@@ -101,8 +133,8 @@ def _convert(mat):
     if not surface or not surface.is_linked:
         return False
     original = surface.links[0].from_node
-    # Unlit decals/emission, special procedural node materials and transparent,
-    # transmissive and metallic surfaces retain their original response.
+    # Unlit decals/emission, special procedural node materials and true
+    # blend/transmissive/metallic surfaces retain their original response.
     if original.type != "BSDF_PRINCIPLED" or mat.get("noToon"):
         return False
     a = original.inputs.get("Alpha")
@@ -112,7 +144,8 @@ def _convert(mat):
     if any(s and (s.is_linked or s.default_value > threshold)
            for s, threshold in ((tr, .02), (emission, .05))) or _metallic_active(metal):
         return False
-    if a and (a.is_linked or a.default_value < .995):
+    mask = _alpha_cutout(a)
+    if a and (a.is_linked or a.default_value < .995) and not mask:
         return False
     tree = mat.node_tree
 
@@ -182,7 +215,16 @@ def _convert(mat):
     mix.inputs[0].default_value = shadow_mix
     tree.links.new(lit, mix.inputs[1])
     tree.links.new(ambient.outputs[0], mix.inputs[2])
-    tree.links.new(mix.outputs[0], surface)
+    final = mix.outputs[0]
+    if mask:
+        transparent = node("ShaderNodeBsdfTransparent", "cutout-transparent")
+        masked = node("ShaderNodeMixShader", "cutout")
+        _copy_input(tree, a, masked.inputs[0])
+        tree.links.new(transparent.outputs[0], masked.inputs[1])
+        tree.links.new(final, masked.inputs[2])
+        final = masked.outputs[0]
+        mat[_MASK] = True
+    tree.links.new(final, surface)
     mat[_FLAG] = original.name
     return True
 
@@ -211,7 +253,7 @@ def _contours(world, enabled, ink):
         if ob.type != "MESH":
             continue
         mats = list(ob.data.materials)
-        if mats and all(m and not m.get("noInk") and not m.get("noToon") and m.get(_FLAG) for m in mats):
+        if mats and all(m and not m.get("noInk") and not m.get("noToon") and m.get(_FLAG) and not m.get(_MASK) for m in mats):
             desired[ob.as_pointer()] = ob
     for ob in list(collection.objects):
         if ob.as_pointer() not in desired:

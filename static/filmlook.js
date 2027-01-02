@@ -41,7 +41,12 @@ const FilmLook = (() => {
       // folds. Smooth skin normals and the sky do not receive noisy hatching.
       vec2 celLines() {
         float z0=texture2D(tDepth,vUv).r,i0=inv(vUv),sky0=step(.999999,z0),outer=0.,inner=0.,nearDepth=i0;
+#ifdef RIPTIDE_ALPHA_MASK
+        vec4 raw0=texture2D(tNormal,vUv);vec3 n0=normalize(raw0.xyz*2.-1.);
+        float mask0=1.-step(.75,raw0.a);
+#else
         vec3 n0=normalize(nrm(vUv));
+#endif
         for(int k=0;k<2;k++){
           vec2 axis=(k==0?vec2(1.,0.):vec2(0.,1.))*uPx*uWidth;
           vec2 wide=axis*1.18,narrow=axis*.72;
@@ -55,9 +60,21 @@ const FilmLook = (() => {
           outer=max(outer,max(exterior*.94,occlusion*(1.-sky0)));
           if(sky0<.5){
             float na=1.-step(.999999,texture2D(tDepth,vUv+narrow).r),nb=1.-step(.999999,texture2D(tDepth,vUv-narrow).r);
+#ifdef RIPTIDE_ALPHA_MASK
+            vec4 rawA=texture2D(tNormal,vUv+narrow),rawB=texture2D(tNormal,vUv-narrow);
+            float creaseA=smoothstep(.36,.72,1.-dot(normalize(rawA.xyz*2.-1.),n0))*na;
+            float creaseB=smoothstep(.36,.72,1.-dot(normalize(rawB.xyz*2.-1.),n0))*nb;
+            // A surviving alpha-tested surface is flagged in the normal
+            // target. Its true cutout edge can be inked even when it lies
+            // very close to another surface (hair over a forehead).
+            float ma=1.-step(.75,rawA.a),mb=1.-step(.75,rawB.a);
+            float cut=max(abs(mask0-ma)*na,abs(mask0-mb)*nb)*.72;
+            inner=max(inner,max(max(creaseA,creaseB),cut));
+#else
             float creaseA=smoothstep(.36,.72,1.-dot(normalize(nrm(vUv+narrow)),n0))*na;
             float creaseB=smoothstep(.36,.72,1.-dot(normalize(nrm(vUv-narrow)),n0))*nb;
             inner=max(inner,max(creaseA,creaseB));
+#endif
           }
         }
         // The bokeh pass has already blurred the lit picture. Do not paste
@@ -111,26 +128,91 @@ const FilmLook = (() => {
 
   // ----- the shapes' facing and depth, drawn on their own for the lines -----
   let target = null; const facing = new T.MeshNormalMaterial();
+  // A geometric normal override without the source alpha test sees an
+  // entire hair/leaf card as a rectangle. Preserve the exact visible cutout
+  // in the depth/normal pass, including texture UV transform, opacity and
+  // vertex alpha. Opaque scenes retain the original one-material fast path.
+  const masked=m=>m&&m.alphaTest>0,maskFacing=new Map();
+  function facingFor(m,used){
+    if(!masked(m))return facing;
+    used.add(m);let x=maskFacing.get(m);
+    if(!x){
+      x=new T.MeshNormalMaterial();
+      x.onBeforeCompile=shader=>{
+        shader.vertexShader=shader.vertexShader
+          .replace('#include <uv_pars_vertex>',`#include <uv_pars_vertex>
+#include <color_pars_vertex>`)
+          .replace('#include <uv_vertex>',`#include <uv_vertex>
+#include <color_vertex>`);
+        shader.fragmentShader=shader.fragmentShader
+          .replace('#include <uv_pars_fragment>',`#include <uv_pars_fragment>
+#include <map_pars_fragment>
+#include <alphamap_pars_fragment>
+#include <alphatest_pars_fragment>
+#include <color_pars_fragment>`)
+          .replace('#include <normal_fragment_begin>',`#include <map_fragment>
+#include <color_fragment>
+#include <alphamap_fragment>
+#include <alphatest_fragment>
+#include <normal_fragment_begin>`)
+          .replace('gl_FragColor.a = 1.0;','gl_FragColor.a = 0.5;');
+      };
+      x.customProgramCacheKey=()=> 'riptide-alpha-normal-v1';
+      maskFacing.set(m,x);
+    }
+    // The normal shader already exposes common map, alphaMap, opacity and
+    // UV-transform uniforms. Its color output is still the geometry normal.
+    let update=false;
+    for(const k of ['map','alphaMap','side','vertexColors','alphaTest']){
+      const v=k==='map'||k==='alphaMap'?m[k]||null:m[k];
+      if(x[k]!==v){x[k]=v;update=true;}
+    }
+    x.opacity=m.opacity??1;
+    if(update)x.needsUpdate=true;
+    return x;
+  }
+  function releaseFacing(used){
+    for(const [source,mat] of maskFacing)if(!used.has(source)){mat.dispose();maskFacing.delete(source);}
+  }
   function drawFacing(renderer, scene, cam, W, H) {
     if (!target || target.width !== W || target.height !== H) {
       target?.dispose(); target = new T.WebGLRenderTarget(W, H, { type: T.HalfFloatType }); target.depthTexture = new T.DepthTexture(W, H, T.FloatType);
     }
     // glows, sprites, dust and see-through things are not surfaces: no lines round them
-    const hidden = [];
+    const hidden = [],meshes=[],used=new Set();let anyMask=false;
     scene.traverse(n => { if (!n.visible) return; const m = n.material, ms = Array.isArray(m) ? m : [m];
-      if (n.isSprite || n.isPoints || n.isLine || n.userData.guide || ((n.isMesh) && ms.some(x => x && (x.blending === T.AdditiveBlending || (x.transparent && !x.depthWrite) || x.userData?.noInk)))) { n.visible = false; hidden.push(n); } });
-    const was = { rt: renderer.getRenderTarget(), over: scene.overrideMaterial, bg: scene.background, col: renderer.getClearColor(new T.Color()), a: renderer.getClearAlpha(), auto: renderer.autoClear };
+      if (n.isSprite || n.isPoints || n.isLine || n.userData.guide || ((n.isMesh) && ms.some(x => x && (x.blending === T.AdditiveBlending || (x.transparent && !x.depthWrite) || x.userData?.noInk)))) { n.visible = false; hidden.push(n); }
+      else if(n.isMesh&&ms.some(masked))anyMask=true;
+    });
+    const sm=renderer.shadowMap,was = { rt: renderer.getRenderTarget(), over: scene.overrideMaterial, bg: scene.background, col: renderer.getClearColor(new T.Color()), a: renderer.getClearAlpha(), auto: renderer.autoClear,shadowAuto:sm.autoUpdate,shadowDirty:sm.needsUpdate };
     try {
-      scene.overrideMaterial = facing; scene.background = null; renderer.autoClear = true;
+      if(anyMask){
+        scene.overrideMaterial=null;
+        scene.traverseVisible(n=>{if(n.isMesh)meshes.push([n,n.material]);});
+        for(const [n,m] of meshes)n.material=Array.isArray(m)?m.map(x=>facingFor(x,used)):facingFor(m,used);
+        // A depth/normal post pass must not rebuild the scene's real shadow
+        // atlas using its temporary materials.
+        sm.autoUpdate=false;sm.needsUpdate=false;
+      }else scene.overrideMaterial=facing;
+      scene.background = null; renderer.autoClear = true;
       renderer.setRenderTarget(target); renderer.setClearColor(0x8080ff, 1); renderer.clear(); renderer.render(scene, cam);
     } finally {
+      if(anyMask){for(const [n,m] of meshes)n.material=m;sm.autoUpdate=was.shadowAuto;sm.needsUpdate=was.shadowDirty;}
       scene.overrideMaterial = was.over; scene.background = was.bg; renderer.setRenderTarget(was.rt); renderer.setClearColor(was.col, was.a); renderer.autoClear = was.auto;
       for (const n of hidden) n.visible = true;
+      // Drop stale material/texture references across scenes and project opens.
+      releaseFacing(used);
     }
-    return target;
+    target.riptideAlphaMask=anyMask;return target;
+  }
+  function maskInkVariant(p,on){
+    const defines=p.material.defines ||= {},was=!!defines.RIPTIDE_ALPHA_MASK;
+    if(was===on)return;
+    if(on)defines.RIPTIDE_ALPHA_MASK=1;else delete defines.RIPTIDE_ALPHA_MASK;
+    p.material.needsUpdate=true;
   }
   function shoot({ pass: p, B, cam, o, t, W, H, renderer }) {
-    const mode = modeOf(o); p.enabled = mode > 0; if (!p.enabled) return;
+    const mode = modeOf(o); p.enabled = mode > 0; if (!p.enabled) {maskInkVariant(p,false);return;}
     const u = p.uniforms, ink = clamp((o.ink ?? 100) / 100, 0, 3);
     u.uMode.value = mode; u.uPx.value.set(1 / W, 1 / H); u.uSeed.value = 0; u.uStep.value = clamp(Math.min(W, H) / 1080, .5, 2);
     u.uSat.value = mode === 1 ? 1.16 : mode === 2 ? 1.08 : mode === 4 ? 1 : 1.12;
@@ -139,8 +221,8 @@ const FilmLook = (() => {
     u.uFocus.value=optical?optical.focus*World.M:(cam.userData.focus??(o.focus>0?o.focus*World.M:cam.userData.d||0));
     u.uBlurCoef.value=optical?optical.previewCoefficient:clamp(dof/100,0,2)*3e-5;
     u.uPhysical.value=optical?1:0;
-    if (mode >= 2 && ink > 0) { const tg = drawFacing(renderer, B.scene, cam, W, H); u.tNormal.value = tg.texture; u.tDepth.value = tg.depthTexture; u.uNear.value = cam.near; u.uFar.value = cam.far; }
-    else u.uInk.value = 0;
+    if (mode >= 2 && ink > 0) { const tg = drawFacing(renderer, B.scene, cam, W, H); u.tNormal.value = tg.texture; u.tDepth.value = tg.depthTexture; u.uNear.value = cam.near; u.uFar.value = cam.far; maskInkVariant(p,mode===2&&!!tg.riptideAlphaMask); }
+    else {u.uInk.value = 0;maskInkVariant(p,false);}
   }
   World.filmLook = { pass, shoot };
 

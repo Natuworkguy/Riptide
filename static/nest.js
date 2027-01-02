@@ -90,7 +90,7 @@ const Nest = (() => {
   }
 
   // ----- the sound: the placed page's whole mix, made once and kept until its sound changes -----
-  const soundKey = pg => { const d = pg.data; return JSON.stringify([d.dur, d.audioTracks || [], (d.layers || []).filter(L => L.type === 'video' || L.type === 'page').map(L => [L.id, L.type, L.in, L.out, L.hidden, L.p.asset, L.p.vin, L.p.speed, L.p.reverse, L.p.keepPitch, L.p.vol, L.p.mute, L.p.afadeIn, L.p.afadeOut, L.p.apan, L.p.pageId, L.p.pageIn, L.p.pageLoop, L.keys.speed, L.keys.vol, L.keys.apan]), depth]); };
+  const soundKey = pg => { const d = pg.data; return JSON.stringify([audioCacheEpoch, d.dur, d.audioTracks || [], (d.layers || []).filter(L => L.type === 'video' || L.type === 'page').map(L => [L.id, L.type, L.in, L.out, L.hidden, L.p.asset, L.p.vin, L.p.speed, L.p.reverse, L.p.keepPitch, L.p.vol, L.p.mute, L.p.afadeIn, L.p.afadeOut, L.p.apan, L.p.pageId, L.p.pageIn, L.p.pageLoop, L.keys.speed, L.keys.vol, L.keys.apan]), depth]); };
   const MIX = new Map();
   function soundOf(pg) {
     if (depth >= MAX_DEPTH || visiting.includes(pg.id)) return Promise.resolve(null);
@@ -98,7 +98,8 @@ const Nest = (() => {
     // what plays when, worked out with the page swapped in (at once); then decoded and mixed with the editor as it was
     let plan; depth++; visiting.push(pg.id);
     try { plan = within(pg, planNow); } finally { depth--; visiting.pop(); }
-    const p = mixPlan(plan, pg).catch(e => { console.warn('page sound', e); return null; }); MIX.set(key, p);
+    const epoch = audioCacheEpoch;
+    const p = mixPlan(plan, pg, epoch).then(buf => audioCacheEpoch === epoch ? buf : null).catch(e => { if (audioCacheEpoch === epoch) console.warn('page sound', e); return null; }); MIX.set(key, p);
     if (MIX.size > 24) MIX.delete(MIX.keys().next().value);
     return p;
   }
@@ -134,10 +135,12 @@ const Nest = (() => {
     for (let k = 0; k < n; k++) { const at = a + (b - a) * k / (n - 1); gain[k] = Math.max(0, (state(L, at).vol ?? 100) / 100); }
     return { L, a, b, gain, u0: a - lin(L) + (+L.p.pageIn || 0), loop: L.p.pageLoop === 'loop', buf: b - a > 1e-3 ? soundOf(pg) : Promise.resolve(null) };
   }
-  async function mixPlan(P, pg) {
+  async function mixPlan(P, pg, epoch = audioCacheEpoch) {
+    const current = () => audioCacheEpoch === epoch;
     const SR = 44100, ctx = new OfflineAudioContext(2, Math.max(1, Math.ceil(P.dur * SR)), SR), FX = typeof AudioFX !== 'undefined' ? AudioFX : null; let any = false;
     for (const q of P.clips) {
-      const raw0 = await decodeSound(q.c.sound); if (!raw0) continue;
+      if (!current()) return null;
+      const raw0 = await decodeSound(q.c.sound); if (!current()) return null; if (!raw0) continue;
       const raw = q.c.spec?.length && typeof Spectral !== 'undefined' ? await Spectral.bufferFor(q.c, raw0) : raw0;
       const src = ctx.createBufferSource(), g = ctx.createGain(); src.buffer = FX ? await FX.sourceBuffer(q.T, raw) : raw;
       const dest = FX ? await FX.input(ctx, q.T, false) : ctx.destination;
@@ -145,7 +148,8 @@ const Nest = (() => {
       g.gain.setValueCurveAtTime(q.curve, q.a, q.b - q.a); src.start(q.a, q.off, q.b - q.a); any = true;
     }
     for (const q of P.vids) {
-      const raw = await clipSound(q.L.p.asset, q.reverse); if (!raw) continue;
+      if (!current()) return null;
+      const raw = await clipSound(q.L.p.asset, q.reverse); if (!current()) return null; if (!raw) continue;
       let buf = FX ? await FX.sourceBuffer(q.L, raw) : raw;
       if (q.kp && FX?.keepPitch) { const S0 = q.kp.S0.map(s => q.reverse ? buf.duration - s : s), V = q.kp.V, n = S0.length, up = S0[n - 1] >= S0[0];
         const speed = s => { let lo = 0, hi = n - 1; if (up ? s <= S0[0] : s >= S0[0]) return V[0]; if (up ? s >= S0[hi] : s <= S0[hi]) return V[hi];
@@ -159,8 +163,8 @@ const Nest = (() => {
       const from = q.reverse ? buf.duration - q.from : q.from; if (from >= buf.duration || from < 0) continue;
       src.start(q.a, Math.max(0, from)); src.stop(q.b); any = true;
     }
-    for (const q of P.pages) if (await place(ctx, q, 0)) any = true;
-    return any ? ctx.startRendering() : null;
+    for (const q of P.pages) { if (!current()) return null; if (await place(ctx, q, 0)) any = true; }
+    return current() && any ? ctx.startRendering() : null;
   }
   // a page layer's mix into ctx (whose time 0 is t0), looping or once
   async function place(ctx, q, t0) {
@@ -187,7 +191,13 @@ const Nest = (() => {
     for (const L of S.layers) {
       if (L.type !== 'page') continue; const pg = pageOf(L); if (!pg) continue; live.add(L.id);
       const key = soundKey(pg); let url = URLS.get(key);
-      if (url === undefined) { URLS.set(key, null); soundOf(pg).then(buf => { URLS.set(key, buf ? URL.createObjectURL(wavBlob(buf)) : ''); if (playing) syncAudio(true); }); continue; }
+      if (url === undefined) {
+        const epoch = audioCacheEpoch; URLS.set(key, null);
+        soundOf(pg).then(buf => {
+          if (audioCacheEpoch !== epoch || !URLS.has(key)) return;
+          URLS.set(key, buf ? URL.createObjectURL(wavBlob(buf)) : ''); if (playing) syncAudio(true);
+        }); continue;
+      }
       let el = EL.get(L.id); if (!el) { el = new Audio(); el.preload = 'auto'; EL.set(L.id, el); }
       if (!url) { if (!el.paused) el.pause(); continue; }
       if (el._src !== url) { el.src = url; el._src = url; }
@@ -198,6 +208,11 @@ const Nest = (() => {
       if (el.paused) el.play().catch(() => {});
     }
     for (const [id, el] of EL) if (!live.has(id)) { el.pause(); el.removeAttribute('src'); el.load(); EL.delete(id); }
+  }
+
+  function clearAudio() {
+    for (const el of EL.values()) { el.pause(); el.muted = true; el.removeAttribute('src'); el.load(); }
+    EL.clear(); MIX.clear(); clearAudioPreviewURLs(URLS);
   }
 
   // ----- placing a page -----
@@ -225,5 +240,5 @@ const Nest = (() => {
       refresh(true); return { ok: true, message: `placed ${L.name} as layer ${L.id}`, id: L.id, in: L.in, out: L.out };
     },
   });
-  return { frame, seek, mixInto, syncSound, soundOf, place: place_, localTime, shows, playingNow: () => [...EL].map(([id, el]) => ({ id, paused: el.paused, at: +el.currentTime.toFixed(2), volume: el.volume })) };
+  return { frame, seek, mixInto, syncSound, soundOf, clearAudio, place: place_, localTime, shows, playingNow: () => [...EL].map(([id, el]) => ({ id, paused: el.paused, at: +el.currentTime.toFixed(2), volume: el.volume })) };
 })();

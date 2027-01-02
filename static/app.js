@@ -4124,6 +4124,37 @@ let last = 0;
 // S.audioTracks  [{id, name, muted, volume, clips: [{id, sound, start, in, len, fadeIn, fadeOut}]}]
 //                start: where the clip sits on the timeline; in: where in the source file it begins; len: how long it plays.
 const SND = {};                          // sound id -> data: URL
+// Derived audio belongs to its exact source, even when a later document or
+// refreshed media uses the same sound ID. Stamps avoid copying long data URLs
+// into every cache key; WeakMap identities distinguish processed PCM inputs.
+let audioCacheEpoch = 0, audioStampSerial = 0;
+const audioSources = new Map(), audioBuffers = new WeakMap();
+function audioSourceStamp(sid) {
+  const src = SND[sid], old = audioSources.get(sid);
+  if (old && old.src === src) return old.stamp;
+  const stamp = ++audioStampSerial; audioSources.set(sid, { src, stamp }); return stamp;
+}
+function audioBufferStamp(buf) {
+  let stamp = audioBuffers.get(buf); if (!stamp) { stamp = ++audioStampSerial; audioBuffers.set(buf, stamp); }
+  return stamp;
+}
+function clearAudioPreviewURLs(urls) {
+  for (const url of urls.values()) if (url) URL.revokeObjectURL(url);
+  urls.clear();
+}
+// Shared asynchronous previews: an old job may complete after New/Open,
+// but it must never publish a WAV or resync playback in the new document.
+function cachedAudioPreview(urls, key, sid, make) {
+  if (urls.has(key)) return urls.get(key) || null;
+  const epoch = audioCacheEpoch, stamp = audioSourceStamp(sid);
+  const current = () => audioCacheEpoch === epoch && audioSourceStamp(sid) === stamp && urls.get(key) === '';
+  urls.set(key, '');
+  (async () => {
+    const b = await make(current); if (!b || !current()) return;
+    urls.set(key, URL.createObjectURL(wavBlob(b))); syncAudio(true);
+  })().catch(() => {}).finally(() => { if (urls.get(key) === '') urls.delete(key); });
+  return null;
+}
 const CLIPEL = new Map();                // clip id -> the <audio> element that plays it in the preview
 let hushAll = false;                     // everything muted in the preview while a voice-over records (voiceover.js)
 let selClip = null;                      // selected clip id
@@ -4256,11 +4287,23 @@ const DECODED = new Map();
 // a sound clip's sound as its repairs leave it (repair.js): clipped peaks filled in, clicks taken out
 async function soundOfClip(c) { const raw = await decodeSound(c.sound); return typeof Repair !== 'undefined' && Repair.on(c) ? Repair.bufferFor(c, raw) : raw; }
 function decodeSound(sid) {
-  if (!DECODED.has(sid)) DECODED.set(sid, (async () => {
-    const buf = await (await fetch(SND[sid])).arrayBuffer(), ac = new (window.AudioContext || window.webkitAudioContext)();
-    try { return await ac.decodeAudioData(buf); } finally { ac.close(); }
-  })());
-  return DECODED.get(sid);
+  const source = SND[sid], epoch = audioCacheEpoch, stamp = audioSourceStamp(sid), old = DECODED.get(sid);
+  if (old?._stamp === stamp) return old;
+  const current = () => audioCacheEpoch === epoch && audioSourceStamp(sid) === stamp;
+  const task = (async () => {
+    if (!source) throw new Error('That sound is not in the project any more');
+    const buf = await (await fetch(source)).arrayBuffer();
+    if (!current()) throw new DOMException('The sound source changed before decoding finished.', 'AbortError');
+    const ac = new (window.AudioContext || window.webkitAudioContext)();
+    try {
+      const decoded = await ac.decodeAudioData(buf);
+      if (!current()) throw new DOMException('The sound source changed before decoding finished.', 'AbortError');
+      return decoded;
+    } finally { ac.close(); }
+  })();
+  task._stamp = stamp; DECODED.set(sid, task);
+  task.catch(() => { if (DECODED.get(sid) === task) DECODED.delete(sid); });
+  return task;
 }
 async function mixAudio(t0, t1) {
   const buf = await mixBuffer(t0, t1); if (!buf) return null;
@@ -5155,7 +5198,7 @@ function tidySoundCaches() {
   const versions = typeof HistoryPanel !== 'undefined' ? HistoryPanel.versions().map(v => v.snap) : [];
   const keep = retainedSoundIds([...hist, ...versions]);
   for (const id of Object.keys(SND)) if (!keep.has(id)) {
-    const src = SND[id]; delete SND[id]; DECODED.delete(id);
+    const src = SND[id]; delete SND[id]; DECODED.delete(id); audioSources.delete(id);
     if (!Object.values(SND).includes(src)) peaksCache.delete(src);
   }
 }
@@ -5183,6 +5226,13 @@ function clearDocumentAudio() {
     el.removeAttribute('src'); el.load();
   }
   CLIPEL.clear();
+  audioCacheEpoch++; audioSources.clear();
+  if (typeof SoundBank !== 'undefined') SoundBank.clearCache?.();
+  if (typeof Repair !== 'undefined') Repair.clearCache?.();
+  if (typeof Spectral !== 'undefined') Spectral.clearCache?.();
+  if (typeof Derev !== 'undefined') Derev.clearCache?.();
+  if (typeof Tune !== 'undefined') Tune.clearCache?.();
+  if (typeof Nest !== 'undefined') Nest.clearAudio?.();
   for (const k of Object.keys(SND)) delete SND[k];
   DECODED.clear(); CLIPSOUND.clear(); DUCKENV.clear(); peaksCache.clear(); SPEEDTAB.clear();
 }

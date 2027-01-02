@@ -54,7 +54,7 @@ const Spectral = (() => {
     }
     return out;
   }
-  const sigOf = c => c.sound + '|' + JSON.stringify(c.fix || null) + '|' + JSON.stringify(c.spec || []);
+  const sigOf = (c, raw = null) => audioSourceStamp(c.sound) + '|' + (raw ? audioBufferStamp(raw) : 'preview') + '|' + c.sound + '|' + JSON.stringify(c.fix || null) + '|' + JSON.stringify(c.spec || []);
   const DONE = new Map(), URLS = new Map();
   function bufferFor(c, raw) {
     const k = sigOf(c); if (!DONE.has(k)) { DONE.set(k, render(raw, c.spec)); if (DONE.size > 12) DONE.delete(DONE.keys().next().value); }
@@ -62,11 +62,13 @@ const Spectral = (() => {
   }
   // for the preview: a WAV of the quieted sound once it is worked out (null until then, so the clip plays as it is)
   function urlFor(c) {
-    const k = sigOf(c); if (URLS.has(k)) return URLS.get(k) || null;
-    URLS.set(k, '');
-    (async () => { const raw = await soundOfClip(c), b = await bufferFor(c, raw); URLS.set(k, URL.createObjectURL(wavBlob(b))); syncAudio(true); })().catch(() => URLS.delete(k));
-    return null;
+    const k = sigOf(c);
+    return cachedAudioPreview(URLS, k, c.sound, async current => {
+      const raw = await soundOfClip(c); if (!current()) return null;
+      return bufferFor(c, raw);
+    });
   }
+  function clearCache() { DONE.clear(); clearAudioPreviewURLs(URLS); }
 
   // ----- the picture -----
   const PAL = [[0, [8, 8, 14]], [.35, [52, 24, 104]], [.6, [180, 46, 100]], [.8, [248, 128, 50]], [1, [252, 236, 150]]];
@@ -168,5 +170,5 @@ const Spectral = (() => {
       return { ok: true, message: `quieted ${Math.round(f0)} to ${Math.round(f1)} Hz by ${d} dB from ${r3(a0)} to ${r3(a1)} s`, boxes: c.spec };
     },
   });
-  return { show, render, bufferFor, urlFor, picture, reach };
+  return { clearCache, show, render, bufferFor, urlFor, picture, reach };
 })();

@@ -77,29 +77,32 @@ const Derev = (() => {
     return out;
   }
 
-  const sigOf = c => c.sound + '|' + JSON.stringify(c.fix || null) + '|' + JSON.stringify(c.spec || []) + '|' + (+c.derev || 0) + '|' + (+c.rt60 || 0);
+  const sigOf = (c, raw = null) => audioSourceStamp(c.sound) + '|' + (raw ? audioBufferStamp(raw) : 'preview') + '|' + c.sound + '|' + JSON.stringify(c.fix || null) + '|' + JSON.stringify(c.spec || []) + '|' + (+c.derev || 0) + '|' + (+c.rt60 || 0);
   const DONE = new Map(), URLS = new Map();
   // the clip's sound with its quieted frequencies first (spectral.js), then the echo taken out
   function bufferFor(c, raw) {
-    const k = sigOf(c);
+    const k = sigOf(c, raw);
     if (!DONE.has(k)) { DONE.set(k, (async () => render(c.spec?.length && typeof Spectral !== 'undefined' ? await Spectral.bufferFor(c, raw) : raw, +c.rt60 || .6, +c.derev))());
       if (DONE.size > 12) DONE.delete(DONE.keys().next().value); }
     return DONE.get(k);
   }
   function urlFor(c) {
-    const k = sigOf(c); if (URLS.has(k)) return URLS.get(k) || null;
-    URLS.set(k, '');
-    (async () => { const raw = await soundOfClip(c), b = await bufferFor(c, raw); URLS.set(k, URL.createObjectURL(wavBlob(b))); syncAudio(true); })().catch(() => URLS.delete(k));
-    return null;
+    const k = sigOf(c);
+    return cachedAudioPreview(URLS, k, c.sound, async current => {
+      const raw = await soundOfClip(c); if (!current()) return null;
+      return bufferFor(c, raw);
+    });
   }
+  function clearCache() { DONE.clear(); clearAudioPreviewURLs(URLS); ROOMS.clear(); }
 
   // the room measured once per sound; the amount set on the clip (0 takes it off)
   const ROOMS = new Map();
   async function set(c, amount) {
     amount = Math.round(+amount); if (!(amount >= 0 && amount <= 100)) throw new Error('amount is 0 (off) to 100');
     if (!amount) { delete c.derev; delete c.rt60; syncAudio(true); refresh(); status('Room echo left as it is'); return { rt60: null, amount: 0 }; }
-    if (!ROOMS.has(c.sound)) ROOMS.set(c.sound, measure(await soundOfClip(c)));
-    const rt = ROOMS.get(c.sound);
+    const key = audioSourceStamp(c.sound);
+    if (!ROOMS.has(key)) ROOMS.set(key, measure(await soundOfClip(c)));
+    const rt = ROOMS.get(key);
     if (!rt) throw new Error('This clip has no clear ends of sounds to measure the room from: it may have no echo to take out');
     c.derev = amount; c.rt60 = +rt.toFixed(2); syncAudio(true); refresh();
     status(`The room rings on for about ${rt.toFixed(2)} s; taking out ${amount}% of its echo (heard once it is worked out)`);
@@ -117,5 +120,5 @@ const Derev = (() => {
       return { ok: true, message: r.amount ? `Taking out ${r.amount}% of a room that rings for ${r.rt60} s` : 'Room echo left as it is', ...r };
     },
   });
-  return { measure, render, bufferFor, urlFor, set, clipItems };
+  return { clearCache, measure, render, bufferFor, urlFor, set, clipItems };
 })();

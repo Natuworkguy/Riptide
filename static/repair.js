@@ -167,10 +167,10 @@ const Repair = (() => {
   }
 
   // ----- the clip's sound repaired, worked out once -----
-  const sigOf = c => c.sound + '|' + JSON.stringify(c.fix || null);
+  const sigOf = (c, raw = null) => audioSourceStamp(c.sound) + '|' + (raw ? audioBufferStamp(raw) : 'preview') + '|' + c.sound + '|' + JSON.stringify(c.fix || null);
   const DONE = new Map(), URLS = new Map(), INFO = new Map();
   function bufferFor(c, raw) {
-    const k = sigOf(c);
+    const k = sigOf(c, raw);
     if (!DONE.has(k)) { DONE.set(k, (async () => {
       const f = c.fix || {}, chs = []; for (let i = 0; i < raw.numberOfChannels; i++) chs.push(Float64Array.from(raw.getChannelData(i)));
       const dc = f.clip ? declip(chs) : { runs: 0, gain: 1 }, ck = +f.clicks > 0 ? declick(chs, raw.sampleRate, +f.clicks) : 0, pp = +f.pops > 0 ? depop(chs, raw.sampleRate, +f.pops) : 0, ev = +f.even > 0 ? even(chs, raw.sampleRate, +f.even) : null;
@@ -181,14 +181,16 @@ const Repair = (() => {
     return DONE.get(k);
   }
   function urlFor(c) {
-    const k = sigOf(c); if (URLS.has(k)) return URLS.get(k) || null;
-    URLS.set(k, '');
-    (async () => { const raw = await decodeSound(c.sound), b = await bufferFor(c, raw); URLS.set(k, URL.createObjectURL(wavBlob(b))); syncAudio(true); })().catch(() => URLS.delete(k));
-    return null;
+    const k = sigOf(c);
+    return cachedAudioPreview(URLS, k, c.sound, async current => {
+      const raw = await decodeSound(c.sound); if (!current()) return null;
+      return bufferFor(c, raw);
+    });
   }
+  function clearCache() { DONE.clear(); clearAudioPreviewURLs(URLS); INFO.clear(); }
   const on = c => !!(c?.fix && (c.fix.clip || +c.fix.clicks > 0 || +c.fix.pops > 0 || +c.fix.even > 0 || +c.fix.attack || +c.fix.sustain));
   // what was found, once worked out
-  async function report(c) { if (!on(c)) return { clipped: 0, lowered_db: 0, clicks: 0 }; await bufferFor(c, await decodeSound(c.sound)); return INFO.get(sigOf(c)); }
+  async function report(c) { if (!on(c)) return { clipped: 0, lowered_db: 0, clicks: 0 }; const raw = await decodeSound(c.sound); await bufferFor(c, raw); return INFO.get(sigOf(c, raw)); }
   async function set(c, change) {
     const f = { ...(c.fix || {}), ...change }; if (!f.clip) delete f.clip; if (!(+f.clicks > 0)) delete f.clicks; if (!(+f.pops > 0)) delete f.pops; if (!(+f.even > 0)) delete f.even; if (!+f.attack) delete f.attack; if (!+f.sustain) delete f.sustain;
     if (Object.keys(f).length) c.fix = f; else delete c.fix;
@@ -234,5 +236,5 @@ const Repair = (() => {
       return { ok: true, clip: c.id, filled_clipped_peaks: r.clipped, made_quieter_db: r.lowered_db, clicks_taken_out: r.clicks, mic_pops_taken_out: r.pops || 0, ...(r.spread_before_db != null ? { voice_spread_before_db: r.spread_before_db, voice_spread_after_db: r.spread_after_db } : {}) };
     },
   });
-  return { bufferFor, urlFor, on, set, report, clipItems, declip, declick, fill, arOf, even, depop, lowpass, shape };
+  return { clearCache, bufferFor, urlFor, on, set, report, clipItems, declip, declick, fill, arOf, even, depop, lowpass, shape };
 })();

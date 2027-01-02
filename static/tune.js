@@ -99,21 +99,23 @@ const Tune = (() => {
     return out;
   }
 
-  const sigOf = c => c.sound + '|' + JSON.stringify(c.fix || null) + '|' + JSON.stringify(c.spec || []) + '|' + (+c.derev || 0) + '|' + JSON.stringify(c.tune || null);
+  const sigOf = (c, raw = null) => audioSourceStamp(c.sound) + '|' + (raw ? audioBufferStamp(raw) : 'preview') + '|' + c.sound + '|' + JSON.stringify(c.fix || null) + '|' + JSON.stringify(c.spec || []) + '|' + (+c.derev || 0) + '|' + JSON.stringify(c.tune || null);
   const DONE = new Map(), URLS = new Map();
   // what the clip plays before tuning: quieted frequencies, then room echo out
   const before = async (c, raw) => +c.derev > 0 && typeof Derev !== 'undefined' ? Derev.bufferFor(c, raw) : c.spec?.length && typeof Spectral !== 'undefined' ? Spectral.bufferFor(c, raw) : raw;
   function bufferFor(c, raw) {
-    const k = sigOf(c);
+    const k = sigOf(c, raw);
     if (!DONE.has(k)) { DONE.set(k, (async () => render(await before(c, raw), c.tune))()); if (DONE.size > 8) DONE.delete(DONE.keys().next().value); }
     return DONE.get(k);
   }
   function urlFor(c) {
-    const k = sigOf(c); if (URLS.has(k)) return URLS.get(k) || null;
-    URLS.set(k, '');
-    (async () => { const raw = await soundOfClip(c), b = await bufferFor(c, raw); URLS.set(k, URL.createObjectURL(wavBlob(b))); syncAudio(true); })().catch(() => URLS.delete(k));
-    return null;
+    const k = sigOf(c);
+    return cachedAudioPreview(URLS, k, c.sound, async current => {
+      const raw = await soundOfClip(c); if (!current()) return null;
+      return bufferFor(c, raw);
+    });
   }
+  function clearCache() { DONE.clear(); clearAudioPreviewURLs(URLS); }
 
   function set(c, key, speed, amount = 100) {
     if (key == null) { delete c.tune; syncAudio(true); refresh(); status('Tuning taken off'); return null; }
@@ -144,5 +146,5 @@ const Tune = (() => {
       return { ok: true, message: `Tuning to ${r.key} ${r.scale}`, ...r };
     },
   });
-  return { track, ratios, render, bufferFor, urlFor, set, parseKey, nearest, clipItems };
+  return { clearCache, track, ratios, render, bufferFor, urlFor, set, parseKey, nearest, clipItems };
 })();

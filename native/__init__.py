@@ -293,6 +293,31 @@ class NativeError(RuntimeError):
     pass
 
 
+# Radiance RGBE is the only HDR library format supported by the editor.
+# Bound both compressed bytes and decoded pixels before handing an import to
+# Blender. Filenames and URLs supplied by a client are never opened.
+MAX_HDR_BYTES = 64 * 1024 * 1024
+MAX_HDR_PIXELS = 8192 * 4096
+
+
+def validate_hdri(data: bytes) -> None:
+    import re
+
+    if not data or len(data) > MAX_HDR_BYTES:
+        raise ValueError("HDR sky must be at most 64 MiB")
+    header = data[:65536].replace(b"\r\n", b"\n")
+    if not header.startswith((b"#?RADIANCE\n", b"#?RGBE\n")) or b"\n\n" not in header:
+        raise ValueError("not a Radiance HDR sky")
+    fields, rest = header.split(b"\n\n", 1)
+    resolution, sep, payload = rest.partition(b"\n")
+    match = re.fullmatch(rb"-Y ([1-9][0-9]{0,4}) \+X ([1-9][0-9]{0,4})", resolution)
+    if not sep or not payload or not match or b"FORMAT=32-bit_rle_rgbe" not in fields.splitlines():
+        raise ValueError("HDR sky must be RGBE equirectangular (-Y +X)")
+    h, w = map(int, match.groups())
+    if w > 8192 or h > 4096 or w * h > MAX_HDR_PIXELS or w != 2 * h:
+        raise ValueError("HDR sky must be 2:1 and at most 8192 × 4096")
+
+
 class Renderer:
     """The renderer process, started when first needed and kept, so the world it has built is ready for the next
     frame. One frame at a time; a new one waits for the last."""
@@ -358,7 +383,7 @@ class Renderer:
                 self.log = (self.log + [line])[-40:]
         raise NativeError("the native renderer took too long")
 
-    def frame(self, job: dict, glb: bytes | None = None, timeout: float = 1800) -> dict:
+    def frame(self, job: dict, glb: bytes | None = None, timeout: float = 1800, *, hdri: bytes | None = None) -> dict:
         # The renderer's worlds do not change with time by themselves: a frame asked for again (a still camera
         # through an export, scrubbing back) is the same picture, so it is not traced again.
         import hashlib
@@ -370,6 +395,12 @@ class Renderer:
                                  sort_keys=True, default=str).encode())
         if glb:
             digest.update(glb)
+        if hdri is not None:
+            # Separate, length-tagged input; a changed photograph with the
+            # same project asset ID must not return a stale cached picture.
+            digest.update(b"\0HDRI\0")
+            digest.update(len(hdri).to_bytes(8, "big"))
+            digest.update(hdri)
         same = digest.hexdigest()
         cached = self._cached(same)
         if cached is not None:
@@ -382,7 +413,7 @@ class Renderer:
                 return cached
             with self.cache_lock:
                 generation = self.cache_generation
-            out = self._frame(job, glb, timeout)
+            out = self._frame(job, glb, timeout, hdri=hdri) if hdri is not None else self._frame(job, glb, timeout)
             self._remember(same, out, generation)
             return out
 
@@ -412,18 +443,25 @@ class Renderer:
             self.made[key] = result
             self.made_bytes += size
 
-    def _frame(self, job: dict, glb: bytes | None = None, timeout: float = 1800) -> dict:
+    def _frame(self, job: dict, glb: bytes | None = None, timeout: float = 1800, *, hdri: bytes | None = None) -> dict:
         if not self.proc or self.proc.poll() is not None:
             self._start()
         n = next(self.ids)
         out = self.dir / f"frame-{n}.png"
         job = dict(job)
         job.pop("glb", None)  # only the host's own temporary GLB is passed
+        job.pop("_hdri", None)  # never trust a client-supplied filename/digest
+        job.pop("hdriData", None)
+        sky_path = self.dir / f"sky-{n}.hdr" if hdri is not None else None
         path = self.dir / f"props-{n}.glb" if glb else None
         try:
             if path is not None:
                 path.write_bytes(glb)
                 job["glb"] = str(path)
+            if sky_path is not None:
+                import hashlib
+                sky_path.write_bytes(hdri)
+                job["_hdri"] = {"path": str(sky_path), "digest": hashlib.sha256(hdri).hexdigest()}
             assert self.proc and self.proc.stdin
             self.proc.stdin.write(json.dumps({"id": n, "job": job, "out": str(out)}) + "\n")
             self.proc.stdin.flush()
@@ -437,6 +475,8 @@ class Renderer:
         finally:
             if path is not None:
                 path.unlink(missing_ok=True)
+            if sky_path is not None:
+                sky_path.unlink(missing_ok=True)
             out.unlink(missing_ok=True)
 
     def status(self) -> dict:

@@ -130,3 +130,36 @@ JSON string in that path; the previous JSON protocol is retained for older
 hosts. Texture resolution and geometry are unchanged. The HTTP regression
 `tests/native_binary_frame_test.py` verifies that both encodings submit
 identical model bytes. This change alone is not a GPU or peak-RAM benchmark.
+
+### HDR sky photographs in Photoreal
+
+Use **Scene editor → Import → Sky photo…** to import a Radiance `.hdr`
+panorama. The photograph stays in the editable project. The same Photo turn°
+and Photo light % settings now work in both the preview and native Cycles final,
+including actual reflected highlights, indirect illumination and background.
+An HDR environment replaces the synthetic sunlight and hemisphere fill;
+separate practical lights and softboxes remain editable and active. Set
+Photo light to zero to turn off its emission. Removing the sky restores the
+chosen procedural environment, with no lingering rotation or illumination.
+
+The native renderer accepts 2:1 RGBE panoramas in standard `-Y +X` order, up
+to 8192×4096 and 64 MiB compressed input. The server receives the already
+imported bytes, not an external URL or local filename. The current editor
+sends GLB and HDR as binary multipart files; older JSON-only scene requests
+without a photograph still work. A missing or unsupported HDR reports an
+error instead of rendering a misleading different sky. Only one active
+HDR image is packed in the worker, reused across turn/power edits, and
+released on clear or replacement; Cycles' persistent cache resets only on
+content transitions (not turn/power animation). The per-request temporary file is cleaned
+whether rendering succeeds or fails. The legacy distance-fog approximation
+uses the HDR horizon's radiance rather than inventing a blue sky. Real
+participating air is illuminated by the path tracer.
+
+Regression: `python tests/native_hdri_test.py` checks validation, exact
+legacy/multipart bytes, content-sensitive frame-cache keys and file cleanup.
+Run `tests/native_hdri_lifetime_smoke.py` in the pinned native environment,
+and `tests/native_hdri_smoke.py` against a disposable server with native
+rendering and Chromium available for a directional RGBE fixture and actual
+editor/native orientation, intensity, project reopen and removal checks.
+Preview and final share environment orientation and light strength controls,
+but their tone mapping, sampling and light transport can still differ.

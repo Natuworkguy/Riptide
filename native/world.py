@@ -841,12 +841,62 @@ class World:
         self.scatter("grass", kinds, np.stack([x, -z, y - .02], 1), rot, size, rng.integers(0, len(kinds), m))
 
     # ----- sky and sun -----
-    def sky(self, o):
+    def _release_hdri(self):
+        image = getattr(self, "_hdri_image", None)
+        if image is not None:
+            self.bpy.data.images.remove(image)
+            self._hdri_reset = True
+        self._hdri_image = self._hdri_digest = self._hdri_average = None
+
+    def _load_hdri(self, source):
+        if getattr(self, "_hdri_digest", None) != source["digest"]:
+            self._release_hdri()
+            image = self.bpy.data.images.load(source["path"], check_existing=False)
+            try:
+                # The host deletes this frame's temporary file after the
+                # reply. The one active image is packed for later frames,
+                # then explicitly released on switch/clear.
+                if not image.size[0] or not image.size[1] or not image.has_data:
+                    raise ValueError("the HDR sky could not be decoded")
+                image.pack()
+            except Exception:
+                self.bpy.data.images.remove(image)
+                raise
+            self._hdri_image, self._hdri_digest = image, source["digest"]
+            self._hdri_reset = True
+        return self._hdri_image
+
+    def _hdri_air(self, image):
+        # Approximate the horizon radiance for the legacy distance-fog
+        # composite. Trace actual participating volumes with Cycles; do not
+        # invent a blue sky or use an arbitrary directional sun.
+        if self._hdri_average is None:
+            w, h = image.size
+            pix = image.pixels
+            colors = []
+            # Fetch four rows, not hundreds of single-pixel RNA slices
+            # (each slice can copy Blender's entire underlying image).
+            # Do not allocate another full-resolution float32 HDR image.
+            for v in (.45, .48, .52, .55):
+                i = min(h - 1, int(h * v)) * w * 4
+                row = np.asarray(pix[i:i + w * 4], dtype=np.float32).reshape(w, 4)
+                colors.append(row[:, :3].mean(axis=0))
+            self._hdri_average = np.mean(colors, axis=0)
+        return self._hdri_average
+
+    def sky(self, o, source=None):
         bpy = self.bpy
         el, az = max(-10.0, min(90.0, float(o.get("sunEl") or 0))), float(o.get("sunAz") or 0)
         kind = o.get("sky") or "day"
         power = float(o.get("sunPower") if o.get("sunPower") is not None else 100) / 100
-        if not self.changed("sky", [el, az, kind, power, o.get("dust"), o.get("clouds"), o.get("backdrop")]):
+        hdr_key = None
+        if source:
+            turn = float(o.get("hdriTurn") or 0) % 360
+            hdr_power = max(0., float(o.get("hdriPower") if o.get("hdriPower") is not None else 100) / 100)
+            if not math.isfinite(turn) or not math.isfinite(hdr_power):
+                raise ValueError("HDR sky turn and power must be finite")
+            hdr_key = [source["digest"], turn, hdr_power, self.atmosphere_needed(o)]
+        if not self.changed("sky", [el, az, kind, power, o.get("dust"), o.get("clouds"), o.get("backdrop"), hdr_key]):
             return
         k = Nodes(self.world.node_tree)
         out = k.n("ShaderNodeOutputWorld")
@@ -855,6 +905,30 @@ class World:
         self.sun_dir = None
         self.sun_glow_power = 0.
         self.air_fill = None
+
+        if source:
+            try:
+                image = self._load_hdri(source)
+                tex = k.n("ShaderNodeTexEnvironment", projection="EQUIRECTANGULAR")
+                tex.image = image
+                # Three.js +Y up maps to Blender +Z up. Use world ray
+                # direction; orientation is aligned with the editor.
+                coord = k.n("ShaderNodeTexCoord").outputs["Generated"]
+                rot = k.n("ShaderNodeVectorRotate", rotation_type="AXIS_ANGLE",
+                          inputs={"Axis": (0, 0, 1), "Angle": math.radians(-turn)})
+                k.l(coord, rot.inputs["Vector"])
+                k.l(rot.outputs[0], tex.inputs["Vector"])
+                bg = k.n("ShaderNodeBackground", inputs={"Strength": hdr_power})
+                k.l(tex.outputs["Color"], bg.inputs["Color"])
+                k.l(bg.outputs[0], out.inputs["Surface"])
+                if self.atmosphere_needed(o):
+                    self.air_fill = self._hdri_air(image) * hdr_power
+            except Exception:
+                self.keys.pop("sky", None)
+                self._release_hdri()
+                raise
+            return
+        self._release_hdri()
 
         def flat_sky(color, strength):
             linear = srgb(color)
@@ -1206,7 +1280,7 @@ class World:
             now = time.time()
             took[name] = now - mark[0]
             mark[0] = now
-        self.sky(o)
+        self.sky(o, job.get("_hdri"))
         lap("sky")
         ground = o.get("ground")
         # A worker may render successive worlds with different ground types.
@@ -1240,6 +1314,11 @@ class World:
         people.lamps(self, job.get("lights"), 2 ** 1.75)
         lap("props")
         t0 = time.time()
+        # Cycles persistent data can keep the old pixels when an existing
+        # environment image is replaced on the same running worker. Drop
+        # that render cache on content transitions, not on ordinary frames
+        # or animated sky turn/power.
+        sc.render.use_persistent_data = not getattr(self, "_hdri_reset", False)
         if not self.close and not atmosphere:
             # No linear post-processing: Cycles can write the same colour-
             # managed PNG directly. Avoid a full multilayer EXR round-trip,
@@ -1264,6 +1343,8 @@ class World:
                 lap("save")
             finally:
                 exr.unlink(missing_ok=True)
+        self._hdri_reset = False
+        sc.render.use_persistent_data = True
         self.log(f"{W}x{H} at {sc.cycles.samples} samples on {self.device}: "
                  + ", ".join(f"{k} {v:.2f}s" for k, v in took.items()))
         return {"ms": int((time.time() - t0) * 1000), "device": self.device}

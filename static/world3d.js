@@ -1192,7 +1192,16 @@ const World = (() => {
     B.scene.environment = environment(B, o); B.scene.environmentIntensity = .55 + .45 * lk.power;
     // a sky photo (an HDRI from the library) lights and backs the world instead
     const photo = o.hdri && World.hdriHook ? World.hdriHook(B, o) : false;
-    B.sky.visible = !photo; if (!photo) B.scene.background = null;
+    B.sky.visible = !photo;
+    if (photo) {
+      // Imported HDR radiance is illumination, not just a backdrop.
+      // Avoid a second invented sun/hemi fill; practical lights are unchanged.
+      B.sun.intensity = 0; B.sun.castShadow = false; B.hemi.intensity = 0;
+    } else {
+      if (B.hdrSky) { B.hdrSky.visible = false; B.hdrSky.material.uniforms.photo.value = null; }
+      B.scene.background = null; B.scene.backgroundIntensity = 1;
+      B.scene.backgroundRotation.set(0, 0, 0); B.scene.environmentRotation.set(0, 0, 0);
+    }
     const fogC = lk.fog;
     B.scene.fog = o.fog > 0 ? new T.FogExp2(fogC, (+o.fog / 100) * .02 / M) : null;
     // the ground

@@ -118,13 +118,17 @@ const Library = (() => {
     return small;
   }
   World.hdriHook = (B, o) => {
-    const a = S.assets?.[o.hdri]; if (!a || a.kind !== 'hdri') return false;
+    const id = o.hdri, a = S.assets?.[id]; if (!a || a.kind !== 'hdri') return false;
     // drawn on the server: this tab never draws the sky, so it need not read the photo
     if (!World.renderer) return false;
-    let c = envCache.get(o.hdri);
-    if (!c) { c = {}; envCache.set(o.hdri, c); const end = begin();
+    let c = envCache.get(id);
+    if (c && c.src !== a.src) {
+      c.env?.dispose(); c.tex?.dispose(); envCache.delete(id); c = null;
+    }
+    if (!c) { c = { src: a.src }; envCache.set(id, c); const end = begin();
       new T.HDRLoader().load(a.src, t => {
-        t.mapping = T.EquirectangularReflectionMapping;
+        if (envCache.get(id) !== c) { t.dispose(); end(false); return; }
+        t.mapping = T.EquirectangularReflectionMapping; t.wrapS = T.RepeatWrapping;
         let small = t, pm = null;
         try {
           small = reflectionInput(t);
@@ -140,6 +144,33 @@ const Library = (() => {
     B.scene.background = c.tex; B.scene.environment = c.env;
     B.scene.backgroundRotation.set(0, turn, 0); B.scene.environmentRotation.set(0, turn, 0);
     B.scene.backgroundIntensity = power; B.scene.environmentIntensity = power;
+    // Sample the full equirectangular panorama directly for raster preview.
+    // The cube-map conversion can choose a wrong face at diagonal seams,
+    // making a 90° turn appear unchanged. The path tracer still uses the
+    // texture above (it skips shader-only sky meshes).
+    if (!B.hdrSky) {
+      const mat = new T.ShaderMaterial({
+        side: T.BackSide, depthWrite: false, fog: false,
+        uniforms: { photo: { value: null }, yaw: { value: 0 }, power: { value: 1 } },
+        vertexShader: `varying vec3 ray; void main() {
+          vec4 w = modelMatrix * vec4(position, 1.); ray = w.xyz - cameraPosition;
+          gl_Position = projectionMatrix * viewMatrix * w; gl_Position.z = gl_Position.w;
+        }`,
+        fragmentShader: `uniform sampler2D photo; uniform float yaw, power; varying vec3 ray;
+          void main() {
+            vec3 d = normalize(ray); float c = cos(yaw), s = sin(yaw);
+            vec3 r = vec3(c * d.x - s * d.z, d.y, s * d.x + c * d.z);
+            vec2 uv = vec2(atan(r.z, r.x) / 6.28318530718 + 0.5,
+              asin(clamp(r.y, -1., 1.)) / 3.14159265359 + 0.5);
+            gl_FragColor = vec4(clamp(texture2D(photo, uv).rgb * power, 0., 2e4), 1.);
+          }`
+      });
+      B.hdrSky = new T.Mesh(new T.SphereGeometry(1, 64, 32), mat);
+      B.hdrSky.frustumCulled = false; B.hdrSky.renderOrder = -10;
+      B.hdrSky.scale.setScalar(5e5); B.scene.add(B.hdrSky);
+    }
+    B.hdrSky.visible = true; B.hdrSky.position.copy(B.sky.position);
+    const u = B.hdrSky.material.uniforms; u.photo.value = c.tex; u.yaw.value = turn; u.power.value = power;
     return true;
   };
   // a model prop: the model at its own size (glTF is in metres), standing on the ground where it is put

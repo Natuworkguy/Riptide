@@ -647,7 +647,7 @@ def native_status():
     # asked with ?setup=1 when a world is set to Photoreal: installs the renderer the first time (about 250 MB)
     if request.args.get("setup"):
         native.start_setup()
-    return jsonify({**native_renderer.status(), "binary_glb": True})
+    return jsonify({**native_renderer.status(), "binary_glb": True, "binary_hdri": True})
 
 
 @app.post("/api/native/frame")
@@ -658,8 +658,9 @@ def native_frame():
         # request's normal size/auth limits still apply, and filenames never
         # determine where renderer input is written.
         descriptor, model = request.files.get("job"), request.files.get("glb")
-        if descriptor is None or model is None:
-            return jsonify(error="send the job and GLB as files"), 400
+        sky = request.files.get("hdri")
+        if descriptor is None or (model is None and sky is None):
+            return jsonify(error="send the job and GLB or HDR sky as files"), 400
         try:
             d = json.load(descriptor.stream)
         except (ValueError, UnicodeError):
@@ -669,11 +670,34 @@ def native_frame():
     if not isinstance(d, dict) or not isinstance(d.get("world"), dict) or not isinstance(d.get("camera"), dict):
         return jsonify(error="send the world and its camera"), 400
     glb = d.pop("glb", None)
+    hdr_data = d.pop("hdriData", None)
+    d.pop("_hdri", None)
     try:
-        model_bytes = model.read() if binary else (base64.b64decode(glb) if glb else None)
+        model_bytes = (model.read() if model is not None else None) if binary else (base64.b64decode(glb) if glb else None)
     except (TypeError, ValueError):
         return jsonify(error="invalid native frame GLB"), 400
     try:
+        if binary:
+            if hdr_data is not None:
+                raise ValueError("send the HDR sky as a separate file")
+            hdr_bytes = sky.read(native.MAX_HDR_BYTES + 1) if sky is not None else None
+        elif hdr_data is not None:
+            if not isinstance(hdr_data, str) or len(hdr_data) > 4 * ((native.MAX_HDR_BYTES + 2) // 3):
+                raise ValueError("HDR sky must be at most 64 MiB")
+            hdr_bytes = base64.b64decode(hdr_data, validate=True)
+        else:
+            hdr_bytes = None
+        if hdr_bytes is not None:
+            native.validate_hdri(hdr_bytes)
+            if not isinstance(d["world"].get("hdri"), str) or not d["world"]["hdri"]:
+                raise ValueError("select the HDR sky in the world")
+        elif d["world"].get("hdri"):
+            raise ValueError("the selected HDR sky was not sent; refresh the editor and reimport the sky if needed")
+    except (TypeError, ValueError) as e:
+        return jsonify(error=str(e)), 400
+    try:
+        if hdr_bytes is not None:
+            return jsonify(native_renderer.frame(d, model_bytes, hdri=hdr_bytes))
         return jsonify(native_renderer.frame(d, model_bytes))
     except native.NativeError as e:
         return jsonify(error=str(e)), 503

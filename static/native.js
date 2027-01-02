@@ -17,6 +17,28 @@ const Native = (() => {
   const views = new Map();            // actual layer object -> active preview (IDs can repeat across projects)
   const finals = new Map();           // actual layer object -> prepared export frame
   let owner = null, touched = null, finalRun = 0;
+  let skyBytes = null;                 // only the most recently used asset; not one per frame
+  const HDR_BYTES = 64 * 1024 * 1024;
+  function skyPayload(o) {
+    if (!o.hdri) { skyBytes = null; return null; }
+    const a = S.assets?.[o.hdri], src = a?.src;
+    // Only the already imported project bytes, never a URL or file path.
+    if (a?.kind !== 'hdri' || typeof src !== 'string' ||
+        !/^data:[^,]*;base64,/i.test(src))
+      throw new Error('The selected HDR sky is missing; reimport the .hdr file');
+    if (src.length > 4 * Math.ceil(HDR_BYTES / 3) + 256)
+      throw new Error('Photoreal HDR sky must be at most 64 MiB');
+    if (skyBytes?.src !== src) {
+      const pending = fetch(src).then(r => r.arrayBuffer()).then(bytes => {
+        if (!bytes.byteLength || bytes.byteLength > HDR_BYTES) throw new Error('Photoreal HDR sky must be at most 64 MiB');
+        return bytes;
+      });
+      // Avoid an unhandled rejection while the scene's GLB is being exported.
+      pending.catch(() => { if (skyBytes?.promise === pending) skyBytes = null; });
+      skyBytes = { src, promise: pending };
+    }
+    return skyBytes.promise;
+  }
   const keyOf = (L, o, t) => `${L.id}|${S.w}x${S.h}|${t}|${World.stateKey(o)}|${World.version}`;
   function discard(L, v) {
     clearTimeout(v.timer); v.controller?.abort();
@@ -26,7 +48,7 @@ const Native = (() => {
   function scope() {
     if (owner === S) return;
     for (const [L, v] of views) discard(L, v);
-    finals.clear(); owner = S; finalRun++;
+    finals.clear(); skyBytes = null; owner = S; finalRun++;
   }
   // Called once per outer canvas pass, not for pages temporarily nested inside it.
   // Off-screen/deleted worlds cannot retain decoded frames or queued work.
@@ -60,6 +82,7 @@ const Native = (() => {
 
   // ----- what a frame is, for the renderer -----
   async function describe(L, o, t, W, H, quality, binary = false) {
+    const hdr = skyPayload(o);  // capture the asset before describeIn restores the page
     const { B, cam } = World.stage(L, o, t);
     const eye = +o.eye || 1.7, pos = cam.position.clone().divideScalar(M); pos.y += eye;
     const dir = new T.Vector3(0, 0, -1).applyQuaternion(cam.quaternion), up = new T.Vector3(0, 1, 0).applyQuaternion(cam.quaternion);
@@ -73,6 +96,10 @@ const Native = (() => {
       props: { scale: 1 / M, lift: eye } };
     if (quality === 'final' && +o.samples > 0) job.samples = +o.samples;
     Object.assign(job, await propsGlb(B, eye, binary));
+    if (hdr) {
+      const bytes = await hdr;
+      job.hdriData = binary ? bytes : b64(new Uint8Array(bytes));
+    }
     // a person the lens is focused on is sharp at the eyes, as a photographer would have it
     if (job.eyes?.length && job.camera.dof) { let best = .45; const f = job.camera.focus, p = new T.Vector3(); for (const e of job.eyes) { const d = p.fromArray(e).sub(pos).dot(dir) - .01; if (Math.abs(d - f) < best) { best = Math.abs(d - f); job.camera.focus = d; job.camera.near = true; } } }
     return job;
@@ -118,18 +145,25 @@ const Native = (() => {
 
   async function ask(job, signal) {
     let request;
-    if (typeof job.glb !== 'string' && job.glb instanceof ArrayBuffer) {
-      // A textured scene may be hundreds of MB. Avoid a second large
-      // base64 string and a JSON copy of it inside the browser. Keep the
-      // job JSON separate from the glTF bytes; legacy servers still work.
-      const { glb, ...descriptor } = job;
-      if (server?.binary_glb) {
+    const binaryModel = job.glb instanceof ArrayBuffer;
+    const binarySky = job.hdriData instanceof ArrayBuffer;
+    if (job.hdriData && !server) await askStatus();
+    if (job.hdriData && !server?.binary_hdri)
+      throw new Error('Update the render server to use HDR skies in Photoreal');
+    if (binaryModel || binarySky) {
+      // Keep scene and sky bytes separate from JSON; no large base64 copies.
+      const { glb, hdriData, ...descriptor } = job;
+      if (server?.binary_glb && (!job.glb || binaryModel) && (!job.hdriData || binarySky) && (!binarySky || server.binary_hdri)) {
         const form = new FormData();
         form.append('job', new Blob([JSON.stringify(descriptor)], { type: 'application/json' }), 'job.json');
-        form.append('glb', new Blob([glb], { type: 'model/gltf-binary' }), 'scene.glb');
+        if (binaryModel) form.append('glb', new Blob([glb], { type: 'model/gltf-binary' }), 'scene.glb');
+        if (binarySky) form.append('hdri', new Blob([hdriData], { type: 'image/vnd.radiance' }), 'sky.hdr');
         request = { method: 'POST', body: form, signal };
-      } else request = { method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ ...descriptor, glb: b64(new Uint8Array(glb)) }), signal };
+      } else {
+        request = { method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ ...descriptor, glb: binaryModel ? b64(new Uint8Array(glb)) : glb,
+            hdriData: binarySky ? b64(new Uint8Array(hdriData)) : hdriData }), signal };
+      }
     } else request = { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(job), signal };
     const r = await fetch('/api/native/frame', request);
     const out = await r.json().catch(() => ({ error: `the server answered ${r.status}` }));

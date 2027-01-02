@@ -90,7 +90,15 @@ const Nest = (() => {
   }
 
   // ----- the sound: the placed page's whole mix, made once and kept until its sound changes -----
-  const soundKey = pg => { const d = pg.data; return JSON.stringify([audioCacheEpoch, d.dur, d.audioTracks || [], (d.layers || []).filter(L => L.type === 'video' || L.type === 'page').map(L => [L.id, L.type, L.in, L.out, L.hidden, L.p.asset, L.p.vin, L.p.speed, L.p.reverse, L.p.keepPitch, L.p.vol, L.p.mute, L.p.afadeIn, L.p.afadeOut, L.p.apan, L.p.pageId, L.p.pageIn, L.p.pageLoop, L.keys.speed, L.keys.vol, L.keys.apan]), depth]); };
+  // A parent mix depends on the sound of every placed descendant, not just
+  // its own timeline. Match the actual recursion depth/cycle guard, and keep
+  // picture-only edits out of the audio fingerprint.
+  function soundDependency(pg, d = depth, ancestors = visiting) {
+    if (!pg?.data || d >= MAX_DEPTH || ancestors.includes(pg.id)) return null;
+    const data = pg.data, trail = [...ancestors, pg.id];
+    return [pg.id, data.dur, data.audioTracks || [], (data.layers || []).filter(L => L.type === 'video' || L.type === 'page').map(L => [L.id, L.type, L.in, L.out, L.hidden, L.p.asset, L.p.vin, L.p.speed, L.p.reverse, L.p.keepPitch, L.p.vol, L.p.mute, L.p.afadeIn, L.p.afadeOut, L.p.apan, L.p.pageId, L.p.pageIn, L.p.pageLoop, L.keys.speed, L.keys.vol, L.keys.apan, L.type === 'page' && !L.hidden && !L.p.mute ? soundDependency(Pages.list().find(p => p.id === L.p.pageId), d + 1, trail) : null])];
+  }
+  const soundKey = pg => JSON.stringify([audioCacheEpoch, depth, soundDependency(pg)]);
   const MIX = new Map();
   function soundOf(pg) {
     if (depth >= MAX_DEPTH || visiting.includes(pg.id)) return Promise.resolve(null);
@@ -185,21 +193,22 @@ const Nest = (() => {
     return any;
   }
   // the editor's preview: each page layer's mix as a sound file, played in step with the playhead
-  const EL = new Map(), URLS = new Map();
+  const EL = new Map(), URLS = new Map(), PENDING = new Map();
   function syncSound(on, force) {
-    const live = new Set();
+    const live = new Set(), keys = new Set();
     for (const L of S.layers) {
       if (L.type !== 'page') continue; const pg = pageOf(L); if (!pg) continue; live.add(L.id);
-      const key = soundKey(pg); let url = URLS.get(key);
+      const key = soundKey(pg); keys.add(key); let url = URLS.get(key), el = EL.get(L.id);
+      if (!url && el) { el.pause(); el.muted = true; if (el._src) { el.removeAttribute('src'); el.load(); el._src = ''; } }
       if (url === undefined) {
-        const epoch = audioCacheEpoch; URLS.set(key, null);
+        const epoch = audioCacheEpoch, token = {}; URLS.set(key, null); PENDING.set(key, token);
         soundOf(pg).then(buf => {
-          if (audioCacheEpoch !== epoch || !URLS.has(key)) return;
-          URLS.set(key, buf ? URL.createObjectURL(wavBlob(buf)) : ''); if (playing) syncAudio(true);
+          if (audioCacheEpoch !== epoch || PENDING.get(key) !== token) return;
+          PENDING.delete(key); URLS.set(key, buf ? URL.createObjectURL(wavBlob(buf)) : ''); if (playing) syncAudio(true);
         }); continue;
       }
-      let el = EL.get(L.id); if (!el) { el = new Audio(); el.preload = 'auto'; EL.set(L.id, el); }
-      if (!url) { if (!el.paused) el.pause(); continue; }
+      if (!url) continue;
+      if (!el) { el = new Audio(); el.preload = 'auto'; EL.set(L.id, el); }
       if (el._src !== url) { el.src = url; el._src = url; }
       el.muted = !!L.p.mute || L.hidden || hushAll || (soundSolo() && !L.solo); el.volume = Math.max(0, Math.min(1, (state(L, time).vol ?? 100) / 100));
       const u = localTime(L, time, pg), inside = time >= lin(L) && time < lout(L) && u != null && (L.p.pageLoop !== 'hold' || time - lin(L) + (+L.p.pageIn || 0) < (pg.data.dur || 5));
@@ -207,12 +216,15 @@ const Nest = (() => {
       if (force || Math.abs(el.currentTime - u) > .08) { try { el.currentTime = u; } catch {} }
       if (el.paused) el.play().catch(() => {});
     }
-    for (const [id, el] of EL) if (!live.has(id)) { el.pause(); el.removeAttribute('src'); el.load(); EL.delete(id); }
+    for (const [id, el] of EL) if (!live.has(id)) { el.pause(); el.removeAttribute('src'); el.load(); el._src = ''; EL.delete(id); }
+    // WAVs are only a playback transport for currently placed mixes. Retain
+    // reusable PCM in the bounded MIX cache, not obsolete browser object URLs.
+    for (const [key, url] of URLS) if (!keys.has(key)) { if (url) URL.revokeObjectURL(url); URLS.delete(key); PENDING.delete(key); }
   }
 
   function clearAudio() {
     for (const el of EL.values()) { el.pause(); el.muted = true; el.removeAttribute('src'); el.load(); }
-    EL.clear(); MIX.clear(); clearAudioPreviewURLs(URLS);
+    EL.clear(); MIX.clear(); PENDING.clear(); clearAudioPreviewURLs(URLS);
   }
 
   // ----- placing a page -----

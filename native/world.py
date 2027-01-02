@@ -370,31 +370,37 @@ class World:
         front = np.arange(-half, half, step)
         back = np.arange(half, 2 * math.pi - half, step * 4)
         ang = look + np.concatenate([front, back])
-        A, R = np.meshgrid(ang, radii)
-        X = cam[0] + R * np.cos(A)
-        Z = cam[2] + R * np.sin(A)
-        Y, F = self.height_at(X.ravel(), Z.ravel(), o, with_flow=True)
-        nr, na = A.shape
-        verts = np.stack([X.ravel(), -Z.ravel(), Y], 1)
-        idx = np.arange(nr * na).reshape(nr, na)
-        nxt = np.roll(idx, -1, axis=1)
-        quads = np.stack([idx[:-1].ravel(), nxt[:-1].ravel(), nxt[1:].ravel(), idx[1:].ravel()], 1)
-        me = bpy.data.meshes.new("land")
-        me.vertices.add(len(verts))
-        me.vertices.foreach_set("co", verts.astype(np.float32).ravel())
-        me.loops.add(quads.size)
-        me.loops.foreach_set("vertex_index", quads.astype(np.int32).ravel())
-        me.polygons.add(len(quads))
-        me.polygons.foreach_set("loop_start", np.arange(0, quads.size, 4, dtype=np.int32))
-        me.update(calc_edges=True)
-        me.polygons.foreach_set("use_smooth", np.ones(len(quads), bool))
-        at = me.attributes.new("flow", "FLOAT", "POINT")
-        at.data.foreach_set("value", F.astype(np.float32).ravel())
+        nr,na=len(radii),len(ang)
+        X=cam[0]+radii[:,None]*np.cos(ang)[None,:]
+        Z=cam[2]+radii[:,None]*np.sin(ang)[None,:]
+        Y,F=self.height_at(X.ravel(),Z.ravel(),o,with_flow=True)
+        # The first ring starts at 30 cm. Close its centre using the exact
+        # erosion-aware ground sample: downward rays previously missed it.
+        # Use compact final arrays and broadcast the ring coordinates; no
+        # full-size angle/radius grids or int64 topology copies are needed.
+        centre_y,centre_flow=self.height_at([cam[0]],[cam[2]],o,with_flow=True)
+        count=nr*na;verts=np.empty((count+1,3),np.float32)
+        verts[:count,0]=X.ravel();verts[:count,1]=-Z.ravel();verts[:count,2]=Y
+        verts[count]=[cam[0],-cam[2],centre_y[0]]
+        flow_values=np.empty(count+1,np.float32);flow_values[:count]=F;flow_values[count]=centre_flow[0]
+        del X,Z,Y,F
+        idx=np.arange(count,dtype=np.int32).reshape(nr,na);nxt=np.roll(idx,-1,axis=1)
+        quads=np.stack([idx[:-1].ravel(),nxt[:-1].ravel(),nxt[1:].ravel(),idx[1:].ravel()],1)
+        cap=np.stack([np.full(na,count,np.int32),nxt[0],idx[0]],1)
+        loops=np.concatenate([quads.ravel(),cap.ravel()])
+        starts=np.r_[np.arange(0,quads.size,4,dtype=np.int32),quads.size+np.arange(0,cap.size,3,dtype=np.int32)]
+        del idx,nxt,quads,cap
+        me=bpy.data.meshes.new("land");me.vertices.add(len(verts))
+        me.vertices.foreach_set("co",verts.ravel());del verts
+        me.loops.add(len(loops));me.loops.foreach_set("vertex_index",loops);del loops
+        me.polygons.add(len(starts));me.polygons.foreach_set("loop_start",starts)
+        me.update(calc_edges=True);me.polygons.foreach_set("use_smooth",np.ones(len(starts),bool));del starts
+        at=me.attributes.new("flow","FLOAT","POINT");at.data.foreach_set("value",flow_values);del flow_values
         ob = bpy.data.objects.new("land", me)
         self.col.objects.link(ob)
         mat = bpy.data.materials.get("land") or self.land_material(o)
         me.materials.append(mat)
-        self.log(f"land: {len(verts)} points round the camera in {time.time() - t0:.1f}s")
+        self.log(f"land: {count+1} points round the camera in {time.time() - t0:.1f}s")
 
     def build_mountains(self, o):
         if not self.changed("mountains", [o.get("peaks"), o.get("road"), o.get("snow"), o.get("trees"), o.get("groundColor")]):

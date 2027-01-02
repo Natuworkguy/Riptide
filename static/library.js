@@ -205,6 +205,91 @@ const Library = (() => {
     const u = B.hdrSky.material.uniforms; u.photo.value = c.tex; u.yaw.value = turn; u.power.value = power;
     return true;
   };
+  // Recognize direct artist-authored morph targets, not arbitrary shape
+  // names or guessed facial topology. VRM preset names are accepted only
+  // when a real vowel group is present; ARKit names are exact. Underlying
+  // custom model geometry, materials, base morphs and clip are untouched.
+  const faceName=n=>String(n).trim().toLowerCase().replace(/^(?:blendshape|face|bs)[._:\-\s]+/,'').replace(/[._:\-\s]+/g,'');
+  const facialAliases={
+    jaw:['jawopen','mouthopen'],close:['mouthclose'],funnel:['mouthfunnel'],pucker:['mouthpucker'],
+    pressL:['mouthpressleft'],pressR:['mouthpressright'],stretchL:['mouthstretchleft'],stretchR:['mouthstretchright'],
+    rollLower:['mouthrolllower'],lowerL:['mouthlowerdownleft'],lowerR:['mouthlowerdownright'],upperL:['mouthupperupleft'],upperR:['mouthupperupright'],
+    a:['aa','a','fclmtha'],i:['ih','i','fclmthi'],u:['ou','u','fclmthu'],e:['ee','e','fclmthe'],o:['oh','o','fclmtho'],
+    blink:['blink','eyeblink','fcleyclose','fcleyeclose'],blinkL:['eyeblinkleft','blinkleft','fcleyclosel','fcleyeclosel'],blinkR:['eyeblinkright','blinkright','fcleycloser','fcleyecloser'],
+    gazeLeft:['lookleft'],gazeRight:['lookright'],gazeUp:['lookup'],gazeDown:['lookdown'],
+    outL:['eyelookoutleft'],outR:['eyelookoutright'],inL:['eyelookinleft'],inR:['eyelookinright'],
+    upL:['eyelookupleft'],upR:['eyelookupright'],downL:['eyelookdownleft'],downR:['eyelookdownright'],
+  };
+  const vrmKeys=['a','i','u','e','o'],arkitKeys=['jaw','close','funnel','pucker','pressL','pressR','stretchL','stretchR','rollLower','lowerL','lowerR','upperL','upperR'],
+    blinkKeys=['blink','blinkL','blinkR'],gazeKeys=['gazeLeft','gazeRight','gazeUp','gazeDown','outL','outR','inL','inR','upL','upR','downL','downR'];
+  function faceBindings(n){
+    const weights=n.morphTargetInfluences,dict=n.morphTargetDictionary;if(!weights?.length||!dict)return null;
+    const names=new Map();for(const [name,i] of Object.entries(dict)){
+      if(!Number.isInteger(i)||i<0||i>=weights.length)continue;const key=faceName(name);
+      if(names.has(key)&&names.get(key)!==i)names.set(key,null);else names.set(key,i);
+    }
+    const out={};for(const [k,aliases] of Object.entries(facialAliases)){
+      const ids=[...new Set(aliases.map(a=>names.get(a)).filter(Number.isInteger))];if(ids.length)out[k]=ids;
+    }
+    return out;
+  }
+  function faceCapability(root){
+    let arkit=false,vrm=false,blink=false,gaze=false;
+    root.traverse(n=>{const f=faceBindings(n);if(!f)return;
+      arkit ||= !!f.jaw;vrm ||= vrmKeys.filter(k=>f[k]).length>=3;
+      blink ||= blinkKeys.some(k=>f[k]);gaze ||= gazeKeys.some(k=>f[k]);});
+    return {speech:arkit||vrm,arkit,vrm,blink,gaze};
+  }
+  const facialClamp=v=>Math.max(0,Math.min(1,Number.isFinite(+v)?+v:0)),faceEase=v=>{const a=facialClamp(v);return a*a*(3-2*a);};
+  function applyRigFace(root,P,t,cap){
+    if(!cap?.speech&&!cap?.blink&&!cap?.gaze)return;
+    // Called after the fresh clone's clip and ordinary Pose have been
+    // evaluated. Inactive channels are never written. The source asset and
+    // its exact morph arrays, including custom/unknown clip targets, stay
+    // untouched; the next frame starts from a fresh base clip state.
+    const dialogue=cap.speech&&((typeof P.say==='string'?P.say.trim():Array.isArray(P.say)&&P.say.some(l=>l?.text))||P.voice),
+      lip=dialogue&&typeof Actors!=='undefined'?Actors.mouthAt(P,t):null,weight=facialClamp(lip?.articulation??(lip?.talking?1:0)),
+      press=facialClamp(lip?.press),seal=faceEase((press-.20)/.53),round=facialClamp(lip?.round),wide=facialClamp(lip?.wide),tuck=facialClamp(lip?.tuck),
+      open=facialClamp((lip?.open||0)*(1-.99*seal)*(1-.5*tuck));
+    const pose=typeof Pose!=='undefined'?Pose.poseAt(P,t)||{}:{},autoBlink=P.blink===true||P.blink==='on',
+      blink=cap.blink?(autoBlink&&typeof Actors!=='undefined'?Actors.blinkAt(P,t):facialClamp((+pose['@blink']?.[0]||0)/100)):0;
+    // If actual eye bones exist the normal Pose hook already turns them.
+    // Morph gaze is the alternative for a rig without conventional eyes,
+    // not an extra turn on a bone-driven rig.
+    let eyeBones=false;root.traverse(n=>{if(n.isBone&&/^(left|right)eye$|^eye(left|right|l|r)$|^(l|r)eye$/.test(faceName(String(n.name||'').replace(/^.*[:|]/,'').replace(/^mixamorig/i,''))))eyeBones=true;});
+    const gaze=cap.gaze&&!eyeBones?pose['@look']:null,gx=gaze?Math.max(-1,Math.min(1,(+gaze[1]||0)/40)):0,gy=gaze?Math.max(-1,Math.min(1,(+gaze[0]||0)/30)):0;
+    if(!weight&&!blink&&!gx&&!gy)return;
+    root.traverse(n=>{
+      const f=faceBindings(n),m=n.morphTargetInfluences;if(!f||!m)return;
+      const speech=new Map();const own=(k,v)=>{for(const i of f[k]||[])speech.set(i,Math.max(speech.get(i)||0,facialClamp(v)));};
+      if(weight){
+        const localVrm=vrmKeys.filter(k=>f[k]).length,hasArkit=arkitKeys.some(k=>f[k]);
+        if(cap.arkit&&hasArkit&&(f.jaw||localVrm<3)){
+          own('jaw',open);own('close',seal);own('funnel',round*(.5+.5*open));own('pucker',round*(1-.48*open));
+          own('pressL',press);own('pressR',press);own('stretchL',wide*(1-round)*(1-seal)*.70);own('stretchR',wide*(1-round)*(1-seal)*.70);
+          own('rollLower',tuck);own('lowerL',open*.36);own('lowerR',open*.36);own('upperL',tuck*.4);own('upperR',tuck*.4);
+        }else if(cap.vrm&&localVrm>=2){
+          // A normalized vowel blend. A bilabial seal releases to the
+          // neutral mouth, since direct VRM vowel sets have no P/B/M shape.
+          // Do not drive arbitrary isolated one-letter target names.
+          const a=open*(1-round)*(1-.48*wide),i=wide*(1-round)*(1-open)*.85,u=round*(1-open)*.94,e=wide*open*(1-round),o=round*open*1.25,
+            values=[a,i,u,e,o],sum=values.reduce((x,y)=>x+y,0),scale=(1-seal)/Math.max(1,sum);
+          vrmKeys.forEach((k,i)=>own(k,values[i]*scale));
+        }
+        for(const [i,v] of speech)m[i]+=(v-m[i])*weight;
+      }
+      // Use the existing blink key additively over the evaluated clip.
+      // A zero key does not erase a clip-authored closure.
+      const touched=new Set(),add=(k,a,to=1)=>{if(a<=0)return;for(const i of f[k]||[]){if(touched.has(i))continue;touched.add(i);m[i]+=(to-m[i])*a;}};
+      if(blink>0){if(f.blinkL&&f.blinkR){add('blinkL',blink);add('blinkR',blink);}else if(f.blink)add('blink',blink);else{add('blinkL',blink);add('blinkR',blink);}}
+      // Add manual Pose gaze only to the matching direction, easing the
+      // opposite direction down as the viewer's artist-authored pose turns.
+      // At zero the original clip/base gaze is exactly unchanged.
+      const axis=(v,pos,neg)=>{if(v>0){add(pos,v);add(neg,v,0);}else if(v<0){add(neg,-v);add(pos,-v,0);}};
+      if(gx||gy){if(f.gazeRight||f.gazeLeft)axis(gx,'gazeRight','gazeLeft');else{axis(gx,'outL','inL');axis(gx,'inR','outR');}
+        if(f.gazeUp||f.gazeDown)axis(gy,'gazeUp','gazeDown');else{axis(gy,'upL','downL');axis(gy,'upR','downR');}}
+    });
+  }
   // a model prop: the model at its own size (glTF is in metres), standing on the ground where it is put
   World.custom.model = (P, t = 0) => {
     const a = S.assets?.[P.asset]; if (!a?.src) return null;
@@ -226,6 +311,7 @@ const Library = (() => {
         let bones = false; g.traverse(n => { if (n.isBone) bones = true; });
         if (!bones && a.rig === 'auto' && World.autoRig) { try { c.autoRigged = World.autoRig(g, { mirror: !!a.rigMirror }); } catch (e) { console.warn('Could not rig the model', e); } }
         g.traverse(n => { if (n.isBone) c.bones = true; });
+        c.face=faceCapability(g);
         const b = new T.Box3().setFromObject(g), ctr = b.getCenter(new T.Vector3());
         // a scan says where its own middle and floor are, and keeps them when it is scanned again (static/links.js)
         if (!c.scan) g.position.set(-ctr.x, -b.min.y, -ctr.z);
@@ -242,6 +328,7 @@ const Library = (() => {
     if (P.outfit) { const m = World.finish(P.outfit, P.outfitColor || undefined); g.traverse(n => { if (n.isMesh) n.material = m; }); }
     // then the pose it was given, bone by bone, over its rest pose or its clip (static/pose.js)
     World.poseHook?.(g, P, t);
+    applyRigFace(g,P,t,c.face);
     return g;
   };
   // read a model again from its asset, for one whose file changed; and what a loaded one is made of
@@ -249,7 +336,7 @@ const Library = (() => {
   World.modelGroup = id => modelCache.get(id)?.group || null;
   World.clipsOf = id => modelCache.get(id)?.clips?.map(x => x.name) || [];
   // whether a model has loaded, and has a skeleton of its own or one given it
-  World.modelInfo = id => { const c = modelCache.get(id); return c ? { loaded: !!c.group, bones: !!c.bones, autoRigged: !!c.autoRigged, scan: c.scan || null, failed: !!c.failed } : null; };
+  World.modelInfo = id => { const c = modelCache.get(id); return c ? { loaded: !!c.group, bones: !!c.bones, autoRigged: !!c.autoRigged, scan: c.scan || null, face:c.face||null, failed: !!c.failed } : null; };
   // give a model a skeleton (or take it away, or turn it round): it is loaded again with it
   function rigModel(id, how) {
     const a = S.assets?.[id]; if (!a) return;
@@ -263,7 +350,7 @@ const Library = (() => {
       if (P.type !== 'model' || !P.asset) return '';
       const info = World.modelInfo(P.asset), a = S.assets?.[P.asset]; if (!info?.loaded || !a) return '';
       if (info.bones && !info.autoRigged) return '';
-      if (!info.bones) return `<div class="hd">Pose it</div><p class="note">This model has no skeleton, so it cannot be posed yet. Riptide can give it one: it finds the head, the arms and the legs of a figure standing upright and binds the model to bones for them, so it can wave, point, sit or be posed joint by joint.</p>
+      if (!info.bones) return `<div class="hd">Pose it</div><p class="note">This model has no skeleton, so it cannot be posed joint by joint. Riptide can give it one: it finds the head, the arms and the legs of a figure standing upright and binds the model to bones for them, so it can wave, point, sit or be posed joint by joint.</p>
         <div class="acts"><button class="tb small" data-rig="auto">Give it a skeleton</button></div>`;
       return `<div class="hd">Its skeleton</div><p class="note">Given by Riptide. If its left and right are the wrong way round (it was made facing away), turn it round. Pose it below.</p>
         <div class="acts"><button class="tb small" data-rig="mirror">Swap left and right</button><button class="tb small" data-rig="off">Take the skeleton away</button></div>`;

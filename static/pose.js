@@ -144,7 +144,7 @@ const Pose = (() => {
   const ed = () => SceneEd.api, P_ = () => SceneEd.layer ? SceneEd.selected : null;
   const nodeOf = P => P ? ed().findNode(P.id) : null;
   const customRig = P => P?.type === 'mesh' && !!P.armature?.weights;
-  const posable = P => (customRig(P) && Mesh.state.editing !== P.id || P?.type === 'model' || P?.type === 'blocky' || P?.type === 'toon' || (P?.type === 'person' && P.body !== 'mannequin')) && (() => { let y = false; nodeOf(P)?.traverse(n => { if (n.isBone) y = true; }); return y; })();
+  const posable = P => (customRig(P) && Mesh.state.editing !== P.id || P?.type === 'model' || P?.type === 'blocky' || P?.type === 'toon' || (P?.type === 'person' && P.body !== 'mannequin')) && (() => { let y = false; nodeOf(P)?.traverse(n => { if (n.isBone) y = true; }); return y||(P.type==='model'&&!!nodeOf(P)&&!!(World.modelInfo(P.asset)?.face?.blink||World.modelInfo(P.asset)?.face?.gaze)); })();
   const boneIn = (node, name) => { let b = null; node?.traverse(n => { if (!b && n.isBone && n.name === name) b = n; }); return b; };
   const keyed = P => (P.poseKeys || []).length > 0;
   function write(P, pose, record = true) {
@@ -231,23 +231,25 @@ const Pose = (() => {
       if (!posable(P)) return '';
       const b = (act, label, title = '', on = false) => `<button class="tb small${on ? ' on' : ''}" data-pose="${act}" title="${title}">${label}</button>`;
       const pose = current(P), node = nodeOf(P), bones = []; node?.traverse(n => { if (n.isBone) bones.push(n.name); });
-      let h = `<div class="hd">Pose</div><div class="acts">${customRig(P)?'':Object.entries(PRESETS).map(([k,p])=>b('preset:'+k,p.label,p.hint)).join('')}${b('reset', 'Rest', 'Back to the pose it came in')}</div>`;
-      h += `<div class="acts">${b('bones', st.on ? 'Done posing' : 'Pose joints', 'Show the joints: click one and turn it', st.on)}${b('key', keyed(P) ? 'Key pose here' : 'Key this pose', 'Keep this pose at the playhead; between keys it eases from one to the next')}${keyed(P) ? b('unkey', 'Remove key', 'The key at the playhead') : ''}</div>`;
-      if (st.on) {
+      let h = `<div class="hd">Pose</div><div class="acts">${customRig(P)||!bones.length?'':Object.entries(PRESETS).map(([k,p])=>b('preset:'+k,p.label,p.hint)).join('')}${b('reset', 'Rest', 'Back to the pose it came in')}</div>`;
+      h += `<div class="acts">${bones.length?b('bones', st.on ? 'Done posing' : 'Pose joints', 'Show the joints: click one and turn it', st.on):''}${b('key', keyed(P) ? 'Key pose here' : 'Key this pose', 'Keep this pose at the playhead; between keys it eases from one to the next')}${keyed(P) ? b('unkey', 'Remove key', 'The key at the playhead') : ''}</div>`;
+      if (st.on && bones.length) {
         h += `<label class="f"><span>Joint</span><select data-posebone><option value="">Pick one</option>${bones.map(n => `<option${n === st.bone ? ' selected' : ''}>${n.replace(/[&<>"]/g, '')}</option>`).join('')}</select></label>`;
         if (st.bone && node && !customRig(P) && roleOf(node, st.bone)) h += `<div class="acts">${b('reach', 'Move it', 'Move the hand or foot; the arm or leg follows', !st.turnEnd)}${b('turnend', 'Turn it', 'Turn the joint itself', st.turnEnd)}</div>`;
         if (st.bone) { const a = pose[st.bone] || [0, 0, 0];
           h += ['X', 'Y', 'Z'].map((ax, i) => `<label class="f"><span>Turn ${ax}°</span><input type="number" step="1" data-poseaxis="${i}" value="${r1(a[i])}"></label>`).join('') + `<div class="acts">${b('clearbone', 'Reset joint')}</div>`; }
         h += `<p class="note">Click a joint in the view, then turn it with the rings; ${customRig(P)?'its children follow the parent.':'a hand or foot moves with the arrows and its arm or leg follows.'} Esc lets go.</p>`;
       }
-      if (!customRig(P) && bones.some(isEye)) {
+      const face=P.type==='model'?World.modelInfo(P.asset)?.face:P.type==='toon'&&P.style==='anime'?{blink:true,gaze:true}:null,
+        gaze=bones.some(isEye)||face?.gaze,blink=(P.type==='person'&&bones.some(isEye))||face?.blink;
+      if (!customRig(P) && (gaze||blink)) {
         const lk = pose[LOOK] || [0, 0, 0];
         h += `<div class="hd">Eyes</div>
-          <label class="f"><span>Look up°</span><input type="number" step="1" min="-30" max="30" data-look="0" value="${r1(lk[0])}" title="Up is positive, down negative"></label>
+          ${gaze?`<label class="f"><span>Look up°</span><input type="number" step="1" min="-30" max="30" data-look="0" value="${r1(lk[0])}" title="Up is positive, down negative"></label>
           <label class="f"><span>Look across°</span><input type="number" step="1" min="-40" max="40" data-look="1" value="${r1(lk[1])}" title="Positive is to your right as you face them"></label>
-          <div class="acts">${b('look:0,-28', '← Left')}${b('look:18,0', '↑ Up')}${b('look:-15,0', '↓ Down')}${b('look:0,28', 'Right →')}${b('lookcentre', 'Ahead')}</div>
-          ${P.type === 'person' ? `<div class="acts">${b('blink:100', 'Shut the eyes')}${b('blink:0', 'Open them')}</div>` : ''}
-          <p class="note">Where the eyes look, over the rest of the pose. Key the pose to move them over time; each eye can also be turned as a joint.</p>`;
+          <div class="acts">${b('look:0,-28', '← Left')}${b('look:18,0', '↑ Up')}${b('look:-15,0', '↓ Down')}${b('look:0,28', 'Right →')}${b('lookcentre', 'Ahead')}</div>`:''}
+          ${blink ? `<div class="acts">${b('blink:100', 'Shut the eyes')}${b('blink:0', 'Open them')}</div>` : ''}
+          <p class="note">Where the eyes look, over the rest of the pose. Key the pose to move them over time; ${bones.some(isEye)?'Each eye can also be turned as a joint.':''}</p>`;
       }
       if (keyed(P)) h += `<p class="note">${P.poseKeys.length} pose key${P.poseKeys.length > 1 ? 's' : ''}: ${P.poseKeys.map(k => k.t.toFixed(2) + 's').join(', ')}</p>`;
       return h;

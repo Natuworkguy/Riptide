@@ -1464,11 +1464,16 @@ material.sheenRoughness = mix( .75, .35, hairAmt );`)
         <label class="f"><span>As</span>${opt('asset', P.asset || '', [['', 'People'], ['everyone', 'People (everyone)'], ['mannequin', 'Mannequins'], ...models])}</label>
         ${P.asset ? `<label class="f"><span>Clip</span>${opt('clip', P.clip || '', [['', 'None'], ...World.clipsOf(P.asset).map(c => [c, c])])}</label>` : ''}
         <p class="note">They come and go across its size (width and depth, in metres).</p>`; }
-      if (P.type === 'model') { const clips = World.clipsOf(P.asset); if (!clips.length) return '';
-        return `<div class="hd">Animation</div><label class="f"><span>Clip</span>${opt('clip', P.clip || '', [['', 'None'], ...clips.map(c => [c, c])])}</label>
+      if (P.type === 'model') { const clips = World.clipsOf(P.asset),face=World.modelInfo(P.asset)?.face;
+        return (clips.length?`<div class="hd">Animation</div><label class="f"><span>Clip</span>${opt('clip', P.clip || '', [['', 'None'], ...clips.map(c => [c, c])])}</label>
         <label class="f"><span>Speed</span><input type="number" step=".05" data-k="clipSpeed" value="${+P.clipSpeed || 1}"></label>
         <label class="f"><span>Start at s</span><input type="number" step=".05" data-k="clipOffset" value="${+P.clipOffset || 0}"></label>
-        <label class="f"><span>Plays</span>${opt('clipOnce', P.clipOnce ? '1' : '', [['', 'Round and round'], ['1', 'Once']])}</label>`; }
+        <label class="f"><span>Plays</span>${opt('clipOnce', P.clipOnce ? '1' : '', [['', 'Round and round'], ['1', 'Once']])}</label>`:'')+
+        (face?.speech?`<div class="hd">Dialogue</div><label class="f"><span>Says</span><textarea data-k="say" rows="2" placeholder="Words they say">${typeof P.say==='string'?P.say.replace(/&/g,'&amp;').replace(/</g,'&lt;'):''}</textarea></label>
+        ${Array.isArray(P.say)?`<p class="note">${P.say.length} timed lines</p>`:''}
+        <label class="f"><span>From s</span><input type="number" step=".1" data-k="sayAt" value="${+P.sayAt||0}"></label>
+        ${P.speaker?'':`<label class="f"><span>Mouth follows</span>${opt('voice',P.voice||'',[['','The words alone'],['mix','The soundtrack'],...(S.audioTracks||[]).map(T=>[T.id,T.name||'A track'])])}</label>`}`:'')+
+        (face?.blink?`<label class="f"><span>Blinks</span>${opt('blink',P.blink===true||P.blink==='on'?'on':'',[['','Use clip'],['on','Add natural blinks']])}</label>`:''); }
       return '';
     },
   });

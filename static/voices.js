@@ -34,11 +34,12 @@ const Voices = (() => {
   const bodyKind = P => /woman|female/i.test(P.body || '') ? 'f' : P.type === 'person' && /^(man|rb-male|classicMan)/.test(P.body || 'man') ? 'm' : '';
 
   // ----- who speaks, and what -----
-  const speaks = P => (P.type === 'person' || P.type === 'toon') && P.say != null;
+  const faceModel=P=>P.type==='model'&&(P.say!=null||World.modelInfo(P.asset)?.face?.speech);
+  const speaks = P => (P.type === 'person' || P.type === 'toon' || faceModel(P)) && P.say != null;
   const linesOf = P => typeof P.say === 'string' ? (P.say.trim() ? [{ t: +P.sayAt || 0, text: P.say, voice: P.speaker, one: true }] : [])
     : Array.isArray(P.say) ? P.say.filter(l => l && l.text).map(l => ({ ...l, line: l, voice: l.voice === 'none' ? '' : l.voice || P.speaker })) : [];
   const voiced = P => speaks(P) && linesOf(P).some(l => l.voice);
-  const who = P => P.name || (P.type === 'toon' ? 'Character' : 'Person');
+  const who = P => P.name || (P.type === 'toon' ? 'Character' : P.type==='model'?'Model':'Person');
   const keyOf = (l, voice) => JSON.stringify([voice, String(l.text).trim(), Math.round((+l.t || 0) * 1000)]);
   const trackOf = (L, P) => (S.audioTracks || []).find(T => T.said && T.said.layer === L.id && T.said.who === P.id);
   // timeline time at which a world reaches world time W (its speed can be keyed, so search)
@@ -50,7 +51,7 @@ const Voices = (() => {
   }
   function people(only) {
     const out = [];
-    const walk = (L, list) => { for (const P of list || []) { if (P.type === 'person' || P.type === 'toon') out.push([L, P]); walk(L, P.children); } };
+    const walk = (L, list) => { for (const P of list || []) { if (P.type === 'person' || P.type === 'toon' || faceModel(P)) out.push([L, P]); walk(L, P.children); } };
     for (const L of S.layers) if (L.type === 'world' && (!only || L === only)) walk(L, L.p.objects);
     return out;
   }
@@ -293,7 +294,7 @@ const Voices = (() => {
     inspector(P) {
       // a photographed person has this under the words they say (actors.js)
       if (P.type === 'person' && Actors.isPhoto?.(P.body)) return '';
-      if (P.type !== 'toon' && !(P.type === 'person' && P.say != null)) return '';
+      if (P.type !== 'toon' && !(P.type === 'person' && P.say != null) && !faceModel(P)) return '';
       return `<div class="hd">Speaking</div>${box(P)}`;
     },
     input(i, P) {

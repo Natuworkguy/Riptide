@@ -24,8 +24,12 @@ const Cels = (() => {
   }
   // An export must not capture a blank first frame while a newly exposed picture is
   // still decoding. Wait only for the drawings actually visible at this frame.
-  async function ready(t) {
-    sync(t);
+  function assetAt(L, t) { return has(L) ? L.cels[at(L, kidT(L, t))]?.asset || L.p.asset : L.p.asset; }
+  async function ready(t, preserveDrawing = false) {
+    // A guarded movie decodes the exposure without switching the user's
+    // active drawing during an await. Existing still/tool callers retain
+    // their seek behaviour; the movie exposes a cel only for its draw.
+    sync(preserveDrawing ? time : t);
     async function picture(id, seen = new Set()) {
       if (seen.has(id)) throw new Error('Circular painted drawing reference');
       seen.add(id);
@@ -36,11 +40,16 @@ const Cels = (() => {
       if (im?.decode && !(im.complete && im.naturalWidth)) await im.decode();
       if (!im || !(im.naturalWidth || im.width)) throw new Error('Could not load drawing ' + (A.name || id));
     }
-    await Promise.all(S.layers.filter(L => has(L) && visibleAt(L, t)).map(L => picture(L.p.asset)));
+    await Promise.all(S.layers.filter(L => has(L) && visibleAt(L, t)).map(L => picture(preserveDrawing ? assetAt(L, t) : L.p.asset)));
   }
   // The same frame preparation path is used by stills, movies and frame sequences.
   const seek0 = seekVideos;
-  seekVideos = async function(t, ...args) { await ready(t); return seek0.call(this, t, ...args); };
+  seekVideos = async function(t, ...args) {
+    if (activeMovieExport && activeMovieExport !== args[0]) throw new Error('A movie export is using this renderer. Wait for it to finish.');
+    if (args[0]) checkMovieExport(args[0]);
+    await ready(t, !!args[0]); if (args[0]) checkMovieExport(args[0]);
+    return seek0.call(this, t, ...args);
+  };
   const blank = () => {
     const key = `__blank${S.w}x${S.h}`; if (S.assets[key]) return key;
     const c = document.createElement('canvas'); c.width = S.w; c.height = S.h;
@@ -152,5 +161,5 @@ const Cels = (() => {
     list_drawing_frames: a => { const L = need(a); return { ok: true, frames: has(L) ? L.cels.map((q, i) => ({ from: q.t, until: L.cels[i + 1]?.t ?? Math.round(lout(L) * 1000) / 1000 })) : [] }; },
   });
 
-  return { sync, ready, reset: L => LAST.delete(L), start, add, remove, step, html, has, at, get onion() { return onion; }, set onion(v) { onion = !!v; } };
+  return { sync, ready, assetAt, reset: L => LAST.delete(L), start, add, remove, step, html, has, at, get onion() { return onion; }, set onion(v) { onion = !!v; } };
 })();

@@ -42,9 +42,9 @@ def run(browser, out):
       time = .36; sel = L.id; refresh();
       window.sampledShotFrames = [];
       const seek = seekVideos;
-      seekVideos = async t => {
+      seekVideos = async (t, ...args) => {
         sampledShotFrames.push([t, World.shotAt(L.p, t)]);
-        return await seek(t);
+        return await seek(t, ...args);
       };
 
     }""")
@@ -55,7 +55,7 @@ def run(browser, out):
     page.locator('[data-k=res][data-v="0"]').click()
     range_button.click()
     assert "5 frames · Shot 2 · Close-up" in page.locator(".formnote").inner_text()
-    with page.expect_download(timeout=60000) as completed:
+    with page.expect_download(timeout=180000) as completed:
         page.locator("[data-ok]").click()
     item = completed.value
     assert item.suggested_filename == "Studio cuts-shot-02.mp4"

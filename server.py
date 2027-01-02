@@ -971,19 +971,40 @@ def start_export():
     fmt = cfg.get("format", "mp4")
     if fmt not in (*FORMATS, "png"):
         abort(400, f"Unknown format {fmt!r}")
-    sid = uuid.uuid4().hex
-    folder = EXPORTS / sid
-    folder.mkdir()
     quality = cfg.get("quality", "high")
     if quality not in QUALITY:
         abort(400, f"Unknown quality {quality!r}")
-    sessions[sid] = {"dir": folder, "fps": frame_rate(cfg.get("fps", 30)), "format": fmt, "quality": quality, "audio": None,
+    sid = uuid.uuid4().hex
+    cancel_token = secrets.token_urlsafe(32)
+    fps = frame_rate(cfg.get("fps", 30))
+    folder = EXPORTS / sid
+    folder.mkdir()
+    sessions[sid] = {"dir": folder, "fps": fps, "format": fmt, "quality": quality, "audio": None, "cancel_token": cancel_token,
                      "alpha": bool(cfg.get("alpha")) and fmt in ALPHA,
                      # the markers as the video's own chapters (chapters.py)
                      "chapters": cfg.get("chapters") if isinstance(cfg.get("chapters"), list) else None,
                      # a world filmed all round (or VR180) fills the frame: the MP4 is marked as such (spherical.py)
                      "spherical": cfg.get("spherical") if cfg.get("spherical") in ("equirect", "vr180") else None}
-    return jsonify(id=sid)
+    return jsonify(id=sid, cancel_token=cancel_token)
+
+
+@app.delete("/api/export/<sid>")
+def cancel_export(sid):
+    # Only the client that started this export has its cancellation token.
+    # Remove the stored job folder, never a path from the request. If finish
+    # has already taken ownership, leave its encoder/output alone.
+    s = sessions.get(sid)
+    if not s:
+        return jsonify(ok=True, cancelled=False)
+    data = request.get_json(silent=True)
+    token = data.get("token") if isinstance(data, dict) else None
+    if not isinstance(token, str) or not token.isascii() or not hmac.compare_digest(token, s["cancel_token"]):
+        abort(403, "Invalid export cancellation token")
+    owned = sessions.pop(sid, None)
+    if owned is None:
+        return jsonify(ok=True, cancelled=False)
+    shutil.rmtree(owned["dir"], ignore_errors=True)
+    return jsonify(ok=True, cancelled=True)
 
 
 def session(sid):

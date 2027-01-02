@@ -380,6 +380,7 @@ const AgentEdit = (() => {
 
   // ----- rendering the finished video to a file, on the computer the Riptide server runs on -----
   async function renderVideo(a) {
+    if (activeMovieExport || exporting) throw new Error('Another render is in progress. Wait for it to finish.');
     if (playing) togglePlay();
     // a preset (one of Export's, by its id or name, or one saved in this browser) gives the settings that are not given
     let P = {};
@@ -393,28 +394,20 @@ const AgentEdit = (() => {
       aspect: a.aspect || P.aspect || 'canvas', fit: a.fit || P.fit || 'fill', alpha: a.transparent != null ? !!a.transparent : !!P.alpha, ...(a.burn_in || P.burn ? { burn: a.burn_in || P.burn } : {}) };
     const start = Math.max(0, tm(a.start) ?? 0), end = Math.min(S.dur, tm(a.end) ?? S.dur);
     if (!(end > start)) throw new Error('The end must come after the start');
-    const frames = Math.max(1, Math.round((end - start) * o.fps)), F = exportFrame(o), alpha = o.alpha && alphaOK(o, false);
-    const oc = document.createElement('canvas'); oc.width = F.W; oc.height = F.H; const octx = oc.getContext('2d'), keep = time, sel0 = sel;
-    sel = null; const btn = $('#export'), lab = btn?.querySelector('span'); btn?.classList.add('busy');
+    const frames = Math.max(1, Math.round((end - start) * o.fps));
+    // Use the same revision-guarded export pipeline as the dialog. The
+    // server still writes the exact requested destination for this tool.
+    const btn = $('#export'), lab = btn?.querySelector('span'); btn?.classList.add('busy');
     try {
-      if (typeof Voices !== 'undefined') { await Voices.sync(); await Voices.idle(); }
-      if (typeof Reactive !== 'undefined') await Reactive.ready();
-      await Fonts.ready(S.layers);
-      const { id } = await (await api('/api/export', { method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ fps: o.fps, format: fmt, quality: o.quality, alpha, ...(typeof Pano !== 'undefined' ? Pano.exportMeta() : {}) }) })).json();
-      for (let f = 0; f < frames; f++) {
-        time = start + f / o.fps; await seekVideos(time); renderScene(octx, time, F.k, { ...F.opt, transparent: alpha }); overExport(octx, f, o, F.W, F.H);
-        await api(`/api/export/${id}/frame/${f}`, { method: 'POST', body: await new Promise(r => oc.toBlob(r, 'image/png')) });
-        if (lab) { btn.style.setProperty('--p', (f + 1) / frames * 100 + '%'); lab.textContent = `Rendering ${Math.round((f + 1) / frames * 100)}%`; }
-      }
-      const withSound = a.audio !== false && hasSound() && ['mp4', 'webm', 'mov'].includes(fmt);
-      if (withSound) { const wav = await mixAudio(start, end); if (wav) await api(`/api/export/${id}/audio?offset=0&volume=1`, { method: 'POST', body: wav }); }
-      const q = new URLSearchParams({ duration: String(end - start), keep: '1', name: String(a.name || projectName || 'Riptide') });
-      if (a.folder) q.set('folder', String(a.folder));
-      const got = await (await api(`/api/export/${id}/finish?${q}`, { method: 'POST' })).json();
-      return { ok: true, message: `rendered ${got.path}`, path: got.path, bytes: got.bytes, width: F.W, height: F.H, fps: o.fps, seconds: r3(end - start), frames, sound: withSound };
+      const r = await runExport({ ...o, start, end, duration:end-start, frames, audio:a.audio !== false, chapters:false,
+        keep:true, name:a.name || projectName || 'Riptide', folder:a.folder },
+        text => { if (lab) lab.textContent = text; },
+        p => btn?.style.setProperty('--p', p * 100 + '%'));
+      const got = r.remote;
+      if (!got?.ok || !got.path) throw new Error('The server did not return the saved render.');
+      return { ok: true, message: `rendered ${got.path}`, path: got.path, bytes: got.bytes, width: r.W, height: r.H, fps: o.fps, seconds: r3(end - start), frames, sound: r.sound };
     } finally {
-      btn?.classList.remove('busy'); btn?.style.removeProperty('--p'); if (lab) lab.textContent = 'Export…'; time = keep; sel = sel0; refresh(true, false);
+      btn?.classList.remove('busy'); btn?.style.removeProperty('--p'); if (lab) lab.textContent = 'Export…';
     }
   }
 

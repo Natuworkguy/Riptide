@@ -2567,7 +2567,7 @@ ICON.shape3d = ICON.cube;
 // Each undo step is the project as text. A picture, sound or model file in it (its data, often megabytes) is kept
 // once, outside the steps, and each step names it, so a long edit of a big photo does not hold a copy of the photo
 // per step (a page that holds too much is closed by the browser, and the Mac app shows it again from scratch).
-let hist = [], hi = -1, dirty = false, editRevision = 0, documentRevision = 0;
+let hist = [], hi = -1, dirty = false, editRevision = 0, documentRevision = 0, contentRevision = 0;
 const BIG = new Map(), BIGMARK = '\uE000';
 // a big file's name in the steps: its length, its ends and bits from all through it, so two files of one size that
 // start and end alike (two raw photos from one camera) stay apart
@@ -4987,7 +4987,7 @@ async function serialize() {
   return JSON.stringify({ format: 'riptide', version: 3, project: P, ...(versions ? { versions } : {}) });
 }
 function setDirty(d) {
-  editRevision++; dirty = d; $('#docname').textContent = projectName + '.rip'; $('#docstate').textContent = d ? 'Edited' : fileHandle ? 'Saved' : '';
+  editRevision++; if (d) contentRevision++; dirty = d; $('#docname').textContent = projectName + '.rip'; $('#docstate').textContent = d ? 'Edited' : fileHandle ? 'Saved' : '';
   document.title = (d ? '• ' : '') + projectName + ' · Riptide';
   // Save metadata and named-version edits even when no undo step has changed.
   if (typeof Keep !== 'undefined') Keep.later();
@@ -5274,56 +5274,122 @@ const save1 = (blob, name) => { const a = Object.assign(document.createElement('
 // One export, as the dialog set it up (O holds its span: start, end, frames, duration), into a file's bytes.
 // SAY gets each stage's words and PROGRESS the share of frames done.
 // what a module draws over every exported frame (window.EXPORT_OVER: each draws on the frame, given its number)
-function overExport(ctx, f, o, W, H) { for (const h of window.EXPORT_OVER || []) try { h(ctx, { t: time, frame: f, o, W, H }); } catch (e) { console.warn(e); } }
+function overExport(ctx, f, o, W, H, t = time) { for (const h of window.EXPORT_OVER || []) try { h(ctx, { t, frame: f, o, W, H }); } catch (e) { console.warn(e); } }
+let activeMovieExport = null;
+function exportChanged() {
+  const e = new Error('The project changed during export. No mixed movie was returned. Export again when ready.');
+  e.exportChanged = true; return e;
+}
+function sameExportPage(owner) {
+  return S === owner.project && documentRevision === owner.doc && S.page === owner.page && S.mode === owner.mode &&
+    (typeof Guides === 'undefined' || Guides.inDemo === owner.demo);
+}
+function checkMovieExport(owner) {
+  if (activeMovieExport !== owner || !sameExportPage(owner) || playing) throw exportChanged();
+  if (owner.locked) {
+    if (contentRevision !== owner.revision || projectName !== owner.name) throw exportChanged();
+    // Commits normally notify us immediately. A pointer or input can also
+    // move a property before its undo step is made; check its actual snapshot
+    // only on editor interaction, not every rendered frame of a large model.
+    if (owner.probe) { owner.probe = false; if (snapshot() !== owner.fingerprint) throw exportChanged(); }
+  }
+}
 async function runExport(o, say = () => {}, progress = () => {}) {
-  const keep = time, sel0 = sel, F = exportFrame(o), { W, H } = F, alpha = !!o.alpha && alphaOK(o, false);
-  const oc = document.createElement('canvas'); oc.width = W; oc.height = H; const octx = oc.getContext('2d');
-  const frames = o.frames, ext = { mp4: 'mp4', webm: 'webm', mov: 'mov', gif: 'gif', png: 'zip' }[o.format] || 'zip', SQ = window.SEQ_WRITERS?.[o.format], AQ = window.ANIM_WRITERS?.[o.format];
-  sel = null;
+  if (activeMovieExport || exporting) throw new Error('Another render is in progress. Wait for it to finish.');
+  o = structuredClone(o);
+  const owner = { project: S, doc: documentRevision, page: S.page, mode: S.mode, demo: typeof Guides !== 'undefined' && Guides.inDemo, locked: false, probe: false };
+  activeMovieExport = owner;
+  // Do not move the editor's playhead or clear its selection just to export a
+  // frame. A user is free to select or scrub; a real edit invalidates this job.
+  const probe = e => { if (owner.locked && (e.type !== 'pointermove' || e.buttons)) owner.probe = true; };
+  const events = ['pointerdown', 'pointermove', 'input', 'change', 'keydown', 'drop', 'paste'];
+  for (const type of events) window.addEventListener(type, probe, true);
+  let job = null;
+  const check = () => checkMovieExport(owner);
+  const after = async p => { const value = await p; check(); return value; };
+  const SQ = window.SEQ_WRITERS?.[o.format], AQ = window.ANIM_WRITERS?.[o.format];
   try {
-    // a moving picture in one file a module writes itself, frame by frame, no server needed
+    check();
+    // Speech generation can legitimately create new sound tracks. Do it
+    // before locking the content for the first frame, never between frames.
+    if (!AQ && !SQ && typeof Voices !== 'undefined') { say('Saying the lines…'); await Voices.sync(); await Voices.idle(); check(); }
+    owner.locked = true; owner.revision = contentRevision; owner.name = projectName; owner.fingerprint = snapshot();
+    if (!AQ && !SQ && typeof Reactive !== 'undefined') { say('Listening to the music…'); await after(Reactive.ready()); }
+    say('Loading fonts…'); await after(Fonts.ready(S.layers));
+    if (o.end > S.dur + 1e-3) throw exportChanged();
+    const F = exportFrame(o), { W, H } = F, alpha = !!o.alpha && alphaOK(o, false);
+    const oc = document.createElement('canvas'); oc.width = W; oc.height = H; const octx = oc.getContext('2d');
+    const frames = o.frames, ext = { mp4: 'mp4', webm: 'webm', mov: 'mov', gif: 'gif', png: 'zip' }[o.format] || 'zip';
+    const stem = owner.name + (o.tag ? '-' + o.tag : '') + (o.number ? `-shot-${String(o.number).padStart(2, '0')}` : '');
+    const draw = async f => {
+      check(); const t = o.first == null ? o.start + f / o.fps : (o.first + f) / o.fps;
+      owner.preparing = true;
+      // Frame-local exposures and layout are drawn synchronously, then put
+      // back at the editor's own time before any async encoder/upload awaits.
+      try {
+        await after(seekVideos(t, owner));
+        renderScene(octx, t, F.k, { ...F.opt, transparent: alpha, fps: o.fps });
+        overExport(octx, f, o, W, H, t);
+      } finally {
+        owner.preparing = false;
+        if (sameExportPage(owner)) { if (typeof Cels !== 'undefined') Cels.sync(time); layoutFrames(time); }
+      }
+      check();
+    };
+    const report = f => { const p = (f + 1) / frames; progress(p); say(`Rendering ${Math.round(p * 100)}%`); check(); };
     if (AQ) {
-      say('Loading fonts…'); await Fonts.ready(S.layers); const w = await AQ.begin({ W, H, fps: o.fps, alpha, quality: o.quality, loops: o.loops || 0 });
-      for (let f = 0; f < frames; f++) {
-        time = o.first == null ? o.start + f / o.fps : (o.first + f) / o.fps; await seekVideos(time); renderScene(octx, time, F.k, { ...F.opt, transparent: alpha, fps: o.fps }); overExport(octx, f, o, W, H);
-        await w.add(oc); const p = (f + 1) / frames; progress(p); say(`Rendering ${Math.round(p * 100)}%`); if (f % 10 === 0) { render(); placeHead(); }
-      }
-      say('Packing…'); const blob = await w.finish();
-      return { blob, name: `${projectName}${o.tag ? '-' + o.tag : ''}${o.number ? `-shot-${String(o.number).padStart(2, '0')}` : ''}.${AQ.ext}`, W, H, alpha, kept: w.frames };
+      const w = await after(AQ.begin({ W, H, fps: o.fps, alpha, quality: o.quality, loops: o.loops || 0 }));
+      for (let f = 0; f < frames; f++) { await draw(f); await after(w.add(oc)); report(f); }
+      check(); say('Packing…'); const blob = await w.finish();
+      return { blob, name: `${stem}.${AQ.ext}`, W, H, alpha, kept: w.frames };
     }
-    // a kind of frame a module writes itself: every frame written here and packed into one zip, no server needed
     if (SQ) {
-      say('Loading fonts…'); await Fonts.ready(S.layers); const files = [], pad = String(Math.max(1, frames - 1)).length;
+      const files = [], pad = String(Math.max(1, frames - 1)).length;
       for (let f = 0; f < frames; f++) {
-        time = o.first == null ? o.start + f / o.fps : (o.first + f) / o.fps; await seekVideos(time); renderScene(octx, time, F.k, { ...F.opt, transparent: alpha, fps: o.fps }); overExport(octx, f, o, W, H);
-        const b = await SQ.write(oc, { alpha }); files.push({ name: `${projectName}_${String(f).padStart(Math.max(4, pad), '0')}.${o.format}`, data: new Uint8Array(await b.arrayBuffer()) });
-        const p = (f + 1) / frames; progress(p); say(`Rendering ${Math.round(p * 100)}%`); if (f % 10 === 0) { render(); placeHead(); }
+        await draw(f); const b = await after(SQ.write(oc, { alpha }));
+        files.push({ name: `${owner.name}_${String(f).padStart(Math.max(4, pad), '0')}.${o.format}`, data: new Uint8Array(await after(b.arrayBuffer())) }); report(f);
       }
-      say('Packing…'); const blob = new Blob([Cad.zip(files.map(f => [f.name, f.data]))], { type: 'application/zip' });
-      return { blob, name: `${projectName}${o.tag ? '-' + o.tag : ''}${o.number ? `-shot-${String(o.number).padStart(2, '0')}` : ''}-${o.format}.zip`, W, H, alpha };
+      check(); say('Packing…'); const blob = new Blob([Cad.zip(files.map(f => [f.name, f.data]))], { type: 'application/zip' });
+      return { blob, name: `${stem}-${o.format}.zip`, W, H, alpha };
     }
-    if (typeof Voices !== 'undefined') { say('Saying the lines…'); await Voices.sync(); await Voices.idle(); }
-    if (typeof Reactive !== 'undefined') { say('Listening to the music…'); await Reactive.ready(); }
-    say('Loading fonts…'); await Fonts.ready(S.layers);
-    const { id } = await (await api('/api/export', { method: 'POST', headers: { 'Content-Type': 'application/json' },
+    job = await (await api('/api/export', { method: 'POST', headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ fps: o.fps, format: o.format, quality: o.quality, alpha, ...(typeof Pano !== 'undefined' ? Pano.exportMeta() : {}), ...(o.chapters !== false && typeof Chapters !== 'undefined' ? { chapters: Chapters.list(o.first != null ? o.first / o.fps : o.start, o.duration) } : {}) }) })).json();
+    check();
     for (let f = 0; f < frames; f++) {
-      time = o.first == null ? o.start + f / o.fps : (o.first + f) / o.fps; await seekVideos(time); renderScene(octx, time, F.k, { ...F.opt, transparent: alpha, fps: o.fps }); overExport(octx, f, o, W, H);
-      const blob = await new Promise(r => oc.toBlob(r, 'image/png'));
-      await api(`/api/export/${id}/frame/${f}`, { method: 'POST', body: blob });
-      const p = (f + 1) / frames; progress(p); say(`Rendering ${Math.round(p * 100)}%`);
-      if (f % 10 === 0) { render(); placeHead(); }
+      await draw(f); const blob = await after(new Promise(r => oc.toBlob(r, 'image/png')));
+      if (!blob) throw new Error('Could not encode an export frame.');
+      await after(api(`/api/export/${job.id}/frame/${f}`, { method: 'POST', body: blob })); report(f);
     }
-    if (o.audio && hasSound() && ['mp4', 'webm', 'mov'].includes(o.format)) {
-      say('Mixing audio…');
-      const wav = await mixAudio(o.start, o.end);               // every track, fades and volumes, mixed in the browser
-      if (wav) await api(`/api/export/${id}/audio?offset=0&volume=1`, { method: 'POST', body: wav });
+    const sound = o.audio && hasSound() && ['mp4', 'webm', 'mov'].includes(o.format);
+    if (sound) {
+      say('Mixing audio…'); const wav = await after(mixAudio(o.start, o.end));
+      if (wav) await after(api(`/api/export/${job.id}/audio?offset=0&volume=1`, { method: 'POST', body: wav }));
     }
+    check();
+    // All source frames and sound are now immutable on the server. The user
+    // may edit while the encoder packs them, and still receive this exact cut.
     say(o.format === 'png' ? 'Packing…' : 'Encoding…');
-    const blob = await (await api(`/api/export/${id}/finish?duration=${o.duration}`, { method: 'POST' })).blob();
-    const name = `${projectName}${o.tag ? '-' + o.tag : ''}${o.number ? `-shot-${String(o.number).padStart(2, '0')}` : ''}.${ext}`;
-    return { blob, name, W, H, alpha };
-  } finally { time = keep; sel = sel0; refresh(true, false); }
+    const query = new URLSearchParams({ duration: String(o.duration) });
+    if (o.keep) { query.set('keep','1'); query.set('name', String(o.name || owner.name || 'Riptide')); if (o.folder) query.set('folder', String(o.folder)); }
+    const response = await api(`/api/export/${job.id}/finish?${query}`, { method: 'POST' });
+    job = null;
+    return { ...(o.keep ? { remote: await response.json() } : { blob: await response.blob() }), name: `${stem}.${ext}`, W, H, alpha, sound: !!sound };
+  } catch (e) {
+    if (job?.cancel_token) {
+      // Use the exact capability returned when this job began. An older
+      // server without cancellation support is left alone.
+      await within(2500, api(`/api/export/${job.id}`, { method:'DELETE', headers:{'Content-Type':'application/json'}, body:JSON.stringify({token:job.cancel_token}) }).catch(err => console.warn('Could not cancel this export', err)));
+    }
+    throw e;
+  } finally {
+    for (const type of events) window.removeEventListener(type, probe, true);
+    if (activeMovieExport === owner) activeMovieExport = null;
+    // Never overwrite the playhead/selection of an edited or replaced project.
+    // A costly 3D preview redraw must not delay the completed file's download.
+    if (sameExportPage(owner) && !playing) requestAnimationFrame(() => {
+      if (!activeMovieExport && sameExportPage(owner) && !playing) refresh(false, false);
+    });
+  }
 }
 
 // ---------- the export queue ----------
@@ -5359,10 +5425,10 @@ async function runQueue() {
       const r = await runExport({ ...q.o, tag: tags[i] }, s => lab.textContent = head + s, p => btn.style.setProperty('--p', (i + p) / jobs.length * 100 + '%'));
       save1(r.blob, r.name); done.push(r.name);
       const k = EXPORT_QUEUE.indexOf(q); if (k >= 0) EXPORT_QUEUE.splice(k, 1);
-    } catch (e) { failed.push(`${queueLabel(q.o)}: ${e.message}`); }
+    } catch (e) { failed.push(`${queueLabel(q.o)}: ${e.message}`); if (e.exportChanged) break; }
   }
   btn.disabled = false; btn.classList.remove('busy'); btn.style.removeProperty('--p'); lab.textContent = 'Export…';
-  if (failed.length) UI.alert(`${failed.length} of ${jobs.length} could not be exported`, failed.join('\n') + (done.length ? `\n\nExported: ${done.join(', ')}` : '') + '\n\nThe ones that failed are still in the queue.');
+  if (failed.length) UI.alert(`${failed.length} of ${jobs.length} could not be exported`, failed.join('\n') + (done.length ? `\n\nExported: ${done.join(', ')}` : '') + '\n\nFailed and remaining exports are still in the queue.');
   else status(`Exported ${done.length} version${done.length > 1 ? 's' : ''}: ${done.join(', ')}`);
   return { done, failed };
 }
@@ -5917,14 +5983,14 @@ function clipVolume(L, t) {
 }
 function videoEl(L) {
   // while editing, a clip with a light copy (proxy.js) plays that; exports always use the footage itself
-  const light = !exporting && !fullFrames && typeof Proxies !== 'undefined' ? Proxies.url(L.p.asset) : null, url = light || VURL[L.p.asset]; if (!url) return null;
+  const light = !exporting && !fullFrames && !activeMovieExport?.preparing && typeof Proxies !== 'undefined' ? Proxies.url(L.p.asset) : null, url = light || VURL[L.p.asset]; if (!url) return null;
   const key = light ? L.id + ':p' : L.id, other = VEL[light ? L.id : L.id + ':p'];
   if (other && !other.paused) { other.pause(); other.muted = true; }
   let v = VEL[key];
   if (!v || v._url !== url) {
     if (v) disposeVideoElement(v);
     v = document.createElement('video'); v.muted = true; v.playsInline = true; v.preload = 'auto'; v._url = url; v.src = url;
-    v.addEventListener('seeked', () => { if (!playing) render(); }); v.addEventListener('loadeddata', () => render());
+    v.addEventListener('seeked', () => { if (!playing && !activeMovieExport?.preparing) render(); }); v.addEventListener('loadeddata', () => { if (!activeMovieExport?.preparing) render(); });
     VEL[key] = v;
   }
   return v;
@@ -5937,7 +6003,7 @@ function videoFrame(L, t) {
   // cleaned of grain by its neighbouring frames (timenr.js), once it is ready
   const nr = typeof TimeNR !== 'undefined' ? TimeNR.frame(L, t) : null; if (nr) return nr;
   const v = videoEl(L); if (!v) return null;
-  if (!playing && !exporting) { const ct = clipT(L, t); if (Math.abs(v.currentTime - ct) > .02 && !v.seeking) v.currentTime = ct; }
+  if (!playing && !exporting && !activeMovieExport?.preparing) { const ct = clipT(L, t); if (Math.abs(v.currentTime - ct) > .02 && !v.seeking) v.currentTime = ct; }
   return v;
 }
 // While playing, each video plays at its speed with its sound; backwards, frozen or too fast or slow for the
@@ -5970,10 +6036,14 @@ let exporting = false;
 // from a frame's seek until the frame has been drawn (every export draws right after its seek), footage is read at
 // full size, not from its light copy; FULLGEN keeps an earlier frame's end from cutting a later frame's seek short
 let fullFrames = false, FULLGEN = 0;
-async function seekVideos(t) {
+async function seekVideos(t, owner = null) {
+  if (activeMovieExport && activeMovieExport !== owner) throw new Error('A movie export is using this renderer. Wait for it to finish.');
+  const check = () => { if (owner) checkMovieExport(owner); };
+  check();
   exporting = true; const gen = ++FULLGEN; fullFrames = true;
-  await R3D.ready();
-  await World.prepareFrame?.(t);
+  try {
+  await R3D.ready(); check();
+  await World.prepareFrame?.(t); check();
   await Promise.all(S.layers.filter(L => L.type === 'video' && visibleAt(L, t)).map(L => new Promise(res => {
     const v = videoEl(L); if (!v) return res(); v.pause();
     const ct = clipT(L, t); if (Math.abs(v.currentTime - ct) < .001 && v.readyState >= 2) return res();
@@ -5985,16 +6055,21 @@ async function seekVideos(t) {
     const done = () => { v.removeEventListener('seeked', done); clearTimeout(to); res(); }, to = setTimeout(done, 3000);
     v.addEventListener('seeked', done); v.currentTime = ct;
   })));
+  check();
   // the clips in pages placed in this one, on their own frames for this moment
-  if (typeof Nest !== 'undefined') await Nest.seek(t);
+  if (typeof Nest !== 'undefined') await Nest.seek(t); check();
   // slowed clips with Slow motion: the frames between their own are made before this one is filmed
-  if (typeof Tween !== 'undefined') await Tween.prepare(t);
+  if (typeof Tween !== 'undefined') await Tween.prepare(t); check();
   // clips cleaned of grain over time: each frame is cleaned before it is filmed
-  if (typeof TimeNR !== 'undefined') await TimeNR.prepare(t);
+  if (typeof TimeNR !== 'undefined') await TimeNR.prepare(t); check();
   // people cut out of a picture or a video: each frame's cut-out is in before it is filmed
   await Cutout.ready(S.layers.filter(L => (L.type === 'video' || L.type === 'image') && L.p.cutout && visibleAt(L, t))
-    .map(L => [L, L.type === 'video' ? videoFrame(L, t) : imageFor(L.p.asset)]));
-  exporting = false; setTimeout(() => { if (FULLGEN === gen) fullFrames = false; }, 0);
+    .map(L => {
+      if (L.type === 'video') return [L, videoFrame(L, t)];
+      const id = typeof Cels !== 'undefined' ? Cels.assetAt(L, t) : L.p.asset;
+      return [id === L.p.asset ? L : { ...L, p:{ ...L.p, asset:id } }, imageFor(id)];
+    })); check();
+  } finally { if (FULLGEN === gen) { exporting = false; setTimeout(() => { if (FULLGEN === gen) fullFrames = false; }, 0); } }
 }
 async function addAssets(files) {
   S.assets ||= {}; const ids = [], project = S;

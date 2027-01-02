@@ -52,9 +52,12 @@ def run(browser):
     page.evaluate("Nest.place(__p1,0); seek(0)")
     page.wait_for_function("VEL[__videoLayer] && !VEL[__videoLayer].paused && VEL[__videoLayer].muted && VEL[__videoLayer].currentTime > .2", timeout=15000)
     page.wait_for_function("Nest.playingNow().some(x=>!x.paused && x.at>.15)", timeout=20000)
+    # The software renderer may be busy while the mix is prepared; seek back
+    # into the clip and wait for actual media-clock progress, not fixed wall time.
+    page.evaluate("seek(1)")
+    page.wait_for_function("playing && !VEL[__videoLayer].paused && VEL[__videoLayer].muted && VEL[__videoLayer].currentTime>.5 && VEL[__videoLayer].currentTime<10", timeout=15000)
     nested_at = page.evaluate("VEL[__videoLayer].currentTime")
-    page.wait_for_timeout(350)
-    assert page.evaluate("VEL[__videoLayer].currentTime") > nested_at + .15
+    page.wait_for_function("at => playing && !VEL[__videoLayer].paused && VEL[__videoLayer].muted && VEL[__videoLayer].currentTime > at + .15", arg=nested_at, timeout=8000)
     print("PASS: nested source still decodes and advances silently; its separate mix is playing", flush=True)
 
     page.locator("#pagebtn").dispatch_event("click")

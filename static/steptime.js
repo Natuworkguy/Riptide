@@ -25,8 +25,9 @@ const StepTime = (() => {
   };
   // when frames are made one by one (export), a stepped clip is put on its pose's picture
   const seek0 = seekVideos;
-  seekVideos = async function (t) {
-    const r = await seek0(t);
+  seekVideos = async function (t, ...args) {
+    const r = await seek0(t, ...args);
+    if (args[0]) checkMovieExport(args[0]);
     await Promise.all(S.layers.filter(L => L.type === 'video' && rate(L) && visibleAt(L, t)).map(L => new Promise(res => {
       const v = videoEl(L), s = step(L, t); if (!v || !s) return res(); const ct = clipT(L, s.t); if (Math.abs(v.currentTime - ct) < .001 && v.readyState >= 2) return res();
       const done = () => { v.removeEventListener('seeked', done); clearTimeout(to); res(); }, to = setTimeout(done, 5000); v.addEventListener('seeked', done); v.currentTime = ct; })));

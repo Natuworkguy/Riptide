@@ -488,8 +488,10 @@ registerProcessor('riptide-crush', RiptideCrush);`;
       m.set(key, { in: g }); }
     return m.get(key).in;
   }
-  async function input(ctx, o, zeroGain) {
-    const fx = fxGet(o), B = busFor(o), dest = B ? busIn(ctx, B) : toMix(ctx, o); if (!on(fx)) return dest;
+  // Explicit captured ownerBus (including null) is used by a nested page's
+  // offline mix. Never resolve its route against the editor's active page.
+  async function input(ctx, o, zeroGain, ownerBus = undefined) {
+    const fx = fxGet(o), B = ownerBus === undefined ? busFor(o) : ownerBus, dest = B ? busIn(ctx, B) : toMix(ctx, o); if (!on(fx)) return dest;
     let m = OFF.get(ctx); if (!m) OFF.set(ctx, m = new Map());
     const key = keyOf(o); if (!m.has(key)) { const ch = chain(ctx, fx, false); setChain(ch, fx, zeroGain); ch.out.connect(dest); m.set(key, ch); }
     return m.get(key).in;

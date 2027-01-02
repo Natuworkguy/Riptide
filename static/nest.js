@@ -128,7 +128,7 @@ const Nest = (() => {
   function soundDependency(pg, d = depth, ancestors = visiting) {
     if (!pg?.data || d >= MAX_DEPTH || ancestors.includes(pg.id)) return null;
     const data = pg.data, trail = [...ancestors, pg.id];
-    return [pg.id, data.dur, data.audioTracks || [], (data.layers || []).filter(L => L.type === 'video' || L.type === 'page').map(L => [L.id, L.type, L.in, L.out, L.hidden, L.p.asset, L.p.vin, L.p.speed, L.p.reverse, L.p.keepPitch, L.p.vol, L.p.mute, L.p.afadeIn, L.p.afadeOut, L.p.apan, L.p.pageId, L.p.pageIn, L.p.pageLoop, L.keys.speed, L.keys.vol, L.keys.apan, L.afx, (() => { const G = (data.layers || []).find(g => g.id === L.parent && g.type === 'group'); return G ? [G.id, G.in, G.out, G.hidden, G.p.gstart, G.p.gspeed, G.p.gloop, G.keys.gtime] : null; })(), L.type === 'page' && !L.hidden && !L.p.mute ? soundDependency(Pages.list().find(p => p.id === L.p.pageId), d + 1, trail) : null])];
+    return [pg.id, data.dur, data.audioTracks || [], data.buses || [], (data.layers || []).filter(L => L.type === 'video' || L.type === 'page').map(L => [L.id, L.type, L.in, L.out, L.hidden, L.p.asset, L.p.vin, L.p.speed, L.p.reverse, L.p.keepPitch, L.p.vol, L.p.mute, L.p.afadeIn, L.p.afadeOut, L.p.apan, L.p.pageId, L.p.pageIn, L.p.pageLoop, L.p.bus, L.keys.speed, L.keys.vol, L.keys.apan, L.afx, (() => { const G = (data.layers || []).find(g => g.id === L.parent && g.type === 'group'); return G ? [G.id, G.in, G.out, G.hidden, G.p.gstart, G.p.gspeed, G.p.gloop, G.keys.gtime] : null; })(), L.type === 'page' && !L.hidden && !L.p.mute ? soundDependency(Pages.list().find(p => p.id === L.p.pageId), d + 1, trail) : null])];
   }
   const soundKey = pg => JSON.stringify([audioCacheEpoch, depth, soundDependency(pg)]);
   const MIX = new Map();
@@ -145,17 +145,23 @@ const Nest = (() => {
   }
   function planNow() {
     const dur = S.dur, P = { dur, clips: [], vids: [], timedVids: [], pages: [] }, steps = (a, b) => Math.max(2, Math.ceil((b - a) * 200) + 1);
+    // Buses belong to the source timeline. Capture their editable settings
+    // once before returning to the outer page, even for an explicit no-route.
+    const snapshots = new Map(), busOf = owner => {
+      const B = typeof AudioFX !== 'undefined' ? AudioFX.busFor(owner) : null; if(!B)return null;
+      if(!snapshots.has(B.id))snapshots.set(B.id,JSON.parse(JSON.stringify(B)));return snapshots.get(B.id);
+    };
     for (const [T, c] of allClips()) {
       if (T.muted || !SND[c.sound]) continue;
       const a = Math.max(c.start, 0), b = Math.min(c.start + c.len, dur); if (b - a < 1e-3) continue;
       const vol = Math.max(0, Math.min(1, T.volume ?? 1)), n = steps(a, b), curve = new Float32Array(n);
       for (let k = 0; k < n; k++) { const at = a + (b - a) * k / (n - 1); curve[k] = vol * clipGain(c, at - c.start) * duckGain(T, at); }
       let pan = null; if (T.pan || c.pan || c.pk?.length) { const m = Math.max(2, Math.ceil((b - a) * 100) + 1); pan = []; for (let k = 0; k < m; k++) { const at = a + (b - a) * k / (m - 1); pan.push(panOf(T, c, c.in + (at - c.start))); } }
-      P.clips.push({ T, c, a, b, curve, pan, off: c.in + (a - c.start) });
+      P.clips.push({ T, c, a, b, curve, pan, bus:busOf(T), off: c.in + (a - c.start) });
     }
     for (const L of S.layers) {
       if (L.type !== 'video' || L.hidden || L.p.mute) continue;
-      const G=groupOf(L); if(timedGroup(G)){P.timedVids.push(planTimedClip(L,G,0,dur));continue;}
+      const G=groupOf(L); if(timedGroup(G)){P.timedVids.push({...planTimedClip(L,G,0,dur),bus:busOf(L)});continue;}
       const a = lin(L), b = Math.min(lout(L), dur); if (b - a < 1e-3) continue;
       const n = steps(a, b), gain = new Float32Array(n), rate = new Float32Array(n);
       for (let k = 0; k < n; k++) { const at = a + (b - a) * k / (n - 1), sp = Math.max(0, state(L, at).speed ?? 100) / 100; rate[k] = Math.max(.0001, sp); gain[k] = sp < .01 ? 0 : clipVolume(L, at); }
@@ -164,7 +170,7 @@ const Nest = (() => {
       let kp = null;
       if (L.p.keepPitch && (L.keys.speed?.length || Math.abs((L.p.speed ?? 100) - 100) > .1)) { const m = Math.max(2, Math.ceil((b - a) * 100) + 1), S0 = [], V = [];
         for (let k = 0; k < m; k++) { const t = a + (b - a) * k / (m - 1); S0.push(srcTime(L, t)); V.push(Math.max(0, state(L, t).speed ?? 100) / 100); } kp = { S0, V, key: JSON.stringify([L.p.speed, L.keys.speed || null, L.p.reverse, L.in, L.out, L.p.vin]) }; }
-      P.vids.push({ L, a, b, gain, rate, keyed: !!L.keys.speed?.length, from: srcTime(L, a), reverse: !!L.p.reverse, pan, kp });
+      P.vids.push({ L, a, b, gain, rate, bus:busOf(L), keyed: !!L.keys.speed?.length, from: srcTime(L, a), reverse: !!L.p.reverse, pan, kp });
     }
     // pages placed in this one: their own mixes, worked out now with this one swapped in
     for (const L of S.layers) if (L.type === 'page' && !L.hidden && !L.p.mute) { const pg = pageOf(L); if (pg) P.pages.push(placement(L, pg, 0, dur)); }
@@ -206,7 +212,7 @@ const Nest = (() => {
       if (!current()) return null;
       const raw = await processedSoundOfClip(q.c, current); if (!current()) return null; if (!raw) continue;
       const src = ctx.createBufferSource(), g = ctx.createGain(); src.buffer = FX ? await FX.sourceBuffer(q.T, raw) : raw;
-      const dest = FX ? await FX.input(ctx, q.T, false) : ctx.destination;
+      const dest = FX ? await FX.input(ctx, q.T, false, q.bus) : ctx.destination;
       if (FX && q.pan) { const pn = FX.balance(ctx); if (q.pan.length > 1) pn.curve(q.pan, q.a, q.b - q.a); else pn.set(q.pan[0]); src.connect(g).connect(pn.in); pn.out.connect(dest); } else src.connect(g).connect(dest);
       g.gain.setValueCurveAtTime(q.curve, q.a, q.b - q.a); src.start(q.a, q.off, q.b - q.a); any = true;
     }
@@ -219,7 +225,7 @@ const Nest = (() => {
           while (hi - lo > 1) { const m = (lo + hi) >> 1; if ((S0[m] <= s) === up) lo = m; else hi = m; } const f = (s - S0[lo]) / ((S0[hi] - S0[lo]) || 1); return V[lo] + (V[hi] - V[lo]) * f; };
         buf = FX.keepPitch(buf, speed, q.kp.key); }
       const src = ctx.createBufferSource(), g = ctx.createGain(); src.buffer = buf; src.connect(g);
-      const dest = FX ? await FX.input(ctx, q.L, false) : ctx.destination;
+      const dest = FX ? await FX.input(ctx, q.L, false, q.bus) : ctx.destination;
       if (FX && q.pan) { const pn = FX.balance(ctx); g.connect(pn.in); pn.out.connect(dest); if (q.pan.length > 1) pn.curve(q.pan, q.a, q.b - q.a); else pn.set(q.pan[0]); } else g.connect(dest);
       const from = q.reverse ? buf.duration - q.from : q.from;
       if(startMappedAudio(src,g,from,q.a,q.b-q.a,q.gain,q.rate,q.keyed))any=true;

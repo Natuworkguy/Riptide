@@ -4465,7 +4465,7 @@ async function renderTimedClip(ctx, plan, t0, FX, only, current = () => true) {
     const buf=FX?await FX.sourceBuffer(L,raw):raw; if(!buf||!current()) continue;
     const from=back?buf.duration-s0:s0;
     const src=ctx.createBufferSource(),g=ctx.createGain();src.buffer=buf;src.connect(g);
-    const dest=FX?await FX.input(ctx,L,!!only):ctx.destination; if(!current())return false;
+    const dest=FX?await FX.input(ctx,L,!!only,plan.bus):ctx.destination; if(!current())return false;
     if(FX&&pan){const pn=FX.balance(ctx);g.connect(pn.in);pn.out.connect(dest);if(pan.length>1)pn.curve(pan,pa-t0,pb-pa);else pn.set(pan[0]);}else g.connect(dest);
     if(startMappedAudio(src,g,from,pa-t0,pb-pa,gain,rate))any=true;
   }

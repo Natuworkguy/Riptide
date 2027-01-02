@@ -41,36 +41,42 @@ const Seq = (() => {
   }
   // the frames of one run, made into one video asset; SAY gets the stage
   async function make(run, fps, say = status) {
+    const project = S;
+    const check = () => { if (S !== project) throw new DOMException('The project changed before the image sequence finished importing.', 'AbortError'); };
     const first = run[0].n, last = run[run.length - 1].n, have = new Map(run.map(r => [r.n, r.f])), chunks = [];
     let W = 0, H = 0, png = null, prev = null, held = 0;
     for (let n = first; n <= last; n++) {
+      check();
       const f = have.get(n);
       if (!f) { if (prev) { chunks.push(prev); held++; } continue; }
       say(`Reading frame ${n - first + 1} of ${last - first + 1}…`);
-      let c = await frameOf(f);
+      let c = await frameOf(f); check();
       if (!W) { W = c.width + (c.width & 1); H = c.height + (c.height & 1); png = seeThrough(c); }
       if (c.width !== W || c.height !== H) { const k = document.createElement('canvas'); k.width = W; k.height = H; k.getContext('2d').drawImage(c, 0, 0, W, H); c = k; }
-      const b = await new Promise(r => c.toBlob(r, png ? 'image/png' : 'image/jpeg', .95)); prev = new Uint8Array(await b.arrayBuffer()); chunks.push(prev);
+      const b = await new Promise(r => c.toBlob(r, png ? 'image/png' : 'image/jpeg', .95)); check();
+      prev = new Uint8Array(await b.arrayBuffer()); check(); chunks.push(prev);
     }
     const m = PAT.exec(run[0].f.name), digits = m[2].length, name = `${m[1]}[${String(first).padStart(digits, '0')}-${String(last).padStart(digits, '0')}].${m[3]}`;
     const file = new File([avi(chunks, W, H, fps, png)], name.replace(/\.[^.]+$/, '') + '.avi', { type: 'video/x-msvideo' });
     if (typeof Proxies === 'undefined') throw new Error('this Riptide has no way to make footage from the frames');
     say(`Making ${chunks.length} frames into footage…`);
-    const c = await Proxies.playable(file); c._copy = true;
-    const id = await addVideoAsset(c); if (!id) throw new Error('the footage made from the frames would not play');
+    const c = await Proxies.playable(file); check(); c._copy = true;
+    const id = await addVideoAsset(c); check(); if (!id) throw new Error('the footage made from the frames would not play');
     Object.assign(S.assets[id], { name, converted: true, sequence: { first, last, fps, frames: chunks.length, held, see_through: png } });
     return id;
   }
   // in addAssets: numbered runs offered as clips, the rest left to come in as they are
   (window.ASSET_GROUPERS ||= []).push(async files => {
     const runs = groups(files); if (!runs.length) return { ids: [], rest: files };
-    const ids = [], used = new Set();
+    const ids = [], used = new Set(), project = S;
     for (const run of runs) {
+      if (S !== project) return { ids: [], rest: [] };
       const a = run[0].f.name, b = run[run.length - 1].f.name;
       const v = await UI.dialog({ title: `Bring in ${run.length} pictures as one clip?`, body: `${a} to ${b} look like the frames of a film. They come in as one clip at the frame rate below; As pictures brings each in on its own.`, input: String(FPS), ok: 'As one clip', cancel: 'As pictures' });
+      if (S !== project) return { ids: [], rest: [] };
       if (v == null) continue; const fps = Math.max(1, Math.min(240, parseFloat(v) || FPS));
       try { const id = await make(run, fps); ids.push(id); run.forEach(r => used.add(r.f)); }
-      catch (e) { UI.alert(`Could not make a clip of ${a} and the rest`, e.message || String(e)); }
+      catch (e) { if (S !== project || e.name === 'AbortError') return { ids: [], rest: [] }; UI.alert(`Could not make a clip of ${a} and the rest`, e.message || String(e)); }
     }
     return { ids, rest: files.filter(f => !used.has(f)) };
   });

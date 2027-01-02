@@ -5280,7 +5280,13 @@ async function filesFromURL(dt) {
   } catch { status('That site does not allow its image to be copied. Save it first, then drop the file.'); return []; }
 }
 async function importAt(files, e) {
-  const ids = await addAssets(files.some(f => /\.gltf$/i.test(f.name)) ? files : files.filter(isMedia)); const [px, py] = e?.target === cv ? toCanvas(e) : [];
+  const project = S, page = typeof Pages !== 'undefined' ? Pages.current().id : S.page;
+  const [px, py] = e?.target === cv ? toCanvas(e) : [];
+  const ids = await addAssets(files.some(f => /\.gltf$/i.test(f.name)) ? files : files.filter(isMedia));
+  if (S !== project) return;
+  // Media is shared across sequences, but a drop belongs to the canvas it
+  // targeted when it started, not a different sequence opened during decoding.
+  if ((typeof Pages !== 'undefined' ? Pages.current().id : S.page) !== page) { if (ids.length) status('Media imported into the library; the original sequence changed before placement.'); return; }
   ids.forEach((id, i) => addImageLayer(id, px != null ? px + i * 30 : undefined, py != null ? py + i * 30 : undefined));
 }
 addEventListener('drop', async e => {
@@ -6311,11 +6317,14 @@ async function seekVideos(t, owner = null) {
 async function addAssets(files) {
   S.assets ||= {}; const ids = [], project = S;
   try { files = await ModelImport.prepare(files); }
-  catch (e) { status(e.message); UI.alert('Could not import model', e.message); return ids; }
+  catch (e) { if (S === project) { status(e.message); UI.alert('Could not import model', e.message); } return ids; }
   if (S !== project) return ids;
   // files a module brings in together as one (window.ASSET_GROUPERS: async files gives { ids, rest }), such as a
   // render's numbered frames as one clip; the rest come in one by one
-  for (const G of window.ASSET_GROUPERS || []) { const r = await G(files); ids.push(...r.ids); files = r.rest; }
+  for (const G of window.ASSET_GROUPERS || []) {
+    const r = await G(files); if (S !== project) return [];
+    ids.push(...r.ids); files = r.rest;
+  }
   for (const f of files) {
     if (S !== project) return [];
     if (f.type.startsWith('audio/')) {
@@ -6332,8 +6341,11 @@ async function addAssets(files) {
     const reader = (window.ASSET_READERS || []).find(R => R.is(f)); if (reader) { const id = await reader.add(f); if (id) ids.push(id); continue; }
     if (!f.type.startsWith('image/')) { status(`${f.name} is not an image, video or audio file`); continue; }
     if (f.size > 15e6) { status(`${f.name} is over 15 MB`); continue; }
-    const src = await readURL(f), im = new Image(); im.src = src;
-    try { await im.decode(); } catch { status(`Could not read ${f.name}`); continue; }
+    const src = await readURL(f);
+    if (S !== project) return [];
+    const im = new Image(); im.src = src;
+    try { await im.decode(); } catch { if (S !== project) return []; status(`Could not read ${f.name}`); continue; }
+    if (S !== project) return [];
     const id = 'a' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
     S.assets[id] = { name: f.name, src, w: im.naturalWidth || 512, h: im.naturalHeight || 512 };
     im._src = src; IMG[id] = im; ids.push(id);

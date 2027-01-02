@@ -164,10 +164,10 @@ const World = (() => {
     }
     // between the two as night falls (the time of day), one or the other otherwise
     vec3 skyBase(vec3 d) { if (uPhys > .999) return skyAir(d); if (uPhys < .001) return skyPal(d); return mix(skyPal(d), skyAir(d), uPhys); }
-    vec3 skyColor(vec3 d) {
+    vec3 skyColor(vec3 d,float solarDisc) {
       vec3 c = skyBase(d);
       float mu = dot(d, uSunDir);
-      c += uSun * smoothstep(.99982, .99994, mu) * uDisk * (uPhys > .5 ? 9. * step(0., d.y) : 40.);
+      c += uSun * smoothstep(.99982, .99994, mu) * uDisk * solarDisc * (uPhys > .5 ? 9. * step(0., d.y) : 40.);
       if (uClouds > .001 && d.y > .002) {
         // Approximate a finite cloud deck by integrating three horizontal
         // slices back-to-front. Each altitude samples a different part of
@@ -204,6 +204,7 @@ const World = (() => {
         c += vec3(s) * (uStars > 1.5 ? 1. : uStars * smoothstep(0., .3, d.y)); }
       return c;
     }
+    vec3 skyColor(vec3 d){return skyColor(d,1.);}
     // the colour of the air at the horizon in direction d: what fog fades to
     vec3 hazeColor(vec3 d) { return skyBase(normalize(vec3(d.x, .03, d.z))); }
     vec3 fogged(vec3 col, vec3 at) {
@@ -348,39 +349,46 @@ const World = (() => {
 
   // ----- the ocean: waves summed (Gerstner), near the camera finely, out to the horizon coarsely -----
   const WAVES = `
-    uniform float uWaves, uChop, uGround, uWaveQ;
-    const int NW = 7;
-    vec3 wave(int i) { // direction (x, z) and wavelength in metres
-      if (i == 0) return vec3(.8, .6, 48.); if (i == 1) return vec3(.95, -.31, 27.); if (i == 2) return vec3(.6, .8, 15.);
-      if (i == 3) return vec3(.99, .1, 8.3); if (i == 4) return vec3(.4, -.92, 4.6); if (i == 5) return vec3(.86, .5, 2.4); return vec3(.2, .98, 1.3); }
-    // height and its slope at p (metres); far away the small waves are left out, which would only shimmer
-    vec3 sea(vec2 p, float t, float far, out vec2 shift) {
-      float h = 0.; vec2 g = vec2(0.); shift = vec2(0.);
-      float amplitude = clamp(uWaves,0.,6.);
-      for (int i = 0; i < NW; i++) {
-        vec3 w = wave(i); float k = 6.2832 / w.z, c = sqrt(9.8 / k);
-        float a = (i < 3 ? amplitude * (1. - float(i) * .22) : amplitude * .22 * uChop / float(i - 1)) * (1.-smoothstep(w.z * 5.,w.z * 12.,far));
-        float ph = k * dot(w.xy, p) - c * k * t + float(i) * 1.7;
-        h += a * sin(ph); g += a * k * w.xy * cos(ph); shift += w.xy * a * uWaveQ * cos(ph);
+    uniform float uWaves,uChop,uGround,uWaveQ;
+    ${OceanSpectrum.glsl()}
+    // Evaluate the directionally spread spectrum at mesh vertices. Gradient
+    // and crest coverage are interpolated to fragments; capillary normals
+    // below handle finer detail, rather than evaluating 17 waves per pixel.
+    vec3 sea(vec2 p,float t,float far,out vec2 shift,out float foam){
+      float h=0.,comp=0.,oldComp=0.,oldH=0.;vec2 g=vec2(0.);shift=vec2(0.);
+      float jxx=1.,jzz=1.,jxz=0.,fade=1.-smoothstep(100.,400.,far);
+      float amplitude=clamp(uWaves,0.,6.);
+      for(int i=0;i<NW;i++){
+        vec4 w=wave(i);float k=6.2831853/w.z,omega=sqrt(9.8*k);
+        float a=amplitude*w.w*(i>=SWELL?uChop:1.)*(1.-smoothstep(w.z*5.,w.z*12.,far));
+        float ph=k*dot(w.xy,p)-omega*t+wavePhase(i),sp=sin(ph),cp=cos(ph);
+        float harmonic=.45*a*min(k*a,.28);
+        h+=a*sp+harmonic*(2.*sp*sp-1.);
+        g+=k*w.xy*(a*cp+4.*harmonic*sp*cp);
+        shift+=w.xy*a*uWaveQ*cp;comp+=uWaveQ*a*k*sp;
+        float squeeze=uWaveQ*a*k*sp*fade;jxx-=squeeze*w.x*w.x;jzz-=squeeze*w.y*w.y;jxz-=squeeze*w.x*w.y;
+        float last=sin(ph+omega*.6);oldComp+=uWaveQ*a*k*last;oldH+=a*last+harmonic*(2.*last*last-1.);
       }
-      return vec3(h, g);
+      foam=amplitude>1e-8&&uChop>1e-8?max(smoothstep(.105,.29,comp)*smoothstep(.25,1.25,h/amplitude),
+        smoothstep(.13,.34,oldComp)*smoothstep(.25,1.25,oldH/amplitude)*.43)*min(uChop*1.25,1.):0.;
+      // Pull the derivative through the horizontal displacement Jacobian.
+      g=vec2(jzz*g.x-jxz*g.y,jxx*g.y-jxz*g.x)/max(.045,jxx*jzz-jxz*jxz);
+      return vec3(h,g);
     }`;
   const WATER_FRAG = `
     uniform vec3 uWater; uniform float uLight;
     varying vec3 vW; varying float vH, vThin, vFoam, vCurl; varying vec3 vN;
     void main() {
       vec2 p = vW.xz / 100.; vec3 V = normalize(cameraPosition - vW); float dist = length(cameraPosition - vW) / 100.;
-      vec2 sh; vec3 s = sea(p, uTime, dist, sh);
-      vec3 N = normalize(vec3(-s.y, 1., -s.z));
-      #ifdef BREAKER
-        N = normalize(vN);
-      #endif
+      vec3 N=normalize(vN); // actual interpolated surface gradient
       // ripples: two drifting layers of small bumps, fading out with distance
-      float fd = exp(-dist / 60.);
+      float fd=exp(-dist/60.);
+      float footprint=max(length(dFdx(p)),length(dFdy(p)));
+      float coarseAA=1.-smoothstep(.075,.30,footprint),fineAA=1.-smoothstep(.025,.11,footprint);
       vec2 q = p * 3.1 + uTime * vec2(.3, .2), q2 = p * 7.3 - uTime * vec2(.2, .35);
       float e = .02;
-      vec2 rg = vec2(fbm3(q + vec2(e, 0)) - fbm3(q - vec2(e, 0)), fbm3(q + vec2(0, e)) - fbm3(q - vec2(0, e))) / (2. * e)
-              + .5 * vec2(fbm3(q2 + vec2(e, 0)) - fbm3(q2 - vec2(e, 0)), fbm3(q2 + vec2(0, e)) - fbm3(q2 - vec2(0, e))) / (2. * e);
+      vec2 rg=coarseAA*vec2(fbm3(q+vec2(e,0))-fbm3(q-vec2(e,0)),fbm3(q+vec2(0,e))-fbm3(q-vec2(0,e)))/(2.*e)
+              + .5*fineAA*vec2(fbm3(q2+vec2(e,0))-fbm3(q2-vec2(e,0)),fbm3(q2+vec2(0,e))-fbm3(q2-vec2(0,e)))/(2.*e);
       #ifdef BREAKER
         // on a standing face the ripples run across it
         vec3 t1 = normalize(cross(N, vec3(0., 1., 0.)) + vec3(1e-4)), t2 = normalize(cross(t1, N));
@@ -388,12 +396,12 @@ const World = (() => {
         vec2 rb = vec2(fbm3(qb + vec2(e, 0)) - fbm3(qb - vec2(e, 0)), fbm3(qb + vec2(0, e)) - fbm3(qb - vec2(0, e))) / (2. * e);
         N = normalize(N + (t1 * rb.x + t2 * rb.y) * .22);
       #else
-        N = normalize(N + vec3(-rg.x, 0., -rg.y) * .105 * (.4 + uChop) * (.25 + .75 * fd));
+        N = normalize(N + vec3(-rg.x, 0., -rg.y) * .14 * (.4 + uChop) * (.25 + .75 * fd));
       #endif
       float ndv = max(dot(N, V), 0.);
       float F = .02 + .98 * pow(1. - ndv, 5.);
       vec3 Rf = reflect(-V, N); Rf.y = abs(Rf.y);
-      vec3 refl = skyColor(Rf) * .8;
+      vec3 refl=mix(skyColor(Rf,0.),skyBase(Rf),.12+.18*clamp(uChop,0.,1.))*.8;
       #ifdef BREAKER
         refl = mix(skyBase(Rf), refl, .35) * .6;
       #endif
@@ -417,15 +425,17 @@ const World = (() => {
       #endif
       vec3 col = mix(body, refl, F);
       // the sun on the water: its reflection, and glints that come and go
-      float spec = pow(max(dot(Rf, uSunDir), 0.), mix(1000.,420.,clamp(uChop,0.,1.)));
+      float spec=pow(max(dot(Rf,uSunDir),0.),mix(mix(1300.,300.,clamp(uChop,0.,1.)),170.,smoothstep(.08,.42,footprint)));
       // World-space capillary glints move continuously. No random change
       // every sixth of a second, which caused flicker in animated shots.
       vec2 gp = vW.xz / 100. * 22. + uTime * vec2(.17,-.11);
       vec2 cell = floor(gp), fp = fract(gp) - .5;
-      float glint = step(.985, h21(cell)) * (1.-smoothstep(0.,.14,length(fp))) * pow(max(dot(Rf, uSunDir), 0.), 35.) * fd;
-      col += uSun * (spec * 18. + glint * 1.3) * uDisk;
+      float glint = step(.985, h21(cell)) * (1.-smoothstep(0.,.14,length(fp))) * pow(max(dot(Rf, uSunDir), 0.), 35.) * fd*fineAA;
+      col += uSun * (spec*mix(18.,9.,clamp(uChop,0.,1.))+glint*.8) * uDisk;
       // foam on the crests, and on a breaking wave's face
-      float foam = smoothstep(uWaves * .9, uWaves * 1.6 + .1, vH) * smoothstep(.45, .7, fbm(p * 1.4 + sh));
+      float foamPatch=smoothstep(.26,.65,fbm3(p*1.6+uTime*vec2(.16,.06)));
+      float bubbles=mix(.65,smoothstep(.28,.72,vnoise(p*14.+uTime*.15)),fineAA);
+      float foam=smoothstep(.14,.62,vFoam)*(.2+.8*foamPatch)*(.45+.55*bubbles)+smoothstep(.43,.92,vFoam)*.36;
       #ifdef BREAKER
         foam = 0.;
         // streaks of foam pulled down the face, and whitewater where the lip lands
@@ -438,18 +448,16 @@ const World = (() => {
       gl_FragColor = vec4(fogged(col, vW), 1.);
     }`;
   function oceanMesh(uniforms) {
-    // rings around the camera, closer together near it
-    const rings = 172, segs = 192, pos = [], idx = [];
-    for (let i = 0; i <= rings; i++) { const r = .25 * (Math.pow(1.06, i) - 1) / .06;          // metres: quarter metre apart near it, wider out
-      for (let j = 0; j < segs; j++) { const a = j / segs * Math.PI * 2; pos.push(Math.cos(a) * r * M, 0, Math.sin(a) * r * M); } }
-    for (let i = 0; i < rings; i++) for (let j = 0; j < segs; j++) {
-      const a = i * segs + j, b = i * segs + (j + 1) % segs, c = a + segs, d = b + segs; idx.push(a, b, c, b, d, c); }
-    const g = new T.BufferGeometry(); g.setAttribute('position', new T.Float32BufferAttribute(pos, 3)); g.setIndex(idx);
+    // Same single-centre radial grid as the native surface. No repeated
+    // centre vertices or degenerate first-ring triangles.
+    const grid=OceanSpectrum.grid(172,192),pos=new Float32Array(grid.count*3);
+    for(let i=0;i<grid.count;i++){pos[i*3]=grid.px[i]*M;pos[i*3+2]=grid.pz[i]*M}
+    const g=new T.BufferGeometry();g.setAttribute('position',new T.BufferAttribute(pos,3));g.setIndex(new T.BufferAttribute(grid.indices,1));
     const mat = new T.ShaderMaterial({ uniforms, fog: false,
       vertexShader: `${WAVES} uniform float uTime; varying vec3 vW; varying float vH, vThin, vFoam, vCurl; varying vec3 vN;
         void main() { vec3 w = vec3(position.x + cameraPosition.x, uGround, position.z + cameraPosition.z);
-          float far = length(position.xz) / 100.; vec2 sh; vec3 s = sea(w.xz / 100., uTime, far, sh);
-          w.y += (s.x - far * far / (2. * 6371000.) * smoothstep(500.,1000.,far)) * 100.; w.xz += sh * 100. * (1.-smoothstep(100.,400.,far)); vH = s.x; vW = w; vN = vec3(0, 1, 0); vThin = 0.; vFoam = 0.; vCurl = 0.;
+          float far=length(position.xz)/100.;vec2 sh;float crest;vec3 s=sea(w.xz/100.,uTime,far,sh,crest);
+          w.y+=(s.x-far*far/(2.*6371000.)*smoothstep(500.,1000.,far))*100.;w.xz+=sh*100.*(1.-smoothstep(100.,400.,far));vH=s.x;vW=w;vN=normalize(vec3(-s.y,1.,-s.z));vThin=0.;vFoam=crest;vCurl=0.;
           gl_Position = projectionMatrix * viewMatrix * vec4(w, 1.); }`,
       fragmentShader: `${NOISE}${SKY}${WAVES}${WATER_FRAG}` });
     const m = new T.Mesh(g, mat); m.frustumCulled = false; m.receiveShadow = false; return m;

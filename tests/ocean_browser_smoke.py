@@ -34,6 +34,7 @@ with sync_playwright() as p:
         (OUT/(name+".json")).write_text(json.dumps(v["job"]))
         return v
     a=snap(0,"start");c=snap(5.6,"moving")
+    assert not errs,errs
     assert a["mesh"]==c["mesh"] and a["points"]==22017
     assert a["firstY"]!=c["firstY"]
     assert abs(c["job"]["worldTime"]-2.8)<1e-8
@@ -47,12 +48,12 @@ with sync_playwright() as p:
     assert page.evaluate("Guides.GUIDES.some(g=>g.id==='ocean-shot' && g.demo && g.steps.length>=3)")
     if os.getenv("OCEAN_TRACE")=="1":
         print("Rendering actual browser path trace",flush=True)
-        png=page.evaluate("""async()=>{
-          const L=S.layers[0];L.p.swell=0;const o=state(L,5.6);o.render='path';
+        png=page.evaluate("""async clear=>{
+          const L=S.layers[0];L.p.swell=0;const o=state(L,5.6);o.render='path';if(clear)o.clouds=0;
           const {B,cam}=World.stage(L,o,5.6);
-          await World.traceFrame(L,o,5.6,B,cam,96,60,2);
+          await World.traceFrame(L,o,5.6,B,cam,clear?64:96,clear?40:60,clear?1:2);
           return World.renderer.domElement.toDataURL('image/png');
-        }""")
+        }""",os.getenv("OCEAN_TRACE_CLEAR")=="1")
         (OUT/"path.png").write_bytes(base64.b64decode(png.split(",")[1]))
     assert not errs,errs
     print("PASS: real browser moving preview and breaker, retained mesh, native world clock, save/reopen",flush=True)

@@ -1,6 +1,6 @@
 """Bounded, world-anchored animated ocean geometry for native Cycles.
 
-Seven gravity-wave components correspond to the editor's sea shader. A fixed
+Seventeen directional gravity-wave components correspond to the editor's sea shader. A fixed
 camera-relative concentric mesh samples an absolute world-space field; there
 are no per-frame mesh allocations for ordinary waves or the authored breaker.
 This models the ocean surface and effective deep-water body, not underwater
@@ -13,8 +13,8 @@ from functools import lru_cache
 
 import numpy as np
 
-WAVES = ((.8,.6,48.),(.95,-.31,27.),(.6,.8,15.),(.99,.1,8.3),
-         (.4,-.92,4.6),(.86,.5,2.4),(.2,.98,1.3))
+# Direction, wavelength (m), spectral amplitude, wind-dependent flag, phase.
+WAVES = ((0.8480481, 0.52991926, 52, 0.84, 0, 0.1), (0.78801075, -0.61566148, 41, 0.62, 0, 1.7), (0.91354546, 0.40673664, 32, 0.528, 0, 3.9), (0.37460659, 0.92718385, 24, 0.408, 0, 5.7), (0.98768834, -0.15643447, 19, 0.348, 0, 2.5), (0.7193398, 0.69465837, 14, 0.288, 0, 0.9), (0.64278761, -0.76604444, 11, 0.252, 0, 4.6), (0.97437006, 0.22495105, 8.5, 0.192, 0, 3.1), (-0.17364818, 0.98480775, 6.7, 0.156, 0, 6.0), (0.9612617, 0.27563736, 5.4, 0.18, 1, 4.2), (0.95105652, -0.30901699, 4.3, 0.145, 1, 0.6), (0.78801075, 0.61566148, 3.4, 0.12, 1, 2.1), (0.48480962, 0.87461971, 2.7, 0.094, 1, 5.1), (0.69465837, -0.7193398, 2, 0.075, 1, 3.6), (0.99756405, 0.06975647, 1.5, 0.06, 1, 1.2), (0.10452846, 0.9945219, 1.2, 0.045, 1, 4.8), (0.98162718, -0.190809, 0.92, 0.035, 1, 2.7))
 RINGS, SEGS = 172, 192
 EARTH = 6371000.
 
@@ -34,28 +34,34 @@ def smooth(a, b, x):
 
 def components(x, z, t, amplitude, chop, distance):
     """Return height, horizontal displacement and crest compression (metres)."""
-    h = np.zeros_like(x, dtype=np.float64)
-    sx, sz, comp = h.copy(), h.copy(), h.copy()
-    amplitude, chop = value(amplitude, .6, 0, 6), value(chop, .5, 0, 1.5)
-    # Ensure combined horizontal displacement cannot fold the nonbreaking
-    # grid over itself. A separate authored breaker can overturn.
-    amps = [amplitude*(1-i*.22 if i<3 else .22*chop/(i-1)) for i in range(7)]
-    steep = sum(.6*a*math.tau/w[2] for a,w in zip(amps,WAVES))
-    q = min(.6, .6*.78/max(steep,1e-6))
-    fade = 1-smooth(100,400,distance)
-    for i,(dx,dz,wl) in enumerate(WAVES):
-        k = math.tau/wl
-        a = amps[i]*(1-smooth(wl*5,wl*12,distance))
-        phase = k*(dx*x+dz*z)-math.sqrt(9.8*k)*t+i*1.7
-        sp,cp = np.sin(phase),np.cos(phase)
-        h += a*sp
-        sx += dx*a*q*cp*fade
-        sz += dz*a*q*cp*fade
-        comp += q*a*k*sp
-    if amplitude <= 1e-8 or chop <= 1e-8:
-        foam = np.zeros_like(h)
+    h=np.zeros_like(x,dtype=np.float64)
+    sx,sz,comp,prev_comp,prev_h=h.copy(),h.copy(),h.copy(),h.copy(),h.copy()
+    amplitude,chop=value(amplitude,.6,0,6),value(chop,.5,0,1.5)
+    amps=[amplitude*w[3]*(chop if w[4] else 1.) for w in WAVES]
+    # Bound horizontal compression even when all phases coincide.
+    steep=sum(a*math.tau/w[2] for a,w in zip(amps,WAVES))
+    q=min(.82,.78/max(steep,1e-6))
+    fade=1-smooth(100,400,distance)
+    for i,(dx,dz,wl,_,__,initial) in enumerate(WAVES):
+        k=math.tau/wl;omega=math.sqrt(9.8*k)
+        a=amps[i]*(1-smooth(wl*5,wl*12,distance))
+        phase=k*(dx*x+dz*z)-omega*t+initial
+        sp,cp=np.sin(phase),np.cos(phase)
+        # Second-order Stokes crest sharpening: steeper crests, broader
+        # troughs, instead of symmetrical sinusoidal rolling hills.
+        harmonic=.45*a*np.minimum(k*a,.28)
+        h+=a*sp+harmonic*(2*sp*sp-1)
+        sx+=dx*a*q*cp*fade;sz+=dz*a*q*cp*fade
+        comp+=q*a*k*sp
+        last=np.sin(phase+omega*.6)
+        prev_comp+=q*a*k*last
+        prev_h+=a*last+harmonic*(2*last*last-1)
+    if amplitude<=1e-8 or chop<=1e-8:
+        foam=np.zeros_like(h)
     else:
-        foam = smooth(.12,.45,comp)*smooth(.55,1.5,h/amplitude)*min(chop,1)
+        crest=smooth(.105,.29,comp)*smooth(.25,1.25,h/amplitude)
+        wake=smooth(.13,.34,prev_comp)*smooth(.25,1.25,prev_h/amplitude)*.43
+        foam=np.maximum(crest,wake)*min(chop*1.25,1.)
     return h,sx,sz,foam
 
 
@@ -188,7 +194,14 @@ def material(world, name, breaker_material=False):
     h=k.math("ADD",k.math("MULTIPLY",noise.outputs["Fac"],.62),k.math("MULTIPLY",fine.outputs["Fac"],.27))
     h=k.math("ADD",h,k.math("MULTIPLY",band.outputs["Fac"],.72))
     h=k.math("ADD",h,k.math("MULTIPLY",band2.outputs["Fac"],.28))
-    bump=k.n("ShaderNodeBump",inputs={"Strength":.55,"Distance":.018})
+    capillary=k.n("ShaderNodeTexNoise",noise_dimensions="4D",inputs={"Scale":24.,"Detail":2,"Roughness":.64,"Distortion":.65})
+    capillary.name="Sea capillary ripples";k.l(stretch2.outputs[0],capillary.inputs["Vector"])
+    micro=k.n("ShaderNodeValue");micro.name="Sea micro strength";micro.outputs[0].default_value=.16
+    h=k.math("ADD",h,k.math("MULTIPLY",capillary.outputs["Fac"],micro.outputs[0]))
+    # A stochastic anisotropic gravity-capillary field avoids a repeating
+    # two-sine interference grid across the reflective surface. One Bump
+    # node evaluates the combined surface once instead of nested derivatives.
+    bump=k.n("ShaderNodeBump",inputs={"Strength":.55,"Distance":.025})
     bump.name="Sea ripple height"
     k.l(h,bump.inputs["Height"])
     color=k.n("ShaderNodeRGB");color.name="Sea body colour";color.outputs[0].default_value=srgb("#0b4a46")
@@ -203,20 +216,24 @@ def material(world, name, breaker_material=False):
     else:
         # Effective deep-water scattering: true Fresnel reflection of scene
         # and sky, not a transparent view through an unclosed sea surface.
-        k.l(color.outputs[0],water.inputs["Base Color"])
-    whites=k.n("ShaderNodeBsdfPrincipled",inputs={"Base Color":srgb("#e5ebdf"),"Roughness":.63,"IOR":1.333})
-    k.l(bump.outputs["Normal"],whites.inputs["Normal"])
+        crest=k.n("ShaderNodeAttribute",attribute_name="sea_crest").outputs["Fac"]
+        lighter=k.n("ShaderNodeMixRGB",blend_type="MULTIPLY",inputs={0:k.math("MULTIPLY",crest,.55),1:color.outputs[0],2:(1.38,1.85,1.72,1)})
+        k.l(lighter.outputs[0],water.inputs["Base Color"])
+    whites=k.n("ShaderNodeBsdfDiffuse",inputs={"Color":srgb("#e5ebdf"),"Roughness":.63})
     # Whitecaps break into fine lace and droplets within the compression
     # mask. Broad bright sheets of painted foam are not convincing.
     cells=k.n("ShaderNodeTexVoronoi",distance="EUCLIDEAN",feature="DISTANCE_TO_EDGE",inputs={"Scale":18.})
-    k.l(pos,cells.inputs["Vector"])
+    drift=k.n("ShaderNodeVectorMath",operation="ADD",inputs={0:pos,1:(0,0,0)})
+    drift.name="Sea foam drift"
+    k.l(drift.outputs[0],cells.inputs["Vector"])
     lace=k.ramp(cells.outputs["Distance"],.12,.025)
-    patch=k.ramp(k.noise(pos,2.3,4),.34,.68)
-    tiny=k.ramp(k.noise(pos,14.,3),.37,.65)
+    patch=k.ramp(k.noise(drift.outputs[0],1.6,4),.34,.68)
+    tiny=k.ramp(k.noise(drift.outputs[0],14.,3),.37,.65)
     detail=k.math("MAXIMUM",k.math("MULTIPLY",lace,.82),k.math("MULTIPLY",tiny,.75))
-    mottled=k.math("MULTIPLY",k.ramp(foam,.10,.60),k.math("MULTIPLY",patch,detail))
+    mottled=k.math("MULTIPLY",k.ramp(foam,.06,.48),k.math("MULTIPLY",k.math("ADD",.35,k.math("MULTIPLY",patch,.65)),k.math("ADD",.45,k.math("MULTIPLY",detail,.55))))
     mix=k.n("ShaderNodeMixShader")
-    k.l(k.math("ADD",mottled,k.math("MULTIPLY",k.ramp(foam,.5,1.),.25),clamp=True),mix.inputs[0]);k.l(water.outputs[0],mix.inputs[1]);k.l(whites.outputs[0],mix.inputs[2])
+    core=k.math("MULTIPLY",k.ramp(foam,.22,.52),k.math("ADD",.62,k.math("MULTIPLY",patch,.38)))
+    k.l(k.math("MAXIMUM",mottled,core),mix.inputs[0]);k.l(water.outputs[0],mix.inputs[1]);k.l(whites.outputs[0],mix.inputs[2])
     k.l(mix.outputs[0],k.n("ShaderNodeOutputMaterial").inputs["Surface"])
     return m
 
@@ -227,15 +244,18 @@ def update_material(m,o,t):
     n["Sea body colour"].outputs[0].default_value=srgb(o.get("water") or "#0b4a46")
     chop=value(o.get("chop"),50,0,150)/100
     waves=value(o.get("waves"),.6,0,6)
-    n["Sea base roughness"].outputs[0].default_value=.015+.024*min(chop,1.5)
-    n["Sea ripple height"].inputs["Strength"].default_value=min(.7,.08+.32*chop+.12*waves) if chop or waves else 0
+    n["Sea base roughness"].outputs[0].default_value=.017+.068*min(chop,1.5)
+    n["Sea ripple height"].inputs["Strength"].default_value=min(.85,.10+.38*chop+.15*waves) if chop or waves else 0
     n["Sea ripples"].inputs["W"].default_value=t*.17
     n["Sea small ripples"].inputs["W"].default_value=-t*.23
     n["Sea wind train"].inputs["W"].default_value=t*.29
     n["Sea cross ripples"].inputs["W"].default_value=-t*.4
+    n["Sea capillary ripples"].inputs["W"].default_value=t*.75
+    n["Sea micro strength"].outputs[0].default_value=min(.25,.075+.14*chop) if chop or waves else 0
+    n["Sea foam drift"].inputs[1].default_value=(t*.16,t*.06,0)
 
 
-def mesh(world,name,coords,faces,foam,thin=None):
+def mesh(world,name,coords,faces,foam,thin=None,crest=None):
     bpy=world.bpy;objects=owned_objects(world);ob=objects.get(name)
     if ob is None:
         me=bpy.data.meshes.new(name);me.from_pydata(coords.tolist(),[],faces);me.update()
@@ -245,10 +265,12 @@ def mesh(world,name,coords,faces,foam,thin=None):
         me.materials.append(material(world,name+"-material",thin is not None))
         me.attributes.new("sea_foam","FLOAT","POINT")
         if thin is not None:me.attributes.new("sea_thin","FLOAT","POINT")
+        if crest is not None:me.attributes.new("sea_crest","FLOAT","POINT")
     me=ob.data
     me.vertices.foreach_set("co",coords.ravel())
     me.attributes["sea_foam"].data.foreach_set("value",foam)
     if thin is not None:me.attributes["sea_thin"].data.foreach_set("value",thin)
+    if crest is not None:me.attributes["sea_crest"].data.foreach_set("value",crest)
     me.update();ob.update_tag(refresh={"DATA"})
     return ob
 
@@ -284,7 +306,8 @@ def build(world,o,camera,t):
     cx,cz=float(camera[0]),float(camera[2]);t=value(t,0,-1e7,1e7)
     if world.changed("ocean-surface",[cx,cz,t,o.get("waves"),o.get("chop")]):
         co,foam=surface(cx,cz,t,o)
-        ob=mesh(world,"ocean-surface",co,grid()[3],foam)
+        crest=smooth(.1,1.35,co[:,2]/max(.05,value(o.get("waves"),.6,0,6))).astype(np.float32)
+        ob=mesh(world,"ocean-surface",co,grid()[3],foam,crest=crest)
     else:
         ob=owned_objects(world)["ocean-surface"]
     set_material(world,ob,o,t)

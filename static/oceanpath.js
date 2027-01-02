@@ -26,11 +26,12 @@ const OceanPath=(()=>{
         // Break up broad whitecap bands in world space. The native shader
         // supplies additional ripple normals and mottled foam at close range.
         const fleck=.5+.5*Math.sin(x*2.9+Math.sin(z*5.1))*Math.sin(z*2.3);
-        tmp.copy(color).lerp(foamColor,Math.max(0,Math.min(1,foam*fleck*1.8)));
+        const crest=OceanSpectrum.smooth(.1,1.35,h/Math.max(.05,+o.waves||.05));
+        tmp.setRGB(color.r*(1.+.28*crest),color.g*(1.+.45*crest),color.b*(1.+.38*crest)).lerp(foamColor,Math.max(0,Math.min(1,foam*(.4+.6*fleck)*1.55)));
         c.setXYZ(i,tmp.r,tmp.g,tmp.b);
       }
       p.needsUpdate=c.needsUpdate=true;surf.geometry.computeVertexNormals();surf.geometry.computeBoundingSphere();
-      surf.material.roughness=.015+.024*chop;last=key;
+      surf.material.roughness=.017+.068*chop;last=key;
     }
     const items=[surf], src=B.breaker;
     if(src&&+o.swell>0){

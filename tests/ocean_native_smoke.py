@@ -2,6 +2,7 @@
 import json
 from pathlib import Path
 import sys
+import subprocess
 import tempfile
 import time
 import numpy as np
@@ -19,6 +20,12 @@ def run():
              "sunEl":10,"sunAz":18,"sunPower":100,"clouds":28,"haze":0,"fog":0,"filmResponse":"agx","exposure":0},
              "camera":{"pos":[0,3,0],"dir":[0,-.025,-1],"up":[0,1,0],"fov":45,"focus":20,"dof":0},"worldTime":2.8}
     src.pop("glb",None)
+    # Actual JS/Python values, not just one frozen set of fixture constants.
+    pts=np.array([[x,z,np.hypot(x,z)] for x in [-42,-7.2,0,2.5,30,72] for z in [-18,-3.1,0,.4,10,75]])
+    h,sx,sz,foam=ocean.components(pts[:,0],pts[:,1],2.8,1,.7,pts[:,2])
+    js="const O=require('./static/ocean.js');const s=O.sampler(1,.7,2.8);console.log(JSON.stringify("+json.dumps(pts.tolist())+".map(p=>s(...p))))"
+    expected=np.asarray(json.loads(subprocess.check_output(["node","-e",js],cwd=Path(__file__).resolve().parents[1])))
+    assert np.allclose(np.column_stack([h,sx,sz,foam]),expected,atol=1e-8)
     src.update(width=192,height=120,samples=8,quality="draft")
     w=World()
     with tempfile.TemporaryDirectory() as d:
@@ -31,7 +38,8 @@ def run():
         a=frame("first",2.8)
         ob=w.bpy.data.objects["ocean-surface"];ptr=ob.data.as_pointer();co=np.array([v.co[:] for v in ob.data.vertices])
         assert len(co)==33025 and len(ob.data.polygons)==33024
-        assert len(ob.data.attributes["sea_foam"].data)==len(co)
+        assert ob.data.materials[0].node_tree.nodes.get("Sea capillary ripples") is not None
+        assert len(ob.data.attributes["sea_foam"].data)==len(co) and len(ob.data.attributes["sea_crest"].data)==len(co)
         b=frame("second",3.8)
         ob2=w.bpy.data.objects["ocean-surface"]
         assert ob2.data.as_pointer()==ptr

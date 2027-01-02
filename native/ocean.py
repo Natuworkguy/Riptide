@@ -1,6 +1,6 @@
 """Bounded, world-anchored animated ocean geometry for native Cycles.
 
-Seventeen directional gravity-wave components correspond to the editor's sea shader. A fixed
+Fifty-one directional gravity-wave components correspond to the editor's sea shader. A fixed
 camera-relative concentric mesh samples an absolute world-space field; there
 are no per-frame mesh allocations for ordinary waves or the authored breaker.
 This models the ocean surface and effective deep-water body, not underwater
@@ -14,8 +14,61 @@ from functools import lru_cache
 import numpy as np
 
 # Direction, wavelength (m), spectral amplitude, wind-dependent flag, phase.
-WAVES = ((0.8480481, 0.52991926, 52, 0.84, 0, 0.1), (0.78801075, -0.61566148, 41, 0.62, 0, 1.7), (0.91354546, 0.40673664, 32, 0.528, 0, 3.9), (0.37460659, 0.92718385, 24, 0.408, 0, 5.7), (0.98768834, -0.15643447, 19, 0.348, 0, 2.5), (0.7193398, 0.69465837, 14, 0.288, 0, 0.9), (0.64278761, -0.76604444, 11, 0.252, 0, 4.6), (0.97437006, 0.22495105, 8.5, 0.192, 0, 3.1), (-0.17364818, 0.98480775, 6.7, 0.156, 0, 6.0), (0.9612617, 0.27563736, 5.4, 0.18, 1, 4.2), (0.95105652, -0.30901699, 4.3, 0.145, 1, 0.6), (0.78801075, 0.61566148, 3.4, 0.12, 1, 2.1), (0.48480962, 0.87461971, 2.7, 0.094, 1, 5.1), (0.69465837, -0.7193398, 2, 0.075, 1, 3.6), (0.99756405, 0.06975647, 1.5, 0.06, 1, 1.2), (0.10452846, 0.9945219, 1.2, 0.045, 1, 4.8), (0.98162718, -0.190809, 0.92, 0.035, 1, 2.7))
+WAVES = (
+    (0.96727077, 0.25374643, 43.29679, 0.46978967, 0, 0.61714099),
+    (0.78848263, 0.61505702, 52.112935, 0.59562619, 0, 5.0753173),
+    (0.74729194, 0.66449587, 58.36422, 0.36073135, 0, 5.38165347),
+    (0.62374675, -0.78162651, 34.986869, 0.34674952, 0, 2.92983422),
+    (0.72332276, -0.69051009, 40.234746, 0.43962885, 0, 2.87414959),
+    (0.93101338, -0.36498504, 47.459626, 0.26625409, 0, 6.05937659),
+    (0.95017602, 0.31171385, 27.514533, 0.29529636, 0, 5.02343539),
+    (0.93807469, 0.34643307, 32.120041, 0.3743936, 0, 4.20035935),
+    (0.81199733, 0.58366115, 36.778318, 0.22674542, 0, 2.4805675),
+    (0.49265678, 0.87022371, 21.107364, 0.22818355, 0, 5.29738163),
+    (0.34257513, 0.93949043, 24.144803, 0.28930415, 0, 0.30450123),
+    (0.12461233, 0.99220551, 26.959666, 0.17521237, 0, 3.29782156),
+    (0.95089409, -0.30951643, 16.622246, 0.19462715, 0, 5.26028168),
+    (0.99956902, -0.02935591, 19.0138, 0.24675942, 0, 4.84834524),
+    (0.99228105, 0.12400937, 21.506284, 0.14944585, 0, 3.46149064),
+    (0.88317998, 0.46903425, 11.830936, 0.16107074, 0, 1.62786167),
+    (0.69839089, 0.71571654, 14.190385, 0.20421469, 0, 1.14756329),
+    (0.47659896, 0.87912083, 16.335883, 0.12367932, 0, 3.43968064),
+    (0.42320571, -0.90603363, 9.344856, 0.1409369, 0, 2.68204325),
+    (0.68303478, -0.73038585, 10.770435, 0.17868786, 0, 1.1360636),
+    (0.80907419, -0.58770653, 12.58263, 0.10821941, 0, 3.65836218),
+    (0.99986124, -0.01665864, 7.454139, 0.1073805, 0, 1.36965566),
+    (0.95749898, 0.28843665, 8.352947, 0.13614313, 0, 0.27956936),
+    (0.93144162, 0.36389079, 9.695976, 0.08245288, 0, 5.55620575),
+    (0.10387475, 0.99459039, 5.688919, 0.08724665, 0, 2.80049233),
+    (-0.2856175, 0.9583437, 6.707194, 0.11061629, 0, 4.43154552),
+    (-0.38465887, 0.9230588, 7.654518, 0.06699297, 0, 3.8245357),
+    (0.99538279, -0.09598486, 4.530141, 0.11274952, 1, 4.45910485),
+    (0.97402033, 0.22646061, 5.32533, 0.14295029, 1, 2.55447926),
+    (0.76519642, 0.64379689, 6.284049, 0.08657552, 1, 2.08196736),
+    (0.84851793, -0.52916663, 3.613366, 0.090826, 1, 5.97517878),
+    (0.91813381, -0.3962705, 4.239065, 0.1151544, 1, 4.37821691),
+    (0.99837939, 0.05690866, 4.83528, 0.0697414, 1, 2.83595848),
+    (0.90913299, 0.41650594, 2.90886, 0.07516635, 1, 5.97802417),
+    (0.69740615, 0.71667612, 3.319531, 0.09530019, 1, 3.58890328),
+    (0.44764452, 0.8942116, 3.948681, 0.05771702, 1, 1.4425586),
+    (0.78722764, 0.61666251, 2.324231, 0.05888031, 1, 3.57522213),
+    (0.45495798, 0.89051291, 2.746629, 0.07465182, 1, 4.39128255),
+    (0.28396416, 0.95883489, 3.140888, 0.04521166, 1, 4.46724705),
+    (0.32239243, -0.94660611, 1.751436, 0.04697897, 1, 6.09421687),
+    (0.60801972, -0.79392192, 1.963318, 0.05956262, 1, 0.83795237),
+    (0.93087599, -0.36533532, 2.335347, 0.03607314, 1, 5.85103679),
+    (0.9570552, -0.28990575, 1.313734, 0.03758317, 1, 0.52044813),
+    (0.9809555, 0.19423262, 1.464015, 0.0476501, 1, 1.14380177),
+    (0.95228242, 0.30521829, 1.744865, 0.02885851, 1, 2.80189566),
+    (0.4416563, 0.89718433, 1.055107, 0.02818738, 1, 2.4187111),
+    (-0.02048157, 0.99979023, 1.181807, 0.03573757, 1, 1.87091793),
+    (-0.31689923, 0.94845921, 1.357892, 0.02164388, 1, 5.54042298),
+    (0.8511189, -0.52497297, 0.795629, 0.02192352, 1, 2.41993864),
+    (0.94863077, -0.3163853, 0.918237, 0.02779589, 1, 6.17974855),
+    (0.99088014, 0.13474621, 1.049816, 0.01683413, 1, 4.80093317),
+)
 RINGS, SEGS = 172, 192
+RADIAL_START,RADIAL_GROWTH=.12,1.065
 EARTH = 6371000.
 
 
@@ -34,40 +87,50 @@ def smooth(a, b, x):
 
 def components(x, z, t, amplitude, chop, distance):
     """Return height, horizontal displacement and crest compression (metres)."""
+    x,z,distance=np.asarray(x),np.asarray(z),np.asarray(distance)
     h=np.zeros_like(x,dtype=np.float64)
-    sx,sz,comp,prev_comp,prev_h=h.copy(),h.copy(),h.copy(),h.copy(),h.copy()
+    sx,sz,comp,prev_comp,prev_h,variance=h.copy(),h.copy(),h.copy(),h.copy(),h.copy(),h.copy()
     amplitude,chop=value(amplitude,.6,0,6),value(chop,.5,0,1.5)
     amps=[amplitude*w[3]*(chop if w[4] else 1.) for w in WAVES]
     # Bound horizontal compression even when all phases coincide.
     steep=sum(a*math.tau/w[2] for a,w in zip(amps,WAVES))
     q=min(.82,.78/max(steep,1e-6))
     fade=1-smooth(100,400,distance)
+    ordered=distance.ndim==1 and distance.shape==x.shape==z.shape and np.all(distance[:-1]<=distance[1:])
     for i,(dx,dz,wl,_,__,initial) in enumerate(WAVES):
+        # The native radial grid is ordered by distance. Do not evaluate
+        # waves on its distant rings once their band has filtered out.
+        cutoff=max(0,(wl*.48-RADIAL_START)/(RADIAL_GROWTH-1))
+        active=slice(0,int(np.searchsorted(distance,cutoff))) if ordered else Ellipsis
+        if ordered and active.stop==0:continue
         k=math.tau/wl;omega=math.sqrt(9.8*k)
-        a=amps[i]*(1-smooth(wl*5,wl*12,distance))
-        phase=k*(dx*x+dz*z)-omega*t+initial
+        footprint=RADIAL_START+(RADIAL_GROWTH-1)*distance[active]
+        a=amps[i]*(1-smooth(.22,.48,footprint/wl))
+        if amplitude>1e-8:variance[active]+=.5*(a/amplitude)**2
+        phase=k*(dx*x[active]+dz*z[active])-omega*t+initial
         sp,cp=np.sin(phase),np.cos(phase)
-        # Second-order Stokes crest sharpening: steeper crests, broader
-        # troughs, instead of symmetrical sinusoidal rolling hills.
         harmonic=.45*a*np.minimum(k*a,.28)
-        h+=a*sp+harmonic*(2*sp*sp-1)
-        sx+=dx*a*q*cp*fade;sz+=dz*a*q*cp*fade
-        comp+=q*a*k*sp
+        h[active]+=a*sp+harmonic*(2*sp*sp-1)
+        sx[active]+=dx*a*q*cp*fade[active];sz[active]+=dz*a*q*cp*fade[active]
+        comp[active]+=q*a*k*sp
         last=np.sin(phase+omega*.6)
-        prev_comp+=q*a*k*last
-        prev_h+=a*last+harmonic*(2*last*last-1)
+        prev_comp[active]+=q*a*k*last
+        prev_h[active]+=a*last+harmonic*(2*last*last-1)
+    if amplitude>1e-8:
+        h+=.075*min(amplitude,1.5)*np.clip((h/amplitude)**2-variance,-1.,3.)
+        prev_h+=.075*min(amplitude,1.5)*np.clip((prev_h/amplitude)**2-variance,-1.,3.)
     if amplitude<=1e-8 or chop<=1e-8:
         foam=np.zeros_like(h)
     else:
-        crest=smooth(.105,.29,comp)*smooth(.25,1.25,h/amplitude)
-        wake=smooth(.13,.34,prev_comp)*smooth(.25,1.25,prev_h/amplitude)*.43
+        crest=smooth(.32,.72,comp/max(q,1e-8))*smooth(.55,1.65,h/amplitude)
+        wake=smooth(.40,.80,prev_comp/max(q,1e-8))*smooth(.55,1.65,prev_h/amplitude)*.35
         foam=np.maximum(crest,wake)*min(chop*1.25,1.)
     return h,sx,sz,foam
 
 
 @lru_cache(maxsize=1)
 def grid():
-    r = .25*(1.06**np.arange(1,RINGS+1)-1)/.06
+    r=RADIAL_START*(RADIAL_GROWTH**np.arange(1,RINGS+1)-1)/(RADIAL_GROWTH-1)
     a = np.arange(SEGS)*math.tau/SEGS
     x = np.concatenate(([0.],(r[:,None]*np.cos(a)).ravel()))
     z = np.concatenate(([0.],(r[:,None]*np.sin(a)).ravel()))
@@ -230,9 +293,17 @@ def material(world, name, breaker_material=False):
     patch=k.ramp(k.noise(drift.outputs[0],1.6,4),.34,.68)
     tiny=k.ramp(k.noise(drift.outputs[0],14.,3),.37,.65)
     detail=k.math("MAXIMUM",k.math("MULTIPLY",lace,.82),k.math("MULTIPLY",tiny,.75))
-    mottled=k.math("MULTIPLY",k.ramp(foam,.06,.48),k.math("MULTIPLY",k.math("ADD",.35,k.math("MULTIPLY",patch,.65)),k.math("ADD",.45,k.math("MULTIPLY",detail,.55))))
+    if breaker_material:
+        mottled=k.math("MULTIPLY",k.ramp(foam,.06,.48),k.math("MULTIPLY",k.math("ADD",.35,k.math("MULTIPLY",patch,.65)),k.math("ADD",.45,k.math("MULTIPLY",detail,.55))))
+        core=k.math("MULTIPLY",k.ramp(foam,.22,.52),k.math("ADD",.62,k.math("MULTIPLY",patch,.38)))
+    else:
+        # Ordinary wind whitecaps are lace and small torn patches,
+        # not a uniform diffuse sheet smeared down the entire wave.
+        mottled=k.math("MULTIPLY",k.ramp(foam,.25,.70),k.math("MULTIPLY",k.math("ADD",.17,k.math("MULTIPLY",patch,.83)),k.math("ADD",.08,k.math("MULTIPLY",detail,.82))))
+        core=k.math("MULTIPLY",k.ramp(foam,.76,.99),k.math("MULTIPLY",patch,.30))
+        foam_bump=k.n("ShaderNodeBump",inputs={"Strength":.46,"Distance":.0017,"Height":detail})
+        k.l(foam_bump.outputs[0],whites.inputs["Normal"])
     mix=k.n("ShaderNodeMixShader")
-    core=k.math("MULTIPLY",k.ramp(foam,.22,.52),k.math("ADD",.62,k.math("MULTIPLY",patch,.38)))
     k.l(k.math("MAXIMUM",mottled,core),mix.inputs[0]);k.l(water.outputs[0],mix.inputs[1]);k.l(whites.outputs[0],mix.inputs[2])
     k.l(mix.outputs[0],k.n("ShaderNodeOutputMaterial").inputs["Surface"])
     return m
@@ -258,10 +329,9 @@ def update_material(m,o,t):
 def mesh(world,name,coords,faces,foam,thin=None,crest=None):
     bpy=world.bpy;objects=owned_objects(world);ob=objects.get(name)
     if ob is None:
-        me=bpy.data.meshes.new(name);me.from_pydata(coords.tolist(),[],faces);me.update()
-        ob=bpy.data.objects.new(name,me);world.col.objects.link(ob)
-        objects[name]=ob
-        for p in me.polygons:p.use_smooth=True
+        from .flora import mesh_object
+        ob=mesh_object(bpy,name,coords,faces,collection=world.col,smooth=True)
+        objects[name]=ob;me=ob.data
         me.materials.append(material(world,name+"-material",thin is not None))
         me.attributes.new("sea_foam","FLOAT","POINT")
         if thin is not None:me.attributes.new("sea_thin","FLOAT","POINT")

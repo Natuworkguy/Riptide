@@ -398,14 +398,14 @@ const World = (() => {
     ${OceanSpectrum.glsl()}
     // Evaluate the directionally spread spectrum at mesh vertices. Gradient
     // and crest coverage are interpolated to fragments; capillary normals
-    // below handle finer detail, rather than evaluating 17 waves per pixel.
+    // below handle finer detail, rather than evaluating the spectrum per pixel.
     vec3 sea(vec2 p,float t,float far,out vec2 shift,out float foam){
-      float h=0.,comp=0.,oldComp=0.,oldH=0.;vec2 g=vec2(0.);shift=vec2(0.);
+      float h=0.,comp=0.,oldComp=0.,oldH=0.,variance=0.;vec2 g=vec2(0.);shift=vec2(0.);
       float jxx=1.,jzz=1.,jxz=0.,fade=1.-smoothstep(100.,400.,far);
       float amplitude=clamp(uWaves,0.,6.);
       for(int i=0;i<NW;i++){
         vec4 w=wave(i);float k=6.2831853/w.z,omega=sqrt(9.8*k);
-        float a=amplitude*w.w*(i>=SWELL?uChop:1.)*(1.-smoothstep(w.z*5.,w.z*12.,far));
+        float a=amplitude*w.w*(i>=SWELL?uChop:1.)*(1.-smoothstep(.22,.48,(.12+.065*far)/w.z));if(a<1e-9)continue;variance+=.5*a*a/max(amplitude*amplitude,1e-12);
         float ph=k*dot(w.xy,p)-omega*t+wavePhase(i),sp=sin(ph),cp=cos(ph);
         float harmonic=.45*a*min(k*a,.28);
         h+=a*sp+harmonic*(2.*sp*sp-1.);
@@ -414,8 +414,15 @@ const World = (() => {
         float squeeze=uWaveQ*a*k*sp*fade;jxx-=squeeze*w.x*w.x;jzz-=squeeze*w.y*w.y;jxz-=squeeze*w.x*w.y;
         float last=sin(ph+omega*.6);oldComp+=uWaveQ*a*k*last;oldH+=a*last+harmonic*(2.*last*last-1.);
       }
-      foam=amplitude>1e-8&&uChop>1e-8?max(smoothstep(.105,.29,comp)*smoothstep(.25,1.25,h/amplitude),
-        smoothstep(.13,.34,oldComp)*smoothstep(.25,1.25,oldH/amplitude)*.43)*min(uChop*1.25,1.):0.;
+      if(amplitude>1e-8){
+        float skew=.075*min(amplitude,1.5),n=h/amplitude,oldN=oldH/amplitude;
+        float raw=n*n-variance;
+        if(raw>-1.&&raw<3.)g*=1.+2.*skew*n/amplitude;
+        h+=skew*clamp(raw,-1.,3.);oldH+=skew*clamp(oldN*oldN-variance,-1.,3.);
+      }
+      float physicalComp=comp/max(uWaveQ,1e-8),oldPhysical=oldComp/max(uWaveQ,1e-8);
+      foam=amplitude>1e-8&&uChop>1e-8?max(smoothstep(.32,.72,physicalComp)*smoothstep(.55,1.65,h/amplitude),
+        smoothstep(.40,.80,oldPhysical)*smoothstep(.55,1.65,oldH/amplitude)*.35)*min(uChop*1.25,1.):0.;
       // Pull the derivative through the horizontal displacement Jacobian.
       g=vec2(jzz*g.x-jxz*g.y,jxx*g.y-jxz*g.x)/max(.045,jxx*jzz-jxz*jxz);
       return vec3(h,g);
@@ -480,7 +487,7 @@ const World = (() => {
       // foam on the crests, and on a breaking wave's face
       float foamPatch=smoothstep(.26,.65,fbm3(p*1.6+uTime*vec2(.16,.06)));
       float bubbles=mix(.65,smoothstep(.28,.72,vnoise(p*14.+uTime*.15)),fineAA);
-      float foam=smoothstep(.14,.62,vFoam)*(.2+.8*foamPatch)*(.45+.55*bubbles)+smoothstep(.43,.92,vFoam)*.36;
+      float foam=smoothstep(.25,.70,vFoam)*(.17+.83*foamPatch)*(.08+.82*bubbles)+smoothstep(.76,.99,vFoam)*foamPatch*.30;
       #ifdef BREAKER
         foam = 0.;
         // streaks of foam pulled down the face, and whitewater where the lip lands
@@ -1296,7 +1303,7 @@ const World = (() => {
   const warmWorldLimit=4;
   function worldFor(L) {
     let B = built.get(L.id);
-    if (!B) { const uniforms = { ...skyUniforms(), uWaves: { value: .6 }, uChop: { value: .5 }, uWaveQ: { value: .6 }, uGround: { value: 0 }, uWater: { value: new T.Color() }, uLight: { value: 1 } };
+    if (!B) { const uniforms = { ...skyUniforms(), ...OceanSpectrum.uniforms(T), uWaves: { value: .6 }, uChop: { value: .5 }, uWaveQ: { value: .6 }, uGround: { value: 0 }, uWater: { value: new T.Color() }, uLight: { value: 1 } };
       const scene = new T.Scene(), sun = new T.DirectionalLight(0xffffff, 3), hemi = new T.HemisphereLight(0xffffff, 0x444444, .6);
       sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048); sun.shadow.bias = -.0004; sun.shadow.normalBias = 2; sun.shadow.radius = 4;
       const sc = sun.shadow.camera; sc.left = sc.bottom = -2500; sc.right = sc.top = 2500; sc.near = 10; sc.far = 40000;

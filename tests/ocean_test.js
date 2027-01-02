@@ -1,11 +1,9 @@
 const assert=require('node:assert/strict');
 const Ocean=require('../static/ocean.js');
 // Values from native/ocean.py at identical world positions and time.
-const fixture=[[0,-1,1,[-0.1711215668412855,-0.12485753023634577,0.02042049560003671,0]],
- [2.5,.4,3,[-0.8876600795120542,-0.10945178825255825,-0.1898759058301943,0]],
- [-7.2,-3.1,8,[-0.0931857018638728,-0.33823474928374436,0.07455593544101727,0]],
- [30,10,32,[1.5797020791943002,0.6628342994171486,0.229619563295743,0.21506923891364693]]];
+const fixture=[[0.0, -1.0, 1.0, [0.6963340990743185, 0.16836259228463604, -0.07421916672729686, 0.042335278457257174]], [2.5, 0.4, 3.0, [1.7335650247610004, -0.018670491456948768, -0.1183744777477844, 0.875]], [-7.2, -3.1, 8.0, [-0.39418208751522327, -0.049011005823747913, -0.021301022482308755, 0.0]], [30.0, 10.0, 32.0, [1.7095316700362875, 0.1389971169255197, 0.12403878341552356, 0.011561039397313358]]];
 const s=Ocean.sampler(1,.7,2.8);
+const u=Ocean.uniforms({Vector4:class {constructor(...v){this.v=v}}});assert.equal(u.uWaveRows.value.length,51);assert.equal(u.uWavePhases.value.length,51);assert(Ocean.glsl().includes('uWaveRows[NW]'));
 for(const [x,z,d,want] of fixture) s(x,z,d).forEach((v,i)=>assert.ok(Math.abs(v-want[i])<1e-9));
 assert.deepEqual(Ocean.sampler(0,0,2.8)(1,2,3),[0,0,0,0]);
 assert.notDeepEqual(Ocean.sampler(1,.7,3)(2.5,.4,3),s(2.5,.4,3));

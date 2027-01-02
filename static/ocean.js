@@ -2,7 +2,7 @@
 // these directional components in native/ocean.py; raster preview uses the GLSL
 // version in world3d. Surface is open-water scattering, not a fluid solver.
 const OceanSpectrum=(()=>{
-  const waves=[[0.8480481,0.52991926,52,0.84,0,0.1],[0.78801075,-0.61566148,41,0.62,0,1.7],[0.91354546,0.40673664,32,0.528,0,3.9],[0.37460659,0.92718385,24,0.408,0,5.7],[0.98768834,-0.15643447,19,0.348,0,2.5],[0.7193398,0.69465837,14,0.288,0,0.9],[0.64278761,-0.76604444,11,0.252,0,4.6],[0.97437006,0.22495105,8.5,0.192,0,3.1],[-0.17364818,0.98480775,6.7,0.156,0,6.0],[0.9612617,0.27563736,5.4,0.18,1,4.2],[0.95105652,-0.30901699,4.3,0.145,1,0.6],[0.78801075,0.61566148,3.4,0.12,1,2.1],[0.48480962,0.87461971,2.7,0.094,1,5.1],[0.69465837,-0.7193398,2,0.075,1,3.6],[0.99756405,0.06975647,1.5,0.06,1,1.2],[0.10452846,0.9945219,1.2,0.045,1,4.8],[0.98162718,-0.190809,0.92,0.035,1,2.7]];
+  const waves=[[0.96727077,0.25374643,43.29679,0.46978967,0,0.61714099],[0.78848263,0.61505702,52.112935,0.59562619,0,5.0753173],[0.74729194,0.66449587,58.36422,0.36073135,0,5.38165347],[0.62374675,-0.78162651,34.986869,0.34674952,0,2.92983422],[0.72332276,-0.69051009,40.234746,0.43962885,0,2.87414959],[0.93101338,-0.36498504,47.459626,0.26625409,0,6.05937659],[0.95017602,0.31171385,27.514533,0.29529636,0,5.02343539],[0.93807469,0.34643307,32.120041,0.3743936,0,4.20035935],[0.81199733,0.58366115,36.778318,0.22674542,0,2.4805675],[0.49265678,0.87022371,21.107364,0.22818355,0,5.29738163],[0.34257513,0.93949043,24.144803,0.28930415,0,0.30450123],[0.12461233,0.99220551,26.959666,0.17521237,0,3.29782156],[0.95089409,-0.30951643,16.622246,0.19462715,0,5.26028168],[0.99956902,-0.02935591,19.0138,0.24675942,0,4.84834524],[0.99228105,0.12400937,21.506284,0.14944585,0,3.46149064],[0.88317998,0.46903425,11.830936,0.16107074,0,1.62786167],[0.69839089,0.71571654,14.190385,0.20421469,0,1.14756329],[0.47659896,0.87912083,16.335883,0.12367932,0,3.43968064],[0.42320571,-0.90603363,9.344856,0.1409369,0,2.68204325],[0.68303478,-0.73038585,10.770435,0.17868786,0,1.1360636],[0.80907419,-0.58770653,12.58263,0.10821941,0,3.65836218],[0.99986124,-0.01665864,7.454139,0.1073805,0,1.36965566],[0.95749898,0.28843665,8.352947,0.13614313,0,0.27956936],[0.93144162,0.36389079,9.695976,0.08245288,0,5.55620575],[0.10387475,0.99459039,5.688919,0.08724665,0,2.80049233],[-0.2856175,0.9583437,6.707194,0.11061629,0,4.43154552],[-0.38465887,0.9230588,7.654518,0.06699297,0,3.8245357],[0.99538279,-0.09598486,4.530141,0.11274952,1,4.45910485],[0.97402033,0.22646061,5.32533,0.14295029,1,2.55447926],[0.76519642,0.64379689,6.284049,0.08657552,1,2.08196736],[0.84851793,-0.52916663,3.613366,0.090826,1,5.97517878],[0.91813381,-0.3962705,4.239065,0.1151544,1,4.37821691],[0.99837939,0.05690866,4.83528,0.0697414,1,2.83595848],[0.90913299,0.41650594,2.90886,0.07516635,1,5.97802417],[0.69740615,0.71667612,3.319531,0.09530019,1,3.58890328],[0.44764452,0.8942116,3.948681,0.05771702,1,1.4425586],[0.78722764,0.61666251,2.324231,0.05888031,1,3.57522213],[0.45495798,0.89051291,2.746629,0.07465182,1,4.39128255],[0.28396416,0.95883489,3.140888,0.04521166,1,4.46724705],[0.32239243,-0.94660611,1.751436,0.04697897,1,6.09421687],[0.60801972,-0.79392192,1.963318,0.05956262,1,0.83795237],[0.93087599,-0.36533532,2.335347,0.03607314,1,5.85103679],[0.9570552,-0.28990575,1.313734,0.03758317,1,0.52044813],[0.9809555,0.19423262,1.464015,0.0476501,1,1.14380177],[0.95228242,0.30521829,1.744865,0.02885851,1,2.80189566],[0.4416563,0.89718433,1.055107,0.02818738,1,2.4187111],[-0.02048157,0.99979023,1.181807,0.03573757,1,1.87091793],[-0.31689923,0.94845921,1.357892,0.02164388,1,5.54042298],[0.8511189,-0.52497297,0.795629,0.02192352,1,2.41993864],[0.94863077,-0.3163853,0.918237,0.02779589,1,6.17974855],[0.99088014,0.13474621,1.049816,0.01683413,1,4.80093317]];
   const clamp=(n,a,b)=>Math.max(a,Math.min(b,n)),num=(v,d,a,b)=>Number.isFinite(+v)?clamp(+v,a,b):d;
   const smooth=(a,b,x)=>{const t=clamp((x-a)/(b-a),0,1);return t*t*(3-2*t)};
   const amplitudes=(a,c)=>waves.map(w=>a*w[3]*(w[4]?c:1));
@@ -16,29 +16,39 @@ const OceanSpectrum=(()=>{
     const amps=amplitudes(amplitude,chop),q=waveQ(amplitude,chop);
     const ks=waves.map(w=>2*Math.PI/w[2]),omega=ks.map(k=>Math.sqrt(9.8*k));
     return (x,z,far)=>{
-      let h=0,sx=0,sz=0,comp=0,prevComp=0,prevH=0;const fade=1-smooth(100,400,far);
+      let h=0,sx=0,sz=0,comp=0,prevComp=0,prevH=0,variance=0;const fade=1-smooth(100,400,far);
       for(let i=0;i<waves.length;i++){
-        const [dx,dz,wl,,,initial]=waves[i],a=amps[i]*(1-smooth(wl*5,wl*12,far)),p=ks[i]*(dx*x+dz*z)-omega[i]*t+initial;
+        const [dx,dz,wl,,,initial]=waves[i],a=amps[i]*(1-smooth(.22,.48,(.12+.065*far)/wl));if(a<1e-9)continue;variance+=.5*(a/amplitude)**2;const p=ks[i]*(dx*x+dz*z)-omega[i]*t+initial;
         const sp=Math.sin(p),cp=Math.cos(p),harmonic=.45*a*Math.min(ks[i]*a,.28);
         h+=a*sp+harmonic*(2*sp*sp-1);sx+=dx*a*q*cp*fade;sz+=dz*a*q*cp*fade;comp+=q*a*ks[i]*sp;
         const last=Math.sin(p+omega[i]*.6);prevComp+=q*a*ks[i]*last;prevH+=a*last+harmonic*(2*last*last-1);
       }
-      const foam=amplitude>1e-8&&chop>1e-8?Math.max(smooth(.105,.29,comp)*smooth(.25,1.25,h/amplitude),smooth(.13,.34,prevComp)*smooth(.25,1.25,prevH/amplitude)*.43)*Math.min(chop*1.25,1):0;
+      if(amplitude>1e-8){const skew=.075*Math.min(amplitude,1.5);h+=skew*clamp((h/amplitude)**2-variance,-1,3);prevH+=skew*clamp((prevH/amplitude)**2-variance,-1,3);}
+      const foam=amplitude>1e-8&&chop>1e-8?Math.max(smooth(.32,.72,comp/Math.max(q,1e-8))*smooth(.55,1.65,h/amplitude),smooth(.40,.80,prevComp/Math.max(q,1e-8))*smooth(.55,1.65,prevH/amplitude)*.35)*Math.min(chop*1.25,1):0;
       h-=far*far/(2*6371000)*smooth(500,1000,far);
       return [h,sx,sz,foam];
     };
   }
+  let shaderUniforms=null;
+  function uniforms(T){
+    if(!shaderUniforms)shaderUniforms={
+      uWaveRows:{value:waves.map(w=>new T.Vector4(...w.slice(0,4)))},
+      uWavePhases:{value:new Float32Array(waves.map(w=>w[5]))}
+    };
+    return shaderUniforms;
+  }
   function glsl(){
-    const fl=x=>Number(x).toFixed(8);
-    const rows=waves.map((w,i)=>`if(i==${i})return vec4(${w.slice(0,4).map(fl).join(',')});`).join(' ');
-    const phases=waves.map((w,i)=>`if(i==${i})return ${fl(w[5])};`).join(' ');
-    return `const int NW=${waves.length}; const int SWELL=${waves.findIndex(w=>w[4])}; vec4 wave(int i){${rows} return vec4(0.,0.,1.,0.);} float wavePhase(int i){${phases} return 0.;}`;
+    // A bounded uniform table avoids a long if-chain for every active
+    // component in every ocean vertex. Both arrays are shared, immutable.
+    return `const int NW=${waves.length}; const int SWELL=${waves.findIndex(w=>w[4])};
+      uniform vec4 uWaveRows[NW];uniform float uWavePhases[NW];
+      vec4 wave(int i){return uWaveRows[i];}float wavePhase(int i){return uWavePhases[i];}`;
   }
   function grid(rings=172,segs=128){
     const count=1+rings*segs,px=new Float32Array(count),pz=new Float32Array(count),far=new Float32Array(count),indices=[];
     for(let j=0;j<segs;j++) indices.push(0,1+(j+1)%segs,1+j);
     for(let i=0;i<rings;i++){
-      const r=.25*(Math.pow(1.06,i+1)-1)/.06;
+      const r=.12*(Math.pow(1.065,i+1)-1)/.065;
       for(let j=0;j<segs;j++){
         const k=1+i*segs+j,a=j*2*Math.PI/segs;px[k]=Math.cos(a)*r;pz[k]=Math.sin(a)*r;far[k]=r;
         if(i<rings-1){
@@ -49,6 +59,6 @@ const OceanSpectrum=(()=>{
     }
     return {px,pz,far,indices:new Uint32Array(indices),count};
   }
-  return {sampler,grid,smooth,waveQ,glsl};
+  return {sampler,grid,smooth,waveQ,glsl,uniforms};
 })();
 if(typeof module !== 'undefined' && module.exports) module.exports=OceanSpectrum;

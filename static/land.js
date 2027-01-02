@@ -52,16 +52,20 @@ const Land = (() => {
     let c=LIVE_.get(L);if(c&&c.sig===sig&&c.source===d)return c;
     const size = d?.size || 400, K = new Uint8Array((N + 1) * (N + 1)), A = new Uint8Array(K.length), G = {}; let H;
     for (const [k] of PLANTS) { G[k] = new Uint8Array(K.length); if (d?.g?.[k]) G[k].set(unb64(d.g[k])); }
-    if (d?.h) { const q = new Int16Array(unb64(d.h).buffer); H = Float32Array.from(q, v => v * Q); if (d.k) K.set(unb64(d.k)); if (d.a) A.set(unb64(d.a)); }
+    if(d?.h){const raw=unb64(d.h),Type=d.hBits===32?Int32Array:Int16Array;if(raw.byteLength!==K.length*Type.BYTES_PER_ELEMENT)throw Error('Malformed terrain height data');const q=new Type(raw.buffer);H=Float32Array.from(q,v=>v*Q);if(d.k)K.set(unb64(d.k));if(d.a)A.set(unb64(d.a));}
     else H = start(d?.start || 'hills', size, d?.seed || 1);
     c={sig,source:d,revision:++dataRevision,size,H,K,A,G,snow:d?.snow??0,water:d?.water??null};LIVE_.set(L,c);return c;
   }
   // keep the land in the project (one step of undo)
   function save(L, c) {
-    const q = Int16Array.from(c.H, v => clamp(Math.round(v / Q), -32767, 32767));
+    // Preserve the existing 0.05 m precision above the old signed 16-bit
+    // limit (about 1,638 m). Old small projects remain the compact format.
+    const wide=c.H.some(h=>Math.abs(Math.round(h/Q))>32767),Type=wide?Int32Array:Int16Array,limit=wide?2147483647:32767;
+    const q=Type.from(c.H,h=>clamp(Math.round(h/Q),-limit,limit));
     const v = ((L.p.land?.v || 0) + 1);
     const g = {}; for (const [k] of PLANTS) if (c.G[k].some(x => x)) g[k] = b64(c.G[k]);
     L.p.land = { ...(L.p.land || {}), size: c.size, h: b64(new Uint8Array(q.buffer)), k: b64(c.K), a: b64(c.A), g, v, snow: c.snow, water: c.water };
+    if(wide)L.p.land.hBits=32;else delete L.p.land.hBits;
     c.sig=v+'|'+c.size;c.source=L.p.land;
   }
   const at = (c, x, z) => { // the height at a place (metres), between the grid's points
@@ -257,12 +261,23 @@ const Land = (() => {
     for (let i = 0; i < R * R; i++) c.H[i] = Math.round((low + (px[i * 4] * .299 + px[i * 4 + 1] * .587 + px[i * 4 + 2] * .114) / 255 * (high - low)) / Q) * Q;
     c.K.fill(0); c.A.fill(0); save(L, c); commit();
   }
+  function fromHeightMap(L,map,high=60,low=0,across=null){
+    if(!Number.isFinite(high)||!Number.isFinite(low)||high<low||Math.max(Math.abs(high),Math.abs(low))>1e6)throw Error('Invalid height map elevation range');
+    const c=data(L);if(across!=null&&Number.isFinite(across)&&across>=20&&across<=4000)c.size=across;
+    for(let j=0;j<R;j++)for(let i=0;i<R;i++)c.H[j*R+i]=Math.round((low+HeightMap16.sample(map,i/N,j/N)*(high-low))/Q)*Q;
+    c.K.fill(0);c.A.fill(0);save(L,c);commit();
+  }
   function pickMap(L) {
-    const inp = Object.assign(document.createElement('input'), { type: 'file', accept: 'image/png,image/jpeg,image/webp' });
-    inp.onchange = async () => { const f = inp.files?.[0]; if (!f) return; const im = new Image(); im.src = URL.createObjectURL(f); await im.decode();
-      const v = await UI.prompt('How high is white, in metres?', '60', 'Shape it'); if (v == null) return;
-      fromPicture(L, im, Math.max(1, +v || 60)); URL.revokeObjectURL(im.src); rec(); status(`Shaped the land from ${f.name}`); };
-    inp.click();
+    const inp=Object.assign(document.createElement('input'),{type:'file',accept:'image/png,image/jpeg,image/webp'});
+    inp.onchange=async()=>{const f=inp.files?.[0];if(!f)return;let url=null;
+      try{
+        const map=(f.type==='image/png'||/\.png$/i.test(f.name))?await HeightMap16.decode(await f.arrayBuffer()):null;
+        if(map){const meta=map.metadata,low=meta?.low??0,v=await UI.prompt('How high is white, in metres?',String(meta?.high??60),'Shape it');if(v==null)return;
+          fromHeightMap(L,map,Number(v),low,meta?.across);rec();status(`Shaped the land from ${f.name} (16-bit elevation)`);return;}
+        const im=new Image();url=URL.createObjectURL(f);im.src=url;await im.decode();const v=await UI.prompt('How high is white, in metres?','60','Shape it');if(v==null)return;
+        fromPicture(L,im,Math.max(1,+v||60));rec();status(`Shaped the land from ${f.name}`);
+      }catch(err){status(`Could not import height map: ${err.message||err}`);}finally{if(url)URL.revokeObjectURL(url);}
+    };inp.click();
   }
 
   // ----- the heights as a 16-bit grey picture, for other 3D programs: black the lowest, white the highest -----
@@ -295,7 +310,11 @@ const Land = (() => {
       const c = data(L);
       if (a.snow_line != null) { c.snow = Math.max(0, +a.snow_line || 0); save(L, c); }
       if (a.water_level !== undefined) { c.water = a.water_level === null || a.water_level === 'none' ? null : +a.water_level; save(L, c); }
-      if (a.height_map) { const im = new Image(); im.src = a.height_map; await im.decode(); fromPicture(L, im, +a.high || 60, +a.low || 0); }
+      if(a.height_map){const src=a.height_map,isPng=typeof src==='string'&&/^data:image\/png;base64,/i.test(src);
+        const map=isPng?await HeightMap16.decode(unb64(src.slice(src.indexOf(',')+1))):null;
+        if(map)fromHeightMap(L,map,a.high==null?(map.metadata?.high??60):+a.high,a.low==null?(map.metadata?.low??0):+a.low,a.across==null?map.metadata?.across:null);
+        else{const im=new Image();im.src=src;await im.decode();fromPicture(L,im,+a.high||60,+a.low||0);}
+      }
       for (const s of [].concat(a.strokes || [])) {
         brush.tool = s.tool; brush.size = clamp(+s.size || 24, 1, 400); brush.strength = clamp(+s.strength || 50, 1, 100); brush.paint = s.paint || 'grass'; brush.plant = s.plant || 'firs';
         if (!TOOLS.some(([v]) => v === brush.tool)) throw new Error('a stroke\'s tool is raise, lower, smooth, flatten, paint or plant');
@@ -324,5 +343,5 @@ const Land = (() => {
       return { ok: true, world: L.name, across_m: c.size, lowest_m: +lo.toFixed(2), highest_m: +hi.toFixed(2), snow_line_m: c.snow || 0, water_level_m: c.water, ...(stood ? { props_stood: stood } : {}), ...(c.water != null ? { under_water: `${Math.round(under / c.H.length * 100)}%` } : {}), ...(grown ? { growing: grown } : {}), ...(png || {}), ...(probe.length ? { heights_m: probe } : {}), note: 'Places are metres from the middle: [x, z], z toward the camera at the start' };
     },
   });
-  return { data, at, start, stroke, brush, save, remake, fromPicture, STARTS };
+  return { data, at, start, stroke, brush, save, remake, fromPicture, fromHeightMap, STARTS };
 })();

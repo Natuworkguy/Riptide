@@ -1305,6 +1305,8 @@ class World:
             ocean.clear(self)
             from . import desert
             desert.clear(self)
+            from . import field
+            field.clear(self)
             for name in ("plain", "mountains", "land-mesh", "glacier"):
                 self.keys.pop(name, None)
             self.grass_at = None
@@ -1313,7 +1315,7 @@ class World:
         elif ground == "glacier":
             from . import glacier
             glacier.build(self, o)
-        elif ground not in ("ocean", "desert"):
+        elif ground not in ("ocean", "desert", "field"):
             self.plain_ground(o)
         lap("ground")
         pos, fwd = self.camera(job["camera"], W, H)
@@ -1329,6 +1331,10 @@ class World:
             from . import desert
             desert.build(self,o,job["camera"]["pos"])
             lap("desert")
+        if ground == "field":
+            from . import field
+            field.build(self,o,job["camera"]["pos"],job.get("worldTime",job.get("t",0)),job.get("worldDuration",0))
+            lap("wheat")
         if self.participating_air(o, pos):
             sc.cycles.volume_bounces = 2
         if ground == "mountains":
@@ -1380,7 +1386,7 @@ class World:
         return {"ms": int((time.time() - t0) * 1000), "device": self.device}
 
     def plain_ground(self, o):
-        """Plain studio floor (and field fallback), with the ground colour, sky and light."""
+        """Plain studio floor, with the ground colour, sky and light."""
         bpy = self.bpy
         if not self.changed("plain", [o.get("ground"), o.get("groundColor")]):
             return

@@ -826,29 +826,47 @@ const World = (() => {
     return root;
   }
 
-  // ----- wheat: blades standing round the spot the camera looks at, swaying in the wind -----
-  function fieldMesh(count, height, color, seed = 7) {
-    const blade = new T.BufferGeometry(), segs = 7, pos = [], idx = [];
-    for (let i = 0; i <= segs; i++) { const f = i / segs, w = f < .7 ? .006 : .018 * Math.sin((f - .7) / .3 * Math.PI) + .004; pos.push(-w, f, 0, w, f, 0); }
-    for (let i = 0; i < segs; i++) { const a = i * 2; idx.push(a, a + 1, a + 2, a + 1, a + 3, a + 2); }
-    blade.setAttribute('position', new T.Float32BufferAttribute(pos, 3)); blade.setIndex(idx); blade.computeVertexNormals();
-    const mat = new T.MeshStandardMaterial({ color: 0xffffff, roughness: .75, side: T.DoubleSide });
-    // uF1/uF2 are the two sway speeds (radians a second): 1.7 and 3.1, or the nearest that repeat exactly over the video
-    const uniforms = { uTime: { value: 0 }, uWind: { value: 4 }, uF1: { value: 1.7 }, uF2: { value: 3.1 } };
-    mat.onBeforeCompile = sh => { Object.assign(sh.uniforms, uniforms);
-      sh.vertexShader = 'uniform float uTime, uWind, uF1, uF2;\n' + sh.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
-        vec4 ip = instanceMatrix * vec4(0., 0., 0., 1.);
-        float sway = (sin(uTime * uF1 + ip.x * .013 + ip.z * .009) * .6 + sin(uTime * uF2 + ip.x * .05) * .25) * uWind * .018 * position.y * position.y;
-        transformed.x += sway; transformed.z += sway * .4;`); };
-    const mesh = new T.InstancedMesh(blade, mat, count), rand = rng(seed), m4 = new T.Matrix4(), q = new T.Quaternion(), e = new T.Euler(), c = lin(color), cc = new T.Color();
-    for (let i = 0; i < count; i++) {
-      const r = 3.5 + Math.sqrt(rand()) * 28, a = rand() * Math.PI * 2, h = height * (.75 + rand() * .5);
-      e.set((rand() - .5) * .35, rand() * Math.PI * 2, (rand() - .5) * .35); q.setFromEuler(e);
-      m4.compose(new T.Vector3(Math.cos(a) * r * M, 0, Math.sin(a) * r * M), q, new T.Vector3(M * (1 + rand() * .6), h * M, M));
-      mesh.setMatrixAt(i, m4); cc.copy(c).offsetHSL((rand() - .5) * .04, (rand() - .5) * .15, (rand() - .5) * .14); mesh.setColorAt(i, cc);
+  // ---- world-anchored clumps of wheat, with detailed near and lean far meshes ----
+  function fieldMesh(share,height,color,center) {
+    const group=new T.Group(),uniforms={uTime:{value:0},uWind:{value:4},uF1:{value:1.7},uF2:{value:3.1}};
+    const c=lin(color),cc=new T.Color(),m4=new T.Matrix4(),q=new T.Quaternion();
+    group.userData.uniforms=uniforms;group.userData.crop=[];
+    for(let lod=0;lod<3;lod++){
+      const points=FieldData.points(...center,share,height,lod);
+      if(!points.length)continue;
+      group.userData.crop.push({lod,points});
+      // Keep sculpted ears only close to the camera; farther stalks use
+      // progressively cheaper silhouettes with the same absolute placement.
+      const buckets=lod===0?[points.filter(p=>Math.hypot(p.x-center[0],p.z-center[1])<6),points.filter(p=>Math.hypot(p.x-center[0],p.z-center[1])>=6)]:[points];
+      for(let level=0;level<buckets.length;level++){
+      const visible=buckets[level];if(!visible.length)continue;
+      const p=FieldData.template(lod,7,false,lod===0&&level===0),g=new T.BufferGeometry();
+      g.setAttribute('position',new T.BufferAttribute(p.position,3));g.setIndex(new T.BufferAttribute(p.index,1));g.computeVertexNormals();
+      const cols=new Float32Array(p.tone.length*3);
+      for(let i=0;i<p.tone.length;i++)cols.set([p.tone[i],p.tone[i],p.tone[i]],i*3);
+      g.setAttribute('color',new T.BufferAttribute(cols,3));
+      const mat=new T.MeshStandardMaterial({color:0xffffff,roughness:.76,side:T.DoubleSide,vertexColors:true});
+      mat.onBeforeCompile=sh=>{Object.assign(sh.uniforms,uniforms);
+        sh.vertexShader='uniform float uTime,uWind,uF1,uF2;\n'+sh.vertexShader.replace('#include <begin_vertex>',`#include <begin_vertex>
+          vec4 ip=instanceMatrix*vec4(0.,0.,0.,1.);
+          float ph=floor(mod(ip.x*.0116+ip.z*.0078,6.2831853)/6.2831853*8.)*6.2831853/8.;
+          float sway=(sin(uTime*uF1+ph)*.6+sin(uTime*uF2+ph*2.7)*.25)*uWind*.018*position.y*position.y;
+          transformed.x+=sway;transformed.z+=sway*.4;`);};
+      // Keep shallow tile batches so the GPU can skip clumps outside
+      // the shot instead of drawing the whole ring of wheat.
+      const tiles=new Map(),tileSize=[8,14,28][lod];
+      for(const p of visible){const key=Math.floor(p.x/tileSize)+','+Math.floor(p.z/tileSize);if(!tiles.has(key))tiles.set(key,[]);tiles.get(key).push(p)}
+      for(const list of tiles.values()){
+        const mesh=new T.InstancedMesh(g,mat,list.length);
+        for(let i=0;i<list.length;i++){
+          const a=list[i];m4.compose(new T.Vector3(a.x*M,a.y*M,a.z*M),q,new T.Vector3(M*a.h,M*a.h,M*a.h));mesh.setMatrixAt(i,m4);
+          cc.copy(c).offsetHSL((a.tint-.5)*.035,(a.tint-.5)*.09,(a.tint-.5)*.14);mesh.setColorAt(i,cc);
+        }
+        mesh.castShadow=lod<2;mesh.receiveShadow=true;mesh.computeBoundingSphere();mesh.boundingSphere.radius+=Math.max(1,height)*M;group.add(mesh);
+      }
+      }
     }
-    mesh.castShadow = true; mesh.receiveShadow = true; mesh.frustumCulled = false; mesh.userData.uniforms = uniforms;
-    return mesh;
+    return group;
   }
 
   // ----- the ground under everything but the ocean -----
@@ -878,8 +896,14 @@ const World = (() => {
     const lib=libFinish&&World.finishHook?World.finishHook(libFinish.replace(/^lib:/,''),null,{size:[2.4,1,2.4],tile:2,ground:true}):null;
     const m=new T.Mesh(g,lib||mat);if(lib)mat.dispose();m.receiveShadow=true;m.frustumCulled=false;return m;
   }
-  function groundMesh(kind, color, libFinish) {
-    const size=8000*M,g=new T.PlaneGeometry(size,size,2,2);g.rotateX(-Math.PI/2);
+  function groundMesh(kind, color, libFinish, center=null, cropShare=0, cropHeight=.9) {
+    const size=8000*M;
+    let g;
+    if(kind==='field'&&center){
+      const data=Dunes.grid(...center,M),v=data.position,uv=data.uv;
+      for(let i=0;i<v.length/3;i++){const x=v[i*3]/M,z=v[i*3+2]/M;v[i*3+1]=FieldData.canopy(x,z,Math.hypot(x-center[0],z-center[1]),cropShare,cropHeight)*M;uv[i*2]=x/8000+.5;uv[i*2+1]=z/8000+.5}
+      g=new T.BufferGeometry();g.setAttribute('position',new T.BufferAttribute(v,3));g.setAttribute('uv',new T.BufferAttribute(uv,2));g.setIndex(new T.BufferAttribute(data.indices,1));g.computeVertexNormals();
+    }else{g=new T.PlaneGeometry(size,size,2,2);g.rotateX(-Math.PI/2)}
     const pt=kind==='floor'?'floor':'soil',rep=kind==='floor'?2000:3000;
     const mat=new T.MeshStandardMaterial({color:lin(color),roughness:kind==='floor'?.45:.95,metalness:0,map:tex(pt,rep,true),bumpMap:tex(pt,rep),bumpScale:kind==='floor'?.2:1.2});
     const lib=libFinish&&World.finishHook?World.finishHook(libFinish.replace(/^lib:/,''),null,{size:[size/M,1,size/M],tile:2,ground:true}):null;
@@ -1191,7 +1215,7 @@ const World = (() => {
   // swap a part when what it is built from changed
   function rebuild(B, name, key, make) {
     if (B.keys[name] === key) return B[name];
-    if (B[name]) { B.scene.remove(B[name]); B[name].traverse?.(x => { if ((x.isMesh || x.isPoints) && !x.userData.keep) { x.geometry?.dispose?.(); x.material?.dispose?.(); } }); }
+    if (B[name]) { B.scene.remove(B[name]); const disposed=new Set(); B[name].traverse?.(x => { if ((x.isMesh || x.isPoints) && !x.userData.keep) for(const d of [x.geometry,x.material])if(d&&!disposed.has(d)){d.dispose?.();disposed.add(d)} }); }
     B.keys[name] = key; B[name] = key == null ? null : make();
     if (B[name]) B.scene.add(B[name]);
     return B[name];
@@ -1254,14 +1278,20 @@ const World = (() => {
     // a field far off is the colour of what grows in it
     const soil = o.ground === 'field' ? '#' + lin(o.groundColor).lerp(lin(o.plants), .45).getHexString(T.SRGBColorSpace) : o.groundColor;
     const duneCenter=o.ground==='desert'?Dunes.center(cam.position.x/M,cam.position.z/M):null;
-    rebuild(B, 'land', ['field', 'desert', 'floor'].includes(o.ground) ? o.ground + soil + (o.floorFinish || '') + (duneCenter?.join(',')||'') : null, () => duneCenter?duneMesh(soil,o.floorFinish,duneCenter):groundMesh(o.ground,soil,o.floorFinish));
+    const cropCenter=o.ground==='field'?FieldData.center(cam.position.x/M,cam.position.z/M):null;
+    const cropShare=cropCenter?clamp(+o.grass,0,100)/100:0,cropHeight=Math.max(.05,+o.grassH||.9);
+    rebuild(B,'land',['field','desert','floor'].includes(o.ground)?o.ground+soil+(o.floorFinish||'')+(duneCenter?.join(',')||cropCenter?.join(',')||'')+(cropCenter?cropShare+'|'+cropHeight:''):null,
+      ()=>duneCenter?duneMesh(soil,o.floorFinish,duneCenter):groundMesh(o.ground,soil,o.floorFinish,cropCenter,cropShare,cropHeight));
     if (B.land) B.land.position.set(0, ground, 0);
-    const count = o.ground === 'field' ? Math.round(clamp(+o.grass, 0, 100) * 900) : 0;
-    const wheat = rebuild(B, 'wheat', count ? [count, (+o.grassH).toFixed(2), o.plants].join('|') : null, () => fieldMesh(count, Math.max(.05, +o.grassH || .9), o.plants));
+    const share=o.ground==='field'?clamp(+o.grass,0,100)/100:0;
+    if(!share&&typeof FieldPath !== 'undefined')FieldPath.release(B);
+    const fieldCenter=share?cropCenter:null;
+    const wheat=rebuild(B,'wheat',share?[share,(+o.grassH).toFixed(3),o.plants,...fieldCenter].join('|'):null,
+      ()=>fieldMesh(share,Math.max(.05,+o.grassH||.9),o.plants,fieldCenter));
     if (wheat) { const u = wheat.userData.uniforms; wheat.position.set(0, ground, 0); u.uTime.value = t;
       // the wheat's own sway (worlds from before it follow the wind); looped, each speed is a whole number of swings over the video
       u.uWind.value = Math.max(0, +(o.sway ?? o.wind) || 0);
-      const fit = f => { const d = Math.max(.1, +S.dur || 1), n = Math.max(1, Math.round(f * d / (2 * Math.PI))); return 2 * Math.PI * n / d; };
+      const fit=f=>FieldData.frequency(Math.max(.1,World.worldTime(L,S.dur)),true,f);
       u.uF1.value = o.swayLoop ? fit(1.7) : 1.7; u.uF2.value = o.swayLoop ? fit(3.1) : 3.1; }
     // a breaking wave
     const swell = o.ground === 'ocean' ? Math.max(0, +o.swell || 0) : 0;

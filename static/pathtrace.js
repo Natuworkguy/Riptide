@@ -3,7 +3,7 @@
 // goes, bounce by bounce (light from the sky and from everything lit, soft shadows, glass bending what is behind it,
 // real reflections and depth of field), refined over many samples. In the scene editor's Path traced view it clears
 // up while you watch; in an export, each frame is given every sample before it is kept. What a path tracer cannot
-// draw is left out of its frames: volumetric clouds, wheat and dust; the ocean and authored breaker have real geometry.
+// draw is left out of its frames: volumetric clouds and dust; wheat, the ocean and authored breaker have real geometry.
 const PathTrace = (() => {
   const T = window.RiptideThree, M = World.M;
   let pt = null, sceneKey = '', camKey = '', skyKey = '', sky = null;
@@ -79,19 +79,20 @@ const PathTrace = (() => {
   }
 
   // what it draws: the world less what it cannot, with real ocean geometry; put back by the function it returns
-  function prepare(B, o, ground, cam) {
+  function prepare(B, o, ground, cam, t, L) {
     const hidden = [], was = { env: B.scene.environment, bg: B.scene.background, fog: B.scene.fog, envI: B.scene.environmentIntensity, bgI: B.scene.backgroundIntensity };
     B.scene.traverse(n => { if (!n.visible) return;
       if (n === B.sky || n.isPoints || n.isLine || n.isSprite || n.isInstancedMesh || (n.isMesh && n.material?.isShaderMaterial)) { n.visible = false; hidden.push(n); } });
     const ocean = o.ground === 'ocean' ? OceanPath.snapshot(B,o,cam,ground) : {items:[],key:''};
-    for(const m of ocean.items) B.scene.add(m);
+    const crops=o.ground==='field'?FieldPath.snapshot(B,o,cam,ground,t,L):{items:[],key:''};
+    for(const m of [...ocean.items,...crops.items]) B.scene.add(m);
     const photo = B.scene.background?.isTexture && o.hdri;
     if (!photo) { const pic = skyPicture(B, o); B.scene.environment = pic; B.scene.background = pic; B.scene.environmentIntensity = 1; B.scene.backgroundIntensity = 1;
       B.scene.environmentRotation.set(0, 0, 0); B.scene.backgroundRotation.set(0, 0, 0); }
     B.scene.fog = null;
-    const restore=()=>{ for (const n of hidden) n.visible = true; for(const m of ocean.items) if(m.parent)m.parent.remove(m);
+    const restore=()=>{ for (const n of hidden) n.visible = true; for(const m of [...ocean.items,...crops.items]) if(m.parent)m.parent.remove(m);
       B.scene.environment = was.env; B.scene.background = was.bg; B.scene.fog = was.fog; B.scene.environmentIntensity = was.envI; B.scene.backgroundIntensity = was.bgI; };
-    return {restore,key:ocean.key};
+    return {restore,key:ocean.key+'|'+crops.key};
   }
 
   // the film camera as a real one: its lens's f-stop and where it is focused, for depth of field
@@ -117,7 +118,7 @@ const PathTrace = (() => {
     const R = World.renderer, p = tracer();
     World.applyFilmResponse(R, o);
     if (R.domElement.width !== W || R.domElement.height !== H) R.setSize(W, H, false);
-    const ground = -(+o.eye || 1.7) * M, prepared = prepare(B, o, ground, cam), c = lensOf(cam, o);
+    const ground = -(+o.eye || 1.7) * M, prepared = prepare(B, o, ground, cam, t, L), c = lensOf(cam, o);
     try {
       for (const tracer of [p._pathTracer,p._lowResPathTracer]) tracer.material.uniforms.riptidePlanarFocus.value=c.userData.planarFocus?1:0;
       const sk = JSON.stringify(o) + '|' + World.version + '|' + B.propsKey + '|' + prepared.key + '|' + B.keys.land + '|' + (B.members || []).map(m => m.matrixWorld.elements.join()).join() + '|' + t;

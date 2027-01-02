@@ -545,7 +545,7 @@ const Toon = (() => {
     m.userData.toon='face';m.userData.noInk=true;mats.set(k,m);return m;
   }
   const aq=v=>Math.round(v*500)/500;
-  function animeFace(skull,P,pose,m,blink,lip,talk,mouthKind) {
+  function animeFace(skull,P,pose,m,blink,lip,talk,mouthKind,manualLook) {
     const iris=P.eyes||'#5b3a22', dark=P.lashes||shade(P.hair||'#25202c',.17), eyes=[], mature=!!BUILDS[P.build]&&!['kid','tiny'].includes(P.build);
     const add=(k,x0,x1,lo,hi,off,material)=>{const n=mesh(animePatch(k,x0,x1,lo,hi,off),material);n.userData.animePigment=true;skull.add(n);return n;};
     for(const sx of [1,-1]){
@@ -602,8 +602,12 @@ const Toon = (() => {
           q.node.geometry=animePatch([key,q.id,px,py,aq(rx)].join('|'),x0,x1,x=>Math.max(lo(x),Math.min(hi(x),yy-e(x))),x=>Math.max(lo(x),Math.min(hi(x),yy+e(x))),q.z,!!q.fibers);if(q.fibers)animeIrisColour(q.node.geometry,xx,yy,rx,ry);q.node.visible=q.node.geometry.index.count>0;
         }
       };
-      const n0=[clamp((pose.eyes?.[1]||0)/40,-1,1),clamp((pose.eyes?.[0]||0)/35,-1,1)];
-      place(...n0);eyes.push({side:sx,at:[cx,cy],n0,place});
+      // Existing pose-editor @look keys drive rendered anime irises as well
+      // as round-model eye bones. They are the actor's base gaze; explicit
+      // Look-at target keys can still lead the eyes to a real scene prop.
+      const n0=[clamp(((pose.eyes?.[1]||0)+(+manualLook?.[1]||0))/40,-1,1),clamp(((pose.eyes?.[0]||0)+(+manualLook?.[0]||0))/35,-1,1)];
+      const eye={side:sx,at:[cx,cy,animeFaceZ(cx,cy)+.02],n0,gaze:n0.slice(),place:(x,y)=>{eye.gaze=[clamp(x,-1,1),clamp(y,-1,1)];place(...eye.gaze);}};
+      eye.place(...n0);eyes.push(eye);
     }
     skull.userData.drawnEyes=eyes;
     if(mouthKind!=='none'){
@@ -638,6 +642,27 @@ const Toon = (() => {
   }
   // A solid tapered lock with a central ridge, not a drawn triangle. It can
   // cast a shadow across a forehead and remain legible in profile.
+  // Relative hair-tip morph targets: a rooted lock bends rather than
+  // rotating rigidly or sliding off the scalp. Cache the original geometry
+  // and four small displacement/normal fields once per haircut. No per-frame
+  // geometry copies or mutable simulation state; the same shape exports GLB.
+  function hairMorphs(g,R,N,amplitude){
+    const base=g.attributes.position,normal=g.attributes.normal,targets=[],normals=[];
+    for(const [name,ax,az] of [['left',-1,0],['right',1,0],['back',0,-1],['forward',0,1]]){
+      const d=new Float32Array(base.array.length),p=new Float32Array(base.array);
+      for(let i=0;i<base.count;i++){
+        const f=Math.floor(i/N)/R,w=f*f*(3-2*f),a=amplitude*w;
+        d[i*3]=ax*a;d[i*3+1]=-.012*w*w*(Math.abs(ax)+Math.abs(az));d[i*3+2]=az*a*.72;
+        for(let k=0;k<3;k++)p[i*3+k]+=d[i*3+k];
+      }
+      const bent=new T.BufferGeometry();bent.setAttribute('position',new T.BufferAttribute(p,3));bent.setIndex(g.index);bent.computeVertexNormals();
+      const nd=new Float32Array(normal.array.length),bn=bent.attributes.normal;
+      for(let i=0;i<nd.length;i++)nd[i]=bn.array[i]-normal.array[i];
+      const pos=new T.BufferAttribute(d,3),norm=new T.BufferAttribute(nd,3);pos.name=norm.name=name;
+      targets.push(pos);normals.push(norm);bent.dispose();
+    }
+    g.morphAttributes.position=targets;g.morphAttributes.normal=normals;g.morphTargetsRelative=true;return g;
+  }
   function animeLock(key,A,B,C,width,lift){
     return once('anime-lock|'+key,()=>{
       const pos=[],idx=[],cols=[],R=32,N=18;
@@ -651,11 +676,19 @@ const Toon = (() => {
 
       }
       for(let j=0;j<R;j++)for(let i=0;i<N;i++){const a=j*N+i,b=j*N+(i+1)%N;idx.push(a,b,b+N,a,b+N,a+N);}
-      const g=animeGeometry(pos,idx);g.setAttribute('color',new T.Float32BufferAttribute(cols,3));return g;
+      const g=animeGeometry(pos,idx);g.setAttribute('color',new T.Float32BufferAttribute(cols,3));
+      return hairMorphs(g,R,N,clamp(.028+Math.hypot(C[0]-A[0],C[1]-A[1])*.055,.04,.12));
     });
   }
   function animeLockMat(col){const key='anime-lock-mat|'+col;if(mats.has(key))return mats.get(key);
     const m=new T.MeshPhysicalMaterial({color:World.lin(shade(col,1.45)),vertexColors:true,roughness:.44,sheen:.35,sheenColor:World.lin(shade(col,1.25)),sheenRoughness:.4});m.userData.toon='hair';withRim(m);mats.set(key,m);return m;}
+  function hairFollow(skull,x,z){
+    for(const n of skull.children){
+      if(n.userData.hairFollow==null||!n.morphTargetInfluences)continue;
+      const w=n.userData.hairFollow??1,side=clamp(x*w,-1,1),front=clamp(z*w,-1,1),a=n.morphTargetInfluences;
+      a[0]=Math.max(0,-side);a[1]=Math.max(0,side);a[2]=Math.max(0,-front);a[3]=Math.max(0,front);
+    }
+  }
   function animeHair(skull,style,col,t) {
     if(style==='bald')return;
     const base=mat('hair',col);
@@ -671,11 +704,12 @@ const Toon = (() => {
       [[[-.38,1.02],[-.63,.78],[-.65,.33],.13,.11],[[-.33,1.04],[.00,.82],[.38,.35],.18,.17],
        [[-.20,1.06],[.21,.87],[.61,.43],.16,.17],[[.02,1.02],[.57,.78],[.72,.32],.155,.13],
        [[.34,.91],[.76,.65],[.78,.18],.13,.10]];
-    bangs.forEach(([a,b,c,w,l],i)=>skull.add(mesh(animeLock(style+i,a,b,c,w,l),animeLockMat(shade(col,i%2?1.15:1.02)))));
+    const lock=(geometry,material,weight)=>{const n=mesh(geometry,material);n.userData.hairFollow=weight;skull.add(n);};
+    bangs.forEach(([a,b,c,w,l],i)=>lock(animeLock(style+i,a,b,c,w,l),animeLockMat(shade(col,i%2?1.15:1.02)),.56+(i%3)*.11));
     if(style==='bob'){
-      skull.add(mesh(animeLock('bob-side-tucked',[-.65,.76],[-.89,.13],[-.69,-.38],.125,.08),animeLockMat(col)));
-      skull.add(mesh(animeLock('bob-side-long',[.66,.74],[.98,.02],[.55,-.76],.188,.105),animeLockMat(col)));
-      skull.add(mesh(animeLock('bob-side-tip',[.76,.40],[.92,-.20],[.64,-.69],.085,.09),animeLockMat(shade(col,1.12))));
+      lock(animeLock('bob-side-tucked',[-.65,.76],[-.89,.13],[-.69,-.38],.125,.08),animeLockMat(col),.78);
+      lock(animeLock('bob-side-long',[.66,.74],[.98,.02],[.55,-.76],.188,.105),animeLockMat(col),1);
+      lock(animeLock('bob-side-tip',[.76,.40],[.92,-.20],[.64,-.69],.085,.09),animeLockMat(shade(col,1.12)),.92);
     }
     if(style==='bun')skull.add(mesh(sphere(32),base,[0,1,-.40],[.36,.34,.38]));
     if(style==='ponytail'){const tail=mesh(limb(.77,.19,.06,.3),base,[0,.57,-.89]);tail.rotation.x=deg(-28-8*Math.sin(t*2.6));skull.add(tail);}
@@ -803,7 +837,12 @@ const Toon = (() => {
       skull.add(mesh(animeHeadGeo(),mSkin));
       for(const sx of [1,-1]){const ear=mesh(sphere(24),mSkin,[sx*.86,-.125,-.07],[.13,.21,.16]);ear.rotation.z=deg(-sx*12);skull.add(ear);}
       animeHair(skull,hairStyle,hair,t);
-      animeFace(skull,P,pose,m,blink,lip,talk,mouthKind);
+      const beforeT=Math.max(0,t-.075),before=actingAt(P,beforeT,{...c,t:beforeT}).pose;
+      const manual=typeof Pose!=='undefined'?Pose.poseAt(P,t):{},previous=typeof Pose!=='undefined'?Pose.poseAt(P,beforeT):{};
+      const delta=(axis)=>['Head','Neck'].reduce((sum,b)=>sum+(pose.b[b]?.[axis]||0)-(before.b[b]?.[axis]||0)+(+manual[b]?.[axis]||0)-(+previous[b]?.[axis]||0),0);
+      skull.userData.hairRest=[clamp(-delta(1)/20,-1,1),clamp(-delta(0)/20,-1,1)];
+      hairFollow(skull,...skull.userData.hairRest);
+      animeFace(skull,P,pose,m,blink,lip,talk,mouthKind,manual['@look']);
     } else {
       // the head: a ball, scaled to the build's skull; everything on the face in its units (radius 1, facing +Z)
       skull.position.set(0, B.head * .8, B.head * .03); skull.scale.set(B.head * B.skull[0], B.head * B.skull[1], B.head * B.skull[2]);
@@ -857,7 +896,13 @@ const Toon = (() => {
     root.updateMatrixWorld(true); const skel = new T.Skeleton([spine, chest]); for (const s of skinned) s.bind(skel);
     // the acting pose on the bones (the rest is arms hanging, feet together, facing +Z)
     body.traverse(n => { if (n.isBone && pose.b[n.name]) { const [x, y, z] = pose.b[n.name]; n.rotation.set(deg(x), deg(y), deg(z), 'XYZ'); } });
-    root.userData.toonOf = P.id; root.userData.toon = { k, B, L, st, head, neck, skull };
+    root.userData.toonOf = P.id;
+    // Runtime rig references are not glTF extras. The exporter already
+    // writes these actual nodes, skin, meshes and morph weights. Serializing
+    // this reference bundle was also writing nested Object3D JSON for the
+    // entire head/skeleton, adding tens of MB to each animation frame.
+    // Non-enumerable keeps direct editor/staging access but not JSON copies.
+    Object.defineProperty(root.userData,'toon',{value:{k,B,L,st,head,neck,skull},enumerable:false,writable:true,configurable:true});
     return root;
   }
 
@@ -1009,10 +1054,35 @@ const Toon = (() => {
     if (f >= 1 || !prev) return cur.at ? { at: cur.at, w: prev ? 1 : f } : null;
     return { at: cur.at, from: prev.at, w: f };
   };
+  // Anime eyes acquire a new fixation before the head follows it. The
+  // existing look keys are the only direction input: every value is a pure
+  // function of the shot's time, so scrubbing/export cannot accumulate lag.
+  function animeLookAtTime(P,t){
+    const k=(Array.isArray(P.looks)?P.looks:[]).filter(x=>x&&'at'in x).map(x=>({...x,t:+x.t||0})).sort((a,b)=>a.t-b.t);
+    let i=-1;for(let n=0;n<k.length;n++)if(k[n].t<=t+1e-6)i=n;
+    if(i<0)return P.look?{from:null,at:P.look,eye:1,head:1,neck:1,elapsed:Infinity}:null;
+    const q=k[i],from=i>0?k[i-1].at:P.look||null,elapsed=Math.max(0,t-q.t),
+      // Fixation within roughly two frames at 24 fps; head and neck have
+      // different delayed, eased reaches, rather than mirroring eye motion.
+      eye=smooth(elapsed/.09),head=smooth((elapsed-.045)/.29),neck=smooth((elapsed-.085)/.35);
+    return {from,at:q.at,eye,head,neck,elapsed};
+  }
+  // Interpolate directions on a sphere around the actual actor instead of
+  // crossing the actor's head when two opposite world positions are lerped.
+  function lookGoal(from,to,origin,f){
+    if(!from&&!to)return {goal:null,w:0};
+    if(!from)return {goal:to,w:f};if(!to)return {goal:from,w:1-f};
+    const a=from.clone().sub(origin),b=to.clone().sub(origin),al=a.length(),bl=b.length();
+    if(al<1e-6||bl<1e-6)return {goal:from.clone().lerp(to,f),w:1};
+    a.multiplyScalar(1/al);b.multiplyScalar(1/bl);
+    const q=new T.Quaternion().setFromUnitVectors(a,b),d=a.applyQuaternion(new T.Quaternion().slerp(q,f));
+    return {goal:origin.clone().addScaledVector(d,mix(al,bl,f)),w:1};
+  }
   function targetOf(at, ctx) {
     if (!at) return null;
     if (at === 'camera') return ctx.cam?.position?.clone() || null;
     if (Array.isArray(at)) return new T.Vector3((+at[0] || 0) * M, (+at[1] || 0) * M + ctx.ground, (+at[2] || 0) * M);
+    if(ctx.animeTargets?.has(at))return ctx.animeTargets.get(at).clone();
     let node = null, Q = null;
     ctx.B.props?.traverse(n => { if (!node && n.userData.toonOf != null && (n.userData.toonOf === at)) node = n; });
     if (node) { const h = node.userData.toon; const p = new T.Vector3(); h.skull.getWorldPosition(p); return p; }
@@ -1028,11 +1098,64 @@ const Toon = (() => {
     bone.quaternion.premultiply(new T.Quaternion().setFromEuler(new T.Euler(-pitch, yaw, 0, 'YXZ')));
     bone.updateMatrixWorld(true);
   };
+  function animeTurnTo(bone,target,amount,maxYaw,maxPitch){
+    if(!target||amount<=0)return;
+    const parent=bone.parent;parent.updateMatrixWorld(true);
+    const local=parent.worldToLocal(target.clone()).sub(bone.position);if(local.lengthSq()<1e-12)return;
+    const yaw=clamp(Math.atan2(local.x,local.z),-maxYaw,maxYaw),pitch=clamp(Math.atan2(local.y,Math.hypot(local.x,local.z)),-maxPitch,maxPitch);
+    const desired=new T.Vector3(Math.sin(yaw)*Math.cos(pitch),Math.sin(pitch),Math.cos(yaw)*Math.cos(pitch));
+    // Preserve the acting pose's existing roll and measure correction from
+    // its actual forward orientation, not from straight-ahead zero Euler.
+    const current=new T.Vector3(0,0,1).applyQuaternion(bone.quaternion),delta=new T.Quaternion().setFromUnitVectors(current,desired);
+    bone.quaternion.premultiply(new T.Quaternion().slerp(delta,amount));bone.updateMatrixWorld(true);
+  }
+  function animeAim(r,Q,ctx){
+    const h=r.userData.toon,L=animeLookAtTime(Q,ctx.t);
+    const base=h.lookBase||(h.lookBase={neck:h.neck.quaternion.clone(),head:h.head.quaternion.clone()});
+    h.neck.quaternion.copy(base.neck);h.head.quaternion.copy(base.head);r.updateMatrixWorld(true);
+    const eyes=h.skull.userData.drawnEyes||[],rest=h.skull.userData.hairRest||[0,0];
+    if(!L){for(const e of eyes)e.place(...e.n0);hairFollow(h.skull,...rest);return;}
+    // Resolve both actual targets from the same rest pose before applying
+    // a head turn. This avoids dependence on which frame was viewed before.
+    const from=targetOf(L.from,ctx),to=targetOf(L.at,ctx),origin=h.skull.getWorldPosition(new T.Vector3());
+    const targetAngles=goal=>{if(!goal)return [0,0];const p=h.skull.worldToLocal(goal.clone());return [Math.atan2(p.x,p.z),Math.atan2(p.y,Math.hypot(p.x,p.z))];};
+    const A=targetAngles(from),Z=targetAngles(to),wrap=a=>Math.atan2(Math.sin(a),Math.cos(a)),u=Math.max(0,L.elapsed-.065),
+      // Opposite to the turn at first, then a small damped overshoot. No
+      // accumulated simulation and no displacement of the pinned hair roots.
+      follow=Number.isFinite(L.elapsed)?Math.exp(-u*7)*Math.sin(u*17):0;
+    const x=clamp(rest[0]-wrap(Z[0]-A[0])*1.30*follow,-1,1),z=clamp(rest[1]-(Z[1]-A[1])*1.20*follow,-1,1);
+    hairFollow(h.skull,x,z);
+    const neckGoal=lookGoal(from,to,origin,L.neck),headGoal=lookGoal(from,to,origin,L.head),eyeGoal=lookGoal(from,to,origin,L.eye);
+    animeTurnTo(h.neck,neckGoal.goal,neckGoal.w*.36,deg(60),deg(35));
+    animeTurnTo(h.head,headGoal.goal,headGoal.w*.86,deg(60),deg(35));
+    h.skull.updateMatrixWorld(true);
+    if(!eyeGoal.goal||eyeGoal.w<=0){for(const e of eyes)e.place(...e.n0);return;}
+    const local=h.skull.worldToLocal(eyeGoal.goal.clone());
+    for(const e of eyes){
+      const dx=local.x-e.at[0],dy=local.y-e.at[1],dz=local.z-e.at[2];
+      const nx=Math.atan2(dx,dz)/deg(35),ny=Math.atan2(dy,Math.hypot(dx,dz))/deg(28);
+      e.place(mix(e.n0[0],nx,eyeGoal.w),mix(e.n0[1],ny,eyeGoal.w));
+    }
+  }
   World.stageHooks.push(ctx => {
     const { B, o, t } = ctx; if (!B.props) return;
-    const roots = []; B.props.traverse(n => { if (n.userData.toonOf != null && n.userData.toon) roots.push(n); });
-    for (const r of roots) {
-      const P = (o.objects && World.findPart?.(o.objects, r.userData.toonOf)) || null, Q = P?.P || P; if (!Q) continue;
+    const cast=[];B.props.traverse(r=>{if(r.userData.toonOf==null||!r.userData.toon)return;
+      const P=o.objects&&World.findPart?.(o.objects,r.userData.toonOf),Q=P?.P||P;if(Q)cast.push({r,Q});});
+    // Snapshot actual cast positions from their base poses before any anime
+    // actor turns. Two people looking at each other must not depend on the
+    // scene traversal order or on an earlier call to stage the same frame.
+    // Scenes without directed anime gaze retain the original traversal cost.
+    const directs=({r,Q})=>Q.style==='anime'&&(Q.look||Q.looks?.length||r.userData.toon.lookBase),animeCast=cast.filter(directs);
+    const animeTargets=new Map();
+    if(animeCast.length){
+      for(const {r} of animeCast){const h=r.userData.toon;
+        const base=h.lookBase||(h.lookBase={neck:h.neck.quaternion.clone(),head:h.head.quaternion.clone()});
+        h.neck.quaternion.copy(base.neck);h.head.quaternion.copy(base.head);r.updateMatrixWorld(true);
+      }
+      for(const {r} of cast)animeTargets.set(r.userData.toonOf,r.userData.toon.skull.getWorldPosition(new T.Vector3()));
+    }
+    for (const {r,Q} of cast) {
+      if(Q.style==='anime'){if(directs({r,Q}))animeAim(r,Q,{...ctx,animeTargets});continue;}
       const L = lookAtTime(Q, t); if (!L) continue;
       const tgt = targetOf(L.at, { ...ctx }), from = L.from ? targetOf(L.from, { ...ctx }) : null;
       const h = r.userData.toon;

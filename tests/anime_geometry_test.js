@@ -29,6 +29,8 @@ const summary=(skull)=>{
 };
 assert(Toon.styles.some(([k])=>k==='anime'));
 const a=Toon.figure(P,.6),skull=a.userData.toon.skull,A=summary(skull);
+assert.equal(JSON.parse(JSON.stringify(a.userData)).toonOf,P.id);
+assert(!Object.keys(a.userData).includes('toon')&&a.userData.toon.skull===skull);
 console.log('Anime head geometry',A);
 assert(A.meshes>=20&&A.verts>10000&&A.invalid===0&&A.degenerate===0,A);
 assert.equal(skull.userData.drawnEyes.length,2);
@@ -80,6 +82,59 @@ for(let i=0;i<320;i++){const x=Math.sin(i*.81),y=Math.cos(i*.33);for(const e of 
 const cache=Toon.animeCacheUsage();assert(cache.bytes<=cache.limit&&cache.entries<=1152,cache);
 console.log('Dynamic facial cache budget',cache);
 console.log('Authored adult proportions and bounded geometry',{headHeights,iris,locks,skinned,totalVertices});
+// Existing Look keys are the sole direction input. The pupils acquire the
+// new fixation first, the head/neck then follow, and rooted hair tips lag
+// and settle. With no simulation history, arbitrary scrub/revisit is exact.
+World.findPart=(arr,id)=>({P:arr.find(p=>p.id===id)});
+const aim=World.stageHooks[0],talking={...P,id:'turning',blink:false,looks:[{t:0,at:[0,1.62,3]},{t:1,at:[1.8,1.62,1.4]},{t:2,at:null}]};
+const stateAt=t=>{
+ const group=new T.Group(),node=World.custom.toon(talking,t);group.add(node);group.updateMatrixWorld(true);
+ const h=node.children[0].userData.toon,ctx={B:{props:group},o:{objects:[talking]},ground:0,t};
+ aim(ctx);const snapshot=()=>({head:h.head.quaternion.toArray(),neck:h.neck.quaternion.toArray(),gaze:h.skull.userData.drawnEyes.map(e=>e.gaze.slice()),hair:h.skull.children.filter(n=>n.userData.hairFollow!=null&&n.morphTargetInfluences).map(n=>n.morphTargetInfluences.slice())});
+ const out=snapshot();aim(ctx);assert.deepEqual(snapshot(),out,'same-frame restaging must not accumulate the turn');
+ return {out,h};
+};
+const beforeLook=stateAt(.95),earlyLook=stateAt(1.083),middleLook=stateAt(1.18),settledLook=stateAt(1.70),releasedLook=stateAt(2.70);
+const angle=(a,b)=>new T.Quaternion(...a).angleTo(new T.Quaternion(...b));
+const hairPeak=x=>Math.max(...x.out.hair.flat());
+assert(earlyLook.out.gaze[0][0]-beforeLook.out.gaze[0][0]>.25,earlyLook.out);
+assert(angle(beforeLook.out.head,earlyLook.out.head)<.18,earlyLook.out);
+assert(angle(beforeLook.out.head,settledLook.out.head)>.18,settledLook.out);
+assert(hairPeak(middleLook)>.08&&hairPeak(settledLook)<hairPeak(middleLook)*.16,[hairPeak(middleLook),hairPeak(settledLook)]);
+assert(hairPeak(releasedLook)<.04,releasedLook.out);
+assert.deepEqual(stateAt(1.18).out,middleLook.out);
+let morphBytes=0;for(const n of middleLook.h.skull.children.filter(n=>n.userData.hairFollow!=null&&n.morphTargetInfluences)){const g=n.geometry;assert(g.morphTargetsRelative&&g.morphAttributes.position.length===4);
+ for(const key of ['position','normal'])for(const a of g.morphAttributes[key]){
+  morphBytes+=a.array.byteLength;assert(Array.from(a.array).every(Number.isFinite));
+  if(key==='position')assert(a.getX(0)===0&&a.getY(0)===0&&a.getZ(0)===0);
+ }
+ // At each full author-created tip extreme the indexed hair surface
+ // remains real nondegenerate geometry, not a sprite or rigid rotation.
+ for(const target of g.morphAttributes.position){
+  const p=g.attributes.position,idx=g.index.array,A=new T.Vector3(),B=new T.Vector3(),C=new T.Vector3(),D=new T.Vector3();
+  const v=(out,i)=>out.fromBufferAttribute(p,i).add(D.fromBufferAttribute(target,i));
+  for(let i=0;i<idx.length;i+=3){v(A,idx[i]);v(B,idx[i+1]).sub(A);v(C,idx[i+2]).sub(A);assert(B.cross(C).lengthSq()>1e-16);}
+ }
+}
+assert(morphBytes<1024*1024,morphBytes);
+console.log('Deterministic eye-lead/head follow/hair settlement',{earlyEye:earlyLook.out.gaze[0][0],earlyHead:angle(beforeLook.out.head,earlyLook.out.head),settledHead:angle(beforeLook.out.head,settledLook.out.head),hairPeak:hairPeak(middleLook),lateHair:hairPeak(settledLook),morphBytes});
+const castA={...P,id:'actor-a',look:'actor-b'},castB={...P,id:'actor-b',look:'actor-a'};
+const mutual=(reverse)=>{const group=new T.Group(),a=World.custom.toon(castA,1.2),b=World.custom.toon(castB,1.2);
+ a.position.set(-80,0,0);b.position.set(80,0,95);group.add(...(reverse?[b,a]:[a,b]));group.updateMatrixWorld(true);
+ const ctx={B:{props:group},o:{objects:[castA,castB]},ground:0,t:1.2};
+ const values=()=>[a,b].map(x=>{const h=x.children[0].userData.toon;return [h.head.quaternion.toArray(),h.neck.quaternion.toArray(),h.skull.userData.drawnEyes.map(e=>e.gaze.slice())];});
+ aim(ctx);const result=values();aim(ctx);assert.deepEqual(values(),result);return result;
+};
+assert.deepEqual(mutual(false),mutual(true),'mutual eye contact must not depend on cast traversal order');
+// The standard pose editor's manual @look is meaningful on drawn anime
+// eyes too (there are no conventional Eye bones). Manual head key motion
+// also contributes to the same rooted follow-through morphs.
+const baseGaze=Toon.figure(P,.7).userData.toon.skull.userData.drawnEyes[0].gaze[0];
+globalThis.Pose={poseAt:(_p,t)=>({'@look':[0,t*30],Head:[0,t*50,0]})};
+const direct=Toon.figure(P,.7).userData.toon.skull;
+assert(direct.userData.drawnEyes[0].gaze[0]-baseGaze>.35,[direct.userData.drawnEyes[0].gaze[0],baseGaze]);
+assert(direct.children.filter(n=>n.userData.hairFollow!=null).some(n=>n.morphTargetInfluences.some(w=>w>.05)));
+delete globalThis.Pose;
 // Exercise the production FilmLook shadow fitting using real Three objects,
 // before the separate actual Chromium portrait verifies the rendered pixels.
 World.findPart=(arr,id)=>({P:arr.find(p=>p.id===id)});

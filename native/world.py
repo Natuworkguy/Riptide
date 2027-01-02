@@ -1421,47 +1421,14 @@ class World:
             rgb = people.fine(rgb, np.stack([get("Noisy Image.R"), get("Noisy Image.G"), get("Noisy Image.B")], -1), get("Object Index.X", "IndexOB.X", "Object Index.V"))
         if not self.atmosphere_needed(o):
             return rgb
-        P = np.stack([get("Position.X"), get("Position.Y"), get("Position.Z")], -1)
-        Z = get("Depth.Z", ".Z")
-        sky = Z > 1e8
-        haze = 0. if float(o.get("volume") or 0) > 0 else float(o.get("haze") or 0)
-        fog = float(o.get("fog") or 0)
-        v = P - cam[None, None, :]
-        dist = np.linalg.norm(v, axis=-1)
-        dirs = v / np.maximum(dist, 1e-6)[..., None]
-        # rays to the sky: as far as the air goes, along the way they point
-        if sky.any():
-            H, W = sky.shape
-            cd = self.cam.data
-            yy, xx = np.mgrid[0:H, 0:W]
-            ty = math.tan(cd.angle_y / 2)
-            px = (xx + .5 - W / 2) / (H / 2) * ty
-            py = -(yy + .5 - H / 2) / (H / 2) * ty
-            M = np.array(self.cam.matrix_world)[:3, :3]
-            d = np.stack([px, py, -np.ones_like(px)], -1) @ M.T
-            d /= np.linalg.norm(d, axis=-1, keepdims=True)
-            dirs = np.where(sky[..., None], d, dirs)
-            dist = np.where(sky, 1e5, dist)
-        density = min(100.0, haze) * 4e-5 + min(100.0, fog) * 2e-6
-        b = 1 / max(1.0, float(o.get("hazeFall") or 250))
-        h0 = max(cam[2], 0)
-        dh = dirs[..., 2] * dist
-        bd = b * dh
-        k = np.where(np.abs(bd) > 1e-4, (1 - np.exp(-np.clip(bd, -50, 50))) / np.where(np.abs(bd) > 1e-4, bd, 1), 1)
-        amount = 1 - np.exp(-density * math.exp(-b * h0) * dist * k)
-        amount = np.where(sky, amount * np.clip(1 - dirs[..., 2] / .3, 0, 1) * .85, amount)
-        # the air's own colour: the sky's, just above the horizon, where the picture shows it
-        air = getattr(self, "air_fill", None)
-        if air is None:
-            band = sky & (dirs[..., 2] > 0) & (dirs[..., 2] < .12)
-            air = rgb[band].mean(0) if band.sum() > 50 else np.array([.55, .65, .8]) * .5
-        glow = float(o.get("hazeGlow") if o.get("hazeGlow") is not None else 60) / 100
-        sun_dir = getattr(self, "sun_dir", None)
-        glow *= getattr(self, "sun_glow_power", 0.)
-        to_sun = np.clip(dirs @ sun_dir, 0, 1)[..., None] if sun_dir is not None and glow else 0
-        sun_col = air * np.array([1.25, 1.05, .8])
-        col = air[None, None, :] + sun_col * (to_sun ** 6 * .6 + to_sun ** 40 * 1.4) * glow
-        return rgb * (1 - amount[..., None]) + col * amount[..., None]
+        P=np.stack([get("Position.X"),get("Position.Y"),get("Position.Z")],-1)
+        Z=get("Depth.Z",".Z")
+        # Combined and Position are now owned float32 stacks. Release the
+        # separately decoded channels before performing the composite.
+        ch.clear()
+        from . import atmosphere
+        return atmosphere.composite(rgb,P,Z,cam,np.array(self.cam.matrix_world)[:3,:3],self.cam.data.angle_y,o,
+                                    getattr(self,"air_fill",None),getattr(self,"sun_dir",None),getattr(self,"sun_glow_power",0.))
 
     def png_settings(self):
         settings = self.sc.render.image_settings

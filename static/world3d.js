@@ -1156,23 +1156,25 @@ const World = (() => {
   // height (the integral of a e^-b(h) along the ray, in closed form), in the light, before tone mapping.
   const HAZE = { uniforms: { tDiffuse: { value: null }, tDepth: { value: null }, uOn: { value: 0 }, uDensity: { value: 0 }, uFall: { value: 250 },
       uGround: { value: 0 }, uGlow: { value: 0 }, uProjInv: { value: new T.Matrix4() }, uCamWorld: { value: new T.Matrix4() }, uCamPos: { value: new T.Vector3() },
-      uSunDir: { value: new T.Vector3(0, 1, 0) }, uFogCol: { value: new T.Color() }, uSunCol: { value: new T.Color() } },
+      uSunDir: { value: new T.Vector3(0, 1, 0) }, uFogCol: { value: new T.Color() }, uFogToward: { value: new T.Color() }, uFogAway: { value: new T.Color() }, uSunCol: { value: new T.Color() } },
     vertexShader: 'varying vec2 vUv; void main() { vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.); }',
     fragmentShader: `uniform sampler2D tDiffuse, tDepth; uniform float uOn, uDensity, uFall, uGround, uGlow; uniform mat4 uProjInv, uCamWorld;
-      uniform vec3 uCamPos, uSunDir, uFogCol, uSunCol; varying vec2 vUv;
+      uniform vec3 uCamPos, uSunDir, uFogCol, uFogToward, uFogAway, uSunCol; varying vec2 vUv;
       void main() { vec4 base = texture2D(tDiffuse, vUv); if (uOn <= 0.) { gl_FragColor = base; return; }
         float z = texture2D(tDepth, vUv).x; bool sky = z >= 1.;
         vec4 v = uProjInv * vec4(vUv * 2. - 1., (sky ? .5 : z) * 2. - 1., 1.); v /= v.w;
         vec3 dir = normalize((uCamWorld * vec4(v.xyz, 1.)).xyz - uCamPos);
         float dist = sky ? 1e5 : length((uCamWorld * v).xyz - uCamPos) / 100.;     // metres; the sky is as far as the air goes
         float b = 1. / max(uFall, 1.), h = (uCamPos.y - uGround) / 100., dh = dir.y * dist;
-        float k = abs(b * dh) > 1e-4 ? (1. - exp(-b * dh)) / (b * dh) : 1.;
+        float k = abs(b * dh) > 1e-4 ? (1. - exp(clamp(-b * dh,-50.,50.))) / (b * dh) : 1.;
         float amount = 1. - exp(-uDensity * exp(-b * max(h, 0.)) * dist * k);
         // the sky is fogged only where it meets the land, so its clouds and blue overhead stay
         if (sky) amount *= smoothstep(.3, 0., dir.y) * .85;
         float toSun = max(dot(dir, uSunDir), 0.);
-        vec3 fogc = uFogCol + uSunCol * (pow(toSun, 6.) * .6 + pow(toSun, 40.) * 1.4) * uGlow;
-        gl_FragColor = vec4(mix(base.rgb, fogc, clamp(amount, 0., 1.)), base.a); }` };
+        float az=clamp(dot(dir.xz,uSunDir.xz)/max(1e-6,length(dir.xz)*length(uSunDir.xz)),-1.,1.);
+        vec3 ambient=uFogCol+(uFogToward-uFogCol)*pow(max(az,0.),2.)+(uFogAway-uFogCol)*max(-az,0.);
+        vec3 fogc=ambient+uSunCol*(pow(toSun,6.)*.6+pow(toSun,40.)*1.4)*uGlow;
+        gl_FragColor=vec4(mix(base.rgb,fogc,clamp(amount,0.,1.)),base.a); }` };
   function lens(W, H, scene, cam) {
     if (!composer) {
       composer = new T.EffectComposer(renderer, new T.WebGLRenderTarget(W, H, { type: T.HalfFloatType }));
@@ -1526,9 +1528,18 @@ const World = (() => {
     hz.uFall.value = Math.max(1, +o.hazeFall || 250); hz.uGlow.value = clamp((o.hazeGlow == null ? 60 : +o.hazeGlow) / 100, 0, 3);
     hz.uGround.value = -(+o.eye || 1.7) * M; cam.updateMatrixWorld(); hz.uProjInv.value.copy(cam.projectionMatrixInverse); hz.uCamWorld.value.copy(cam.matrixWorld);
     hz.uCamPos.value.setFromMatrixPosition(cam.matrixWorld); hz.uSunDir.value.copy(sunDir(o));
-    if (lk.air) hz.uFogCol.value.copy(lk.fog).lerp(lk.zen, .15);
-    else hz.uFogCol.value.copy(lk.hor).lerp(lk.zen, .15).multiplyScalar((.35 + .9 * elev) * lk.power * .75);
-    hz.uSunCol.value.copy(lk.sunTint).multiplyScalar(lk.light * (o.sunPower ?? 100) / 100);
+    if(lk.air) {
+      const mean=lk.fog.clone().lerp(lk.zen,.15),c=v=>new T.Color(v[0],v[1],v[2]).lerp(lk.zen,.15);
+      const direct=clamp((o.sunPower??100)/100,0,1)*(lk.airMix??1)*(1-.18*clamp((+o.clouds||0)/100,0,1));
+      hz.uFogCol.value.copy(mean).lerp(c(lk.air.side),direct);
+      hz.uFogToward.value.copy(mean).lerp(c(lk.air.hor),direct);
+      hz.uFogAway.value.copy(mean).lerp(c(lk.air.anti),direct);
+      hz.uGlow.value*=.55; // directional Mie colour already in the ambient
+    }else{
+      hz.uFogCol.value.copy(lk.hor).lerp(lk.zen,.15).multiplyScalar((.35+.9*elev)*lk.power*.75);
+      hz.uFogToward.value.copy(hz.uFogCol.value);hz.uFogAway.value.copy(hz.uFogCol.value);
+    }
+    hz.uSunCol.value.copy(lk.sunTint).multiplyScalar(lk.light*(o.sunPower??100)/100);
     P.bloom.enabled = o.bloom > 0; P.bloom.strength = clamp(o.bloom / 100, 0, 3) * .6; P.bloom.radius = .55; P.bloom.threshold = 1.1;
     // a soft knee, not a cliff: a real sky's glow round a low sun is above the threshold over a wide area, and a hard
     // cut there drew the glow's edge as a line

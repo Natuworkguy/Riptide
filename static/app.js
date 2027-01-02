@@ -2567,7 +2567,7 @@ ICON.shape3d = ICON.cube;
 // Each undo step is the project as text. A picture, sound or model file in it (its data, often megabytes) is kept
 // once, outside the steps, and each step names it, so a long edit of a big photo does not hold a copy of the photo
 // per step (a page that holds too much is closed by the browser, and the Mac app shows it again from scratch).
-let hist = [], hi = -1, dirty = false;
+let hist = [], hi = -1, dirty = false, editRevision = 0, documentRevision = 0;
 const BIG = new Map(), BIGMARK = '\uE000';
 // a big file's name in the steps: its length, its ends and bits from all through it, so two files of one size that
 // start and end alike (two raw photos from one camera) stay apart
@@ -2613,7 +2613,7 @@ function commit() {
   const s = snapshot();
   if (hist[hi] === s) return;
   hist = hist.slice(0, hi + 1); hist.push(s); if (hist.length > 150) hist.shift(); hi = hist.length - 1;
-  if (++commits % 25 === 0) tidyBig();
+  if (++commits % 25 === 0) { tidyBig(); tidyVideoCaches(); }
   if (typeof Keep !== 'undefined') Keep.later();
   if (hist.length > 1) setDirty(true);
   updateHistoryButtons();
@@ -2626,7 +2626,7 @@ function undoRedo(d) {
   if (mode === 'model' && typeof Modeler !== 'undefined') Modeler.relink();
 }
 function updateHistoryButtons() { $('#undo').disabled = hi <= 0; $('#redo').disabled = hi >= hist.length - 1; }
-function resetHistory() { BIG.clear(); hist = [snapshot()]; hi = 0; updateHistoryButtons(); if (typeof Keep !== 'undefined') Keep.later(); }
+function resetHistory() { documentRevision++; BIG.clear(); hist = [snapshot()]; hi = 0; updateHistoryButtons(); if (typeof Keep !== 'undefined') Keep.later(); }
 
 // ---------- layers panel ----------
 const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -4967,33 +4967,65 @@ let projectName = 'Untitled', fileHandle = null;
 const FS = 'showSaveFilePicker' in window;
 // .rip is the project file; .wob files from before the rename still open
 const FILE_TYPES = [{ description: 'Riptide project or Flash file', accept: { 'application/x-riptide+json': ['.rip', '.wob'], 'application/x-shockwave-flash': ['.swf'] } }];
+const SAVE_FILE_TYPES = [{ description: 'Riptide project', accept: { 'application/x-riptide+json': ['.rip'] } }];
 // video files live outside the project state (so undo stays fast) and are embedded only when saving
 async function serialize() {
+  // Capture the project, all its media references and named versions in the same
+  // turn. Large footage is encoded later, while the editor can keep accepting edits.
   const P = JSON.parse(JSON.stringify(S));
-  for (const [id, a] of Object.entries(P.assets || {})) if (a.kind === 'video' && VBLOB[id]) a.src = await readURL(VBLOB[id]);
-  // embed the sounds that clips still use, drop the rest
+  const videos = Object.entries(P.assets || {}).filter(([, a]) => a.kind === 'video').map(([id, a]) => [a, VLOAD[id]?.src || VBLOB[id] || a.src]);
   const used = new Set([...(P.audioTracks || []), ...(P.pages || []).flatMap(pg => pg.data?.audioTracks || [])].flatMap(T => T.clips.map(c => c.sound)));
-  for (const sid of Object.keys(P.sounds || {})) if (used.has(sid) && P.sounds[sid].video && P.assets?.[P.sounds[sid].video]) continue;   // split off a clip (split.js): its footage is saved already
+  for (const sid of Object.keys(P.sounds || {})) if (used.has(sid) && P.sounds[sid].video && P.assets?.[P.sounds[sid].video]) continue;
     else if (used.has(sid) && SND[sid]) P.sounds[sid].src = SND[sid]; else delete P.sounds[sid];
-  // the named versions (history.js), with what they need that the project no longer holds
-  const versions = typeof HistoryPanel !== 'undefined' ? await HistoryPanel.pack(true) : null;
+  const capturedVersions = typeof HistoryPanel !== 'undefined' ? HistoryPanel.capture(true) : null;
+  for (const [a, source] of videos) {
+    if (!source) throw new Error(`The footage “${a.name || 'Video'}” is unavailable. Bring it back into the project before saving.`);
+    a.src = typeof source === 'string' ? source : await readURL(source);
+  }
+  const versions = capturedVersions ? await HistoryPanel.pack(true, capturedVersions) : null;
   return JSON.stringify({ format: 'riptide', version: 3, project: P, ...(versions ? { versions } : {}) });
 }
-function setDirty(d) { dirty = d; $('#docname').textContent = projectName + '.rip'; $('#docstate').textContent = d ? 'Edited' : fileHandle ? 'Saved' : ''; document.title = (d ? '• ' : '') + projectName + ' · Riptide'; }
+function setDirty(d) {
+  editRevision++; dirty = d; $('#docname').textContent = projectName + '.rip'; $('#docstate').textContent = d ? 'Edited' : fileHandle ? 'Saved' : '';
+  document.title = (d ? '• ' : '') + projectName + ' · Riptide';
+  // Save metadata and named-version edits even when no undo step has changed.
+  if (typeof Keep !== 'undefined') Keep.later();
+}
+let savingProject = false;
 async function save(as = false) {
+  if (savingProject) return status('A project save is already in progress.');
+  savingProject = true;
+  const doc = documentRevision;
+  let w = null;
   try {
+    let target = fileHandle, name = projectName;
     if (FS) {
-      if (as || !fileHandle) fileHandle = await showSaveFilePicker({ suggestedName: projectName + '.rip', types: FILE_TYPES });
-      const w = await fileHandle.createWritable(); await w.write(await serialize()); await w.close();
-      projectName = fileHandle.name.replace(/\.(rip|wob)$/i, '');
+      if (as || !target) target = await showSaveFilePicker({ suggestedName: name + '.rip', types: SAVE_FILE_TYPES, excludeAcceptAllOption: true });
+      name = target.name.replace(/\.(rip|wob)$/i, '');
     } else {
-      const n = await UI.prompt('Save project as', projectName, 'Download'); if (!n) return;
-      projectName = n.replace(/\.(rip|wob)$/i, '');
-      const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(new Blob([await serialize()], { type: 'application/x-riptide+json' })), download: projectName + '.rip' });
+      const n = await UI.prompt('Save project as', name, 'Download'); if (!n) return;
+      name = n.replace(/\.(rip|wob)$/i, '');
+    }
+    if (doc !== documentRevision || (typeof Guides !== 'undefined' && Guides.inDemo)) return status('The project changed before saving. Save it again.');
+    const edit = editRevision;
+    status('Saving ' + name + '.rip…');
+    const data = await serialize();
+    if (FS) {
+      w = await target.createWritable(); await w.write(data); await w.close(); w = null;
+    } else {
+      const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(new Blob([data], { type: 'application/x-riptide+json' })), download: name + '.rip' });
       a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
     }
-    setDirty(false); status('Saved ' + projectName + '.rip');
-  } catch (e) { if (e.name !== 'AbortError') UI.alert('Could not save', e.message); }
+    // Only a successful write adopts its destination. A new/opened project or a
+    // newer edit must never be marked saved by the completion of an older write.
+    if (doc !== documentRevision || (typeof Guides !== 'undefined' && Guides.inDemo)) return status('Saved ' + name + '.rip; the current project was not changed.');
+    projectName = name; fileHandle = target;
+    if (edit === editRevision) { setDirty(false); status('Saved ' + name + '.rip'); }
+    else { setDirty(true); status('Saved ' + name + '.rip; newer changes are still unsaved.'); }
+  } catch (e) {
+    if (w) { try { await w.abort(); } catch {} }
+    if (e.name !== 'AbortError') UI.alert('Could not save', e.message);
+  } finally { savingProject = false; }
 }
 function loadText(text, name, handle = null) {
   const d = JSON.parse(text), p = d.format === 'riptide' || d.format === 'wobble' ? d.project : d;
@@ -5001,16 +5033,16 @@ function loadText(text, name, handle = null) {
   // the old fluid layers were removed: drop any a saved project still has (today's fluid layers carry flKind)
   p.layers = p.layers.filter(L => L.type !== 'fluid' || L.p?.flKind != null);
   p.layers.forEach(L => { L.p = { ...DEFAULTS, ...L.p }; L.keys ||= {}; }); p.assets ||= {}; p.markers ||= []; p.vars ||= {};
+  clearProjectVideos();
   for (const [id, a] of Object.entries(p.assets)) if (a.kind === 'video' && a.src) {
-    const src = a.src; delete a.src;
-    fetch(src).then(r => r.blob()).then(b => { VBLOB[id] = b; VURL[id] = URL.createObjectURL(b); assetSig = ''; refresh(true, false); });
+    const src = a.src; delete a.src; loadVideoSource(id, src);
   }
   adoptAudio(p); selClip = null; Fonts.adopt(p.fonts);
   S = { dur: 5, bg: '#0b1026', ...p }; projectName = name.replace(/\.(rip|wob)$/i, ''); fileHandle = handle;
   uid = (typeof Pages !== 'undefined' ? Pages.maxId() : Math.max(0, ...S.layers.map(l => l.id))) + 1; sel = null; selKey = null; selKeys = []; time = 0;
   refresh(true, false); resetHistory(); if (typeof HistoryPanel !== 'undefined') HistoryPanel.unpack(d.versions); setDirty(false); setMode(S.mode || 'video'); status('Opened ' + name);
 }
-async function confirmDiscard() { return !dirty || await UI.dialog({ title: 'Discard unsaved changes?', body: `${projectName}.rip has changes that are not saved.`, ok: 'Discard' }); }
+async function confirmDiscard() { if (savingProject) { status('Wait for the project save to finish.'); return false; } return !dirty || await UI.dialog({ title: 'Discard unsaved changes?', body: `${projectName}.rip has changes that are not saved.`, ok: 'Discard' }); }
 const picker = Object.assign(document.createElement('input'), { type: 'file', accept: '.rip,.wob,.swf,application/json' });
 picker.onchange = async () => { const f = picker.files[0]; picker.value = ''; if (!f) return; if (Swf.isSwf(f)) return openSwf(f);
   try { loadText(await f.text(), f.name); } catch (e) { UI.alert('Could not open ' + f.name, e.message); } };
@@ -5022,6 +5054,7 @@ async function openFile() {
 }
 async function newFile() {
   if (!await confirmDiscard()) return;
+  clearProjectVideos();
   S = { ...defaultSize(), bg: '#ffffff', dur: 5, layers: [], assets: {}, sounds: {}, audioTracks: [] }; selClip = null; projectName = 'Untitled'; fileHandle = null;
   sel = null; selKey = null; selKeys = []; time = 0; refresh(true, false); resetHistory(); if (typeof HistoryPanel !== 'undefined') HistoryPanel.unpack(null); setDirty(false); setMode('video');
 }
@@ -5750,7 +5783,47 @@ const readURL = f => new Promise((res, rej) => { const r = new FileReader(); r.o
 // ---------- video ----------
 // Each video asset keeps its file as a Blob (VBLOB) with an object URL (VURL); each video layer gets its own
 // <video> element so two layers can show different moments of the same clip.
-const VBLOB = {}, VURL = {}, VEL = {};
+const VBLOB = {}, VURL = {}, VEL = {}, VLOAD = {};
+// An embedded movie can take a while to become a Blob. Keep the source available
+// to Save/Keep during that time, and do not let an older document's fetch win.
+function releaseVideoElements(url) {
+  for (const [key, v] of Object.entries(VEL)) if (url == null || v._url === url) {
+    v.pause(); if (typeof AudioFX !== 'undefined') AudioFX.unbind(v);
+    v.removeAttribute('src'); v.load(); delete VEL[key];
+  }
+}
+function dropVideoCache(id) {
+  delete VLOAD[id]; delete VBLOB[id];
+  if (VURL[id]) { releaseVideoElements(VURL[id]); URL.revokeObjectURL(VURL[id]); delete VURL[id]; }
+}
+function clearProjectVideos(except = null) {
+  releaseVideoElements(null);
+  for (const id of new Set([...Object.keys(VBLOB), ...Object.keys(VLOAD), ...Object.keys(VURL)])) if (id !== except) dropVideoCache(id);
+}
+function retainedVideoIds(steps) {
+  const ids = new Set([...Object.keys(VBLOB), ...Object.keys(VLOAD)]), kept = new Set();
+  for (const id of ids) {
+    // Snapshot JSON has the media id as an object key. Avoid parsing every
+    // large snapshot simply to collect media references. A matching string
+    // elsewhere is conservative: it may retain a Blob a little longer.
+    if (S.assets?.[id] || steps.some(h => h.includes(JSON.stringify(id)))) kept.add(id);
+  }
+  return kept;
+}
+function tidyVideoCaches() {
+  if (typeof Guides !== 'undefined' && Guides.inDemo) return;
+  const versions = typeof HistoryPanel !== 'undefined' ? HistoryPanel.versions().map(v => v.snap) : [];
+  const kept = retainedVideoIds([...hist, ...versions]);
+  for (const id of new Set([...Object.keys(VBLOB), ...Object.keys(VLOAD)])) if (!kept.has(id)) dropVideoCache(id);
+}
+function loadVideoSource(id, src) {
+  dropVideoCache(id);
+  const record = VLOAD[id] = { src };
+  fetch(src).then(r => { if (!r.ok) throw new Error('Could not read embedded footage'); return r.blob(); }).then(b => {
+    if (VLOAD[id] !== record) return;
+    VBLOB[id] = b; VURL[id] = URL.createObjectURL(b); delete VLOAD[id]; assetSig = ''; refresh(true, false);
+  }).catch(e => { if (VLOAD[id] === record) console.warn('Could not open embedded footage', id, e); });
+}
 // a Flash file: played and recorded (swf.js), then a video like any other; its length is known from the recording
 async function swfAsset(f, quiet = false) {
   let r; try { r = await Swf.toVideo(f, status); } catch (e) { if (quiet) throw e; UI.alert('Could not open ' + f.name, e.message); return null; }
@@ -5764,6 +5837,7 @@ async function openSwf(f, quiet = false) {
   const keep = S; S = { ...S, assets: { ...S.assets } };
   let got; try { got = await swfAsset(f, quiet); } catch (e) { S = keep; throw e; } if (!got) { S = keep; return; }
   const a = S.assets[got.id];
+  clearProjectVideos(got.id);
   S = { w: got.w, h: got.h, bg: '#000000', dur: Math.min(600, Math.ceil(a.dur * FPS) / FPS), layers: [], assets: { [got.id]: a }, sounds: {}, audioTracks: [] };
   selClip = null; projectName = f.name.replace(/\.swf$/i, ''); fileHandle = null; sel = null; selKey = null; selKeys = []; time = 0;
   const L = makeLayer('video', { asset: got.id, x: got.w / 2, y: got.h / 2, w: got.w, h: got.h, radius: 0, strokeWidth: 0 }, projectName);
@@ -6035,7 +6109,11 @@ $('#assetGrid').addEventListener('click', async e => {
     for (const l of S.layers) { unhook(l.p?.objects); for (const k of ['hdri', 'floorFinish']) if (hit(l.p?.[k])) l.p[k] = ''; }
     if (typeof World !== 'undefined') World.version++;
     for (const [pid, P] of Object.entries(S.assets)) if (P.base === rm) { S.layers = S.layers.filter(l => l.p.asset !== pid); delete S.assets[pid]; delete IMG[pid]; }
-    S.layers = S.layers.filter(l => l.p.asset !== rm); delete S.assets[rm]; delete IMG[rm]; if (VURL[rm]) { URL.revokeObjectURL(VURL[rm]); delete VURL[rm]; delete VBLOB[rm]; } if (!cur()) sel = null; refresh(); return;
+    S.layers = S.layers.filter(l => l.p.asset !== rm); delete S.assets[rm]; delete IMG[rm];
+    // A removed clip's original media is still needed by Undo and named
+    // versions. Stop its decoder now; the bounded history owns the Blob.
+    if (VURL[rm]) releaseVideoElements(VURL[rm]);
+    if (!cur()) sel = null; refresh(); return;
   }
 });
 // drag a thumbnail onto the canvas (or click it) to place the image
@@ -7032,10 +7110,14 @@ const Keep = (() => {
   async function save() {
     if (!on || !ready) return;
     const sounds = {}; for (const sid of Object.keys(S.sounds || {})) if (SND[sid]) sounds[sid] = SND[sid];
-    const videos = {}; for (const [vid, b] of Object.entries(VBLOB)) if (S.assets?.[vid]) videos[vid] = b;
+    const kept = retainedVideoIds(hist.slice(Math.max(0, hi - 50), hi + 11));
+    const videos = {}; for (const [vid, b] of Object.entries(VBLOB)) if (kept.has(vid)) videos[vid] = b;
     // Capture the real project before any asynchronous storage work. A guide
     // may switch S to a demo while IndexedDB is opening or writing.
-    const record = { at: Date.now(), project: JSON.stringify(S), name: projectName, dirty, time, sounds, videos,
+    const pending = Object.entries(VLOAD).filter(([vid]) => S.assets?.[vid]);
+    const keptProject = pending.length ? { ...S, assets: { ...S.assets, ...Object.fromEntries(pending.map(([vid, v]) => [vid, { ...S.assets[vid], src: v.src }])) } } : S;
+    const pendingVideos = Object.fromEntries(Object.entries(VLOAD).filter(([vid]) => kept.has(vid) && !S.assets?.[vid]).map(([vid, v]) => [vid, v.src]));
+    const record = { at: Date.now(), project: JSON.stringify(keptProject), name: projectName, dirty, time, sounds, videos, pendingVideos,
       layers: S.layers.length, step: stepSig(hist[hi]) };
     const versions = typeof HistoryPanel !== 'undefined' ? await HistoryPanel.pack(false) : null;
     try { await run('readwrite', st => st.put({ ...record, versions }, id)); }
@@ -7102,7 +7184,8 @@ const Keep = (() => {
       loadText(JSON.stringify({ format: 'riptide', version: 3, project: p }), (rec.name || 'Untitled') + '.rip');
       if (rec.versions && typeof HistoryPanel !== 'undefined') HistoryPanel.unpack(rec.versions);
       if (quiet) { const st = $('#status'); st.textContent = ''; st.classList.remove('show'); }   // a reload says nothing
-      for (const [vid, b] of Object.entries(rec.videos || {})) { VBLOB[vid] = b; VURL[vid] = URL.createObjectURL(b); }
+      for (const [vid, b] of Object.entries(rec.videos || {})) { dropVideoCache(vid); VBLOB[vid] = b; VURL[vid] = URL.createObjectURL(b); }
+      for (const [vid, src] of Object.entries(rec.pendingVideos || {})) if (!VBLOB[vid] && !VLOAD[vid]) loadVideoSource(vid, src);
       if (Object.keys(rec.videos || {}).length) { assetSig = ''; refresh(true, false); }
       time = Math.max(0, Math.min(S.dur, +rec.time || 0)); setDirty(!!rec.dirty);
       try { await restoreSteps(rec); } catch (e) { console.warn('Could not bring back the undo steps', e); }

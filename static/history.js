@@ -131,26 +131,43 @@ const HistoryPanel = (() => {
   function removeVersion(v) { VERS = VERS.filter(x => x !== v); setDirty(true); if (open) paint(); }
   // for the file (pictures as data, footage as data) or for this window's keeping (footage as it is): what the versions need
   // that the project itself does not hold
-  async function pack(forFile) {
+  function capture(forFile) {
     if (!VERS.length) return null;
-    const now = snapshot(), have = marks(now), files = {}, sounds = {}, videos = {};
-    const used = new Set((S.audioTracks || []).flatMap(T => T.clips.map(c => c.sound)));
-    for (const v of VERS) {
+    const now = snapshot(), have = marks(now), files = {}, sounds = {}, captured = new Map();
+    const clips = P => [...(P.audioTracks || []), ...(P.pages || []).flatMap(pg => pg.data?.audioTracks || [])].flatMap(T => T.clips || []);
+    const used = new Set(clips(S).map(c => c.sound));
+    // Snapshot version metadata and the Blob references before encoding a single
+    // file. The user can continue editing or remove a version without altering
+    // the set that this save is writing.
+    const list = VERS.map(({ id, name, at, snap }) => ({ id, name, at, snap }));
+    for (const v of list) {
       for (const k of marks(v.snap)) if (!have.has(k) && BIG.has(k)) files[k] = BIG.get(k);
       let P; try { P = JSON.parse(v.snap); } catch { continue; }
-      for (const T of P.audioTracks || []) for (const c of T.clips) if ((forFile ? !used.has(c.sound) : !S.sounds?.[c.sound]) && SND[c.sound]) sounds[c.sound] = SND[c.sound];
-      for (const [id, a] of Object.entries(P.assets || {})) if (a.kind === 'video' && !S.assets?.[id] && VBLOB[id]) videos[id] = forFile ? await readURL(VBLOB[id]) : VBLOB[id];
+      for (const c of clips(P)) if ((forFile ? !used.has(c.sound) : !S.sounds?.[c.sound]) && SND[c.sound]) sounds[c.sound] = SND[c.sound];
+      for (const [id, a] of Object.entries(P.assets || {})) if (a.kind === 'video' && !S.assets?.[id]) {
+        const source = VLOAD[id]?.src || VBLOB[id];
+        if (source) captured.set(id, source);
+        else if (forFile) throw new Error(`The footage “${a.name || 'Video'}” in version “${v.name}” is unavailable. Recover the footage or remove that version before saving.`);
+      }
     }
-    return { list: VERS.map(({ id, name, at, snap }) => ({ id, name, at, snap })), files, sounds, videos };
+    return { list, files, sounds, captured };
+  }
+  async function pack(forFile, version = capture(forFile)) {
+    if (!version) return null;
+    const { list, files, sounds, captured } = version, videos = {};
+    // Keep conversion sequential so a file with long footage in several
+    // named versions does not run several large FileReaders concurrently.
+    for (const [id, source] of captured) videos[id] = forFile && typeof source !== 'string' ? await readURL(source) : source;
+    return { list, files, sounds, videos };
   }
   function unpack(d) {
     VERS = []; if (!d || !Array.isArray(d.list)) { if (open) paint(); return; }
     snapshot();   // the project's own pictures, by the names the versions use for them
     for (const [k, x] of Object.entries(d.files || {})) if (typeof x === 'string') BIG.set(k, x);
     for (const [s, x] of Object.entries(d.sounds || {})) if (!SND[s] && typeof x === 'string') SND[s] = x;
-    for (const [id, x] of Object.entries(d.videos || {})) if (!VBLOB[id]) {
+    for (const [id, x] of Object.entries(d.videos || {})) if (!VBLOB[id] && !VLOAD[id]) {
       if (x instanceof Blob) { VBLOB[id] = x; VURL[id] = URL.createObjectURL(x); }
-      else if (typeof x === 'string') fetch(x).then(r => r.blob()).then(b => { VBLOB[id] = b; VURL[id] = URL.createObjectURL(b); }).catch(() => {});
+      else if (typeof x === 'string') loadVideoSource(id, x);
     }
     VERS = d.list.filter(v => v && typeof v.snap === 'string').map(v => ({ id: String(v.id || 'v' + v.at), name: String(v.name || 'Version'), at: +v.at || 0, snap: v.snap }));
     if (open) paint();
@@ -208,5 +225,5 @@ const HistoryPanel = (() => {
     save_version: a => { const v = saveVersion(a?.name); return { ok: true, message: `saved ${v.name}`, id: v.id }; },
     restore_version: a => { const v = pick(a, 'version'); restore(v); return { ok: true, message: `back to ${v.name}; undo brings the project forward again`, current: hi }; },
   });
-  return { pack, unpack, saveVersion, restore, versions: () => VERS, nameOf, toggle, describe };
+  return { capture, pack, unpack, saveVersion, restore, versions: () => VERS, nameOf, toggle, describe };
 })();

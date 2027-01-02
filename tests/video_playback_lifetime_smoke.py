@@ -49,22 +49,24 @@ def run(browser):
 
     # The same source sequence, placed in the active sequence, must resume in
     # the nested compositor, muted at the decoder while its own mix plays.
-    page.evaluate("Nest.place(__p1,0); seek(0)")
-    page.wait_for_function("VEL[__videoLayer] && !VEL[__videoLayer].paused && VEL[__videoLayer].muted && VEL[__videoLayer].currentTime > .2", timeout=15000)
+    page.evaluate("window.__nestedVideo=()=>Object.entries(VEL).find(([key])=>key.startsWith('nest:'))?.[1]; Nest.place(__p1,0); seek(0)")
+    page.wait_for_function("__nestedVideo() && !__nestedVideo().paused && __nestedVideo().muted && __nestedVideo().currentTime > .2", timeout=15000)
     page.wait_for_function("Nest.playingNow().some(x=>!x.paused && x.at>.15)", timeout=20000)
     # The software renderer may be busy while the mix is prepared; seek back
     # into the clip and wait for actual media-clock progress, not fixed wall time.
     page.evaluate("seek(1)")
-    page.wait_for_function("playing && !VEL[__videoLayer].paused && VEL[__videoLayer].muted && VEL[__videoLayer].currentTime>.5 && VEL[__videoLayer].currentTime<10", timeout=15000)
-    nested_at = page.evaluate("VEL[__videoLayer].currentTime")
-    page.wait_for_function("at => playing && !VEL[__videoLayer].paused && VEL[__videoLayer].muted && VEL[__videoLayer].currentTime > at + .15", arg=nested_at, timeout=8000)
+    page.wait_for_function("playing && !__nestedVideo().paused && __nestedVideo().muted && __nestedVideo().currentTime>.5 && __nestedVideo().currentTime<10", timeout=15000)
+    nested_at = page.evaluate("__nestedVideo().currentTime")
+    page.wait_for_function("at => playing && !__nestedVideo().paused && __nestedVideo().muted && __nestedVideo().currentTime > at + .15", arg=nested_at, timeout=8000)
+    assert page.evaluate("__first.paused && __first.muted && __nestedVideo()!==__first")
+    page.evaluate("window.__oldNested=__nestedVideo()")
     print("PASS: nested source still decodes and advances silently; its separate mix is playing", flush=True)
 
     page.locator("#pagebtn").dispatch_event("click")
     page.locator(".pop:not(.out) .mitem[data-value='open:p1']").dispatch_event("click")
     page.wait_for_function("playing && !VEL[__videoLayer].paused && !VEL[__videoLayer].muted", timeout=10000)
     page.wait_for_timeout(900)
-    assert page.evaluate("!VEL[__videoLayer].paused && !VEL[__videoLayer].muted && !Nest.playingNow().some(x=>!x.paused)")
+    assert page.evaluate("!VEL[__videoLayer].paused && !VEL[__videoLayer].muted && !Nest.playingNow().some(x=>!x.paused) && __oldNested.paused && !__oldNested.getAttribute('src')")
     page.evaluate("window.__removed = VEL[__videoLayer]; setSelection([__videoLayer])")
     page.keyboard.press("Delete")
     page.wait_for_function("!S.layers.some(L=>L.id===__videoLayer)", timeout=10000)

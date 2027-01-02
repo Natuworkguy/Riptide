@@ -6302,7 +6302,8 @@ function clipVolume(L, t) {
 function videoEl(L) {
   // while editing, a clip with a light copy (proxy.js) plays that; exports always use the footage itself
   const light = !exporting && !fullFrames && !activeMovieExport?.preparing && typeof Proxies !== 'undefined' ? Proxies.url(L.p.asset) : null, url = light || VURL[L.p.asset]; if (!url) return null;
-  const key = light ? L.id + ':p' : L.id, other = VEL[light ? L.id : L.id + ':p'];
+  const base = (typeof Nest !== 'undefined' && Nest.videoKey?.(L)) || L.id;
+  const key = light ? base + ':p' : base, other = VEL[light ? base : base + ':p'];
   if (other && !other.paused) { other.pause(); other.muted = true; }
   let v = VEL[key];
   if (!v || v._url !== url) {

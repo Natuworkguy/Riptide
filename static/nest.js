@@ -5,7 +5,7 @@
 // place it is used shows the change. A page can't show itself, or a page that shows it.
 const Nest = (() => {
   const SHARED = Pages.SHARED, MAX_DEPTH = 4, seen = new WeakSet();
-  let depth = 0; const visiting = [];
+  let depth = 0; const visiting = [], videoPath = [];
   Object.assign(DEFAULTS, { pageId: '', pageIn: 0, pageLoop: 'once', pageBg: 'clear' });
   Object.assign(LABEL, { pageId: 'Page', pageIn: 'Start at s', pageLoop: 'Plays', pageBg: 'Background' });
   FRAME_CHOICES.pageLoop = [['once', 'Once'], ['hold', 'Once, then holds'], ['loop', 'Looping']];
@@ -46,21 +46,27 @@ const Nest = (() => {
   // owner by page path so copied layer IDs on different sequences cannot
   // alias a surface, and keep only placements reachable from the open page.
   const canvasKey = (L, trail = visiting) => JSON.stringify([Pages.current().id, trail, L.id]);
+  // Two placements of the same page can show entirely different moments of
+  // the same underlying footage. Each placement path has its own decoder,
+  // while the original Blob/object URL remains shared by the project.
+  const videoKey = (L, path = videoPath) => path.length ? 'nest:' + JSON.stringify([Pages.current().id, path, L.id]) : null;
   function releaseCanvas(key, cv) { cv.width = 0; cv.height = 0; CAN.delete(key); }
   function clearPictures() { for (const [key, cv] of CAN) releaseCanvas(key, cv); }
   function prunePictures() {
-    if (depth || !CAN.size) return;
-    const keep = new Set(), active = Pages.current().id;
-    const walk = (layers, trail) => { if (trail.length >= MAX_DEPTH) return;
+    if (depth || (!CAN.size && !Object.keys(VEL).some(k => k.startsWith('nest:')))) return;
+    const keep = new Set(), keepVideo = new Set(), active = Pages.current().id;
+    const walk = (layers, trail, path) => { if (trail.length > MAX_DEPTH) return;
       for (const L of layers || []) {
-        if (L.type !== 'page' || L.hidden) continue;
+        if (L.type === 'video' && path.length) { const key = videoKey(L, path); keepVideo.add(key); keepVideo.add(key + ':p'); continue; }
+        if (L.type !== 'page' || L.hidden || trail.length >= MAX_DEPTH) continue;
         const pg = Pages.list().find(p => p.id === L.p?.pageId);
         if (!pg?.data || pg.id === active || trail.includes(pg.id)) continue;
-        keep.add(canvasKey(L, trail)); walk(pg.data.layers, [...trail, pg.id]);
+        keep.add(canvasKey(L, trail)); walk(pg.data.layers, [...trail, pg.id], [...path, [L.id, pg.id]]);
       }
     };
-    walk(S.layers, []);
+    walk(S.layers, [], []);
     for (const [key, cv] of CAN) if (!keep.has(key)) releaseCanvas(key, cv);
+    for (const [key, v] of Object.entries(VEL)) if (key.startsWith('nest:') && !keepVideo.has(key)) { NV.delete(v); disposeVideoElement(v); }
   }
   function frame(L, t) {
     const pg = pageOf(L); if (!pg || depth >= MAX_DEPTH || visiting.includes(pg.id)) return null;
@@ -71,7 +77,7 @@ const Nest = (() => {
     const key = canvasKey(L); let cv = CAN.get(key); if (!cv) { cv = document.createElement('canvas'); CAN.set(key, cv); }
     const cw = Math.max(1, Math.round(W * k)), ch = Math.max(1, Math.round(H * k)); if (cv.width !== cw || cv.height !== ch) { cv.width = cw; cv.height = ch; }
     const g = cv.getContext('2d');
-    depth++; visiting.push(pg.id);
+    depth++; visiting.push(pg.id); videoPath.push([L.id, pg.id]);
     try {
       within(pg, () => {
         // its clips keep up while playing (silent: the page's sound is mixed and played as one, below)
@@ -83,7 +89,7 @@ const Nest = (() => {
         renderScene(g, u, k, { frame: true, nested: true, transparent: L.p.pageBg !== 'show' });
       });
     } catch (e) { console.warn('page layer', e); return null; }
-    finally { depth--; visiting.pop(); }
+    finally { depth--; visiting.pop(); videoPath.pop(); }
     return cv;
   }
   // a placed page's clips stop when the playing does or when they are no longer shown
@@ -97,14 +103,17 @@ const Nest = (() => {
   async function seek(t) {
     const jobs = [];
     const walk = (Ls, t, d) => { if (d >= MAX_DEPTH) return; for (const L of Ls) {
-      if (L.type !== 'page' || L.hidden || !visibleAt(L, t)) continue; const pg = pageOf(L); if (!pg) continue; const u = localTime(L, t, pg); if (u == null) continue;
-      within(pg, () => { for (const V of S.layers) if (V.type === 'video' && visibleAt(V, u)) { const v = videoEl(V); if (v) jobs.push([v, clipT(V, u)]); }
-        walk(S.layers.filter(X => X.type === 'page'), u, d + 1); }); } };
+      if (L.type !== 'page' || L.hidden || !visibleAt(L, t)) continue; const pg = pageOf(L); if (!pg || visiting.includes(pg.id)) continue; const u = localTime(L, t, pg); if (u == null) continue;
+      visiting.push(pg.id); videoPath.push([L.id, pg.id]);
+      try { within(pg, () => { for (const V of S.layers) if (V.type === 'video' && visibleAt(V, u)) { const v = videoEl(V); if (v) jobs.push([v, clipT(V, u)]); }
+        walk(S.layers.filter(X => X.type === 'page'), u, d + 1); }); }
+      finally { videoPath.pop(); visiting.pop(); } } };
     walk(S.layers, t, 0);
     await Promise.all(jobs.map(([v, ct]) => new Promise(res => {
-      v.pause(); if (Math.abs(v.currentTime - ct) < .001 && v.readyState >= 2) return res();
-      const done = () => { v.removeEventListener('seeked', done); clearTimeout(to); res(); }, to = setTimeout(done, 3000);
-      const go = () => { v.removeEventListener('loadedmetadata', go); v.addEventListener('seeked', done); v.currentTime = ct; };
+      v.pause(); v.muted = true;
+      if (Math.abs(v.currentTime - ct) < .001 && v.readyState >= 2 && !v.seeking) return res();
+      const done = () => { v.removeEventListener('loadedmetadata', go); v.removeEventListener('seeked', done); clearTimeout(to); res(); }, to = setTimeout(done, 8000);
+      const go = () => { v.removeEventListener('loadedmetadata', go); v.addEventListener('seeked', done); try { v.currentTime = ct; } catch { done(); } };
       if (v.readyState < 1) v.addEventListener('loadedmetadata', go); else go();
     })));
   }
@@ -272,5 +281,5 @@ const Nest = (() => {
       refresh(true); return { ok: true, message: `placed ${L.name} as layer ${L.id}`, id: L.id, in: L.in, out: L.out };
     },
   });
-  return { frame, seek, mixInto, syncSound, soundOf, clearAudio, clearPictures, prunePictures, place: place_, localTime, shows, playingNow: () => [...EL].map(([id, el]) => ({ id, paused: el.paused, at: +el.currentTime.toFixed(2), volume: el.volume })) };
+  return { frame, seek, mixInto, syncSound, soundOf, clearAudio, clearPictures, prunePictures, videoKey, place: place_, localTime, shows, playingNow: () => [...EL].map(([id, el]) => ({ id, paused: el.paused, at: +el.currentTime.toFixed(2), volume: el.volume })) };
 })();

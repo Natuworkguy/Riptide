@@ -1320,12 +1320,12 @@ const World = (() => {
   // swap a part when what it is built from changed
   function rebuild(B, name, key, make) {
     if (B.keys[name] === key) return B[name];
-    if (B[name]) { B.scene.remove(B[name]); const disposed=new Set(); B[name].traverse?.(x => {
+    if (B[name]) { const old=B[name];B.scene.remove(old);if(B.solid)B.solid=B.solid.filter(x=>x!==old);const disposed=new Set();old.traverse?.(x => {
       if(!(x.isMesh||x.isPoints)||x.userData.keep)return;
       // Instance transform/color buffers belong to the instance object,
       // not its shared source geometry. Three releases them on dispose.
       if(x.isInstancedMesh)x.dispose?.();
-      for(const d of [x.geometry,...(Array.isArray(x.material)?x.material:[x.material])])if(d&&!disposed.has(d)){d.dispose?.();disposed.add(d)}
+      for(const d of [x.geometry,...(Array.isArray(x.material)?x.material:[x.material]),...(x._worldOwnedTextures||[])])if(d&&!disposed.has(d)){d.dispose?.();disposed.add(d)}
     }); }
     B.keys[name] = key; B[name] = key == null ? null : make();
     if (B[name]) B.scene.add(B[name]);
@@ -1349,7 +1349,7 @@ const World = (() => {
     let n=warm.length;
     for(const [id,B] of cold){
       if(n<=limit)break;
-      for(const key of ['land','wheat','ocean','breaker','dust','mountainLand','mountainRoad','mountainPines','mountainMeadow','glacierGround','liquidSand','liquidTop','liquidStream']){
+      for(const key of ['land','shapedLand','wheat','ocean','breaker','dust','mountainLand','mountainRoad','mountainPines','mountainMeadow','glacierGround','liquidSand','liquidTop','liquidStream']){
         if(B[key]){delete B.keys[key];rebuild(B,key,null,()=>null);}
       }
       if(typeof FieldPath!=='undefined')FieldPath.release(B);

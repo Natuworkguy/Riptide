@@ -123,6 +123,8 @@ const Land = (() => {
     const tex = rippleMap().clone(); tex.needsUpdate = true; tex.repeat.set(c.size / 11, c.size / 11);
     const mat = new T.MeshStandardMaterial({ color: World.lin(o.water || '#0b4a46'), roughness: .06, metalness: .1, transparent: true, opacity: .86, normalMap: tex, normalScale: new T.Vector2(.2, .2) });
     const m = new T.Mesh(new T.PlaneGeometry(c.size * M * 6, c.size * M * 6), mat); m.rotation.x = -Math.PI / 2; m.position.y = c.water * M; m.receiveShadow = true; m.userData.water = true; m.name = 'Water';
+    // The sampler is unique to this lake; its source image is still shared.
+    m._worldOwnedTextures=[tex];
     return m;
   }
   // the plants: scattered over each square as thick as painted, the same every time, none on cliffs (but rocks)

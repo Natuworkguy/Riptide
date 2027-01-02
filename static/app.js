@@ -6486,16 +6486,20 @@ function addImageLayer(id, x = S.w / 2, y = S.h / 2) {
   if (vid) { L.in = frame(Math.min(time, Math.max(0, S.dur - a.dur))); L.out = Math.min(S.dur, L.in + a.dur); }
   sel = L.id; freshLayer = L.id; refresh();
 }
+// A library belongs to the whole document, not just the open sequence.
+const mediaPages = () => (typeof Pages !== 'undefined' ? Pages.list().map(p => p.data || S) : [S]);
+const pageClips = d => (d.audioTracks || []).flatMap(T => T.clips || []);
+const mediaPageCount = n => `${n} ${(S.mode || 'video') === 'video' ? (n === 1 ? 'sequence' : 'sequences') : (n === 1 ? 'page' : 'pages')}`;
 let assetSig = '';
 function renderAssets() {
   // 3D worlds' skies and materials live in their scene's library, not here
-  const ids = Object.keys(S.assets || {}).filter(id => !['hdri', 'material', 'painted'].includes(S.assets[id].kind)), sids = Object.keys(S.sounds || {}).filter(k => SND[k]), usedS = new Set(allClips().map(([, c]) => c.sound));
-  const sig = ids.join() + '|' + S.layers.filter(l => l.p.asset).map(l => l.p.asset).join() + '|' + sids.join() + '|' + [...usedS].join();
+  const ids = Object.keys(S.assets || {}).filter(id => !['hdri', 'material', 'painted'].includes(S.assets[id].kind)), sids = Object.keys(S.sounds || {}).filter(k => SND[k]), usedS = new Set(mediaPages().flatMap(d => pageClips(d).map(c => c.sound))), usedLayers = mediaPages().flatMap(d => d.layers || []);
+  const sig = ids.join() + '|' + usedLayers.filter(l => l.p.asset).map(l => l.p.asset).join() + '|' + sids.join() + '|' + [...usedS].join();
   if (sig === assetSig) return; assetSig = sig;
   $('#assetCount').textContent = ids.length + sids.length || '';
   const au = sids.map(k => { const s = S.sounds[k]; return `<div class="asset audio" data-sound="${k}" title="${esc(s.name)} · ${s.dur.toFixed(1)}s audio\nClick to add it at the playhead on a new track">${ICON.audio}<span>${esc(s.name)}</span>${usedS.has(k) ? '<i class="used"></i>' : ''}
       <button class="ib" data-rm-sound="${k}" title="Remove this audio and its clips">${ICON.trash}</button></div>`; }).join('');
-  $('#assetGrid').innerHTML = (ids.length || sids.length) ? au + ids.map(id => { const a = S.assets[id], used = S.layers.some(l => l.p.asset === id || S.assets[l.p.asset]?.base === id);
+  $('#assetGrid').innerHTML = (ids.length || sids.length) ? au + ids.map(id => { const a = S.assets[id], used = usedLayers.some(l => l.p.asset === id || S.assets[l.p.asset]?.base === id);
     return `<div class="asset ${a.kind === 'video' ? 'video' : ''}" data-asset="${id}" title="${esc(a.name)} · ${a.kind === 'model' ? '3D model' : `${a.w}×${a.h}`}${a.dur ? ' · ' + fmtTime(a.dur) : ''}\nClick to add, or drag into the viewer">
       ${a.kind === 'video' ? `<video src="${VURL[id] || ''}#t=0.1" muted preload="metadata" playsinline></video><em class="dur">${fmtTime(a.dur)}</em>` : a.kind === 'model' ? `<span class="modelthumb">${ICON.model}</span>` : `<img src="${a.src}" alt="" draggable="false">`}<span>${esc(a.name)}</span>${used ? '<i class="used"></i>' : ''}
       ${a.kind === 'video' ? `<button class="ib srcopen" data-srcview="${id}" title="Open in the viewer: mark in and out, then insert or overwrite at the playhead">${ICON.expand}</button>` : ''}<button class="ib" data-rm="${id}" title="Remove asset">${ICON.trash}</button></div>`; }).join('')
@@ -6524,23 +6528,46 @@ $('#assetGrid').addEventListener('click', async e => {
   if (sv && typeof Source !== 'undefined') return Source.open(sv);
   const rm = e.target.closest('[data-rm]')?.dataset.rm;
   const rs = e.target.closest('[data-rm-sound]')?.dataset.rmSound;
-  if (rs) { for (const T of tracks()) T.clips = T.clips.filter(c => c.sound !== rs); delete S.sounds[rs];
-    if (!findClip(selClip)[1]) selClip = null; syncAudio(); refresh(); return status('Audio removed'); }
+  if (rs) {
+    const owner = S, sound = S.sounds[rs], revision = contentRevision, pages = mediaPages();
+    if (!sound) return;
+    const using = pages.filter(d => pageClips(d).some(c => c.sound === rs));
+    const n = using.reduce((sum, d) => sum + pageClips(d).filter(c => c.sound === rs).length, 0);
+    if (using.some(d => d !== owner) && !await UI.dialog({ title: 'Remove this audio?', body: `${n} audio clip${n === 1 ? '' : 's'} in ${mediaPageCount(using.length)} will also be removed.`, ok: 'Remove' })) return;
+    if (S !== owner || S.sounds[rs] !== sound || contentRevision !== revision) return status('The project changed. Remove the audio again to confirm.');
+    for (const d of pages) for (const T of d.audioTracks || []) T.clips = T.clips.filter(c => c.sound !== rs);
+    delete S.sounds[rs];
+    if (!findClip(selClip)[1]) selClip = null; syncAudio(); refresh(); return status('Audio removed');
+  }
   const snd = e.target.closest('[data-sound]')?.dataset.sound;
   if (snd && S.sounds[snd]) return addClip(snd, time);
   if (rm) {
-    // a painted copy of the file goes with it
-    const users = S.layers.filter(l => l.p.asset === rm || S.assets[l.p.asset]?.base === rm);
-    if (users.length && !await UI.dialog({ title: 'Remove this asset?', body: `${users.length} layer${users.length > 1 ? 's use' : ' uses'} it and will be deleted too.`, ok: 'Remove' })) return;
-    // what is dressed or lit by it lets go of it, back to its own look: a block figure's skin goes back to the one
-    // painted from its colours, a world's sky photo or ground finish back to its own
-    const hit = v => v === rm || v === 'lib:' + rm;
+    const owner = S, asset = S.assets[rm], revision = contentRevision, pages = mediaPages();
+    if (!asset) return;
+    // A painted copy of the file goes with it, across the entire shared library.
+    const removed = new Set([rm, ...Object.entries(S.assets).filter(([, P]) => P.base === rm).map(([id]) => id)]);
+    const uses = l => removed.has(l.p?.asset), hit = v => v === rm || v === 'lib:' + rm;
+    const usesLook = list => (Array.isArray(list) ? list : []).some(P => P && typeof P === 'object' && (Object.values(P).some(v => typeof v === 'string' && hit(v)) || usesLook(P.children)));
+    const look = l => usesLook(l.p?.objects) || ['hdri', 'floorFinish'].some(k => hit(l.p?.[k]));
+    const usage = pages.map(d => ({d, layers:(d.layers || []).filter(uses), looks:(d.layers || []).filter(l => !uses(l) && look(l))}));
+    const n = usage.reduce((sum, u) => sum + u.layers.length, 0), looks = usage.reduce((sum, u) => sum + u.looks.length, 0);
+    const count = usage.filter(u => u.layers.length || u.looks.length).length;
+    const body = [n ? `${n} layer${n === 1 ? '' : 's'} in ${mediaPageCount(usage.filter(u => u.layers.length).length)} will be deleted too.` : '', looks ? `${looks} other layer${looks === 1 ? '' : 's'} in ${mediaPageCount(usage.filter(u => u.looks.length).length)} will keep their own look without this asset.` : ''].filter(Boolean).join(' ');
+    if (count && !await UI.dialog({ title: 'Remove this asset?', body, ok: 'Remove' })) return;
+    if (S !== owner || S.assets[rm] !== asset || contentRevision !== revision) return status('The project changed. Remove the asset again to confirm.');
+    // Preserve independent split-off audio, and drop only its now-missing picture link.
     const unhook = list => { for (const P of Array.isArray(list) ? list : []) { if (!P || typeof P !== 'object') continue;
       for (const k of Object.keys(P)) if (typeof P[k] === 'string' && hit(P[k])) delete P[k]; unhook(P.children); } };
-    for (const l of S.layers) { unhook(l.p?.objects); for (const k of ['hdri', 'floorFinish']) if (hit(l.p?.[k])) l.p[k] = ''; }
+    for (const {d, layers, looks: dressed} of usage) {
+      const lost = new Set(layers.map(l => l.id));
+      for (const l of dressed) { unhook(l.p?.objects); for (const k of ['hdri', 'floorFinish']) if (hit(l.p?.[k])) l.p[k] = ''; }
+      if (lost.size) {
+        for (const c of pageClips(d)) if (lost.has(c.link?.layer)) delete c.link;
+        d.layers = d.layers.filter(l => !lost.has(l.id));
+      }
+    }
     if (typeof World !== 'undefined') World.version++;
-    for (const [pid, P] of Object.entries(S.assets)) if (P.base === rm) { S.layers = S.layers.filter(l => l.p.asset !== pid); delete S.assets[pid]; delete IMG[pid]; }
-    S.layers = S.layers.filter(l => l.p.asset !== rm); delete S.assets[rm]; delete IMG[rm];
+    for (const id of removed) { delete S.assets[id]; delete IMG[id]; }
     // A removed clip's original media is still needed by Undo and named
     // versions. Stop its decoder now; the bounded history owns the Blob.
     if (VURL[rm]) releaseVideoElements(VURL[rm]);

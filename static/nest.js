@@ -128,7 +128,7 @@ const Nest = (() => {
   function soundDependency(pg, d = depth, ancestors = visiting) {
     if (!pg?.data || d >= MAX_DEPTH || ancestors.includes(pg.id)) return null;
     const data = pg.data, trail = [...ancestors, pg.id];
-    return [pg.id, data.dur, data.audioTracks || [], (data.layers || []).filter(L => L.type === 'video' || L.type === 'page').map(L => [L.id, L.type, L.in, L.out, L.hidden, L.p.asset, L.p.vin, L.p.speed, L.p.reverse, L.p.keepPitch, L.p.vol, L.p.mute, L.p.afadeIn, L.p.afadeOut, L.p.apan, L.p.pageId, L.p.pageIn, L.p.pageLoop, L.keys.speed, L.keys.vol, L.keys.apan, (() => { const G = (data.layers || []).find(g => g.id === L.parent && g.type === 'group'); return G ? [G.id, G.in, G.out, G.hidden, G.p.gstart, G.p.gspeed, G.p.gloop, G.keys.gtime] : null; })(), L.type === 'page' && !L.hidden && !L.p.mute ? soundDependency(Pages.list().find(p => p.id === L.p.pageId), d + 1, trail) : null])];
+    return [pg.id, data.dur, data.audioTracks || [], (data.layers || []).filter(L => L.type === 'video' || L.type === 'page').map(L => [L.id, L.type, L.in, L.out, L.hidden, L.p.asset, L.p.vin, L.p.speed, L.p.reverse, L.p.keepPitch, L.p.vol, L.p.mute, L.p.afadeIn, L.p.afadeOut, L.p.apan, L.p.pageId, L.p.pageIn, L.p.pageLoop, L.keys.speed, L.keys.vol, L.keys.apan, L.afx, (() => { const G = (data.layers || []).find(g => g.id === L.parent && g.type === 'group'); return G ? [G.id, G.in, G.out, G.hidden, G.p.gstart, G.p.gspeed, G.p.gloop, G.keys.gtime] : null; })(), L.type === 'page' && !L.hidden && !L.p.mute ? soundDependency(Pages.list().find(p => p.id === L.p.pageId), d + 1, trail) : null])];
   }
   const soundKey = pg => JSON.stringify([audioCacheEpoch, depth, soundDependency(pg)]);
   const MIX = new Map();
@@ -144,7 +144,7 @@ const Nest = (() => {
     return p;
   }
   function planNow() {
-    const dur = S.dur, P = { dur, clips: [], vids: [], pages: [] }, steps = (a, b) => Math.max(2, Math.ceil((b - a) * 200) + 1);
+    const dur = S.dur, P = { dur, clips: [], vids: [], timedVids: [], pages: [] }, steps = (a, b) => Math.max(2, Math.ceil((b - a) * 200) + 1);
     for (const [T, c] of allClips()) {
       if (T.muted || !SND[c.sound]) continue;
       const a = Math.max(c.start, 0), b = Math.min(c.start + c.len, dur); if (b - a < 1e-3) continue;
@@ -155,6 +155,7 @@ const Nest = (() => {
     }
     for (const L of S.layers) {
       if (L.type !== 'video' || L.hidden || L.p.mute) continue;
+      const G=groupOf(L); if(timedGroup(G)){P.timedVids.push(planTimedClip(L,G,0,dur));continue;}
       const a = lin(L), b = Math.min(lout(L), dur); if (b - a < 1e-3) continue;
       const n = steps(a, b), gain = new Float32Array(n), rate = new Float32Array(n);
       for (let k = 0; k < n; k++) { const at = a + (b - a) * k / (n - 1), sp = Math.max(0, state(L, at).speed ?? 100) / 100; rate[k] = Math.max(.0001, sp); gain[k] = sp < .01 ? 0 : clipVolume(L, at); }
@@ -226,6 +227,7 @@ const Nest = (() => {
       const from = q.reverse ? buf.duration - q.from : q.from; if (from >= buf.duration || from < 0) continue;
       src.start(q.a, Math.max(0, from)); src.stop(q.b); any = true;
     }
+    for (const q of P.timedVids) { if (!current()) return null; if(await renderTimedClip(ctx,q,0,FX,false,current)) any=true; }
     for (const q of P.pages) { if (!current()) return null; if (await place(ctx, q, 0)) any = true; }
     return current() && any ? ctx.startRendering() : null;
   }

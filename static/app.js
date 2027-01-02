@@ -4390,31 +4390,49 @@ function keptPitch(L, buf, FX) {
 }
 // a clip's own sound inside a group that keeps its own time: each stretch where the group's time runs straight on
 // is played at that pace from where the clip is then, forwards or backwards (plain clips, at their own speed)
-async function mixTimedClip(ctx, L, G, t0, t1, FX, only) {
-  const A = Math.max(t0, lin(G)), B = Math.min(t1, lout(G)); if (B - A < 1e-3) return false;
-  const fwd = await clipSound(L.p.asset, false); if (!fwd) return false;
-  const own = Math.max(0, L.p.speed ?? 100) / 100, U = t => innerTime(G, t); let any = false;
-  // inside a piece the group's time only goes one way: the project time at which it reaches U0
+// Prepare the timing while this sequence is open. Nested composition can
+// keep this immutable numerical plan without leaving the editor's project
+// state swapped across an asynchronous source or audio-effect decode.
+function planTimedClip(L, G, t0, t1) {
+  const A = Math.max(t0, lin(G)), B = Math.min(t1, lout(G)), parts = [];
+  if (B - A < 1e-3) return { L, parts };
+  const own = Math.max(0, L.p.speed ?? 100) / 100, U = t => innerTime(G, t);
   const when = (q, u0) => { let lo = q.pa, hi = q.pb; const up = q.ub > q.ua;
     for (let k = 0; k < 40; k++) { const m = (lo + hi) / 2; if ((U(m) < u0) === up) lo = m; else hi = m; } return (lo + hi) / 2; };
   for (const q of groupPieces(G, A, B)) {
     const umin = Math.min(q.ua, q.ub), umax = Math.max(q.ua, q.ub), u0 = Math.max(umin, lin(L)), u1 = Math.min(umax, lout(L)); if (u1 - u0 < 1e-3) continue;
     const up = q.ub > q.ua, a = u0 <= umin + 1e-9 ? (up ? q.pa : q.pb) : when(q, up ? u0 : u1), b = u1 >= umax - 1e-9 ? (up ? q.pb : q.pa) : when(q, up ? u1 : u0);
-    const pa = Math.min(a, b), pb = Math.max(a, b); if (pb - pa < 1e-3) continue;
-    const back = !up !== !!L.p.reverse, raw = back ? await clipSound(L.p.asset, true) : fwd; if (!raw) continue;
-    const buf = FX ? await FX.sourceBuffer(L, raw) : raw, s0 = srcTime(L, Math.max(lin(L), Math.min(lout(L), U(pa))));
-    const from = back ? buf.duration - s0 : s0; if (from < 0 || from >= buf.duration) continue;
-    const src = ctx.createBufferSource(), g = ctx.createGain(); src.buffer = buf;
-    src.connect(g); panInto(ctx, L, g, FX ? await FX.input(ctx, L, !!only) : ctx.destination, pa, pb, t0);
-    // the pace follows the group's time, eases included, and the fades follow the clip's own time
+    const pa = Math.min(a,b), pb = Math.max(a,b); if (pb - pa < 1e-3) continue;
+    const back = !up !== !!L.p.reverse, s0 = srcTime(L, Math.max(lin(L), Math.min(lout(L), U(pa))));
+    const pv = t => Math.max(-1, Math.min(1, (+state(L,t).apan || 0) / 100)); let pan = null;
+    if (L.keys.apan?.length) { const n=Math.max(2,Math.ceil((pb-pa)*100)+1); pan=[]; for(let k=0;k<n;k++) pan.push(pv(pa+(pb-pa)*k/(n-1))); } else if (pv(pa)) pan=[pv(pa)];
     const n = Math.max(2, Math.ceil((pb - pa) * 200) + 1), gain = new Float32Array(n), rate = new Float32Array(n), h = Math.min(.004, (pb - pa) / 4);
     const was = INNER; INNER = G.id;
     try { for (let k = 0; k < n; k++) { const t = pa + (pb - pa) * k / (n - 1), tc = Math.max(pa + h, Math.min(pb - h, t));
       rate[k] = Math.max(.0001, Math.abs(U(tc + h) - U(tc - h)) / (2 * h) * own); gain[k] = clipVolume(L, U(t)); } } finally { INNER = was; }
-    src.playbackRate.setValueCurveAtTime(rate, pa - t0, pb - pa); g.gain.setValueCurveAtTime(gain, pa - t0, pb - pa);
-    src.start(pa - t0, from); src.stop(pb - t0); any = true;
+    parts.push({pa,pb,back,s0,pan,gain,rate});
   }
-  return any;
+  return { L, parts };
+}
+async function renderTimedClip(ctx, plan, t0, FX, only, current = () => true) {
+  const {L,parts}=plan; if(!parts.length||!current()) return false;
+  const fwd = await clipSound(L.p.asset, false); if (!fwd || !current()) return false;
+  let any=false;
+  for(const {pa,pb,back,s0,pan,gain,rate} of parts) {
+    if(!current()) return false;
+    const raw=back?await clipSound(L.p.asset,true):fwd; if(!raw||!current()) continue;
+    const buf=FX?await FX.sourceBuffer(L,raw):raw; if(!buf||!current()) continue;
+    const from=back?buf.duration-s0:s0;if(from<0||from>=buf.duration)continue;
+    const src=ctx.createBufferSource(),g=ctx.createGain();src.buffer=buf;src.connect(g);
+    const dest=FX?await FX.input(ctx,L,!!only):ctx.destination; if(!current())return false;
+    if(FX&&pan){const pn=FX.balance(ctx);g.connect(pn.in);pn.out.connect(dest);if(pan.length>1)pn.curve(pan,pa-t0,pb-pa);else pn.set(pan[0]);}else g.connect(dest);
+    src.playbackRate.setValueCurveAtTime(rate,pa-t0,pb-pa);g.gain.setValueCurveAtTime(gain,pa-t0,pb-pa);
+    src.start(pa-t0,from);src.stop(pb-t0);any=true;
+  }
+  return current()&&any;
+}
+async function mixTimedClip(ctx, L, G, t0, t1, FX, only) {
+  return renderTimedClip(ctx,planTimedClip(L,G,t0,t1),t0,FX,only);
 }
 // A video file's sound, decoded once (null for a clip with none), and the same backwards for one that plays so.
 const CLIPSOUND = new Map();

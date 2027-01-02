@@ -141,6 +141,9 @@
     const t=new T.DataTexture(bytes,256,256,T.RGBAFormat,T.UnsignedByteType);t.name='Mountain rock microstructure';t.colorSpace=T.NoColorSpace;t.wrapS=t.wrapT=T.RepeatWrapping;t.minFilter=T.LinearMipmapLinearFilter;t.magFilter=T.LinearFilter;t.generateMipmaps=true;t.needsUpdate=true;rockTile=t;return t;
   }
 
+  // Shared immutable scan tile, also used by the ordinary sculpted land.
+  World.rockMicroTexture=rockTex;
+
   // grass and soil up close: tufts light and dark, bare patches, tiling every 6 m
   let grass = null;
   function grassTex() {

@@ -1348,7 +1348,9 @@ class World:
         b = next((n for n in mat.node_tree.nodes if n.type == "BSDF_PRINCIPLED"), None)
         if not b:
             return
-        from . import people
+        from . import people,shaped_land
+        if shaped_land.dress(self,mat,b):
+            return
         if people.dress(self, mat, b, self.tiles):
             return
         name = mat.name.lower()

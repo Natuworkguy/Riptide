@@ -76,26 +76,53 @@ const Land = (() => {
 
   // ----- the mesh: the grid as a surface, coloured by its paint and its own slope and height -----
   function colours(c, geo, o) {
-    const nrm = geo.attributes.normal.array, col = geo.attributes.color.array, grass = World.lin(o.groundColor || '#4f6b2f'), mats = Object.fromEntries(Object.entries(COL).map(([k, v]) => [k, World.lin(v)]));
+    const nrm=geo.attributes.normal.array,col=geo.attributes.color.array,mask=geo.attributes._land_rock.array, grass = World.lin(o.groundColor || '#4f6b2f'), mats = Object.fromEntries(Object.entries(COL).map(([k, v]) => [k, World.lin(v)]));
     const MAT = [null, grass, mats.rock, mats.sand, mats.snow, mats.dirt], tmp = new T.Color(), rock = mats.rock, snow = mats.snow, sline = +c.snow || 0;
     const wl = c.water, sand = mats.sand, wet = World.lin('#4a4434');
     for (let i = 0; i < c.H.length; i++) {
       const s = 1 - nrm[i * 3 + 1], h = c.H[i], jit = 1 + ((i * 2654435761 >>> 0) % 1000 / 1000 - .5) * .1;
-      tmp.copy(grass).lerp(rock, sm(.18, .4, s));
-      if (sline > 0) tmp.lerp(snow, sm(sline - 4, sline + 6, h) * (1 - sm(.45, .7, s)));
+      let rw=sm(.18,.4,s);tmp.copy(grass).lerp(rock,rw);
+      if(sline>0){const sn=sm(sline-4,sline+6,h)*(1-sm(.45,.7,s));tmp.lerp(snow,sn);rw*=1-sn;}
       // by the water: a sandy shore a metre or so up from it, and the ground under it dark and wet
-      if (wl != null) { tmp.lerp(sand, (1 - sm(wl + .3, wl + 1.4, h)) * (1 - sm(.3, .55, s)) * sm(wl - 1.5, wl - .2, h)); tmp.lerp(wet, (1 - sm(wl - 2.5, wl - .1, h)) * .75); }
-      const k = c.K[i]; if (k && c.A[i]) tmp.lerp(MAT[k] || grass, c.A[i] / 255);
+      if(wl!=null){const sh=(1-sm(wl+.3,wl+1.4,h))*(1-sm(.3,.55,s))*sm(wl-1.5,wl-.2,h),we=(1-sm(wl-2.5,wl-.1,h))*.75;tmp.lerp(sand,sh);tmp.lerp(wet,we);rw*=(1-sh)*(1-we);}
+      const k=c.K[i];if(k&&c.A[i]){const a=c.A[i]/255;tmp.lerp(MAT[k]||grass,a);rw=rw*(1-a)+(k===2?a:0);}mask[i]=rw;
       col[i * 3] = tmp.r * jit; col[i * 3 + 1] = tmp.g * jit; col[i * 3 + 2] = tmp.b * jit;
     }
-    geo.attributes.color.needsUpdate = true;
+    geo.attributes.color.needsUpdate = true;geo.attributes._land_rock.needsUpdate=true;
+  }
+  function surfaceMaterial(){
+    const mat=new T.MeshStandardMaterial({vertexColors:true,roughness:.95,metalness:0});
+    mat.name='Riptide sculpted land surface';mat.userData.riptideLandSurface=true;
+    if(!World.rockMicroTexture)return mat;
+    // The authored slope/snow/water/paint mask and vertex colours survive
+    // glTF. The actual rock scan is shaded at metre scale on each axis,
+    // avoiding stretched planar texture on steep slopes.
+    mat.onBeforeCompile=sh=>{
+      sh.uniforms.landRockTile={value:World.rockMicroTexture()};
+      sh.vertexShader='attribute float _land_rock; varying float vLandRock; varying vec3 vLandP,vLandN;\n'+sh.vertexShader
+        .replace('#include <beginnormal_vertex>','#include <beginnormal_vertex>\n vLandN=vec3(objectNormal.x,-objectNormal.z,objectNormal.y);')
+        .replace('#include <begin_vertex>','#include <begin_vertex>\n vLandP=vec3(position.x,-position.z,position.y)/'+M+'.; vLandRock=_land_rock;');
+      sh.fragmentShader='uniform sampler2D landRockTile; varying float vLandRock; varying vec3 vLandP,vLandN;\n'+sh.fragmentShader
+        .replace('#include <map_fragment>',`
+          vec3 lw=pow(abs(normalize(vLandN)),vec3(4.));lw/=max(dot(lw,vec3(1.)),1e-5);
+          vec4 landMicro=texture2D(landRockTile,vLandP.yz/1.5)*lw.x+texture2D(landRockTile,vLandP.xz/1.5)*lw.y+texture2D(landRockTile,vLandP.xy/1.5)*lw.z;
+          diffuseColor.rgb*=mix(1.,.45+1.1*landMicro.r,vLandRock);
+        `).replace('#include <roughnessmap_fragment>','#include <roughnessmap_fragment>\n roughnessFactor=mix(roughnessFactor,.32+.68*landMicro.g,vLandRock);')
+        .replace('#include <normal_fragment_maps>',`#include <normal_fragment_maps>
+          float landHeight=landMicro.b*${M.toFixed(1)}*.014;
+          vec3 sx=dFdx(-vViewPosition),sy=dFdy(-vViewPosition),r1=cross(sy,normal),r2=cross(normal,sx);
+          float det=dot(sx,r1)*faceDirection;
+          vec3 grad=sign(det)*(dFdx(landHeight)*r1+dFdy(landHeight)*r2);
+          if(vLandRock>1e-5&&abs(det)>1e-12)normal=normalize(abs(det)*normal-grad*vLandRock);
+        `);
+    };return mat;
   }
   function build(c, o) {
     const N=c.n,R=N+1;
     const geo = new T.PlaneGeometry(c.size * M, c.size * M, N, N); geo.rotateX(-Math.PI / 2);
     const p = geo.attributes.position.array; for (let i = 0; i < c.H.length; i++) p[i * 3 + 1] = c.H[i] * M;
-    geo.computeVertexNormals(); geo.setAttribute('color', new T.BufferAttribute(new Float32Array(c.H.length * 3), 3)); colours(c, geo, o);
-    const mesh = new T.Mesh(geo, new T.MeshStandardMaterial({ vertexColors: true, roughness: .95, metalness: 0 }));
+    geo.computeVertexNormals();geo.setAttribute('color',new T.BufferAttribute(new Float32Array(c.H.length*3),3));geo.setAttribute('_land_rock',new T.BufferAttribute(new Float32Array(c.H.length),1));colours(c,geo,o);
+    const mesh=new T.Mesh(geo,surfaceMaterial());
     mesh.receiveShadow = mesh.castShadow = true; mesh.userData.land = true;
     // past its edges the ground runs on flat to the horizon, just under the lowest of the edge
     let lo = Infinity; for (let i = 0; i <= N; i++) for (const k of [i, N * R + i, i * R, i * R + N]) lo = Math.min(lo, c.H[k]);

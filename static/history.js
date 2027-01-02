@@ -143,9 +143,14 @@ const HistoryPanel = (() => {
       let P; try { P = JSON.parse(v.snap); } catch { continue; }
       for (const [sid, snd] of Object.entries(P.sounds || {})) if (!S.sounds?.[sid]) {
         if (snd.video && P.assets?.[snd.video]) continue;
-        const source = SND[sid];
-        if (source && !source.startsWith('blob:')) sounds[sid] = source;
-        else if (forFile) throw new Error(`The sound “${snd.name || 'Audio'}” in version “${v.name}” is unavailable. Recover the sound or remove that version before saving.`);
+        const source = soundSourceForFile(sid, snd);
+        if (source) {
+          // Browser recovery keeps original footage as a Blob; Split.follow
+          // supplies its audio when the version is restored. In a portable
+          // project file, sound data must be embedded beside the version.
+          if (!forFile && snd.video && typeof source !== 'string') captured.set(snd.video, source);
+          else sounds[sid] = source;
+        } else if (forFile) throw new Error(`The sound “${snd.name || 'Audio'}” in version “${v.name}” is unavailable. Recover the sound or remove that version before saving.`);
       }
       for (const [id, a] of Object.entries(P.assets || {})) if (a.kind === 'video' && !S.assets?.[id]) {
         const source = VLOAD[id]?.src || VBLOB[id];
@@ -157,10 +162,11 @@ const HistoryPanel = (() => {
   }
   async function pack(forFile, version = capture(forFile)) {
     if (!version) return null;
-    const { list, files, sounds, captured } = version, videos = {};
+    const { list, files, sounds: soundSources, captured } = version, videos = {}, sounds = {};
     // Keep conversion sequential so a file with long footage in several
     // named versions does not run several large FileReaders concurrently.
     for (const [id, source] of captured) videos[id] = forFile && typeof source !== 'string' ? await readURL(source) : source;
+    for (const [id, source] of Object.entries(soundSources)) sounds[id] = forFile && typeof source !== 'string' ? await readURL(source) : source;
     return { list, files, sounds, videos };
   }
   function unpack(d) {

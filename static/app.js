@@ -4976,24 +4976,35 @@ const FS = 'showSaveFilePicker' in window;
 const FILE_TYPES = [{ description: 'Riptide project or Flash file', accept: { 'application/x-riptide+json': ['.rip', '.wob'], 'application/x-shockwave-flash': ['.swf'] } }];
 const SAVE_FILE_TYPES = [{ description: 'Riptide project', accept: { 'application/x-riptide+json': ['.rip'] } }];
 // video files live outside the project state (so undo stays fast) and are embedded only when saving
+// A split-off sound normally shares the video asset stored in the project. If
+// its picture was removed, the retained original Blob still supplies the
+// unchanged audio. Never write a session-only object URL to a project file.
+function soundSourceForFile(id, snd) {
+  const source = SND[id] || snd.src;
+  if (typeof source === 'string' && !source.startsWith('blob:')) return source;
+  return snd.video ? VLOAD[snd.video]?.src || VBLOB[snd.video] || null : null;
+}
 async function serialize() {
   // Capture the project, all its media references and named versions in the same
   // turn. Large footage is encoded later, while the editor can keep accepting edits.
   const P = JSON.parse(JSON.stringify(S));
   const videos = Object.entries(P.assets || {}).filter(([, a]) => a.kind === 'video').map(([id, a]) => [a, VLOAD[id]?.src || VBLOB[id] || a.src]);
   // The library is part of the project even if a source has no timeline clips.
-  // Split-off footage sound keeps its video reference instead of a duplicate.
+  // Split-off footage sound keeps its video reference instead of a duplicate,
+  // unless its picture has been removed: then embed the retained source.
+  const sounds = [];
   for (const [sid, snd] of Object.entries(P.sounds || {})) {
     if (snd.video && P.assets?.[snd.video]) continue;
-    const source = SND[sid] || snd.src;
-    if (!source || source.startsWith('blob:')) throw new Error(`The sound “${snd.name || 'Audio'}” is unavailable. Bring it back into the project before saving.`);
-    snd.src = source;
+    const source = soundSourceForFile(sid, snd);
+    if (!source) throw new Error(`The sound “${snd.name || 'Audio'}” is unavailable. Bring it back into the project before saving.`);
+    sounds.push([snd, source]);
   }
   const capturedVersions = typeof HistoryPanel !== 'undefined' ? HistoryPanel.capture(true) : null;
   for (const [a, source] of videos) {
     if (!source) throw new Error(`The footage “${a.name || 'Video'}” is unavailable. Bring it back into the project before saving.`);
     a.src = typeof source === 'string' ? source : await readURL(source);
   }
+  for (const [snd, source] of sounds) snd.src = typeof source === 'string' ? source : await readURL(source);
   const versions = capturedVersions ? await HistoryPanel.pack(true, capturedVersions) : null;
   return JSON.stringify({ format: 'riptide', version: 3, project: P, ...(versions ? { versions } : {}) });
 }
@@ -6053,11 +6064,13 @@ function clearProjectVideos(except = null) {
 }
 function retainedVideoIds(steps) {
   const ids = new Set([...Object.keys(VBLOB), ...Object.keys(VLOAD)]), kept = new Set();
+  const soundSources = new Set(Object.values(S.sounds || {}).map(s => s.video).filter(Boolean));
   for (const id of ids) {
     // Snapshot JSON has the media id as an object key. Avoid parsing every
     // large snapshot simply to collect media references. A matching string
     // elsewhere is conservative: it may retain a Blob a little longer.
-    if (S.assets?.[id] || steps.some(h => h.includes(JSON.stringify(id)))) kept.add(id);
+    if (S.assets?.[id] || soundSources.has(id) ||
+        steps.some(h => h.includes(JSON.stringify(id)))) kept.add(id);
   }
   return kept;
 }

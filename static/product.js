@@ -62,7 +62,12 @@ const Product = (() => {
     const g = new T.Group(), shape = P.shape || 'rect', [w, h] = sizeOf(P), at = World.placeOf(P, t), aim = P.aim || AIM, power = Math.max(0, num(P.power, 100));
     const to = V(num(aim[0], 0) - num(at[0], 0), num(aim[1], 0) - num(at[1], 0), num(aim[2], 0) - num(at[2], 0)), dist = Math.max(.05, to.length());
     const face = new T.Group(); face.quaternion.setFromUnitVectors(V(0, 0, 1), to.normalize()); g.add(face);
-    const panel = mesh(panelGeo(shape), glowMat(P.color || '#ffffff', power), false); panel.scale.set(w, h, 1); face.add(panel);
+    // A photographic fill can be placed behind a real window or just
+    // outside the frame without a luminous card blocking the world.
+    // Its area emitter and the reflection environment are still active.
+    if (P.panelVisible !== false && P.panelVisible !== 'false') {
+      const panel = mesh(panelGeo(shape), glowMat(P.color || '#ffffff', power), false); panel.scale.set(w, h, 1); face.add(panel);
+    }
     if (P.body !== false && P.body !== 'false') { const depth = .22 * Math.max(w, h), b = mesh(bodyGeo(shape), World.finish('rubber', '#141414'), false);
       b.scale.set(w, h, depth); b.position.z = -depth / 2 - .004; face.add(b); }
     // the light itself, from just in front of the panel, metered at what it aims at (scene units are centimetres)
@@ -954,7 +959,8 @@ const Product = (() => {
           ${nm('power', num(P.power, 100), 5, 'Power %')}${nm('spread', num(P.spread, 50), 5, 'Spread °')}${col('color', P.color || '#ffffff', 'Colour')}
           <div class="vec"><div class="vh"><span>Aims at m</span></div><div class="v3">${[0, 1, 2].map(i => `<input data-studio-aim="${i}" type="number" step=".01" value="${num(aim[i], 0)}">`).join('')}</div></div>
           <label class="f"><span>Body</span>${opt('body', P.body === false || P.body === 'false' ? 'false' : 'true', [['true', 'Shown'], ['false', 'Hidden']])}</label>
-          <p class="note">It is metered for what it aims at: move it nearer or further and the product stays as bright, the light just softer or harder. Its panel shows in glossy and glass products.</p>`; }
+          <label class="f"><span>Visible panel</span>${opt('panelVisible', P.panelVisible === false || P.panelVisible === 'false' ? 'false' : 'true', [['true', 'Shown'], ['false', 'Hidden']])}</label>
+          <p class="note">Metered for what it aims at. Hide the panel and body for an unobstructed camera view: the area light and its photographic reflections remain active.</p>`; }
       if (P.type === 'podium') return `<div class="hd">Plinth</div><label class="f wide"><span>Kind</span>${opt('kind', P.kind || 'disc', PODIUMS)}</label>
         <p class="note">Put a product on it as its child at a height of ${topOf(P).toFixed(3)} m, so it turns with it. Give it Spin (0, degrees a second, 0) to make a turntable.</p>`;
       if (P.type === 'product' && P.kind === 'device')

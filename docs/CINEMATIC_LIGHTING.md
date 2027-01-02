@@ -111,3 +111,22 @@ For an original implementation in a separate checkout, set
 `RIPTIDE_SOURCE_ROOT=/path/to/original` and `RIPTIDE_SKY_BASELINE=1` to
 record the old behavior. The output contains the actual PNGs and result JSON
 for review; the editable GLB is also generated, outside existing projects.
+
+## Invisible photographic fill
+
+A softbox normally includes a luminous panel that appears in the scene.
+For a real window or an unobstructed virtual set, set **Body → Hidden**
+and **Visible panel → Hidden** on that light. Its area emitter still
+illuminates actual geometry and produces photographic reflections: only
+the visible fitting is omitted, so a giant luminous rectangle cannot
+block the view of the courtyard. Existing projects still show their
+panels by default. `tests/softbox_visibility_smoke.py` checks actual
+editor GLB export, identical native light descriptors and project reopen.
+
+Native frame requests can now send a binary GLB in a multipart upload with
+the separate JSON job, when the server advertises that capability. The
+browser no longer base64-encodes large model binaries into an additional
+JSON string in that path; the previous JSON protocol is retained for older
+hosts. Texture resolution and geometry are unchanged. The HTTP regression
+`tests/native_binary_frame_test.py` verifies that both encodings submit
+identical model bytes. This change alone is not a GPU or peak-RAM benchmark.

@@ -647,17 +647,34 @@ def native_status():
     # asked with ?setup=1 when a world is set to Photoreal: installs the renderer the first time (about 250 MB)
     if request.args.get("setup"):
         native.start_setup()
-    return jsonify(native_renderer.status())
+    return jsonify({**native_renderer.status(), "binary_glb": True})
 
 
 @app.post("/api/native/frame")
 def native_frame():
-    d = request.get_json(force=True, silent=True) or {}
-    if not isinstance(d.get("world"), dict) or not isinstance(d.get("camera"), dict):
+    binary = request.mimetype == "multipart/form-data"
+    if binary:
+        # The glTF and descriptor are independent uploaded files. The
+        # request's normal size/auth limits still apply, and filenames never
+        # determine where renderer input is written.
+        descriptor, model = request.files.get("job"), request.files.get("glb")
+        if descriptor is None or model is None:
+            return jsonify(error="send the job and GLB as files"), 400
+        try:
+            d = json.load(descriptor.stream)
+        except (ValueError, UnicodeError):
+            return jsonify(error="invalid native frame job"), 400
+    else:
+        d = request.get_json(force=True, silent=True) or {}
+    if not isinstance(d, dict) or not isinstance(d.get("world"), dict) or not isinstance(d.get("camera"), dict):
         return jsonify(error="send the world and its camera"), 400
     glb = d.pop("glb", None)
     try:
-        return jsonify(native_renderer.frame(d, base64.b64decode(glb) if glb else None))
+        model_bytes = model.read() if binary else (base64.b64decode(glb) if glb else None)
+    except (TypeError, ValueError):
+        return jsonify(error="invalid native frame GLB"), 400
+    try:
+        return jsonify(native_renderer.frame(d, model_bytes))
     except native.NativeError as e:
         return jsonify(error=str(e)), 503
 

@@ -59,7 +59,7 @@ const Native = (() => {
   }
 
   // ----- what a frame is, for the renderer -----
-  async function describe(L, o, t, W, H, quality) {
+  async function describe(L, o, t, W, H, quality, binary = false) {
     const { B, cam } = World.stage(L, o, t);
     const eye = +o.eye || 1.7, pos = cam.position.clone().divideScalar(M); pos.y += eye;
     const dir = new T.Vector3(0, 0, -1).applyQuaternion(cam.quaternion), up = new T.Vector3(0, 1, 0).applyQuaternion(cam.quaternion);
@@ -72,14 +72,14 @@ const Native = (() => {
         focus: (cam.userData.focus || cam.userData.d || 1000) / M, dof: +(cam.userData.dof ?? o.dof) || 0 },
       props: { scale: 1 / M, lift: eye } };
     if (quality === 'final' && +o.samples > 0) job.samples = +o.samples;
-    Object.assign(job, await propsGlb(B, eye));
+    Object.assign(job, await propsGlb(B, eye, binary));
     // a person the lens is focused on is sharp at the eyes, as a photographer would have it
     if (job.eyes?.length && job.camera.dof) { let best = .45; const f = job.camera.focus, p = new T.Vector3(); for (const e of job.eyes) { const d = p.fromArray(e).sub(pos).dot(dir) - .01; if (Math.abs(d - f) < best) { best = Math.abs(d - f); job.camera.focus = d; job.camera.near = true; } } }
     return job;
   }
   // the props and 3D layers as a glTF: what is only for the editor (camera guides, light beams drawn as cones,
   // dust drawn as points) is left out, as the renderer makes its own light and air
-  async function propsGlb(B, eye) {
+  async function propsGlb(B, eye, binary = false) {
     const roots = [B.props, ...(B.members || [])].filter(Boolean);
     if (!roots.length || !T.GLTFExporter) return {};
     const hidden = [], more = { hair: [], tiles: {}, eyes: [] };
@@ -92,7 +92,7 @@ const Native = (() => {
     try {
       if (!count) return out;
       const bin = await new T.GLTFExporter().parseAsync(roots, { binary: true, onlyVisible: true });
-      return { ...out, glb: b64(new Uint8Array(bin)) };
+      return { ...out, glb: binary ? bin : b64(new Uint8Array(bin)) };
     } finally { for (const n of hidden) n.visible = true; for (const f of back) f?.(); }
   }
   // the lamps among them, in metres, watts for a lamp shining every way alike (4 pi times what it sends one way):
@@ -117,7 +117,21 @@ const Native = (() => {
   function b64(bytes) { let s = ''; for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000)); return btoa(s); }
 
   async function ask(job, signal) {
-    const r = await fetch('/api/native/frame', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(job), signal });
+    let request;
+    if (typeof job.glb !== 'string' && job.glb instanceof ArrayBuffer) {
+      // A textured scene may be hundreds of MB. Avoid a second large
+      // base64 string and a JSON copy of it inside the browser. Keep the
+      // job JSON separate from the glTF bytes; legacy servers still work.
+      const { glb, ...descriptor } = job;
+      if (server?.binary_glb) {
+        const form = new FormData();
+        form.append('job', new Blob([JSON.stringify(descriptor)], { type: 'application/json' }), 'job.json');
+        form.append('glb', new Blob([glb], { type: 'model/gltf-binary' }), 'scene.glb');
+        request = { method: 'POST', body: form, signal };
+      } else request = { method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ...descriptor, glb: b64(new Uint8Array(glb)) }), signal };
+    } else request = { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(job), signal };
+    const r = await fetch('/api/native/frame', request);
     const out = await r.json().catch(() => ({ error: `the server answered ${r.status}` }));
     if (!r.ok || out.error) throw new Error(out.error || `the server answered ${r.status}`);
     const img = new Image(); img.src = out.image; await img.decode();
@@ -156,7 +170,7 @@ const Native = (() => {
         if (!active(L, v)) return;
         if (!server.available) { v.key = w.key; return; }
       }
-      const job = await describeIn(context, w.L, w.o, w.t, W, H, good ? 'good' : 'draft');
+      const job = await describeIn(context, w.L, w.o, w.t, W, H, good ? 'good' : 'draft', true);
       if (!active(L, v)) return;
       const controller = new AbortController(); v.controller = controller;
       const out = await ask(job, controller.signal);
@@ -218,7 +232,7 @@ const Native = (() => {
       // what the frame needs loaded (a person's body, a model) is asked for by building it once, and waited for
       check(L); await World.loaded?.(t); check(L);
       const key = keyOf(L, o, t);
-      const job = await describe(L, o, t, W, H, 'final'); check(L);
+      const job = await describe(L, o, t, W, H, 'final', true); check(L);
       const out = await ask(job); check(L);
       finals.set(L, { key, img: out.img });
     }

@@ -1299,7 +1299,11 @@ const World = (() => {
     await loaded(t);
     for (const L of S.layers) {
       if (L.type !== 'world' || L.hidden || !visibleAt(L, t)) continue;
-      const o = state(L, t), path = o.render === 'path' && World.traceFrame, shutter = clamp(+o.shutter || 0, 0, 360);
+      const o = state(L, t);
+      // Native.prepareFrame has already traced this frame at the requested quality.
+      // Do not render (and retain) a second supersampled WebGL image that Native.draw will never use.
+      if (o.render === 'native' && typeof Native !== 'undefined' && Native) { finished.delete(L.id); continue; }
+      const path = o.render === 'path' && World.traceFrame, shutter = clamp(+o.shutter || 0, 0, 360);
       // supersampled: a kept frame is drawn at twice the size, every edge, thin line and highlight worked out from
       // four samples a pixel, and shrunk as it is placed (path tracing already gathers many samples a pixel, and a
       // frame filmed all round is laid out from pictures sharper than itself)

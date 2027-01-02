@@ -14,9 +14,40 @@ const Native = (() => {
   const prev = { draw: World.draw, prepareFrame: World.prepareFrame };
   const M = World.M;
   let server = null;                  // what /api/native/status said
-  const views = new Map();            // layer id -> { key, img, busy, want, error }
-  const finals = new Map();           // layer id -> { key, img }: frames finished for an export
-  const keyOf = (L, o, t) => `${L.id}|${t}|${World.stateKey(o)}|${World.version}`;
+  const views = new Map();            // actual layer object -> active preview (IDs can repeat across projects)
+  const finals = new Map();           // actual layer object -> prepared export frame
+  let owner = null, touched = null, finalRun = 0;
+  const keyOf = (L, o, t) => `${L.id}|${S.w}x${S.h}|${t}|${World.stateKey(o)}|${World.version}`;
+  function discard(L, v) {
+    clearTimeout(v.timer); v.controller?.abort();
+    v.want = v.img = v.context = null;
+    views.delete(L);
+  }
+  function scope() {
+    if (owner === S) return;
+    for (const [L, v] of views) discard(L, v);
+    finals.clear(); owner = S; finalRun++;
+  }
+  // Called once per outer canvas pass, not for pages temporarily nested inside it.
+  // Off-screen/deleted worlds cannot retain decoded frames or queued work.
+  function beginScene() { scope(); touched = new Set(); }
+  function endScene() {
+    if (!touched) return;
+    for (const [L, v] of views) if (!touched.has(L)) discard(L, v);
+    // A preview can paint during export preparation; do not evict a prepared
+    // frame merely because the current playhead shows a different time.
+    for (const L of finals.keys()) if (!S.layers.includes(L)) finals.delete(L);
+    touched = null;
+  }
+  const active = (L, v) => owner === S && views.get(L) === v;
+  // The page layer may have temporarily substituted its timeline while drawing.
+  // Stage synchronously with that page's dimensions and layers, then immediately restore
+  // the editor before waiting for the GLB exporter/network.
+  function describeIn(context, ...args) {
+    if (context.layers === S.layers && context.w === S.w && context.h === S.h) return describe(...args);
+    const previous = S; S = context;
+    try { return describe(...args); } finally { S = previous; }
+  }
   const redraw = () => { if (typeof render === 'function') render(); };
 
   function askStatus(setup = false) {
@@ -85,8 +116,8 @@ const Native = (() => {
   }
   function b64(bytes) { let s = ''; for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000)); return btoa(s); }
 
-  async function ask(job) {
-    const r = await fetch('/api/native/frame', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(job) });
+  async function ask(job, signal) {
+    const r = await fetch('/api/native/frame', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(job), signal });
     const out = await r.json().catch(() => ({ error: `the server answered ${r.status}` }));
     if (!r.ok || out.error) throw new Error(out.error || `the server answered ${r.status}`);
     const img = new Image(); img.src = out.image; await img.decode();
@@ -95,27 +126,60 @@ const Native = (() => {
 
   // ----- the canvas: the last picture up while the next is made -----
   function view(L, o, t) {
-    let v = views.get(L.id); if (!v) views.set(L.id, v = { key: '', img: null, busy: false, want: null, error: '' });
+    scope(); touched?.add(L);
+    let v = views.get(L); if (!v) views.set(L, v = { key: '', img: null, busy: false, want: null, error: '' });
     const key = keyOf(L, o, t);
-    if (v.key !== key && v.want?.key !== key) { v.want = { key, L, o: JSON.parse(JSON.stringify(o)), t }; clearTimeout(v.timer); v.timer = setTimeout(() => pump(v), 220); }
+    // A paint during an in-flight request need not queue a second copy of that frame.
+    if (v.inflight === key || (!v.busy && v.key === key && !v.want?.good)) {
+      if (v.want?.key !== key) { v.want = null; v.context = null; }
+    }
+    else if (v.want?.key !== key && (v.key !== key || v.busy)) {
+      v.want = { key, L, o: JSON.parse(JSON.stringify(o)), t };
+      v.context = { ...S }; clearTimeout(v.timer);
+      v.timer = setTimeout(() => pump(L, v), 220);
+    }
     return v;
   }
-  async function pump(v) {
-    if (v.busy || !v.want) return;
-    if (!server) await askStatus();
-    if (!server.available) { if (!server.setting_up) await askStatus(true); redraw(); return; }
-    const w = v.want; v.want = null; v.busy = true;
-    // a quick look while things change (small, few light samples), then, once they stop, a cleaner one
+  async function pump(L, v) {
+    if (!active(L, v) || v.busy || !v.want) return;
+    // Reserve before the status request too: multiple timers cannot start the same job.
+    const w = v.want, context = v.context; v.want = null; v.context = null;
+    v.busy = true; v.inflight = w.key;
     const good = !!w.good, side = good ? 1280 : 640;
-    const k = Math.min(1, side / Math.max(S.w, S.h)), W = Math.max(16, Math.round(S.w * k)), H = Math.max(16, Math.round(S.h * k));
+    const k = Math.min(1, side / Math.max(context.w, context.h)), W = Math.max(16, Math.round(context.w * k)), H = Math.max(16, Math.round(context.h * k));
     try {
-      const out = await ask(await describe(w.L, w.o, w.t, W, H, good ? 'good' : 'draft'));
+      if (!server) await askStatus();
+      if (!active(L, v)) return;
+      if (!server.available) {
+        if (!server.setting_up) await askStatus(true);
+        // A subsequent status refresh will redraw the placeholder or start a new frame.
+        if (!active(L, v)) return;
+        if (!server.available) { v.key = w.key; return; }
+      }
+      const job = await describeIn(context, w.L, w.o, w.t, W, H, good ? 'good' : 'draft');
+      if (!active(L, v)) return;
+      const controller = new AbortController(); v.controller = controller;
+      const out = await ask(job, controller.signal);
+      if (!active(L, v)) return;
       v.img = out.img; v.key = w.key; v.good = good;
       v.error = ''; v.ms = out.ms;
-    } catch (e) { v.error = e.message; v.key = w.key; }
-    v.busy = false; redraw();
-    if (v.want) pump(v);
-    else if (!good && !v.error) { clearTimeout(v.timer); v.timer = setTimeout(() => { if (!v.want && !v.busy && v.key === w.key) { v.want = { ...w, good: true }; pump(v); } }, 700); }
+    } catch (e) {
+      if (active(L, v)) { v.error = e.message; v.key = w.key; }
+    } finally {
+      v.busy = false; v.inflight = null; v.controller = null;
+      if (active(L, v)) {
+        redraw();
+        if (v.want) pump(L, v);
+        else if (!good && !v.error && v.img && v.key === w.key && server?.available) {
+          clearTimeout(v.timer);
+          v.timer = setTimeout(() => {
+            if (active(L, v) && !v.want && !v.busy && v.key === w.key) {
+              v.want = { ...w, good: true }; v.context = context; pump(L, v);
+            }
+          }, 700);
+        }
+      }
+    }
   }
   function placeholder(c, text) {
     c.save(); c.fillStyle = '#14161c'; c.fillRect(0, 0, S.w, S.h); c.fillStyle = 'rgba(255,255,255,.6)';
@@ -125,7 +189,8 @@ const Native = (() => {
   }
   World.draw = (c, L, o, t) => {
     if (o.render !== 'native') return prev.draw(c, L, o, t);
-    const fin = finals.get(L.id);
+    scope(); touched?.add(L);
+    const fin = finals.get(L);
     if (fin && fin.key === keyOf(L, o, t)) { c.drawImage(fin.img, 0, 0, S.w, S.h); World.bars(c, o); return true; }
     const v = view(L, o, t);
     if (v.img) c.drawImage(v.img, 0, 0, S.w, S.h);
@@ -136,6 +201,8 @@ const Native = (() => {
   };
   // an export: every native world's frame rendered in full first; the rest as before
   World.prepareFrame = async t => {
+    scope(); finals.clear(); const run = ++finalRun, project = S, layers = S.layers, width = S.w, height = S.h;
+    const check = L => { if (owner !== project || S !== project || S.layers !== layers || S.w !== width || S.h !== height || run !== finalRun || !layers.includes(L)) throw new Error('The page changed while rendering'); };
     const k = typeof exportFrame === 'function' && typeof exportOpts !== 'undefined' ? exportFrame(exportOpts).k || 1 : 1;
     for (const L of S.layers) {
       if (L.type !== 'world' || L.hidden || !visibleAt(L, t)) continue;
@@ -149,12 +216,14 @@ const Native = (() => {
       if (!server?.available) throw new Error(`Photoreal cannot render here: ${server?.why || 'the native renderer is not ready'}`);
       const W = Math.max(16, Math.min(8192, Math.round(S.w * k))), H = Math.max(16, Math.min(8192, Math.round(S.h * k)));
       // what the frame needs loaded (a person's body, a model) is asked for by building it once, and waited for
-      await World.loaded?.(t);
-      const out = await ask(await describe(L, o, t, W, H, 'final'));
-      finals.set(L.id, { key: keyOf(L, o, t), img: out.img });
+      check(L); await World.loaded?.(t); check(L);
+      const key = keyOf(L, o, t);
+      const job = await describe(L, o, t, W, H, 'final'); check(L);
+      const out = await ask(job); check(L);
+      finals.set(L, { key, img: out.img });
     }
     return prev.prepareFrame(t);
   };
 
-  return { describe, ask, askStatus, get status() { return server; }, views, finals };
+  return { describe, ask, askStatus, get status() { return server; }, beginScene, endScene, views, finals };
 })();

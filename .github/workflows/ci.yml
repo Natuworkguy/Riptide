@@ -26,6 +26,8 @@ jobs:
         run: for f in static/*.js; do node --check "$f"; done
       - name: Precise parts, drop test and print files
         run: node tests/cad_test.js && node tests/parts_test.js && node tests/band_test.js && node tests/subject_test.js && node tests/icc_test.js && node tests/calc_test.js && node tests/physics_test.js
+      - name: Native preview lifecycle
+        run: node tests/native_preview_test.js
       - name: Body motion retargeting
         run: node tests/motion_capture_test.js
       - name: Glacial landscape and camera

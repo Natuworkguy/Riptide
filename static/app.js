@@ -1385,6 +1385,9 @@ function bounds(L, t) {
 // opt: dx, dy place the scene in a frame of another shape (an export's), clipped to it, with black bars around it
 // unless transparent; transparent leaves out the background, for video with an alpha channel
 function renderScene(c, t, scale = 1, opt = {}) {
+  const nativePass = !opt.nested && typeof Native !== 'undefined' && Native;
+  if (nativePass) Native.beginScene();
+  try {
   // a page placed in another (nest.js) is drawn without the physics, which stay worked out for the open page
   if (!opt.nested) Physics.prepare(); RFPS = opt.fps || FPS;
   if (typeof Cels !== 'undefined') Cels.sync(t);
@@ -1435,6 +1438,7 @@ function renderScene(c, t, scale = 1, opt = {}) {
   c = C;
   for (const _ of opened) c.restore();
   c.restore(); c.setTransform(1, 0, 0, 1, 0, 0);
+  } finally { if (nativePass) Native.endScene(); }
 }
 // one layer onto C at project time T, in its group's own time when the group keeps one
 function oneLayer(c, L, t, i, TG) {

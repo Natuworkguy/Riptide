@@ -1331,6 +1331,13 @@ const World = (() => {
     if (B[name]) B.scene.add(B[name]);
     return B[name];
   }
+  // The shared asset may be removed while several sequences are cold/warm.
+  // Release only its owned sculpted terrain samplers immediately.
+  function releaseShapedSurface(id){
+    for(const B of built.values())if(B.shapedLand?._surfaceAsset===id){
+      delete B.keys.shapedLand;rebuild(B,'shapedLand',null,()=>null);B.stageRevision=(B.stageRevision||0)+1;
+    }
+  }
   // PMREM owns a render target (texture plus framebuffer), not only
   // its texture. Dispose the actual target when the sky changes or is cold.
   function releaseEnvironment(B) {
@@ -1738,7 +1745,7 @@ const World = (() => {
     CHOICES: { sky: SKIES, ground: GROUNDS, glacierRelief: [['surveyed','Surveyed mountain relief'],['procedural','Procedural valley']], render: RENDERS, filmResponse: [['legacy', 'Original look'], ['agx', 'Neutral film (AgX)']], proj: PROJS, stereo: [['none', 'Off'], ['anaglyph', 'Red and cyan glasses'], ['sbs', 'Side by side'], ['tb', 'Top and bottom']], style: LOOKS, letterbox: LETTERBOXES, hands: HANDS, pov: [['false', 'Off'], ['true', 'On']], boxed: [['false', 'Cropped to it'], ['true', 'Fitted in it']] }, FIELDS, DEFAULTS, LABELS, COLORS, NUMBERS, GROUPS, STEP, PRESETS, PARTS, FINISHES: Object.keys(FINISHES), FINISH_LOOKS: FINISHES,
     GLSL: { NOISE, SKY }, airFor, look, sunDir,
     shows, draw, stage, shoot, worldOf, camera, optics, gl, ensureIds, findPart, finish, custom, M, lin, deg, partGeometry, materialProps, materialValue, MATERIAL_FIELDS, keyed, heading, placeOf, standing, rng, rebuild,
-    get renderer() { return renderer; }, get available() { return !!T; }, prepareFrame, loaded, bars, worldTime, propCamera, shotAt, partMatrix,
+    get renderer() { return renderer; }, get available() { return !!T; }, prepareFrame, loaded, bars, worldTime, propCamera, shotAt, partMatrix,releaseShapedSurface,
     // Read-only counts for renderer diagnostics; pixel bytes are a lower-
     // bound estimate of the RGBA backing stores, not a GPU-memory reading.
     cacheStats:()=>({warm:[...built.values()].filter(B=>!B.cold).length,total:built.size,prepared:finished.size,

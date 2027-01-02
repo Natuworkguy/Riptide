@@ -86,6 +86,7 @@ const ContextHelp = (() => {
     const groupName = e.closest('#props .sec')?.querySelector(':scope > .sech')?.textContent || e.closest('.prefs section')?.querySelector('h4')?.textContent || e.closest('.sced .insp')?.querySelector('.hd')?.textContent;
     const area = clean(setting?.[0] || groupName || (e.closest('.sced') ? '3D scene' : e.closest('#props') ? 'Inspector' : e.closest('#layerList') ? 'Layers' : e.closest('#tlc') ? 'Timeline' : e.closest('.prefs') ? 'Settings' : e.closest('.modal-wrap') ? 'Dialog' : 'Editor'));
     let g = ids[e.id] || (e.dataset.add && layers[e.dataset.add]) || modelKeys[e.dataset.m] || (e.closest('.sced') && sceneActs[e.dataset.act]) || properties[prop];
+    if(e.dataset.land==='surfaceimage'||e.dataset.land==='heightmap'||e.dataset.landk==='surface')g='world';
     if (e.dataset.m?.startsWith('add:')) g='model-first';
     if (e.dataset.mv) g='model-views';
     if (e.dataset.mo) g='model-exact';
@@ -111,6 +112,8 @@ const ContextHelp = (() => {
     if (prop === 'dof') description='Controls how strongly objects outside the focus distance blur. Use the focus distance to choose what stays sharp.';
     if (prop === 'exposure' || prop === 'expo') description='Changes the brightness of the scene or layer. Start with a small adjustment and compare shadow and highlight detail.';
     if (prop === 'roughness' || prop === 'rough') description='Changes how spread out specular reflections are. Low roughness is glossy; high roughness looks matte.';
+    if(e.dataset.landk==='surface'||e.dataset.land==='surfaceimage')description='Choose an existing picture or import a PNG, JPEG or WebP up to 4096 pixels. The image follows Shaped land’s actual editable geometry and replaces automatic color. Paint tints the picture; choose Automatic color to remove it.';
+    if(e.dataset.land==='heightmap')description='Import a grayscale height image. Black is the low elevation and white the high elevation. Original 16-bit PNG samples and Riptide’s physical elevation metadata are preserved; large maps are bounded to 513 samples per side.';
     if (!description) { const tip=clean(e.getAttribute('data-tip') || e.getAttribute('title')); if (tip && tip !== label) description=tip; }
     const isDisabled = e.matches(':disabled,[aria-disabled="true"]');
     const kind = toggle?'toggle':field?'setting':button?'control':'area';

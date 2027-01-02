@@ -6977,7 +6977,7 @@ async def shape_land(layer: str | int | None = None, start: str | None = None, a
                      strokes: list[dict] | None = None, snow_line: float | None = None, water_level: float | str | None = None,
                      height_map: str | None = None,
                      high: float | None = None, low: float | None = None, probe: list[list[float]] | None = None,
-                     stand_props: bool = False, save_heights: str | None = None, heights_size: int = 505) -> dict:
+                     stand_props: bool = False, save_heights: str | None = None, heights_size: int = 505, surface_asset: str | None = None) -> dict:
     """A world's own land, sculpted and painted (its ground becomes Shaped land). START begins again from hills,
     flat, mountains, dunes or island, ACROSS metres wide (SEED changes the start's shapes). STROKES are brush strokes:
     {tool: raise | lower | smooth | flatten | paint | plant, at: [x, z] or points: [[x, z], ...], size (metres
@@ -6989,9 +6989,9 @@ async def shape_land(layer: str | int | None = None, start: str | None = None, a
     height at places [[x, z], ...]. STAND_PROPS stands every prop on the land where it is (after the strokes).
     SAVE_HEIGHTS writes the land's heights to that path as a 16-bit grey PNG for other 3D programs, HEIGHTS_SIZE
     pixels square (505 by default; black the lowest, white the highest, both said). Says the land's lowest and
-    highest. One step of undo. (export_scene takes the land itself into a .glb.)"""
+    highest. SURFACE_ASSET sets an already imported PNG/JPEG/WebP image ID as the terrain's surface (empty string clears; paint tints the image). One step of undo. (export_scene takes the land itself into a .glb.)"""
     a = {"layer": layer, "start": start, "across": across, "seed": seed, "strokes": strokes, "snow_line": snow_line, "water_level": water_level,
-         "high": high, "low": low, "probe": probe, "stand_props": stand_props or None,
+         "high": high, "low": low, "probe": probe, "stand_props": stand_props or None, "surface_asset": surface_asset,
          "save_heights": max(2, min(4097, int(heights_size))) if save_heights else None}
     if height_map:
         data, name = _file_b64(height_map, 30e6)

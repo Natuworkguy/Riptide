@@ -94,7 +94,8 @@ const Native = (() => {
     // meshes, not synthesize a flat fallback floor underneath them. The
     // existing GLB transport works even with older native render workers.
     const shaped=o.ground==='land';
-    if(shaped){if(!B.shapedLand)throw new Error('Shaped land is not prepared for the native frame');world.ground='none';world.shapedLand=true;}
+    const terrain=shaped?B.shapedLand:null,surfaceReady=terrain?._surfaceReady;
+    if(shaped){if(!terrain)throw new Error('Shaped land is not prepared for the native frame');world.ground='none';world.shapedLand=true;}
     // (a backdrop all round gives its own colour back to what stands in it)
     const cyc = (Array.isArray(o.objects) ? o.objects : []).find(P => P?.type === 'cyc' && !P.hidden); if (cyc) world.backdrop = typeof cyc.color === 'string' ? cyc.color : '#efede8';
     const job = { world, width: W, height: H, quality, t,
@@ -110,7 +111,10 @@ const Native = (() => {
     const optical = World.optics(cam,o);
     if (optical) Object.assign(job.camera,{fStop:optical.fStop,sensorHeight:optical.sensorHeight,focus:optical.focus});
     if (quality === 'final' && +o.samples > 0) job.samples = +o.samples;
-    Object.assign(job, await propsGlb(B, eye, binary,shaped));
+    // Capture page-local duration, timing and camera before awaiting the image:
+    // describeIn restores the editor's page at the first asynchronous boundary.
+    if(surfaceReady){await surfaceReady;if(B.shapedLand!==terrain)throw Error('Terrain changed while its surface image was loading');}
+    Object.assign(job,await propsGlb(B,eye,binary,shaped));
     if (hdr) {
       const bytes = await hdr;
       job.hdriData = binary ? bytes : b64(new Uint8Array(bytes));

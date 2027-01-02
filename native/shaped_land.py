@@ -30,8 +30,12 @@ def dress(world,mat,b):
     for ob in world.props:
         if ob.type!='MESH' or not any(slot.material==mat for slot in ob.material_slots):
             continue
-        attr=next((a.name for a in ob.data.attributes if a.name.lower()=='_land_rock'),None)
-        if attr:break
+        weight_attr=next((a for a in ob.data.attributes if a.name.lower()=='_land_rock'),None)
+        if weight_attr:
+            values=np.empty(len(weight_attr.data),np.float32);weight_attr.data.foreach_get('value',values)
+            # A photographic surface without authored rock paint needs no
+            # additional rock image or shading nodes. Preserve exact albedo.
+            if np.any(values>1e-6):attr=weight_attr.name;break
     if not attr:
         return False
     if mat.node_tree.nodes.get('Riptide rock microstructure'):

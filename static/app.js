@@ -6590,12 +6590,12 @@ let assetSig = '';
 function renderAssets() {
   // 3D worlds' skies and materials live in their scene's library, not here
   const ids = Object.keys(S.assets || {}).filter(id => !['hdri', 'material', 'painted'].includes(S.assets[id].kind)), sids = Object.keys(S.sounds || {}).filter(k => SND[k]), usedS = new Set(mediaPages().flatMap(d => pageClips(d).map(c => c.sound))), usedLayers = mediaPages().flatMap(d => d.layers || []);
-  const sig = ids.join() + '|' + usedLayers.filter(l => l.p.asset).map(l => l.p.asset).join() + '|' + sids.join() + '|' + [...usedS].join();
+  const sig = ids.join() + '|' + usedLayers.flatMap(l=>[l.p?.asset,l.p?.land?.surface]).filter(Boolean).join() + '|' + sids.join() + '|' + [...usedS].join();
   if (sig === assetSig) return; assetSig = sig;
   $('#assetCount').textContent = ids.length + sids.length || '';
   const au = sids.map(k => { const s = S.sounds[k]; return `<div class="asset audio" data-sound="${k}" title="${esc(s.name)} · ${s.dur.toFixed(1)}s audio\nClick to add it at the playhead on a new track">${ICON.audio}<span>${esc(s.name)}</span>${usedS.has(k) ? '<i class="used"></i>' : ''}
       <button class="ib" data-rm-sound="${k}" title="Remove this audio and its clips">${ICON.trash}</button></div>`; }).join('');
-  $('#assetGrid').innerHTML = (ids.length || sids.length) ? au + ids.map(id => { const a = S.assets[id], used = usedLayers.some(l => l.p.asset === id || S.assets[l.p.asset]?.base === id);
+  $('#assetGrid').innerHTML = (ids.length || sids.length) ? au + ids.map(id => { const a = S.assets[id], used = usedLayers.some(l=>l.p?.asset===id||S.assets[l.p?.asset]?.base===id||l.p?.land?.surface===id);
     return `<div class="asset ${a.kind === 'video' ? 'video' : ''}" data-asset="${id}" title="${esc(a.name)} · ${a.kind === 'model' ? '3D model' : `${a.w}×${a.h}`}${a.dur ? ' · ' + fmtTime(a.dur) : ''}\nClick to add, or drag into the viewer">
       ${a.kind === 'video' ? `<video src="${VURL[id] || ''}#t=0.1" muted preload="metadata" playsinline></video><em class="dur">${fmtTime(a.dur)}</em>` : a.kind === 'model' ? `<span class="modelthumb">${ICON.model}</span>` : `<img src="${a.src}" alt="" draggable="false">`}<span>${esc(a.name)}</span>${used ? '<i class="used"></i>' : ''}
       ${a.kind === 'video' ? `<button class="ib srcopen" data-srcview="${id}" title="Open in the viewer: mark in and out, then insert or overwrite at the playhead">${ICON.expand}</button>` : ''}<button class="ib" data-rm="${id}" title="Remove asset">${ICON.trash}</button></div>`; }).join('')
@@ -6644,7 +6644,7 @@ $('#assetGrid').addEventListener('click', async e => {
     const removed = new Set([rm, ...Object.entries(S.assets).filter(([, P]) => P.base === rm).map(([id]) => id)]);
     const uses = l => removed.has(l.p?.asset), hit = v => v === rm || v === 'lib:' + rm;
     const usesLook = list => (Array.isArray(list) ? list : []).some(P => P && typeof P === 'object' && (Object.values(P).some(v => typeof v === 'string' && hit(v)) || usesLook(P.children)));
-    const look = l => usesLook(l.p?.objects) || ['hdri', 'floorFinish'].some(k => hit(l.p?.[k]));
+    const look = l => usesLook(l.p?.objects) || ['hdri','floorFinish'].some(k=>hit(l.p?.[k])) || hit(l.p?.land?.surface);
     const usage = pages.map(d => ({d, layers:(d.layers || []).filter(uses), looks:(d.layers || []).filter(l => !uses(l) && look(l))}));
     const n = usage.reduce((sum, u) => sum + u.layers.length, 0), looks = usage.reduce((sum, u) => sum + u.looks.length, 0);
     const count = usage.filter(u => u.layers.length || u.looks.length).length;
@@ -6656,13 +6656,13 @@ $('#assetGrid').addEventListener('click', async e => {
       for (const k of Object.keys(P)) if (typeof P[k] === 'string' && hit(P[k])) delete P[k]; unhook(P.children); } };
     for (const {d, layers, looks: dressed} of usage) {
       const lost = new Set(layers.map(l => l.id));
-      for (const l of dressed) { unhook(l.p?.objects); for (const k of ['hdri', 'floorFinish']) if (hit(l.p?.[k])) l.p[k] = ''; }
+      for (const l of dressed) { unhook(l.p?.objects); for(const k of ['hdri','floorFinish'])if(hit(l.p?.[k]))l.p[k]='';if(hit(l.p?.land?.surface)){l.p.land={...l.p.land,surface:'',v:(l.p.land.v||0)+1};} }
       if (lost.size) {
         for (const c of pageClips(d)) if (lost.has(c.link?.layer)) delete c.link;
         d.layers = d.layers.filter(l => !lost.has(l.id));
       }
     }
-    if (typeof World !== 'undefined') World.version++;
+    if(typeof World!=='undefined'){World.version++;for(const id of removed)World.releaseShapedSurface?.(id);}
     for (const id of removed) { delete S.assets[id]; delete IMG[id]; }
     // A removed clip's original media is still needed by Undo and named
     // versions. Stop its decoder now; the bounded history owns the Blob.
@@ -7091,16 +7091,18 @@ addEventListener('contextmenu', e => {
 // A world's land, props, people and the 3D layers in it as one glTF binary (metres, y up, the ground at 0), with what
 // another program needs to light and dress it the same way inside it, in the root's extras as riptideScene: the
 // world's settings (sky, sun, fog, ground, water), the camera, and every prop by id, type, name and place.
-async function exportWorld(L, t, kind = 'glb') {
+async function exportWorld(L,t,kind='glb'){
+  const project=S,layers=S.layers,check=()=>{if(S!==project||S.layers!==layers||!layers.includes(L))throw Error('The page changed before the 3D scene finished exporting');};
   if (!L || L.type !== 'world') throw new Error('there is no 3D world to export: add_world first');
   if (!World.available) throw new Error('3D is not available in this window');
   const rnd = v => Math.round(v * 1000) / 1000;
-  await R3D.ready();
+  await R3D.ready();check();
   // every prop with an id, so the engine can tell which is which; and people and models loaded, not stand-ins
   if (Array.isArray(L.p.objects)) World.ensureIds(L.p.objects);
   World.stage(L, state(L, t), t);
-  for (let i = 0; i < 300 && World.pending > 0; i++) await new Promise(r => setTimeout(r, 100));
+  for(let i=0;i<300&&World.pending>0;i++)await new Promise(r=>setTimeout(r,100));check();
   const o = state(L, t), { B, cam, ground } = World.stage(L, o, t);
+  if(B.shapedLand?._surfaceReady){const land=B.shapedLand;await land._surfaceReady;if(B.shapedLand!==land)throw Error('Terrain changed while its surface image was loading');}check();
   const byId = new Map(); (function walk(xs) { for (const P of Array.isArray(xs) ? xs : []) { if (P?.id) byId.set(P.id, P); walk(P?.children); } })(o.objects);
   B.props?.traverse(n => { const P = n.isGroup && byId.get(n.userData.partId);
     if (P) { n.name = P.name || P.type; n.userData.prop = { id: P.id, type: P.type, name: P.name || P.type, move: P.move, body: P.body, count: P.count, size: P.size, say: P.say, act: P.act, rules: P.rules, mind: P.mind }; } });

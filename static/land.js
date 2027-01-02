@@ -54,7 +54,7 @@ const Land = (() => {
     for (const [k] of PLANTS) { G[k] = new Uint8Array(K.length); if (d?.g?.[k]) G[k].set(unb64(d.g[k])); }
     if(d?.h){const raw=unb64(d.h),Type=d.hBits===32?Int32Array:Int16Array;if(raw.byteLength!==K.length*Type.BYTES_PER_ELEMENT)throw Error('Malformed terrain height data');const q=new Type(raw.buffer);H=Float32Array.from(q,v=>v*Q);if(d.k)K.set(unb64(d.k));if(d.a)A.set(unb64(d.a));}
     else H = start(d?.start || 'hills', size, d?.seed || 1,n);
-    c={sig,source:d,revision:++dataRevision,size,n,H,K,A,G,snow:d?.snow??0,water:d?.water??null};LIVE_.set(L,c);return c;
+    c={sig,source:d,revision:++dataRevision,size,n,H,K,A,G,snow:d?.snow??0,water:d?.water??null,surface:d?.surface||''};LIVE_.set(L,c);return c;
   }
   // keep the land in the project (one step of undo)
   function save(L, c) {
@@ -67,6 +67,7 @@ const Land = (() => {
     L.p.land = { ...(L.p.land || {}), size: c.size, h: b64(new Uint8Array(q.buffer)), k: b64(c.K), a: b64(c.A), g, v, snow: c.snow, water: c.water };
     if(wide)L.p.land.hBits=32;else delete L.p.land.hBits;
     if(c.n!==N)L.p.land.grid=c.n;else delete L.p.land.grid;
+    if(c.surface)L.p.land.surface=c.surface;else delete L.p.land.surface;
     c.sig=v+'|'+c.size;c.source=L.p.land;
   }
   const at = (c, x, z) => { // the height at a place (metres), between the grid's points
@@ -74,15 +75,57 @@ const Land = (() => {
     return (H[j * R + i] * (1 - fx) + H[j * R + i + 1] * fx) * (1 - fz) + (H[(j + 1) * R + i] * (1 - fx) + H[(j + 1) * R + i + 1] * fx) * fz;
   };
 
+  function surfaceAsset(id){
+    const a=S.assets?.[id];return a&&(!a.kind||a.kind==='image'||a.kind==='raw')&&typeof a.src==='string'&&/^data:image\/(png|jpeg|webp);base64,/i.test(a.src)&&a.src.length<=20e6&&a.w>0&&a.h>0&&a.w<=4096&&a.h<=4096?a:null;
+  }
+  let surfaceSerial=0;const surfaceVersions=new WeakMap();
+  function surfaceKey(id){const a=surfaceAsset(id);if(!a)return '';let v=surfaceVersions.get(a);if(!v||v.src!==a.src){v={src:a.src,id:++surfaceSerial};surfaceVersions.set(a,v)}return v.id;}
+  // One immutable pixel source per actual asset object/version. Cloned
+  // per-world samplers share Three's Source (the renderer can share their
+  // texture allocation) and are individually disposed by the world cache.
+  const surfaceSources=new WeakMap();
+  function surfaceTexture(id){
+    const a=surfaceAsset(id);if(!a)return null;let record=surfaceSources.get(a);
+    if(!record||record.src!==a.src){
+      const im=imageFor(id),base=new T.Texture(im);
+      base.colorSpace=T.SRGBColorSpace;base.anisotropy=8;base.userData.mimeType=a.src.startsWith('data:image/jpeg')?'image/jpeg':'image/png';
+      const validate=()=>{if(!im.naturalWidth||!im.naturalHeight||im.naturalWidth>4096||im.naturalHeight>4096)throw Error('Terrain surface image must be 4096 pixels or smaller');};
+      record={src:a.src,base,loaded:false};surfaceSources.set(a,record);
+      const done=()=>{validate();record.loaded=true;};
+      if(im.complete&&im.naturalWidth){done();record.ready=Promise.resolve();}
+      else{World.pending++;record.ready=im.decode().then(done).finally(()=>{World.pending--;});record.ready.catch(()=>{});}
+    }
+    const tex=record.base.clone();let disposed=false;tex.addEventListener('dispose',()=>{disposed=true});
+    let ready=record.ready;
+    if(record.loaded)tex.needsUpdate=true;
+    else{ready=record.ready.then(()=>{if(!disposed){tex.needsUpdate=true;World.version++;if(typeof SceneEd!=='undefined')SceneEd.redraw();if(typeof render==='function')render();}});ready.catch(()=>{});}
+    return {tex,ready};
+  }
+  function setSurface(L,id){
+    if(id&&!surfaceAsset(id))throw Error('Choose an imported PNG, JPEG or WebP image up to 4096 pixels.');
+    const c=data(L);c.surface=id||'';save(L,c);commit();refresh();rec();
+  }
+  function pickSurface(L){
+    const project=S,page=S.page,inp=Object.assign(document.createElement('input'),{type:'file',accept:'image/png,image/jpeg,image/webp'});
+    inp.onchange=async()=>{const f=inp.files?.[0];if(!f)return;
+      try{if(f.size>15e6)throw Error('Surface image is over 15 MB');const src=await readURL(f),im=new Image();im.src=src;await im.decode();
+        if(S!==project||S.page!==page||!S.layers.includes(L))return;
+        if(im.naturalWidth>4096||im.naturalHeight>4096)throw Error('Surface image must be 4096 pixels or smaller');
+        const id='a'+Date.now().toString(36)+Math.random().toString(36).slice(2,6);
+        S.assets[id]={name:f.name,src,w:im.naturalWidth,h:im.naturalHeight};im._src=src;IMG[id]=im;setSurface(L,id);
+      }catch(e){status(e.message);}};
+    inp.click();
+  }
+
   // ----- the mesh: the grid as a surface, coloured by its paint and its own slope and height -----
   function colours(c, geo, o) {
     const nrm=geo.attributes.normal.array,col=geo.attributes.color.array,mask=geo.attributes._land_rock.array, grass = World.lin(o.groundColor || '#4f6b2f'), mats = Object.fromEntries(Object.entries(COL).map(([k, v]) => [k, World.lin(v)]));
     const MAT = [null, grass, mats.rock, mats.sand, mats.snow, mats.dirt], tmp = new T.Color(), rock = mats.rock, snow = mats.snow, sline = +c.snow || 0;
-    const wl = c.water, sand = mats.sand, wet = World.lin('#4a4434');
+    const photo=!!surfaceAsset(c.surface),wl=c.water,sand=mats.sand,wet=World.lin('#4a4434');
     for (let i = 0; i < c.H.length; i++) {
-      const s = 1 - nrm[i * 3 + 1], h = c.H[i], jit = 1 + ((i * 2654435761 >>> 0) % 1000 / 1000 - .5) * .1;
-      let rw=sm(.18,.4,s);tmp.copy(grass).lerp(rock,rw);
-      if(sline>0){const sn=sm(sline-4,sline+6,h)*(1-sm(.45,.7,s));tmp.lerp(snow,sn);rw*=1-sn;}
+      const s=1-nrm[i*3+1],h=c.H[i],jit=photo?1:1+((i*2654435761>>>0)%1000/1000-.5)*.1;
+      let rw=photo?0:sm(.18,.4,s);
+      if(photo)tmp.setRGB(1,1,1);else{tmp.copy(grass).lerp(rock,rw);if(sline>0){const sn=sm(sline-4,sline+6,h)*(1-sm(.45,.7,s));tmp.lerp(snow,sn);rw*=1-sn;}}
       // by the water: a sandy shore a metre or so up from it, and the ground under it dark and wet
       if(wl!=null){const sh=(1-sm(wl+.3,wl+1.4,h))*(1-sm(.3,.55,s))*sm(wl-1.5,wl-.2,h),we=(1-sm(wl-2.5,wl-.1,h))*.75;tmp.lerp(sand,sh);tmp.lerp(wet,we);rw*=(1-sh)*(1-we);}
       const k=c.K[i];if(k&&c.A[i]){const a=c.A[i]/255;tmp.lerp(MAT[k]||grass,a);rw=rw*(1-a)+(k===2?a:0);}mask[i]=rw;
@@ -90,8 +133,8 @@ const Land = (() => {
     }
     geo.attributes.color.needsUpdate = true;geo.attributes._land_rock.needsUpdate=true;
   }
-  function surfaceMaterial(){
-    const mat=new T.MeshStandardMaterial({vertexColors:true,roughness:.95,metalness:0});
+  function surfaceMaterial(map=null){
+    const mat=new T.MeshStandardMaterial({vertexColors:true,roughness:.95,metalness:0,map});
     mat.name='Riptide sculpted land surface';mat.userData.riptideLandSurface=true;
     if(!World.rockMicroTexture)return mat;
     // The authored slope/snow/water/paint mask and vertex colours survive
@@ -103,7 +146,7 @@ const Land = (() => {
         .replace('#include <beginnormal_vertex>','#include <beginnormal_vertex>\n vLandN=vec3(objectNormal.x,-objectNormal.z,objectNormal.y);')
         .replace('#include <begin_vertex>','#include <begin_vertex>\n vLandP=vec3(position.x,-position.z,position.y)/'+M+'.; vLandRock=_land_rock;');
       sh.fragmentShader='uniform sampler2D landRockTile; varying float vLandRock; varying vec3 vLandP,vLandN;\n'+sh.fragmentShader
-        .replace('#include <map_fragment>',`
+        .replace('#include <map_fragment>',`#include <map_fragment>
           vec3 lw=pow(abs(normalize(vLandN)),vec3(4.));lw/=max(dot(lw,vec3(1.)),1e-5);
           vec4 landMicro=texture2D(landRockTile,vLandP.yz/1.5)*lw.x+texture2D(landRockTile,vLandP.xz/1.5)*lw.y+texture2D(landRockTile,vLandP.xy/1.5)*lw.z;
           diffuseColor.rgb*=mix(1.,.45+1.1*landMicro.r,vLandRock);
@@ -122,14 +165,15 @@ const Land = (() => {
     const geo = new T.PlaneGeometry(c.size * M, c.size * M, N, N); geo.rotateX(-Math.PI / 2);
     const p = geo.attributes.position.array; for (let i = 0; i < c.H.length; i++) p[i * 3 + 1] = c.H[i] * M;
     geo.computeVertexNormals();geo.setAttribute('color',new T.BufferAttribute(new Float32Array(c.H.length*3),3));geo.setAttribute('_land_rock',new T.BufferAttribute(new Float32Array(c.H.length),1));colours(c,geo,o);
-    const mesh=new T.Mesh(geo,surfaceMaterial());
+    const surface=surfaceTexture(c.surface),mesh=new T.Mesh(geo,surfaceMaterial(surface?.tex||null));
+    if(surface)mesh._worldOwnedTextures=[surface.tex];
     mesh.receiveShadow = mesh.castShadow = true; mesh.userData.land = true;
     // past its edges the ground runs on flat to the horizon, just under the lowest of the edge
     let lo = Infinity; for (let i = 0; i <= N; i++) for (const k of [i, N * R + i, i * R, i * R + N]) lo = Math.min(lo, c.H[k]);
     const far = new T.Mesh(new T.PlaneGeometry(c.size * M * 60, c.size * M * 60), new T.MeshStandardMaterial({ color: World.lin(o.groundColor || '#4f6b2f'), roughness: .95, metalness: 0 }));
     far.rotation.x = -Math.PI / 2; far.position.y = (lo - .3) * M; far.receiveShadow = true; far.userData.endless = true; far.name = 'Ground beyond';
     mesh.name = 'Land';
-    const g = new T.Group(); g.add(mesh, far); g.userData.land = true;
+    const g=new T.Group();g.add(mesh,far);g.userData.land=true;if(surface){g._surfaceReady=surface.ready;g._surfaceAsset=c.surface;}
     // the land's height under a place, for dropping props onto it (in the world's own units, as the scene's)
     g.userData.heightAt = (x, z) => at(c, x / M, z / M) * M + g.position.y;
     const pl = plants(c); if (pl) g.add(pl);
@@ -191,7 +235,7 @@ const Land = (() => {
   }
   World.stageHooks.push(({ L, B, o, ground, t }) => {
     const on = o.ground === 'land' && L; const c = on ? data(L) : null;
-    const m = World.rebuild(B, 'shapedLand', on ? [L.id,c.revision,c.sig,o.groundColor,c.snow,c.water,o.water].join('|') : null, () => build(c, o));
+    const m = World.rebuild(B, 'shapedLand', on ? [L.id,c.revision,c.sig,o.groundColor,c.snow,c.water,o.water,surfaceKey(c.surface)].join('|') : null, () => build(c, o));
     if (m) { m.position.set(0, ground, 0); B.solid = [m]; } else if (B.solid) B.solid = B.solid.filter(x => !x.userData.land);
     const lake = m?.children.find(x => x.userData.water); if (lake) { const wind = Math.max(.3, +o.wind || 2); lake.material.normalMap.offset.set(t * .012 * wind, t * .007 * wind); }
     if (m && brush.live && brush.L === L) { update(m.children[0], c, o); brush.live = false; }
@@ -258,6 +302,8 @@ const Land = (() => {
         <label class="f"><span>Snow line m</span><input type="number" min="0" step="5" data-landk="snow" value="${c.snow || 0}" title="0: no snow"></label>
         <label class="f"><span>Start again</span><select data-landk="start">${STARTS.map(([v, t]) => `<option value="${v}"${(d.start || 'hills') === v ? ' selected' : ''}>${t}</option>`).join('')}</select></label>
         <label class="f"><span>Across m</span><input type="number" min="20" max="12000" step="10" data-landk="across" value="${c.size}"></label>
+        <label class="f"><span>Surface image</span><select data-landk="surface" title="An imported image replaces the automatic terrain color; brush paint tints it"><option value="">Automatic color</option>${Object.entries(S.assets||{}).filter(([id])=>surfaceAsset(id)).map(([id,a])=>`<option value="${esc(id)}"${c.surface===id?' selected':''}>${esc(a.name||id)}</option>`).join('')}</select></label>
+        <div class="acts"><button class="tb small" data-land="surfaceimage">Import surface image…</button></div>
         <div class="acts"><button class="tb small" data-land="restart">Start again</button><button class="tb small" data-land="heightmap">From a height map…</button><button class="tb small" data-land="saveheights">Save the heights</button></div>`;
       return h;
     },
@@ -265,6 +311,7 @@ const Land = (() => {
       const a = btn.dataset.land, L = L0(); if (!a || !L) return false;
       if (TOOLS.some(([v]) => v === a)) { brush.tool = brush.tool === a ? null : a; if (brush.tool) ed().gizmo.detach(); }
       else if (a === 'restart') { const d = L.p.land || {}; remake(L, d.start || 'hills', d.size || 400); }
+      else if(a==='surfaceimage'){pickSurface(L);return true;}
       else if (a === 'heightmap') { pickMap(L); return true; }
       else if (a === 'saveheights') { saveHeights(L); return true; }
       SceneEd.refreshUI(); return true;
@@ -276,6 +323,7 @@ const Land = (() => {
       else if (k === 'plant') brush.plant = i.value;
       else if (k === 'snow') { const c = data(L); c.snow = Math.max(0, +i.value || 0); save(L, c); commit(); }
       else if (k === 'water') { const c = data(L); c.water = String(i.value).trim() === '' ? null : +i.value; save(L, c); commit(); }
+      else if(k==='surface'){try{setSurface(L,i.value)}catch(e){status(e.message)};}
       else if (k === 'start') { L.p.land = { ...(L.p.land || {}), start: i.value }; }
       else if (k === 'across') { const c = data(L); c.size = clamp(+i.value || 400, 20, 12000); save(L, c); commit(); }
       return true;
@@ -348,9 +396,9 @@ const Land = (() => {
   const worldOf = a => { const L = a?.layer != null ? S.layers.find(l => l.type === 'world' && (String(l.id) === String(a.layer) || l.name === a.layer)) : S.layers.find(l => l.type === 'world' && l.id === sel) || S.layers.find(l => l.type === 'world'); if (!L) throw new Error('no world layer'); return L; };
   Object.assign(LIVE.ops, {
     shape_land: async a => {
-      a ||= {}; const L = worldOf(a); L.p.ground = 'land';
+      a ||= {};const L=worldOf(a);if(a.surface_asset!=null&&a.surface_asset!==''&&!surfaceAsset(a.surface_asset))throw Error('surface_asset is an imported PNG, JPEG or WebP image ID up to 4096 pixels');L.p.ground='land';
       if (a.start || a.across) remake(L, a.start || L.p.land?.start || 'hills', clamp(+a.across || L.p.land?.size || 400, 20, 12000), a.seed);
-      const c = data(L);
+      const c = data(L);if(a.surface_asset!=null)c.surface=a.surface_asset;
       if (a.snow_line != null) { c.snow = Math.max(0, +a.snow_line || 0); save(L, c); }
       if (a.water_level !== undefined) { c.water = a.water_level === null || a.water_level === 'none' ? null : +a.water_level; save(L, c); }
       if(a.height_map){const src=a.height_map,isPng=typeof src==='string'&&/^data:image\/png;base64,/i.test(src);
@@ -383,7 +431,7 @@ const Land = (() => {
       const grown = plants(c, true)?.userData.plants || null;
       let png = null; if (a.save_heights) { const r = await heightPNG(L, +a.save_heights > 1 ? +a.save_heights : 505); let bin = ''; for (let i = 0; i < r.bytes.length; i += 4096) bin += String.fromCharCode.apply(null, r.bytes.subarray(i, i + 4096)); png = { heights_png: btoa(bin), heights_px: r.size, black_m: +r.low.toFixed(2), white_m: +r.high.toFixed(2) }; }
       let under = 0; if (c.water != null) for (const v of c.H) if (v < c.water) under++;
-      return { ok: true, world: L.name, across_m: c.size, grid_samples: c.n+1, lowest_m: +lo.toFixed(2), highest_m: +hi.toFixed(2), snow_line_m: c.snow || 0, water_level_m: c.water, ...(stood ? { props_stood: stood } : {}), ...(c.water != null ? { under_water: `${Math.round(under / c.H.length * 100)}%` } : {}), ...(grown ? { growing: grown } : {}), ...(png || {}), ...(probe.length ? { heights_m: probe } : {}), note: 'Places are metres from the middle: [x, z], z toward the camera at the start' };
+      return { ok: true, world: L.name, across_m: c.size, grid_samples:c.n+1,surface_asset:c.surface||null,lowest_m: +lo.toFixed(2), highest_m: +hi.toFixed(2), snow_line_m: c.snow || 0, water_level_m: c.water, ...(stood ? { props_stood: stood } : {}), ...(c.water != null ? { under_water: `${Math.round(under / c.H.length * 100)}%` } : {}), ...(grown ? { growing: grown } : {}), ...(png || {}), ...(probe.length ? { heights_m: probe } : {}), note: 'Places are metres from the middle: [x, z], z toward the camera at the start' };
     },
   });
   return { data, at, start, stroke, brush, save, remake, fromPicture, fromHeightMap, STARTS };

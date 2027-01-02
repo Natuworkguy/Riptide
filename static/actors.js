@@ -1439,6 +1439,33 @@ material.sheenRoughness = mix( .75, .35, hairAmt );`)
   // ----- the inspector -----
   const opt = (k, v, list) => `<select data-k="${k}">${list.map(([a, b]) => `<option value="${a}"${String(v ?? '') === a ? ' selected' : ''}>${b}</option>`).join('')}</select>`;
   const color = (k, v, label) => `<label class="f"><span>${label}</span><input type="color" data-k="${k}" value="${v}"></label>`;
+  // Source clips are cued in the same model Animation inspector. Before
+  // the first cue (or after removing all cues), the original single-clip
+  // fields keep their exact behavior. An edit on a cued model writes the
+  // clip at the current world playhead, just like ordinary Pose keys.
+  const clipEsc=v=>String(v).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+  const clipAtKey=(keys,t)=>keys.find(k=>Math.abs(k.t-t)<.005),
+    plainCue=({base,...cue})=>cue;
+  function writeClipCue(P,patch={}){
+    const keys=World.modelClipKeys(P),t=Math.round(SceneEd.time*1000)/1000,old=clipAtKey(keys,t);
+    if(!old&&keys.length>=512){status('At most 512 clip keys');return false;}
+    const cue={...plainCue(old||World.modelClipCue(P,t)),...patch,t};
+    P.clipKeys=[...keys.filter(k=>Math.abs(k.t-t)>=.005).map(plainCue),cue].sort((a,b)=>a.t-b.t);
+    return true;
+  }
+  function clipControls(P,clips){
+    const keys=World.modelClipKeys(P),keyed=keys.length>0,t=SceneEd.time,current=clipAtKey(keys,t)||World.modelClipCue(P,t),
+      attr=keyed?'data-clip-cue':'data-k',
+      select=(k,v,items)=>`<select ${attr}="${k}">${items.map(([a,b])=>`<option value="${clipEsc(a)}"${String(v??'')===String(a)?' selected':''}>${clipEsc(b)}</option>`).join('')}</select>`;
+    return `<div class="hd">Animation</div><label class="f"><span>Clip</span>${select('clip',current.clip,[['','None'],...clips.map(c=>[c,c])])}</label>
+      <label class="f"><span>Speed</span><input type="number" step=".05" ${attr}="clipSpeed" value="${current.clipSpeed}"></label>
+      <label class="f"><span>Start at s</span><input type="number" step=".05" ${attr}="clipOffset" value="${current.clipOffset}"></label>
+      <label class="f"><span>Plays</span>${select('clipOnce',current.clipOnce?'1':'',[['','Round and round'],['1','Once']])}</label>
+      ${keyed?`<label class="f"><span>Blend in s</span><input type="number" min="0" max="10" step=".05" data-clip-cue="blend" value="${current.blend}" title="Crossfade from the clips that were playing"></label>`:''}
+      <div class="acts"><button class="tb small" data-clip-act="key" title="Start this source clip at the playhead">Key clip here</button>
+      ${clipAtKey(keys,t)?'<button class="tb small" data-clip-act="remove">Remove clip key</button>':''}</div>
+      ${keyed?`<p class="note">${keys.length} clip key${keys.length===1?'':'s'}: ${keys.map(k=>k.t.toFixed(2)+'s').join(', ')}. Each clip starts at its key.</p>`:''}`;
+  }
   SceneEd.extras.push({
     inspector(P) {
       if (P.type === 'car') return `<div class="hd">Car</div><label class="f"><span>Kind</span>${opt('model', P.model || 'sedan', CAR_KINDS)}</label><label class="f"><span>Lights</span>${opt('lights', P.lights === false ? 'off' : '', [['', 'On'], ['off', 'Off']])}</label>
@@ -1465,16 +1492,33 @@ material.sheenRoughness = mix( .75, .35, hairAmt );`)
         ${P.asset ? `<label class="f"><span>Clip</span>${opt('clip', P.clip || '', [['', 'None'], ...World.clipsOf(P.asset).map(c => [c, c])])}</label>` : ''}
         <p class="note">They come and go across its size (width and depth, in metres).</p>`; }
       if (P.type === 'model') { const clips = World.clipsOf(P.asset),face=World.modelInfo(P.asset)?.face;
-        return (clips.length?`<div class="hd">Animation</div><label class="f"><span>Clip</span>${opt('clip', P.clip || '', [['', 'None'], ...clips.map(c => [c, c])])}</label>
-        <label class="f"><span>Speed</span><input type="number" step=".05" data-k="clipSpeed" value="${+P.clipSpeed || 1}"></label>
-        <label class="f"><span>Start at s</span><input type="number" step=".05" data-k="clipOffset" value="${+P.clipOffset || 0}"></label>
-        <label class="f"><span>Plays</span>${opt('clipOnce', P.clipOnce ? '1' : '', [['', 'Round and round'], ['1', 'Once']])}</label>`:'')+
+        return (clips.length?clipControls(P,clips):'')+
         (face?.speech?`<div class="hd">Dialogue</div><label class="f"><span>Says</span><textarea data-k="say" rows="2" placeholder="Words they say">${typeof P.say==='string'?P.say.replace(/&/g,'&amp;').replace(/</g,'&lt;'):''}</textarea></label>
         ${Array.isArray(P.say)?`<p class="note">${P.say.length} timed lines</p>`:''}
         <label class="f"><span>From s</span><input type="number" step=".1" data-k="sayAt" value="${+P.sayAt||0}"></label>
         ${P.speaker?'':`<label class="f"><span>Mouth follows</span>${opt('voice',P.voice||'',[['','The words alone'],['mix','The soundtrack'],...(S.audioTracks||[]).map(T=>[T.id,T.name||'A track'])])}</label>`}`:'')+
         (face?.blink?`<label class="f"><span>Blinks</span>${opt('blink',P.blink===true||P.blink==='on'?'on':'',[['','Use clip'],['on','Add natural blinks']])}</label>`:''); }
       return '';
+    },
+    input(i,P){
+      const k=i.dataset.clipCue;if(!k||P.type!=='model')return false;
+      const clips=World.clipsOf(P.asset);let v;
+      if(k==='clip'){v=i.value;if(v&&!clips.includes(v))return true;}
+      else if(k==='clipOnce')v=i.value==='1';
+      else if(k==='clipSpeed'||k==='clipOffset'||k==='blend'){
+        if(!Number.isFinite(+i.value))return true;
+        v=k==='blend'?Math.max(0,Math.min(10,+i.value)):k==='clipSpeed'?Math.max(-100,Math.min(100,+i.value)):Math.max(-86400,Math.min(86400,+i.value));
+      }else return false;
+      writeClipCue(P,{[k]:v});return true;
+    },
+    click(b){
+      const a=b.dataset.clipAct,P=SceneEd.selected;if(!a||P?.type!=='model')return false;
+      if(a==='key'){if(writeClipCue(P))SceneEd.record();return true;}
+      if(a==='remove'){
+        const t=SceneEd.time,keys=World.modelClipKeys(P).filter(k=>Math.abs(k.t-t)>=.005).map(plainCue);
+        if(keys.length)P.clipKeys=keys;else delete P.clipKeys;SceneEd.record();return true;
+      }
+      return false;
     },
   });
   // the inspector's values come back as text: what they mean

@@ -884,14 +884,14 @@ const World = (() => {
   // props that move by themselves: keyed, spinning, bobbing, playing a clip, or alive (cars, people, crowds, effects)
   const modelFaceActive=P=>P?.type==='model'&&(P.voice||(typeof P.say==='string'&&P.say.trim())||(Array.isArray(P.say)&&P.say.some(l=>l?.text))||P.blink===true||P.blink==='on');
   const faceAnimated=list=>Array.isArray(list)&&list.some(P=>modelFaceActive(P)||faceAnimated(P?.children));
-  const animated = list => faceAnimated(list)||JSON.stringify(list || []).match(/"(keys|spin|bob|clip|poseKeys|actions|plan|screens)"|"type":"(car|person|crowd|fx|rain|blockclouds|blocky|toon|whale|orbit)"/);
+  const animated = list => faceAnimated(list)||JSON.stringify(list || []).match(/"(keys|spin|bob|clip|clipKeys|poseKeys|actions|plan|screens)"|"type":"(car|person|crowd|fx|rain|blockclouds|blocky|toon|whale|orbit)"/);
   const node = (n, sp) => { n.position.set(sp.x[0] * M, sp.x[1] * M, sp.x[2] * M); n.quaternion.set(sp.q[0], sp.q[1], sp.q[2], sp.q[3]); if (sp.s) n.scale.setScalar(sp.s); };
   // Retain stable, time-independent prop subtrees when a camera or another
   // prop moves. Unknown/custom animated kinds deliberately stay on the rebuild path.
   const stableKinds = new Set(['box', 'cylinder', 'sphere', 'cone', 'torus', 'capsule', 'truss', 'label', 'model', 'group']);
   function stableProp(P) {
     if (!P || !stableKinds.has(P.type) || P.act || P.road != null || P.face === 'travel' || (custom[P.type] && P.type !== 'model')) return false;
-    if (P.keys || P.spin || P.bob || P.clip || P.poseKeys || P.actions || P.plan || P.screens || modelFaceActive(P)) return false;
+    if (P.keys || P.spin || P.bob || P.clip || P.clipKeys?.length || P.poseKeys || P.actions || P.plan || P.screens || modelFaceActive(P)) return false;
     return !Array.isArray(P.children) || P.children.every(stableProp);
   }
   function buildProps(list, t, B = null) {

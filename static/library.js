@@ -324,6 +324,73 @@ const Library = (() => {
       }
     });
   }
+  // Imported source animation cues live on the existing model. They are
+  // evaluated from the world time, not from playback history, so a scrub,
+  // export or revisit produces the same result. A missing clip is rest.
+  const clipNumber=(v,d)=>v!=null&&v!==''&&Number.isFinite(+v)?+v:d,
+    clipRange=(v,d,a,b)=>Math.max(a,Math.min(b,clipNumber(v,d))),
+    cueOf=(k,base=false)=>({t:base?0:Math.max(0,clipNumber(k.t,0)),clip:typeof k.clip==='string'?k.clip:'',
+      clipSpeed:base?(+k.clipSpeed||1):clipRange(k.clipSpeed,1,-100,100),clipOffset:base?clipNumber(k.clipOffset,0):clipRange(k.clipOffset,0,-86400,86400),
+      clipOnce:!!k.clipOnce,blend:base?0:Math.max(0,Math.min(10,clipNumber(k.blend,0))),base});
+  function modelClipKeys(P){
+    if(!Array.isArray(P?.clipKeys)||!P.clipKeys.length)return [];
+    const keys=new Map();for(const k of Array.isArray(P?.clipKeys)?P.clipKeys:[]){
+      if(!k||k.t==null||k.t===''||!Number.isFinite(+k.t)||+k.t<0)continue;const cue=cueOf(k);keys.set(cue.t,cue);
+    }
+    return [...keys.values()].sort((a,b)=>a.t-b.t).slice(0,512);
+  }
+  function modelClipCue(P,t){
+    let at=null;for(const cue of modelClipKeys(P)){if(cue.t>t)break;at=cue;}
+    return at||cueOf(P,true);
+  }
+  function modelClipMix(P,t,keys=modelClipKeys(P)){
+    // A newer transition attenuates all older live contributions, not just
+    // the immediately preceding clip. Interruption remains continuous;
+    // fully settled transitions drop older actions completely.
+    let layers=[{cue:cueOf(P,true),weight:1}];
+    for(const cue of keys){
+      if(cue.t>t)break;
+      const f=cue.blend?facialClamp((t-cue.t)/cue.blend):1,weight=faceEase(f);
+      if(weight===0)continue;
+      if(weight===1)layers=[];else for(const a of layers)a.weight*=1-weight;
+      layers.push({cue,weight});
+    }
+    return layers.filter(k=>k.weight>1e-8);
+  }
+  function clipTime(cue,clip,t){
+    const len=clip.duration||1,at=(cue.base?t:t-cue.t)*cue.clipSpeed+cue.clipOffset;
+    if(cue.clipOnce){
+      if(!cue.base)return Math.max(0,Math.min(at,Math.max(0,len-1e-3)));
+      const v=Math.min(at,len-1e-3);
+      // The legacy mixer wraps negative global time even in its "once"
+      // branch. An explicitly paused action does not, so normalize only
+      // that case to reproduce the legacy source at the fade boundary.
+      return v<0?((v%len)+len)%len:v;
+    }
+    return ((at%len)+len)%len;
+  }
+  function playModelClips(root,P,t,clips){
+    const cues=modelClipKeys(P);
+    if(!cues.length||t<cues[0].t){
+      // Exact legacy single-clip behavior, including old offsets, speeds
+      // and loop semantics, remains unchanged before the first cue.
+      const clip=P.clip&&clips?.find(x=>x.name===P.clip);
+      if(clip){const mix=new T.AnimationMixer(root);mix.clipAction(clip).play();
+        const len=clip.duration||1,at=t*(+P.clipSpeed||1)+(+P.clipOffset||0);mix.setTime(P.clipOnce?Math.min(at,len-1e-3):((at%len)+len)%len);}
+      return;
+    }
+    const layers=modelClipMix(P,t,cues),used=new Set();let mix=null;
+    for(const {cue,weight} of layers){
+      const source=cue.clip&&clips?.find(x=>x.name===cue.clip);if(!source)continue;
+      // Repeated cues can overlap the same source clip with independent
+      // sample times. A lightweight AnimationClip shares immutable tracks
+      // but gives the mixer an independent action identity.
+      const clip=used.has(source)?new T.AnimationClip(source.name,source.duration,source.tracks,source.blendMode):source;used.add(source);
+      mix ||= new T.AnimationMixer(root);const action=mix.clipAction(clip);action.play();action.paused=true;action.time=clipTime(cue,source,t);action.setEffectiveWeight(weight);
+    }
+    mix?.update(0);
+  }
+  World.modelClipKeys=modelClipKeys;World.modelClipCue=modelClipCue;World.modelClipMix=modelClipMix;
   // a model prop: the model at its own size (glTF is in metres), standing on the ground where it is put
   World.custom.model = (P, t = 0) => {
     const a = S.assets?.[P.asset]; if (!a?.src) return null;
@@ -355,9 +422,7 @@ const Library = (() => {
     if (!c.group) return null;
     // a rigged model is copied with its skeleton, and plays the clip picked, at the world's time
     const g = T.SkeletonUtils.clone(c.group); g.scale.setScalar(M);
-    const clip = P.clip && c.clips?.find(x => x.name === P.clip);
-    if (clip) { const mix = new T.AnimationMixer(g.children[0]); mix.clipAction(clip).play();
-      const len = clip.duration || 1, at = t * (+P.clipSpeed || 1) + (+P.clipOffset || 0); mix.setTime(P.clipOnce ? Math.min(at, len - 1e-3) : ((at % len) + len) % len); }
+    playModelClips(g.children[0],P,t,c.clips);
     // an outfit finish (holo, chrome, glow...) over every part of it, its skeleton still moving it
     if (P.outfit) { const m = World.finish(P.outfit, P.outfitColor || undefined); g.traverse(n => { if (n.isMesh) n.material = m; }); }
     // then the pose it was given, bone by bone, over its rest pose or its clip (static/pose.js)

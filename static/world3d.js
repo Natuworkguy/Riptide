@@ -428,7 +428,7 @@ const World = (() => {
       return vec3(h,g);
     }`;
   const WATER_FRAG = `
-    uniform vec3 uWater; uniform float uLight;
+    uniform vec3 uWater; uniform float uLight; uniform sampler2D uFoamAtlas;
     varying vec3 vW; varying float vH, vThin, vFoam, vCurl; varying vec3 vN;
     void main() {
       vec2 p = vW.xz / 100.; vec3 V = normalize(cameraPosition - vW); float dist = length(cameraPosition - vW) / 100.;
@@ -485,9 +485,11 @@ const World = (() => {
       float glint = step(.985, h21(cell)) * (1.-smoothstep(0.,.14,length(fp))) * pow(max(dot(Rf, uSunDir), 0.), 35.) * fd*fineAA;
       col += uSun * (spec*mix(18.,9.,clamp(uChop,0.,1.))+glint*.8) * uDisk;
       // foam on the crests, and on a breaking wave's face
-      float foamPatch=smoothstep(.26,.65,fbm3(p*1.6+uTime*vec2(.16,.06)));
-      float bubbles=mix(.65,smoothstep(.28,.72,vnoise(p*14.+uTime*.15)),fineAA);
-      float foam=smoothstep(.25,.70,vFoam)*(.17+.83*foamPatch)*(.08+.82*bubbles)+smoothstep(.76,.99,vFoam)*foamPatch*.30;
+      // Native Y is the negative of Riptide Z; both sample the same field.
+      vec2 foamDrift=vec2(p.x,-p.y)+uTime*vec2(.16,.06);
+      vec2 foamMicro=texture2D(uFoamAtlas,foamDrift/2.).rg;
+      float bubbles=foamMicro.r,foamPatch=foamMicro.g;
+      float foam=smoothstep(.29,.73,vFoam)*(.10+.90*foamPatch)*bubbles+smoothstep(.85,.995,vFoam)*foamPatch*.23;
       #ifdef BREAKER
         foam = 0.;
         // streaks of foam pulled down the face, and whitewater where the lip lands
@@ -500,6 +502,7 @@ const World = (() => {
       gl_FragColor = vec4(fogged(col, vW), 1.);
     }`;
   function oceanMesh(uniforms) {
+    uniforms.uFoamAtlas.value=OceanSpectrum.foamTexture(T);
     // Same single-centre radial grid as the native surface. No repeated
     // centre vertices or degenerate first-ring triangles.
     const grid=OceanSpectrum.grid(172,192),pos=new Float32Array(grid.count*3);
@@ -1303,7 +1306,7 @@ const World = (() => {
   const warmWorldLimit=4;
   function worldFor(L) {
     let B = built.get(L.id);
-    if (!B) { const uniforms = { ...skyUniforms(), ...OceanSpectrum.uniforms(T), uWaves: { value: .6 }, uChop: { value: .5 }, uWaveQ: { value: .6 }, uGround: { value: 0 }, uWater: { value: new T.Color() }, uLight: { value: 1 } };
+    if (!B) { const uniforms = { ...skyUniforms(), ...OceanSpectrum.uniforms(T), uWaves: { value: .6 }, uChop: { value: .5 }, uWaveQ: { value: .6 },uFoamAtlas:{value:null}, uGround: { value: 0 }, uWater: { value: new T.Color() }, uLight: { value: 1 } };
       const scene = new T.Scene(), sun = new T.DirectionalLight(0xffffff, 3), hemi = new T.HemisphereLight(0xffffff, 0x444444, .6);
       sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048); sun.shadow.bias = -.0004; sun.shadow.normalBias = 2; sun.shadow.radius = 4;
       const sc = sun.shadow.camera; sc.left = sc.bottom = -2500; sc.right = sc.top = 2500; sc.near = 10; sc.far = 40000;

@@ -28,7 +28,8 @@ with sync_playwright() as p:
           const surf=a.items[0],p=surf.geometry.attributes.position,y=p.array[1];
           const frame=document.createElement('canvas');frame.width=S.w;frame.height=S.h;renderScene(frame.getContext('2d'),t,1);
           const job=await Native.describe(L,o,t,S.w,S.h,'final');
-          return {mesh:surf.geometry.uuid,points:p.count,firstY:y,items:a.items.length,frame:frame.toDataURL('image/png'),job};
+          const foam=B.uniforms.uFoamAtlas.value;
+          return {mesh:surf.geometry.uuid,points:p.count,firstY:y,items:a.items.length,frame:frame.toDataURL('image/png'),job,foamAtlas:foam?.uuid,foamSize:foam?.image?.data?.length};
         }""",t)
         (OUT/(name+".png")).write_bytes(base64.b64decode(v["frame"].split(",")[1]))
         (OUT/(name+".json")).write_text(json.dumps(v["job"]))
@@ -36,6 +37,7 @@ with sync_playwright() as p:
     a=snap(0,"start");c=snap(5.6,"moving")
     assert not errs,errs
     assert a["mesh"]==c["mesh"] and a["points"]==22017
+    assert a["foamAtlas"] and a["foamAtlas"]==c["foamAtlas"] and a["foamSize"]==512*512*4
     assert a["firstY"]!=c["firstY"]
     assert abs(c["job"]["worldTime"]-2.8)<1e-8
     assert all((OUT/(n+".png")).stat().st_size>10000 for n in ("start","moving")), "timeline must display the ocean"

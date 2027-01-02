@@ -23,11 +23,14 @@ const OceanPath=(()=>{
       for(let i=0;i<grid.count;i++){
         const x=grid.px[i]+cx,z=grid.pz[i]+cz,[h,sx,sz,foam]=sample(x,z,grid.far[i]);
         p.setXYZ(i,(x+sx)*M,ground+h*M,(z+sz)*M);
-        // Break up broad whitecap bands in world space. The native shader
-        // supplies additional ripple normals and mottled foam at close range.
-        const fleck=.5+.5*Math.sin(x*2.9+Math.sin(z*5.1))*Math.sin(z*2.3);
+        // The path mesh cannot resolve centimetre foam strands at its
+        // vertex spacing: use their measured mean coverage, plus the broad
+        // texture patch, rather than aliasing tiny detail onto large faces.
+        const far=OceanSpectrum.smooth(2,15,grid.far[i]);
+        const patch=OceanSpectrum.foamPatch(x+sx+.16*t,-z-sz+.06*t)*(1-far)+.401*far;
+        const cover=Math.max(OceanSpectrum.smooth(.29,.73,foam)*(.1+.9*patch)*.243,OceanSpectrum.smooth(.85,.995,foam)*patch*.23);
         const crest=OceanSpectrum.smooth(.1,1.35,h/Math.max(.05,+o.waves||.05));
-        tmp.setRGB(color.r*(1.+.28*crest),color.g*(1.+.45*crest),color.b*(1.+.38*crest)).lerp(foamColor,Math.max(0,Math.min(1,foam*(.4+.6*fleck)*1.55)));
+        tmp.setRGB(color.r*(1.+.28*crest),color.g*(1.+.45*crest),color.b*(1.+.38*crest)).lerp(foamColor,cover);
         c.setXYZ(i,tmp.r,tmp.g,tmp.b);
       }
       p.needsUpdate=c.needsUpdate=true;surf.geometry.computeVertexNormals();surf.geometry.computeBoundingSphere();

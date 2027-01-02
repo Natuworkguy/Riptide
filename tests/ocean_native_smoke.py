@@ -10,7 +10,7 @@ from PIL import Image
 
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]))
 from native.world import World
-from native import ocean
+from native import ocean, foam_atlas
 
 def run():
     if len(sys.argv)>1:
@@ -26,6 +26,10 @@ def run():
     js="const O=require('./static/ocean.js');const s=O.sampler(1,.7,2.8);console.log(JSON.stringify("+json.dumps(pts.tolist())+".map(p=>s(...p))))"
     expected=np.asarray(json.loads(subprocess.check_output(["node","-e",js],cwd=Path(__file__).resolve().parents[1])))
     assert np.allclose(np.column_stack([h,sx,sz,foam]),expected,atol=1e-8)
+    # Renderer fields are generated from the same periodic scalar atlas,
+    # with no camera, lighting or wave-time dependence in the baked data.
+    texture=foam_atlas.build();js_atlas=np.frombuffer(subprocess.check_output(["node","-e","process.stdout.write(Buffer.from(require('./static/ocean.js').foamBuild()))"],cwd=Path(__file__).resolve().parents[1]),np.uint8).reshape(texture.shape)
+    assert texture.shape==(512,512,4) and np.max(np.abs(texture.astype(int)-js_atlas.astype(int)))<=1
     src.update(width=192,height=120,samples=8,quality="draft")
     w=World()
     with tempfile.TemporaryDirectory() as d:
@@ -39,10 +43,12 @@ def run():
         ob=w.bpy.data.objects["ocean-surface"];ptr=ob.data.as_pointer();co=np.array([v.co[:] for v in ob.data.vertices])
         assert len(co)==33025 and len(ob.data.polygons)==33024
         assert ob.data.materials[0].node_tree.nodes.get("Sea capillary ripples") is not None
+        atlas=w._ocean_foam_atlas; atlas_ptr=atlas.as_pointer(); assert list(atlas.size)==[512,512] and atlas.colorspace_settings.name=="Non-Color"
         assert len(ob.data.attributes["sea_foam"].data)==len(co) and len(ob.data.attributes["sea_crest"].data)==len(co)
         b=frame("second",3.8)
         ob2=w.bpy.data.objects["ocean-surface"]
         assert ob2.data.as_pointer()==ptr
+        assert w._ocean_foam_atlas.as_pointer()==atlas_ptr
         assert not np.allclose(co,np.array([v.co[:] for v in ob2.data.vertices]))
         assert np.mean(np.abs(a.astype(float)-b.astype(float)))>2
         again=frame("first-again",2.8)
@@ -60,6 +66,7 @@ def run():
         assert not [o for o in w.bpy.data.objects if o.name.startswith("ocean-")]
         assert not [m for m in w.bpy.data.meshes if m.name.startswith("ocean-")]
         assert not [m for m in w.bpy.data.materials if m.name.startswith("ocean-")]
+        assert w._ocean_foam_atlas is None and not w.bpy.data.images.get("ocean-foam-atlas")
         frame("ocean-back",2.8)
         assert len([o for o in w.bpy.data.objects if o.name.startswith("ocean-")])==1
         # A user prop with an overlapping name is not owned by the sea.

@@ -59,6 +59,26 @@ const OceanSpectrum=(()=>{
     }
     return {px,pz,far,indices:new Uint32Array(indices),count};
   }
-  return {sampler,grid,smooth,waveQ,glsl,uniforms};
+  // Original procedural microstructure shared with native/foam_atlas.py.
+  // The periodic texture holds only strand and patch weights, not lighting.
+  const FOAM_SIZE=512,FOAM_SPAN=2;
+  function foamBuild(size=FOAM_SIZE){
+    const hash=(x,y,seed)=>{let h=(Math.imul(x,374761393)+Math.imul(y,668265263)+seed)>>>0;h=Math.imul(h^(h>>>13),1274126177);return ((h^(h>>>16))>>>0)/4294967296};
+    function noise(cells,seed){const grid=new Float32Array(cells*cells);for(let j=0;j<cells;j++)for(let i=0;i<cells;i++)grid[j*cells+i]=hash(i,j,seed);const wrap=i=>((i%cells)+cells)%cells;
+      return(x,y)=>{const xx=x*cells,yy=y*cells,xi=Math.floor(xx),yi=Math.floor(yy);let u=xx-xi,v=yy-yi;u=u*u*(3-2*u);v=v*v*(3-2*v);const x0=wrap(xi),x1=wrap(xi+1),y0=wrap(yi)*cells,y1=wrap(yi+1)*cells;const a=grid[y0+x0],b=grid[y0+x1],c=grid[y1+x0],d=grid[y1+x1];return a+(b-a)*u+(c-a)*v+(a-b-c+d)*u*v;};}
+    const wx=noise(28,1731),wy=noise(28,1759),n84=noise(84,1811),n80=noise(80,1877),p11=noise(11,1901),p19=noise(19,1933),w9=noise(9,2111),w17=noise(17,2137),c19=noise(19,2179),c31=noise(31,2203),out=new Uint8Array(size*size*4);
+    for(let j=0;j<size;j++)for(let i=0;i<size;i++){
+      const x=(i+.5)/size,y=(j+.5)/size,X=x+.0475*wx(x,y),Y=y+.0475*wy(x,y);
+      const torn=smooth(.42,.75,n84(X,Y)),ridge=1-smooth(.025,.11,Math.abs(n80(X,Y*2)-.52));
+      const detail=Math.max(ridge*(.12+.88*torn)*.92,torn*.58),patch=smooth(.36,.70,.7*p11(x,y)+.3*p19(x,y)),at=(j*size+i)*4;
+      out[at]=Math.round(255*detail);out[at+1]=Math.round(255*patch);out[at+2]=Math.round(255*(.68*w9(x,y*3)+.32*w17(x+y,y*2)));out[at+3]=Math.round(255*(.65*c19(x*2+y,y*3)+.35*c31(x-y,y*2)));
+    }return out;
+  }
+  let foamCache=null,foamBytes=null;
+  const bytes=()=>foamBytes||(foamBytes=foamBuild());
+  function foamTexture(T){if(foamCache)return foamCache;const tex=new T.DataTexture(bytes(),FOAM_SIZE,FOAM_SIZE,T.RGBAFormat,T.UnsignedByteType);tex.name='Ocean foam microstructure';tex.colorSpace=T.NoColorSpace;tex.wrapS=tex.wrapT=T.RepeatWrapping;tex.magFilter=T.LinearFilter;tex.minFilter=T.LinearMipmapLinearFilter;tex.generateMipmaps=true;tex.needsUpdate=true;return foamCache=tex;}
+  function foamPatch(x,y){const data=bytes(),s=FOAM_SIZE,fx=x/FOAM_SPAN*s-.5,fy=y/FOAM_SPAN*s-.5,ix=Math.floor(fx),iy=Math.floor(fy),u=fx-ix,v=fy-iy,wrap=i=>((i%s)+s)%s,p=(i,j)=>data[(wrap(j)*s+wrap(i))*4+1]/255;
+    const a=p(ix,iy),b=p(ix+1,iy),c=p(ix,iy+1),d=p(ix+1,iy+1);return a+(b-a)*u+(c-a)*v+(a-b-c+d)*u*v;}
+  return {sampler,grid,smooth,waveQ,glsl,uniforms,foamBuild,foamTexture,foamPatch,FOAM_SIZE,FOAM_SPAN};
 })();
 if(typeof module !== 'undefined' && module.exports) module.exports=OceanSpectrum;

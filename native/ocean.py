@@ -233,44 +233,64 @@ def material(world, name, breaker_material=False):
     k=Nodes(m.node_tree)
     pos=k.n("ShaderNodeNewGeometry").outputs["Position"]
     foam=k.n("ShaderNodeAttribute",attribute_name="sea_foam").outputs["Fac"]
-    noise=k.n("ShaderNodeTexNoise",noise_dimensions="4D",
-              inputs={"Scale":2.7,"Detail":4,"Roughness":.63})
-    noise.name="Sea ripples";k.l(pos,noise.inputs["Vector"])
-    fine=k.n("ShaderNodeTexNoise",noise_dimensions="4D",
-             inputs={"Scale":9.1,"Detail":2,"Roughness":.55})
-    fine.name="Sea small ripples";k.l(pos,fine.inputs["Vector"])
-    # Irregular directional wind ripples, not repeating sine stripes:
-    # stretch independent noise fields along two different directions.
-    direction=k.n("ShaderNodeVectorRotate",rotation_type="AXIS_ANGLE",
-                  inputs={"Axis":(0,0,1),"Angle":.58})
-    k.l(pos,direction.inputs["Vector"])
-    stretch=k.n("ShaderNodeVectorMath",operation="MULTIPLY",inputs={1:(.35,3.6,1.)})
-    k.l(direction.outputs[0],stretch.inputs[0])
-    band=k.n("ShaderNodeTexNoise",noise_dimensions="4D",inputs={"Scale":3.8,"Detail":3,"Roughness":.56,"Distortion":.35})
-    band.name="Sea wind train";k.l(stretch.outputs[0],band.inputs["Vector"])
-    cross=k.n("ShaderNodeVectorRotate",rotation_type="AXIS_ANGLE",inputs={"Axis":(0,0,1),"Angle":-.9})
-    k.l(pos,cross.inputs["Vector"])
-    stretch2=k.n("ShaderNodeVectorMath",operation="MULTIPLY",inputs={1:(.6,3.1,1.)})
-    k.l(cross.outputs[0],stretch2.inputs[0])
-    band2=k.n("ShaderNodeTexNoise",noise_dimensions="4D",inputs={"Scale":6.2,"Detail":2,"Roughness":.6})
-    band2.name="Sea cross ripples";k.l(stretch2.outputs[0],band2.inputs["Vector"])
-    h=k.math("ADD",k.math("MULTIPLY",noise.outputs["Fac"],.62),k.math("MULTIPLY",fine.outputs["Fac"],.27))
-    h=k.math("ADD",h,k.math("MULTIPLY",band.outputs["Fac"],.72))
-    h=k.math("ADD",h,k.math("MULTIPLY",band2.outputs["Fac"],.28))
-    capillary=k.n("ShaderNodeTexNoise",noise_dimensions="4D",inputs={"Scale":24.,"Detail":2,"Roughness":.64,"Distortion":.65})
-    capillary.name="Sea capillary ripples";k.l(stretch2.outputs[0],capillary.inputs["Vector"])
-    micro=k.n("ShaderNodeValue");micro.name="Sea micro strength";micro.outputs[0].default_value=.16
-    h=k.math("ADD",h,k.math("MULTIPLY",capillary.outputs["Fac"],micro.outputs[0]))
-    # A stochastic anisotropic gravity-capillary field avoids a repeating
-    # two-sine interference grid across the reflective surface. One Bump
-    # node evaluates the combined surface once instead of nested derivatives.
-    bump=k.n("ShaderNodeBump",inputs={"Strength":.55,"Distance":.025})
-    bump.name="Sea ripple height"
-    k.l(h,bump.inputs["Height"])
+    if breaker_material:
+        noise=k.n("ShaderNodeTexNoise",noise_dimensions="4D",
+                  inputs={"Scale":2.7,"Detail":4,"Roughness":.63})
+        noise.name="Sea ripples";k.l(pos,noise.inputs["Vector"])
+        fine=k.n("ShaderNodeTexNoise",noise_dimensions="4D",
+                 inputs={"Scale":9.1,"Detail":2,"Roughness":.55})
+        fine.name="Sea small ripples";k.l(pos,fine.inputs["Vector"])
+        # Irregular directional wind ripples, not repeating sine stripes:
+        # stretch independent noise fields along two different directions.
+        direction=k.n("ShaderNodeVectorRotate",rotation_type="AXIS_ANGLE",
+                      inputs={"Axis":(0,0,1),"Angle":.58})
+        k.l(pos,direction.inputs["Vector"])
+        stretch=k.n("ShaderNodeVectorMath",operation="MULTIPLY",inputs={1:(.35,3.6,1.)})
+        k.l(direction.outputs[0],stretch.inputs[0])
+        band=k.n("ShaderNodeTexNoise",noise_dimensions="4D",inputs={"Scale":3.8,"Detail":3,"Roughness":.56,"Distortion":.35})
+        band.name="Sea wind train";k.l(stretch.outputs[0],band.inputs["Vector"])
+        cross=k.n("ShaderNodeVectorRotate",rotation_type="AXIS_ANGLE",inputs={"Axis":(0,0,1),"Angle":-.9})
+        k.l(pos,cross.inputs["Vector"])
+        stretch2=k.n("ShaderNodeVectorMath",operation="MULTIPLY",inputs={1:(.6,3.1,1.)})
+        k.l(cross.outputs[0],stretch2.inputs[0])
+        band2=k.n("ShaderNodeTexNoise",noise_dimensions="4D",inputs={"Scale":6.2,"Detail":2,"Roughness":.6})
+        band2.name="Sea cross ripples";k.l(stretch2.outputs[0],band2.inputs["Vector"])
+        h=k.math("ADD",k.math("MULTIPLY",noise.outputs["Fac"],.62),k.math("MULTIPLY",fine.outputs["Fac"],.27))
+        h=k.math("ADD",h,k.math("MULTIPLY",band.outputs["Fac"],.72))
+        h=k.math("ADD",h,k.math("MULTIPLY",band2.outputs["Fac"],.28))
+        capillary=k.n("ShaderNodeTexNoise",noise_dimensions="4D",inputs={"Scale":24.,"Detail":2,"Roughness":.64,"Distortion":.65})
+        capillary.name="Sea capillary ripples";k.l(stretch2.outputs[0],capillary.inputs["Vector"])
+        micro=k.n("ShaderNodeValue");micro.name="Sea micro strength";micro.outputs[0].default_value=.16
+        h=k.math("ADD",h,k.math("MULTIPLY",capillary.outputs["Fac"],micro.outputs[0]))
+        # A stochastic anisotropic gravity-capillary field avoids a repeating
+        # two-sine interference grid across the reflective surface. One Bump
+        # node evaluates the combined surface once instead of nested derivatives.
+        bump=k.n("ShaderNodeBump",inputs={"Strength":.55,"Distance":.025})
+        bump.name="Sea ripple height"
+        k.l(h,bump.inputs["Height"])
+        rough_field=noise.outputs["Fac"]
+    else:
+        # Two continuously advected height fields, generated once and shared
+        # with WebGL. No per-ray 4D multi-octave procedural derivative stack.
+        from . import foam_atlas
+        atlas=foam_atlas.image(world)
+        def field(name,offset,channel):
+            drift=k.n("ShaderNodeVectorMath",operation="ADD",inputs={0:pos,1:offset});drift.name=name+" drift"
+            uv=k.n("ShaderNodeVectorMath",operation="SCALE",inputs={0:drift.outputs[0],"Scale":1/foam_atlas.SPAN}).outputs[0]
+            tex=k.n("ShaderNodeTexImage",image=atlas,extension="REPEAT",interpolation="Linear",inputs={"Vector":uv});tex.name=name
+            if channel=="Alpha":return tex.outputs["Alpha"]
+            return k.n("ShaderNodeSeparateColor",mode="RGB",inputs={"Color":tex.outputs["Color"]}).outputs[channel]
+        wind=field("Sea ripples",(0,0,0),"Blue")
+        cross=field("Sea capillary ripples",(0,0,0),"Alpha")
+        micro=k.n("ShaderNodeValue");micro.name="Sea micro strength";micro.outputs[0].default_value=.16
+        h=k.math("ADD",k.math("MULTIPLY",wind,.68),k.math("MULTIPLY",cross,micro.outputs[0]))
+        rough_field=wind
+        bump=k.n("ShaderNodeBump",inputs={"Strength":.55,"Distance":.018});bump.name="Sea ripple height"
+        k.l(h,bump.inputs["Height"])
     color=k.n("ShaderNodeRGB");color.name="Sea body colour";color.outputs[0].default_value=srgb("#0b4a46")
     rough=k.n("ShaderNodeValue");rough.name="Sea base roughness";rough.outputs[0].default_value=.036
     water=k.n("ShaderNodeBsdfPrincipled",inputs={"Metallic":0,"IOR":1.333,"Specular IOR Level":.5})
-    k.l(k.math("ADD",rough.outputs[0],k.math("MULTIPLY",noise.outputs["Fac"],.025)),water.inputs["Roughness"])
+    k.l(k.math("ADD",rough.outputs[0],k.math("MULTIPLY",rough_field,.025)),water.inputs["Roughness"])
     k.l(bump.outputs["Normal"],water.inputs["Normal"])
     if breaker_material:
         thin=k.n("ShaderNodeAttribute",attribute_name="sea_thin").outputs["Fac"]
@@ -283,25 +303,33 @@ def material(world, name, breaker_material=False):
         lighter=k.n("ShaderNodeMixRGB",blend_type="MULTIPLY",inputs={0:k.math("MULTIPLY",crest,.55),1:color.outputs[0],2:(1.38,1.85,1.72,1)})
         k.l(lighter.outputs[0],water.inputs["Base Color"])
     whites=k.n("ShaderNodeBsdfDiffuse",inputs={"Color":srgb("#e5ebdf"),"Roughness":.63})
-    # Whitecaps break into fine lace and droplets within the compression
-    # mask. Broad bright sheets of painted foam are not convincing.
-    cells=k.n("ShaderNodeTexVoronoi",distance="EUCLIDEAN",feature="DISTANCE_TO_EDGE",inputs={"Scale":18.})
+    # The whitewater mask comes from resolved crest compression. At the
+    # centimetre scale, bubbles are stretched, displaced and torn by wind
+    # shear; a naked Voronoi edge shader produces conspicuously regular cells.
     drift=k.n("ShaderNodeVectorMath",operation="ADD",inputs={0:pos,1:(0,0,0)})
     drift.name="Sea foam drift"
-    k.l(drift.outputs[0],cells.inputs["Vector"])
-    lace=k.ramp(cells.outputs["Distance"],.12,.025)
-    patch=k.ramp(k.noise(drift.outputs[0],1.6,4),.34,.68)
-    tiny=k.ramp(k.noise(drift.outputs[0],14.,3),.37,.65)
-    detail=k.math("MAXIMUM",k.math("MULTIPLY",lace,.82),k.math("MULTIPLY",tiny,.75))
+    dp=drift.outputs[0]
     if breaker_material:
+        cells=k.n("ShaderNodeTexVoronoi",distance="EUCLIDEAN",feature="DISTANCE_TO_EDGE",inputs={"Scale":18.})
+        k.l(dp,cells.inputs["Vector"])
+        lace=k.ramp(cells.outputs["Distance"],.12,.025)
+        patch=k.ramp(k.noise(dp,1.6,4),.34,.68)
+        tiny=k.ramp(k.noise(dp,14.,3),.37,.65)
+        detail=k.math("MAXIMUM",k.math("MULTIPLY",lace,.82),k.math("MULTIPLY",tiny,.75))
         mottled=k.math("MULTIPLY",k.ramp(foam,.06,.48),k.math("MULTIPLY",k.math("ADD",.35,k.math("MULTIPLY",patch,.65)),k.math("ADD",.45,k.math("MULTIPLY",detail,.55))))
         core=k.math("MULTIPLY",k.ramp(foam,.22,.52),k.math("ADD",.62,k.math("MULTIPLY",patch,.38)))
     else:
-        # Ordinary wind whitecaps are lace and small torn patches,
-        # not a uniform diffuse sheet smeared down the entire wave.
-        mottled=k.math("MULTIPLY",k.ramp(foam,.25,.70),k.math("MULTIPLY",k.math("ADD",.17,k.math("MULTIPLY",patch,.83)),k.math("ADD",.08,k.math("MULTIPLY",detail,.82))))
-        core=k.math("MULTIPLY",k.ramp(foam,.76,.99),k.math("MULTIPLY",patch,.30))
-        foam_bump=k.n("ShaderNodeBump",inputs={"Strength":.46,"Distance":.0017,"Height":detail})
+        # Cached scalar tile holds irregular warped strands and coverage,
+        # while actual crest compression still controls where foam exists.
+        # This avoids repeatedly evaluating costly 3D noise derivatives.
+        from . import foam_atlas
+        uv=k.n("ShaderNodeVectorMath",operation="SCALE",inputs={0:dp,"Scale":1/foam_atlas.SPAN}).outputs[0]
+        tex=k.n("ShaderNodeTexImage",image=foam_atlas.image(world),extension="REPEAT",interpolation="Linear",inputs={"Vector":uv})
+        channels=k.n("ShaderNodeSeparateColor",mode="RGB",inputs={"Color":tex.outputs["Color"]})
+        detail=channels.outputs["Red"];patch=channels.outputs["Green"]
+        mottled=k.math("MULTIPLY",k.ramp(foam,.29,.73),k.math("MULTIPLY",k.math("ADD",.10,k.math("MULTIPLY",patch,.90)),detail))
+        core=k.math("MULTIPLY",k.ramp(foam,.85,.995),k.math("MULTIPLY",patch,.23))
+        foam_bump=k.n("ShaderNodeBump",inputs={"Strength":.45,"Distance":.0012,"Height":detail})
         k.l(foam_bump.outputs[0],whites.inputs["Normal"])
     mix=k.n("ShaderNodeMixShader")
     k.l(k.math("MAXIMUM",mottled,core),mix.inputs[0]);k.l(water.outputs[0],mix.inputs[1]);k.l(whites.outputs[0],mix.inputs[2])
@@ -317,11 +345,15 @@ def update_material(m,o,t):
     waves=value(o.get("waves"),.6,0,6)
     n["Sea base roughness"].outputs[0].default_value=.017+.068*min(chop,1.5)
     n["Sea ripple height"].inputs["Strength"].default_value=min(.85,.10+.38*chop+.15*waves) if chop or waves else 0
-    n["Sea ripples"].inputs["W"].default_value=t*.17
-    n["Sea small ripples"].inputs["W"].default_value=-t*.23
-    n["Sea wind train"].inputs["W"].default_value=t*.29
-    n["Sea cross ripples"].inputs["W"].default_value=-t*.4
-    n["Sea capillary ripples"].inputs["W"].default_value=t*.75
+    if n.get("Sea ripples drift") is not None:
+        n["Sea ripples drift"].inputs[1].default_value=(t*.30,-t*.20,0)
+        n["Sea capillary ripples drift"].inputs[1].default_value=(-t*.22,t*.35,0)
+    else:
+        n["Sea ripples"].inputs["W"].default_value=t*.17
+        n["Sea small ripples"].inputs["W"].default_value=-t*.23
+        n["Sea wind train"].inputs["W"].default_value=t*.29
+        n["Sea cross ripples"].inputs["W"].default_value=-t*.4
+        n["Sea capillary ripples"].inputs["W"].default_value=t*.75
     n["Sea micro strength"].outputs[0].default_value=min(.25,.075+.14*chop) if chop or waves else 0
     n["Sea foam drift"].inputs[1].default_value=(t*.16,t*.06,0)
 
@@ -363,6 +395,8 @@ def clear(world):
         if m.users==0:
             world.bpy.data.materials.remove(m)
         owned_materials(world).pop(name,None)
+    from . import foam_atlas
+    foam_atlas.release(world)
 
 
 def set_material(world,ob,o,t):

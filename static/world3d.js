@@ -137,7 +137,14 @@ const World = (() => {
     float vnoise(vec2 p) { vec2 i = floor(p), f = fract(p); vec2 u = f * f * (3. - 2. * f);
       return mix(mix(h21(i), h21(i + vec2(1, 0)), u.x), mix(h21(i + vec2(0, 1)), h21(i + vec2(1, 1)), u.x), u.y); }
     float fbm(vec2 p) { float a = .5, s = 0.; mat2 r = mat2(1.6, 1.2, -1.2, 1.6); for (int i = 0; i < 6; i++) { s += a * vnoise(p); p = r * p; a *= .5; } return s; }
-    float fbm3(vec2 p) { float a = .5, s = 0.; mat2 r = mat2(1.6, 1.2, -1.2, 1.6); for (int i = 0; i < 3; i++) { s += a * vnoise(p); p = r * p; a *= .5; } return s; }`;
+    float fbm3(vec2 p) { float a = .5, s = 0.; mat2 r = mat2(1.6, 1.2, -1.2, 1.6); for (int i = 0; i < 3; i++) { s += a * vnoise(p); p = r * p; a *= .5; } return s; }
+    float h31(vec3 p) { p=fract(p*.1031);p+=dot(p,p.yzx+33.33);return fract((p.x+p.y)*p.z); }
+    float noise3(vec3 p) {
+      vec3 i=floor(p),f=fract(p),u=f*f*(3.-2.*f);
+      return mix(mix(mix(h31(i),h31(i+vec3(1,0,0)),u.x),mix(h31(i+vec3(0,1,0)),h31(i+vec3(1,1,0)),u.x),u.y),
+        mix(mix(h31(i+vec3(0,0,1)),h31(i+vec3(1,0,1)),u.x),mix(h31(i+vec3(0,1,1)),h31(i+vec3(1,1,1)),u.x),u.y),u.z);
+    }
+    float cloudNoise(vec3 p) { return (noise3(p)*.66+noise3(p*2.07+vec3(5.2,7.9,3.2))*.34); }`;
   const SKY = `
     uniform vec3 uSunDir, uZen, uHor, uSun, uLit, uShade;
     uniform float uClouds, uTime, uWind, uStars, uDisk, uFog, uPhys;
@@ -162,15 +169,31 @@ const World = (() => {
       float mu = dot(d, uSunDir);
       c += uSun * smoothstep(.99982, .99994, mu) * uDisk * (uPhys > .5 ? 9. * step(0., d.y) : 40.);
       if (uClouds > .001 && d.y > .002) {
-        vec2 uv = d.xz / (d.y + .12) * .7 + vec2(uTime * uWind, uTime * uWind * .4) * .0035;
-        float n = fbm(uv) * .8 + fbm(uv * 2.3 + 4.1) * .25, cov = 1. - uClouds * .95;
-        float dens = smoothstep(cov - .02, cov + .12, n);
-        // lit from the sun's side: thinner towards it is brighter, the thick bellies dark
-        float n2 = fbm(uv + normalize(uSunDir.xz + 1e-4) * .09) * .8 + fbm((uv + normalize(uSunDir.xz + 1e-4) * .09) * 2.3 + 4.1) * .25;
-        float light = clamp((n - n2) * 5. + .45 - (n - cov) * .9, 0., 1.);
-        vec3 cc = mix(uShade, uLit * 1.25, light);
-        cc += uSun * pow(max(mu, 0.), 4.) * (1. - dens * .7) * 1.2;
-        c = mix(c, cc, dens * smoothstep(.0, .16, d.y));
+        // Approximate a finite cloud deck by integrating three horizontal
+        // slices back-to-front. Each altitude samples a different part of
+        // the world-anchored density field; low sunlight lights the rims.
+        float up=max(d.y,.012),horizon=smoothstep(.014,.12,d.y);
+        vec2 wind=vec2(1.,.4)*uTime*uWind*.001;
+        float threshold=.675-uClouds*.265;
+        for(int layer=0;layer<3;layer++){
+          float h=3.15-float(layer)*.825,altitude=(h-1.5)/1.65;
+          vec2 q=d.xz/up*h+wind;
+          vec3 v=vec3(q,h*1.35)+vec3(8.7,6.2,3.5);
+          float broad=cloudNoise(v*.17);
+          float n=cloudNoise(v*.92+vec3(7.4,2.1,5.3));
+          float billow=(1.-abs(n*2.-1.))*.78;
+          float weather=cloudNoise(v*.045+vec3(2.2,5.9,1.3));
+          float body=broad*.66+billow*.34+(noise3(v*3.3)-.5)*.09+(weather-.5)*mix(.46,.16,smoothstep(.72,.95,uClouds));
+          float low=threshold+altitude*altitude*.065;
+          float density=smoothstep(low-.04,low+.045,body)*mix(.8,.68,altitude);
+          float optical=density*.89/max(up,.065);
+          float alpha=(1.-exp(-optical))*horizon;
+          float shadow=cloudNoise((v+vec3(uSunDir.xz,max(.08,uSunDir.y))*.5)*.72);
+          float light=exp(-smoothstep(low-.08,low+.14,shadow)*3.1);
+          float lit=clamp(light*(.66+.2*altitude)+.095+pow(max(mu,0.),14.)*(1.-density)*.27,0.,1.);
+          vec3 cc=mix(uShade*.63,uLit*2.4,lit);
+          c=mix(c,cc,alpha);
+        }
       }
       // stars: cells on the sky's sphere itself (not a plane projected to the horizon, which stretched them into
       // dashes), each a soft round point around a jittered centre, so they stay round at any aspect and camera move
@@ -1226,7 +1249,8 @@ const World = (() => {
   // (later modules add to what it reflects: a product studio's backdrop and the panels of its soft lights)
   function environment(B, o) {
     const extra = World.envHooks.map(h => h(o)).filter(Boolean);
-    const key = [o.sky, Math.round(o.sunEl), Math.round(o.sunAz), Math.round(o.clouds / 10), Math.round((o._night || 0) * 20), ...extra.map(x => x.key)].join('|');
+    const drift=o.clouds>0?Math.round(B.uniforms.uTime.value*(+o.wind||0)/50):0;
+    const key = [o.sky, Math.round(o.sunEl), Math.round(o.sunAz), Math.round(o.sunPower||0), Math.round(o.clouds / 10),drift,Math.round((o._night || 0) * 20), ...extra.map(x => x.key)].join('|');
     if (B.envKey === key) return B.env;
     if (!pmrem) return null;     // staged to be drawn elsewhere (the server): no light from the sky needed here
     const s = new T.Scene(), m = skyMesh(B.uniforms); m.scale.setScalar(100); s.add(m);

@@ -789,7 +789,7 @@ const GUIDEBOOK = (() => {
     G('world', 'three', 'A 3D world in one click', 'A whole place to film: sky, sun, ground, fog and a lens.', 1, 1, '3d world environment scene landscape sky render',
       [['Click the cube in the toolbar and pick a scene under <b>World</b>.', '#add3d', has('world'), () => addWorld('golden')],
        ['The world shows inside its own box: move or resize it like any layer.', '#stage'],
-       ['Its Design panel holds the sky, the ground, the weather and the lens.', '#props']],
+       ['Its Design panel holds the sky, the ground, the weather and the lens. Set <b>Clouds %</b> and <b>Wind m/s</b> to direct the moving layered sky; use lower sunlight for warm cloud edges. Set Clouds to zero for a clear sky.', '#props']],
       { hl: true, demo: () => { world('golden'); } }),
     G('ocean-shot', 'three', 'Film a real moving sea', 'Create a cinematic sea with waves, reflected sunlight and an editable breaker.', 2, 2, 'ocean sea wave sunset horizon landscape water reflection breaking curl',
       [['Pick Cube → World → <b>Golden wave</b>. Scrub the timeline to see the surface move and the authored crest curl.', '#add3d', () => S.layers.some(L => L.type === 'world' && L.p.ground === 'ocean'), () => addWorld('wave')],

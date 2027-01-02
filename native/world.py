@@ -974,31 +974,8 @@ class World:
         if kind == "overcast":
             cover = max(cover, .85)
         if cover > 0:
-            # a layer of cloud a few kilometres up: noise laid on a plane overhead, seen in perspective, lit on
-            # top and grey beneath, thinning to nothing at the horizon
-            d = k.n("ShaderNodeTexCoord").outputs["Generated"]
-            sep = k.n("ShaderNodeSeparateXYZ")
-            k.l(d, sep.inputs[0])
-            up = k.math("MAXIMUM", sep.outputs["Z"], .02)
-            plane = k.n("ShaderNodeCombineXYZ")
-            k.l(k.math("DIVIDE", sep.outputs["X"], up), plane.inputs["X"])
-            k.l(k.math("DIVIDE", sep.outputs["Y"], up), plane.inputs["Y"])
-            warp = k.n("ShaderNodeTexNoise", inputs={"Scale": 1.1, "Detail": 3, "Distortion": .6})
-            k.l(plane.outputs[0], warp.inputs["Vector"])
-            moved = k.n("ShaderNodeVectorMath", operation="MULTIPLY_ADD", inputs={1: (.35, .35, .35)})
-            k.l(warp.outputs["Color"], moved.inputs[0])
-            k.l(plane.outputs[0], moved.inputs[2])
-            body = k.n("ShaderNodeTexNoise", inputs={"Scale": 2.2, "Detail": 9, "Roughness": .62})
-            k.l(moved.outputs[0], body.inputs["Vector"])
-            alpha = k.ramp(body.outputs["Fac"], .72 - cover * .32, .86 - cover * .22)
-            alpha = k.math("MULTIPLY", alpha, k.ramp(sep.outputs["Z"], .02, .2))
-            lit = srgb("#ffffff") if kind in ("day", "haze") else srgb("#ffd9b0")
-            shade = k.mix(k.ramp(body.outputs["Fac"], .7, .95), (.8, .83, .88, 1), lit)
-            glow = k.n("ShaderNodeMix", data_type="RGBA", blend_type="MULTIPLY", inputs={0: 1.0, 7: (2.2 if kind != "overcast" else 1.0,) * 3 + (1,)})
-            k.l(shade, glow.inputs[6])
-            cloud_col = glow.outputs[2]
-            sky_col = k.mix(alpha, sky.outputs[0], cloud_col)
-            k.l(sky_col, bg.inputs["Color"])
+            from . import clouds
+            k.l(clouds.attach(k,sky.outputs[0],cover,kind,el,az,power),bg.inputs["Color"])
         else:
             k.l(sky.outputs[0], bg.inputs["Color"])
         k.l(bg.outputs[0], out.inputs["Surface"])
@@ -1295,6 +1272,8 @@ class World:
             took[name] = now - mark[0]
             mark[0] = now
         self.sky(o, job.get("_hdri"))
+        from . import clouds
+        clouds.update(self,job.get("worldTime",job.get("t",0)),o.get("wind"))
         lap("sky")
         ground = o.get("ground")
         # A worker may render successive worlds with different ground types.

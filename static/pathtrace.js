@@ -60,7 +60,8 @@ const PathTrace = (() => {
   // The procedural sky as a picture all round (equirectangular, in floats), for the tracer to light the world with.
   const SKY_W = 1024, SKY_H = 512;
   function skyPicture(B, o) {
-    const key = [o.sky, o.sunEl, o.sunAz, o.sunPower, o.clouds, Math.round((o.wind || 0) * 10)].join('|');
+    const drift=o.clouds>0?Math.round(B.uniforms.uTime.value*(+o.wind||0)/10):0;
+    const key = [o.sky, o.sunEl, o.sunAz, o.sunPower, o.clouds, Math.round((o.wind || 0) * 10),drift].join('|');
     if (sky && skyKey === key) return sky;
     const R = World.renderer, target = new T.WebGLRenderTarget(SKY_W, SKY_H, { type: T.FloatType });
     const mat = B.sky.material.clone(); mat.uniforms = B.sky.material.uniforms; mat.side = T.DoubleSide;

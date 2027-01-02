@@ -5003,6 +5003,7 @@ function applyWorld(L, name, announce = true) {
 
 function refresh(full = true, record = true) {
   reconcileDirectVideoLayers(); // stop an old sequence/layer before drawing a new one
+  if (typeof Nest !== 'undefined') Nest.prunePictures?.(); // nested canvases are derived, not undo media
   if (typeof Rates !== 'undefined') Rates.sync();           // the project's frame rate (rates.js)
   if (typeof Split !== 'undefined') Split.follow();         // sounds split off a clip move with it (split.js)
   if (typeof Blend !== 'undefined') Blend.sync();           // a blend's steps kept to its count (blend.js)
@@ -5241,6 +5242,7 @@ function clearDocumentMedia() {
   // RAW/EXR decoders are cleared only after a successful replacement:
   // rollback may need the old in-memory-only originals.
   clearProjectVideos(); clearDocumentAudio();
+  if (typeof Nest !== 'undefined') Nest.clearPictures?.();
   for (const id of Object.keys(IMG)) { IMG[id].onload = null; delete IMG[id]; }
 }
 function loadText(text, name, handle = null) {

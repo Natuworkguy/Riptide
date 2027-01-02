@@ -41,14 +41,34 @@ const Nest = (() => {
   }
 
   // ----- the picture -----
-  const CAN = new Map(), NV = new Map();     // layer id -> its canvas; a placed page's video -> when it was last shown
+  const CAN = new Map(), NV = new Map();     // placed layer path -> its canvas; a placed page's video -> when it was last shown
+  // A canvas is a disposable render surface, not project media. Scope its
+  // owner by page path so copied layer IDs on different sequences cannot
+  // alias a surface, and keep only placements reachable from the open page.
+  const canvasKey = (L, trail = visiting) => JSON.stringify([Pages.current().id, trail, L.id]);
+  function releaseCanvas(key, cv) { cv.width = 0; cv.height = 0; CAN.delete(key); }
+  function clearPictures() { for (const [key, cv] of CAN) releaseCanvas(key, cv); }
+  function prunePictures() {
+    if (depth || !CAN.size) return;
+    const keep = new Set(), active = Pages.current().id;
+    const walk = (layers, trail) => { if (trail.length >= MAX_DEPTH) return;
+      for (const L of layers || []) {
+        if (L.type !== 'page' || L.hidden) continue;
+        const pg = Pages.list().find(p => p.id === L.p?.pageId);
+        if (!pg?.data || pg.id === active || trail.includes(pg.id)) continue;
+        keep.add(canvasKey(L, trail)); walk(pg.data.layers, [...trail, pg.id]);
+      }
+    };
+    walk(S.layers, []);
+    for (const [key, cv] of CAN) if (!keep.has(key)) releaseCanvas(key, cv);
+  }
   function frame(L, t) {
     const pg = pageOf(L); if (!pg || depth >= MAX_DEPTH || visiting.includes(pg.id)) return null;
     const u = localTime(L, t, pg); if (u == null) return null;
     const W = pg.data.w || 1080, H = pg.data.h || 1080, o = state(L, t);
     // full size for exports; in the editor about as big as it is shown, so playing stays light
     const k = exporting || fullFrames ? 1 : Math.min(1, Math.max(.2, 1.25 * Math.abs(o.w || W) / W));
-    let cv = CAN.get(L.id); if (!cv) { cv = document.createElement('canvas'); CAN.set(L.id, cv); }
+    const key = canvasKey(L); let cv = CAN.get(key); if (!cv) { cv = document.createElement('canvas'); CAN.set(key, cv); }
     const cw = Math.max(1, Math.round(W * k)), ch = Math.max(1, Math.round(H * k)); if (cv.width !== cw || cv.height !== ch) { cv.width = cw; cv.height = ch; }
     const g = cv.getContext('2d');
     depth++; visiting.push(pg.id);
@@ -252,5 +272,5 @@ const Nest = (() => {
       refresh(true); return { ok: true, message: `placed ${L.name} as layer ${L.id}`, id: L.id, in: L.in, out: L.out };
     },
   });
-  return { frame, seek, mixInto, syncSound, soundOf, clearAudio, place: place_, localTime, shows, playingNow: () => [...EL].map(([id, el]) => ({ id, paused: el.paused, at: +el.currentTime.toFixed(2), volume: el.volume })) };
+  return { frame, seek, mixInto, syncSound, soundOf, clearAudio, clearPictures, prunePictures, place: place_, localTime, shows, playingNow: () => [...EL].map(([id, el]) => ({ id, paused: el.paused, at: +el.currentTime.toFixed(2), volume: el.volume })) };
 })();

@@ -21,7 +21,13 @@ const Pages = (() => {
   }
   const nameOk = n => /^.{1,40}$/.test(n) && !/[<>]/.test(n);
   function freshName(base = 'Page') { const taken = new Set(list().map(p => p.name)); for (let i = list().length + 1; ; i++) if (!taken.has(`${base} ${i}`)) return `${base} ${i}`; }
-  const newPid = () => { const taken = new Set(list().map(p => p.id)); for (let i = 1; ; i++) if (!taken.has('p' + i)) return 'p' + i; };
+  const newPid = () => {
+    // An older damaged file can already have a missing page reference. Never
+    // let a newly created, unrelated page silently adopt that old placement.
+    const taken = new Set(list().map(p => p.id));
+    for (const p of list()) for (const L of layersOf(p)) if (L.type === 'page' && L.p?.pageId) taken.add(L.p.pageId);
+    for (let i = 1; ; i++) if (!taken.has('p' + i)) return 'p' + i;
+  };
   function afterSwitch(quiet) {
     uid = Math.max(uid, maxId() + 1); sel = null; selKey = null; selKeys = []; selClip = null; time = Math.max(0, Math.min(time, S.dur));
     if (quiet) return;
@@ -49,10 +55,18 @@ const Pages = (() => {
     if (!nameOk(to)) throw new Error('A page name is 1 to 40 characters'); if (list().some(p => p !== pg && p.name === to)) throw new Error(`There is already a page called ${to}`);
     pg.name = to; refresh(); return pg;
   }
-  function remove(q) {
+  const references = pg => list().filter(p => p.id !== pg.id).map(p => ({p, layers:layersOf(p).filter(L => L.type === 'page' && L.p?.pageId === pg.id)})).filter(r => r.layers.length);
+  function remove(q, cascade = false) {
     if (list().length < 2) throw new Error('A project keeps at least one page');
     ensure(); const pg = find(q); if (!pg) throw new Error(`No page ${JSON.stringify(q)}`);
+    const used = references(pg), n = used.reduce((sum,r)=>sum+r.layers.length,0);
+    // Programmatic deletion must not silently remove unrelated layers from
+    // other timelines. The editor has an explicit confirmation for this case.
+    if(n && !cascade) throw new Error(`${pg.name} is placed in ${used.length} other page${used.length===1?'':'s'}. Remove its ${n} placement${n===1?'':'s'} first, or confirm deletion in the editor.`);
     if (pg.id === S.page) { const i = S.pages.indexOf(pg), next = S.pages[i + 1] || S.pages[i - 1]; open(next.id, true); }
+    for(const {p} of used) {
+      const d=p.data||S;d.layers=(d.layers||[]).filter(L=>!(L.type==='page'&&L.p?.pageId===pg.id));
+    }
     S.pages = S.pages.filter(p => p !== pg); refresh(true); if (S.mode === 'model' && typeof Modeler !== 'undefined') Modeler.relink?.(); return pg;
   }
   // copies of layers (a group with everything in it) on another page, each with a new id; what they follow or are
@@ -108,7 +122,12 @@ const Pages = (() => {
         else if (v === 'new') { const p = add(inVideo() ? { name: freshName('Sequence') } : {}); status(`${displayName(p)}: a new ${noun()} the same size as the last`); }
         else if (v === 'dup') { const p = add({ copy: true }); status(`${p.name}: a copy of ${cur.name}`); }
         else if (v === 'rename') { const n = await ask(`Rename the ${noun()}`, displayName(cur), 'Rename'); if (n) { rename(cur.id, n); status(`Renamed to ${n.trim()}`); } }
-        else if (v === 'delete') { remove(cur.id); status(`Deleted ${cur.name} (undo brings it back)`); }
+        else if (v === 'delete') {
+          const owner=S, revision=contentRevision, used=references(cur), n=used.reduce((sum,r)=>sum+r.layers.length,0);
+          if(n && !await UI.dialog({title:`Delete this ${noun()}?`,body:`${n} placed layer${n===1?'':'s'} in ${used.length} other ${noun()}${used.length===1?'':'s'} will also be deleted. Undo brings all of them back.`,ok:'Delete'}))return;
+          if(S!==owner||contentRevision!==revision||!list().includes(cur))return status('The project changed. Delete the sequence again to confirm.');
+          remove(cur.id,!!n);status(`Deleted ${cur.name} (undo brings it back)`);
+        }
         else if (v.startsWith('place:')) { const L = Nest.place(v.slice(6)); status(`${L.name} is placed at the playhead`); }
         else if (v.startsWith('copy:')) { const r = copyTo(chosen.map(L => L.id), v.slice(5)); status(`Copied ${r.copied.length} layer${r.copied.length > 1 ? 's' : ''} to ${r.page.name}`); }
       } catch (err) { status(err.message); }

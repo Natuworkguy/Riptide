@@ -120,7 +120,7 @@ const PathTrace = (() => {
     const ground = -(+o.eye || 1.7) * M, prepared = prepare(B, o, ground, cam), c = lensOf(cam, o);
     try {
       for (const tracer of [p._pathTracer,p._lowResPathTracer]) tracer.material.uniforms.riptidePlanarFocus.value=c.userData.planarFocus?1:0;
-      const sk = JSON.stringify(o) + '|' + World.version + '|' + B.propsKey + '|' + prepared.key + '|' + (B.members || []).map(m => m.matrixWorld.elements.join()).join() + '|' + t;
+      const sk = JSON.stringify(o) + '|' + World.version + '|' + B.propsKey + '|' + prepared.key + '|' + B.keys.land + '|' + (B.members || []).map(m => m.matrixWorld.elements.join()).join() + '|' + t;
       const ck = [c.position.toArray(), c.quaternion.toArray(), c.fov, c.focusDistance, c.bokehSize, c.apertureBlades, c.userData.planarFocus, W, H].join();
       // (made people are drawn by shaders of their own: plain meshes stand in for them here)
       if (sk !== sceneKey) { const back = typeof Human !== 'undefined' && Human?.solid ? Human.solid(B.scene, B.scene, 14000) : null; const plain = fourColours(B.scene); try { p.setScene(B.scene, c); } finally { plain(); back?.(); } sceneKey = sk; camKey = ck; }

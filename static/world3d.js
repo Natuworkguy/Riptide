@@ -852,18 +852,38 @@ const World = (() => {
   }
 
   // ----- the ground under everything but the ocean -----
+  function duneMesh(color, libFinish, center) {
+    const {position,uv,indices}=Dunes.grid(...center,M),g=new T.BufferGeometry();
+    g.setAttribute('position',new T.BufferAttribute(position,3));
+    g.setAttribute('uv',new T.BufferAttribute(uv,2));g.setIndex(new T.BufferAttribute(indices,1));g.computeVertexNormals();
+    const normal=canvasTex('dune-ripple-normal',512,(ctx,s)=>{
+      const image=ctx.createImageData(s,s),data=image.data,step=1/s;
+      for(let y=0;y<s;y++)for(let x=0;x<s;x++){
+        const u=x/s,v=y/s,du=(Dunes.ripple(u+step,v)-Dunes.ripple(u-step,v))/(2*step)*.0032/2.4,
+          dv=(Dunes.ripple(u,v+step)-Dunes.ripple(u,v-step))/(2*step)*.0032/2.4,
+          n=1/Math.hypot(du,dv,1),i=(y*s+x)*4;
+        data[i]=128-127*du*n;data[i+1]=128+127*dv*n;data[i+2]=128+127*n;data[i+3]=255;
+      }
+      ctx.putImageData(image,0,0);
+    });
+    const map=canvasTex('dune-colour-grain',512,(ctx,s,rand)=>{
+      const image=ctx.createImageData(s,s),data=image.data;
+      for(let y=0;y<s;y++)for(let x=0;x<s;x++){
+        const v=239+9*(Dunes.ripple(x/s,y/s)-.5)+(rand()-.5)*12,i=(y*s+x)*4;
+        data[i]=v;data[i+1]=v;data[i+2]=v;data[i+3]=255;
+      }
+      ctx.putImageData(image,0,0);
+    },1,true);
+    const mat=new T.MeshStandardMaterial({color:lin(color),roughness:.86,metalness:0,map,normalMap:normal,normalScale:new T.Vector2(.72,.72)});
+    const lib=libFinish&&World.finishHook?World.finishHook(libFinish.replace(/^lib:/,''),null,{size:[2.4,1,2.4],tile:2,ground:true}):null;
+    const m=new T.Mesh(g,lib||mat);if(lib)mat.dispose();m.receiveShadow=true;m.frustumCulled=false;return m;
+  }
   function groundMesh(kind, color, libFinish) {
-    const size = 8000 * M, n = kind === 'desert' ? 400 : 2, g = new T.PlaneGeometry(size, size, n, n); g.rotateX(-Math.PI / 2);
-    if (kind === 'desert') { const p = g.attributes.position, rand = rng(11);
-      const ph = [rand() * 9, rand() * 9, rand() * 9];
-      for (let i = 0; i < p.count; i++) { const x = p.getX(i) / M, z = p.getZ(i) / M, r = Math.hypot(x, z);
-        const h = (Math.sin(x * .021 + ph[0] + Math.sin(z * .013) * 2) * 6 + Math.sin(z * .037 + ph[1] + x * .01) * 3 + Math.sin((x + z) * .09 + ph[2]) * .8);
-        p.setY(i, h * M * T.MathUtils.smoothstep(r, 25, 140)); }
-      g.computeVertexNormals(); }
-    const pt = kind === 'desert' ? 'sand' : kind === 'floor' ? 'floor' : 'soil', rep = kind === 'floor' ? 2000 : 3000;
-    const mat = new T.MeshStandardMaterial({ color: lin(color), roughness: kind === 'floor' ? .45 : .95, metalness: 0, map: tex(pt, rep, true), bumpMap: tex(pt, rep), bumpScale: kind === 'floor' ? .2 : 1.2 });
-    const lib = libFinish && World.finishHook ? World.finishHook(libFinish.replace(/^lib:/, ''), null, { size: [size / M, 1, size / M], tile: 2, ground: true }) : null;
-    const m = new T.Mesh(g, lib || mat); m.receiveShadow = true; m.frustumCulled = false; return m;
+    const size=8000*M,g=new T.PlaneGeometry(size,size,2,2);g.rotateX(-Math.PI/2);
+    const pt=kind==='floor'?'floor':'soil',rep=kind==='floor'?2000:3000;
+    const mat=new T.MeshStandardMaterial({color:lin(color),roughness:kind==='floor'?.45:.95,metalness:0,map:tex(pt,rep,true),bumpMap:tex(pt,rep),bumpScale:kind==='floor'?.2:1.2});
+    const lib=libFinish&&World.finishHook?World.finishHook(libFinish.replace(/^lib:/,''),null,{size:[size/M,1,size/M],tile:2,ground:true}):null;
+    const m=new T.Mesh(g,lib||mat);if(lib)mat.dispose();m.receiveShadow=true;m.frustumCulled=false;return m;
   }
 
   // ----- dust in the air, catching the light -----
@@ -1233,7 +1253,8 @@ const World = (() => {
     rebuild(B, 'ocean', o.ground === 'ocean' ? 'ocean' : null, () => oceanMesh(U));
     // a field far off is the colour of what grows in it
     const soil = o.ground === 'field' ? '#' + lin(o.groundColor).lerp(lin(o.plants), .45).getHexString(T.SRGBColorSpace) : o.groundColor;
-    rebuild(B, 'land', ['field', 'desert', 'floor'].includes(o.ground) ? o.ground + soil + (o.floorFinish || '') : null, () => groundMesh(o.ground, soil, o.floorFinish));
+    const duneCenter=o.ground==='desert'?Dunes.center(cam.position.x/M,cam.position.z/M):null;
+    rebuild(B, 'land', ['field', 'desert', 'floor'].includes(o.ground) ? o.ground + soil + (o.floorFinish || '') + (duneCenter?.join(',')||'') : null, () => duneCenter?duneMesh(soil,o.floorFinish,duneCenter):groundMesh(o.ground,soil,o.floorFinish));
     if (B.land) B.land.position.set(0, ground, 0);
     const count = o.ground === 'field' ? Math.round(clamp(+o.grass, 0, 100) * 900) : 0;
     const wheat = rebuild(B, 'wheat', count ? [count, (+o.grassH).toFixed(2), o.plants].join('|') : null, () => fieldMesh(count, Math.max(.05, +o.grassH || .9), o.plants));

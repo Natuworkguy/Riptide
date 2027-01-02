@@ -1244,12 +1244,25 @@ material.sheenRoughness = mix( .75, .35, hairAmt );`)
   }
   // a line laid out in time: its words (when each is said, and when it and its marks are over), the mouth shapes and
   // when each is made, and the voice's loudness if it was said
-  const timedCache = new Map();
+  const timedCache = new Map(), takeTimingCache = new WeakMap();
+  // Two recorded takes may have the same text, duration, sample count and
+  // number of words but different pauses, timings and loudness. Their
+  // aligned data must never alias in the text-paced timing cache. Voices
+  // replace the actual take object when recording/re-aligning; weak keys
+  // also release old takes when their project is closed.
+  function timingCacheFor(said){
+    if(!said)return timedCache;
+    let entry=takeTimingCache.get(said);
+    if(!entry||entry.words!==said.words||entry.env!==said.env||entry.hz!==said.hz){
+      entry={words:said.words,env:said.env,hz:said.hz,cache:new Map()};takeTimingCache.set(said,entry);
+    }
+    return entry.cache;
+  }
   function timed(line) {
     const text = String(line.text), t = +line.t || 0, rate = clamp(+line.rate || 14, 4, 30), vox = line.vox;
     const said = vox && Array.isArray(vox.words) && vox.text === tidy(text) ? vox : null;
-    const key = `${t}|${rate}|${said ? said.words.length + ':' + said.env?.length + ':' + said.words.at(-1)?.[1] : ''}|${text}`;
-    let L = timedCache.get(key); if (L) return L;
+    const key = `${t}|${rate}|${text}`,cache=timingCacheFor(said);
+    let L = cache.get(key); if (L) return L;
     const W = wordsIn(text);
     if (said && said.words.length === W.length) {
       W.forEach((x, k) => { x.s0 = t + said.words[k][0]; x.s1 = t + said.words[k][1]; x.t = x.s0; x.end = x.s1; });
@@ -1276,11 +1289,16 @@ material.sheenRoughness = mix( .75, .35, hairAmt );`)
       if (!next || next.s0 - x.s1 > .16) { marks.push([x.s1 + .08, SHAPE.rest]); if (next) marks.push([Math.max(x.s1 + .09, next.s0 - .1), SHAPE.rest]); }
     });
     L.marks = marks;
-    if (timedCache.size > 300) timedCache.delete(timedCache.keys().next().value);
-    timedCache.set(key, L); return L;
+    if (cache.size >= (said?12:300)) cache.delete(cache.keys().next().value);
+    cache.set(key, L); return L;
   }
   // the shape the mouth is in at T in a line, or null when the line is not being said
   const ease = f => f * f * (3 - 2 * f);
+  function alignedLevel(L,t){
+    if(!L.env?.length)return 0;
+    const x=(t-L.t0)*L.hz,j=Math.floor(x),f=x-j,at=k=>(L.env[clamp(k,0,L.env.length-1)]||0)/99;
+    return x<0||j>=L.env.length?0:at(j)*(1-f)+at(j+1)*f;
+  }
   function lineShape(L, t) {
     const m = L.marks; if (!m.length || t < m[0][0] || t > m.at(-1)[0] + .05) return null;
     let i = 0; while (i + 1 < m.length && m[i + 1][0] <= t) i++;
@@ -1290,8 +1308,7 @@ material.sheenRoughness = mix( .75, .35, hairAmt );`)
     const out = va.map((v, k) => v + (vb[k] - v) * e);
     if (L.env) {
       // the voice's loudness opens the jaw on the loud sounds and lets it ease on the soft ones; lips that meet still meet
-      const x = (t - L.t0) * L.hz, j = Math.floor(x), fr = x - j, at = k => (L.env[clamp(k, 0, L.env.length - 1)] || 0) / 99;
-      const lvl = x < 0 || j >= L.env.length ? 0 : at(j) * (1 - fr) + at(j + 1) * fr;
+      const lvl=alignedLevel(L,t);
       out[0] = clamp(out[0] * (.5 + .65 * lvl), 0, 1);
     }
     return out;
@@ -1316,10 +1333,21 @@ material.sheenRoughness = mix( .75, .35, hairAmt );`)
     }
     const [open, wide, round, tuck, press] = acc.map(v => v / wsum);
     const on = lines.some(L => t >= L.t0 - .05 && t <= L.t1 + .1);
-    const m = { open, wide, round, tuck, press, talking: on };
+    // Continuous ownership of the mouth around phrase boundaries, plus
+    // the actual aligned sound envelope when available. Other characters
+    // keep their established talking/open behavior; cel actors can blend
+    // speech articulation into emotional rest without an abrupt switch.
+    let articulation=0,energy=0,hasEnvelope=false;
+    for(const L of lines){
+      const weight=ease(clamp((t-L.t0+.10)/.10,0,1))*ease(clamp((L.t1+.12-t)/.12,0,1));
+      articulation=Math.max(articulation,weight);
+      if(weight>0&&L.env?.length){hasEnvelope=true;energy=Math.max(energy,alignedLevel(L,t)*weight);}
+    }
+    if(!hasEnvelope)energy=clamp(open*1.3+.06*wide,0,1)*articulation;
+    const m = { open, wide, round, tuck, press, talking: on, articulation, energy };
     // a voice on a track and no said line: the mouth opens as it is loud, the text, if there is any, still shaping it
     const v = said ? null : voiceLevel(P, t);
-    if (v != null) { m.open = on ? Math.min(1, m.open * .5 + v * .8) : v; if (!on) { m.wide = .3; m.round = 0; m.tuck = m.press = 0; } m.talking = on || v > .05; }
+    if (v != null) { m.open = on ? Math.min(1, m.open * .5 + v * .8) : v; if (!on) { m.wide = .3; m.round = 0; m.tuck = m.press = 0; m.articulation=Math.max(m.articulation,ease(clamp(v*5,0,1))); } m.talking = on || v > .05; m.energy=Math.max(m.energy,v*m.articulation); }
     return m;
   }
   // what a line's words are and when each is said, for the brows and hands (people.js) and captions

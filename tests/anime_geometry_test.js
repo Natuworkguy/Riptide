@@ -182,3 +182,32 @@ cam.userData.focusAxial=800;
 look({B,o:{style:'toon',render:'preview',ground:'none',objects:[{id:'custom-camera',type:'camera',focusOn:'custom-model'},{id:'custom-model',type:'model'}]},cam});
 assert.equal(sun.shadow.camera.right-sun.shadow.camera.left,5000);
 console.log('PASS: actual sculpted anime anatomy, gaze, expression, blink, material/garment detail, bounded close shadow map and legacy isolation.');
+{
+// Use the production Actors speech alignment and timed-mouth implementation,
+// not the earlier stub. Distinct takes of the same words may have the exact
+// same total duration, count and sample length but different pauses/energy.
+vm.runInThisContext(fs.readFileSync('static/actors.js','utf8').replace('const Actors =','globalThis.Actors ='));
+const voiceText='Mom blue',envA=Array(60).fill(20),envB=Array(60).fill(90);
+const takeA={text:voiceText,hz:50,env:envA,words:[[0,.30],[.45,1.2]]},takeB={text:voiceText,hz:50,env:envB,words:[[0,.50],[.70,1.2]]};
+const lineA={text:voiceText,t:0,vox:takeA},lineB={text:voiceText,t:0,vox:takeB};
+assert.equal(Actors.wordsOf(lineA)[0].s1,.30);assert.equal(Actors.wordsOf(lineB)[0].s1,.50);assert.equal(Actors.wordsOf(lineA)[1].s0,.45);
+const va=Actors.mouthAt({say:[lineA]},.15),vb=Actors.mouthAt({say:[lineB]},.15);
+assert(vb.energy-va.energy>.5);assert.deepEqual(Actors.mouthAt({say:[lineA]},.15),va);
+const talkingAnime={...P,id:'dialogue',blink:false,acts:[{t:0,do:'idle',mood:'surprised'}],say:'Mom, we found the blue box.',sayAt:.50,sayRate:7};
+const candidates=[];for(let t=.51;t<5.1;t+=.01)candidates.push({t,lip:Actors.mouthAt(talkingAnime,t)});
+const peak=k=>candidates.reduce((a,b)=>(b.lip[k]*b.lip.articulation>a.lip[k]*a.lip.articulation?b:a));
+const vPress=peak('press'),vRound=peak('round'),vTuck=peak('tuck'),vWide=candidates.filter(x=>x.lip.round<.15&&x.lip.press<.10).reduce((a,b)=>b.lip.wide>a.lip.wide?b:a);
+const mouthAt=(t,q=talkingAnime)=>Toon.figure(q,t).userData.toon.skull.userData.animeMouth;
+const closed=mouthAt(vPress.t),rounded=mouthAt(vRound.t),tucked=mouthAt(vTuck.t),wide=mouthAt(vWide.t),emotion=mouthAt(.1);
+assert(vPress.lip.press>.65&&closed.closed&&closed.aperture<.009&&!closed.teeth,[vPress,closed]);
+assert(emotion.open>.60 && emotion.aperture>.055,emotion); // expression only outside speech
+assert(rounded.round>.60&&rounded.width<wide.width*.82,[rounded,wide]);
+assert(tucked.tuck>.6&&tucked.teeth,[vTuck,tucked]);
+assert(mouthAt(vRound.t,{...talkingAnime,mouth:'line'}).closed&&!mouthAt(vRound.t,{...talkingAnime,mouth:'line'}).teeth);
+assert.equal(mouthAt(vRound.t,{...talkingAnime,mouth:'none'}),undefined);
+const active=Toon.figure(talkingAnime,vRound.t).userData.toon,quiet=Toon.figure({...talkingAnime,say:''},vRound.t).userData.toon;
+assert(active.head.quaternion.angleTo(quiet.head.quaternion)>.001);
+const bound=Toon.animeCacheUsage();assert(bound.bytes<=bound.limit);
+console.log('Actual anime dialogue mouth shapes',{closed,rounded,tucked,wide,emotion,voicedEnergy:[va.energy,vb.energy]});
+console.log('PASS: timed speech take isolation, closed bilabials even in emotion, round vowels, F/V teeth, actual speech-coupled head and bounded geometry.');
+}

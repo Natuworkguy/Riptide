@@ -545,6 +545,22 @@ const Toon = (() => {
     m.userData.toon='face';m.userData.noInk=true;mats.set(k,m);return m;
   }
   const aq=v=>Math.round(v*500)/500;
+  function animeSpeech(lip){
+    const weight=clamp(lip.articulation??(lip.talking?1:0),0,1),press=clamp(lip.press||0,0,1),tuck=clamp(lip.tuck||0,0,1),round=clamp(lip.round||0,0,1);
+    // Real lip closures own the aperture while talking, even when the
+    // actor's emotion is joy/surprise or an audio track is loud. Smooth
+    // coarticulation still leaves partial closure at a sound boundary.
+    const seal=smooth(clamp((press-.20)/.53,0,1)),op=clamp((lip.open||0)*(1-.99*seal)*(1-.50*tuck),0,1);
+    return {weight,press,tuck,round,op,wide:clamp(lip.wide||0,0,1),seal,energy:clamp(lip.energy??lip.open??0,0,1)};
+  }
+  function animeSpeechMotion(b,lip,hidden=false){
+    const s=animeSpeech(lip),n=s.weight*((hidden?2.8:1.55)*s.energy+.62*s.op-.40*s.seal);
+    // Add a very small sound-coupled pitch/chest cue to the existing authored
+    // action, rather than an unrelated sine-wave head nod during silence.
+    for(const [joint,scale] of [['Head',1],['Neck',.30],['Spine1',.32]]){
+      if(Math.abs(n)<1e-6)continue;const base=b[joint]||[0,0,0];b[joint]=[base[0]+n*scale,base[1],base[2]];
+    }
+  }
   function animeFace(skull,P,pose,m,blink,lip,talk,mouthKind,manualLook) {
     const iris=P.eyes||'#5b3a22', dark=P.lashes||shade(P.hair||'#25202c',.17), eyes=[], mature=!!BUILDS[P.build]&&!['kid','tiny'].includes(P.build);
     const add=(k,x0,x1,lo,hi,off,material)=>{const n=mesh(animePatch(k,x0,x1,lo,hi,off),material);n.userData.animePigment=true;skull.add(n);return n;};
@@ -611,14 +627,36 @@ const Toon = (() => {
     }
     skull.userData.drawnEyes=eyes;
     if(mouthKind!=='none'){
-      const op=aq(clamp(Math.max(m.open,lip.open*.85),0,1)),wide=aq(clamp(mix(m.wide,lip.wide,talk*.6),0,1)),sm=aq(m.smile),sk=aq(m.skew||0),w=.125+.14*wide-.045*(m.round||0),cy=-.57;
-      const u=x=>clamp(x/w,-1,1), shape=x=>Math.pow(Math.max(0,1-u(x)**2),.7);
-      const mid=x=>cy+.06*sm*u(x)**2+.025*sk*u(x),lo=x=>mid(x)-(.009+.12*op)*shape(x),hi=x=>mid(x)+(.005+.038*op)*shape(x);
-      const k=['anime-mouth',op,wide,sm,sk,aq(w)].join('|');
-      add(k,-w,w,lo,hi,.015,inkMat(P.mouthColor||'#562b35',1));
-      if(op>.28)add(k+'upper',-w*.67,w*.67,x=>Math.max(lo(x),hi(x)-.032),hi,.019,animeFaceMat('#f5eae1'));
-      if(op>.43)add(k+'lower',-w*.48,w*.48,lo,x=>Math.min(hi(x),lo(x)+.024),.017,animeFaceMat('#b76d74'));
-      if(op<.12)add(k+'lip',-w*.6,w*.6,x=>lo(x)-.026*shape(x),x=>lo(x)-.014*shape(x),.009,animeFaceMat(shade(P.skin||'#e0a98a',.84)));
+      const s=animeSpeech(lip),weight=s.weight,op=aq(clamp(mix(m.open,s.op,weight),0,1)),wide=aq(clamp(mix(m.wide,s.wide,weight),0,1)),
+        round=aq(clamp(mix(m.round||0,s.round,weight),0,1)),tuck=aq(s.tuck*weight),press=aq(s.press*weight),seal=aq(s.seal*weight),
+        sm=aq((m.smile||0)*(1-.68*round)*(1-.28*seal)),sk=aq((m.skew||0)*(1-.65*round)),line=mouthKind==='line',
+        // Spread vowels and narrowed, softly protruding O/U lips are
+        // genuinely different curved meshes. At a closed consonant the
+        // dark oral cavity is replaced by only a thin lip-contact seam.
+        w=aq(clamp(.114+.15*wide-.072*round-.015*tuck,.060,.255)),cy=-.57+.012*round;
+      const u=x=>clamp(x/w,-1,1),shape=x=>Math.pow(Math.max(0,1-u(x)**2),mix(.75,.52,round)),
+        mid=x=>cy+.057*sm*u(x)**2+.024*sk*u(x),closed=line||op<.028||seal>.90,
+        lowGap=closed?.0028:(.006+.117*op)*(1-.60*tuck)+.018*round*op,
+        highGap=closed?.0022:.003+.046*op+.024*round*op,
+        lo=x=>mid(x)-lowGap*shape(x),hi=x=>mid(x)+highGap*shape(x),offset=.015+.014*round,
+        k=['anime-mouth-v2',op,wide,round,tuck,press,seal,sm,sk,w,line?1:0].join('|');
+      const inner=add(k,-w,w,lo,hi,offset,inkMat(P.mouthColor||'#562b35',1));inner.userData.animeArticulation='aperture';
+      let teeth=false,tongue=false;
+      if(!closed&&(op>.27||tuck>.24)){
+        const tw=w*(.63-.24*round),th=.026+.018*tuck;
+        add(k+'teeth',-tw,tw,x=>Math.max(lo(x),hi(x)-th*Math.pow(Math.max(0,1-(x/tw)**2),.45)),hi,offset+.005,animeFaceMat('#f5eae1'));teeth=true;
+      }
+      if(!closed&&op>.43&&tuck<.35){
+        const tw=w*(.46-.13*round);
+        add(k+'tongue',-tw,tw,lo,x=>Math.min(hi(x),lo(x)+.026*Math.pow(Math.max(0,1-(x/tw)**2),.6)),offset+.003,animeFaceMat('#b56d77'));tongue=true;
+      }
+      // A subtle real lower-lip ribbon closes against the teeth on F/V,
+      // and the round upper lip rim turns forward instead of floating ink.
+      if(!line){
+        const lw=w*(.72+.10*round);add(k+'lower-lip',-lw,lw,x=>lo(x)-(.017+.013*round)*shape(x),x=>lo(x)-.004*shape(x),offset-.005,animeFaceMat(shade(P.skin||'#e0a98a',.83)));
+        if(round>.28&&!closed)add(k+'upper-rim',-lw,lw,x=>hi(x)+.002*shape(x),x=>hi(x)+.013*round*shape(x),offset-.003,animeFaceMat(shade(P.skin||'#e0a98a',.80)));
+      }
+      Object.defineProperty(skull.userData,'animeMouth',{value:{open:op,width:w,round,tuck,press,seal,weight,closed,teeth,tongue,aperture:highGap+lowGap},enumerable:false,writable:true,configurable:true});
     }
     // The nose itself is sculpted; a restrained short under-plane makes the
     // profile readable under a flat cel key instead of adding a round button.
@@ -816,6 +854,7 @@ const Toon = (() => {
     const blink = typeof Actors !== 'undefined' && Actors.blinkAt ? Actors.blinkAt(P, t) : 0;
     const lip = typeof Actors !== 'undefined' && Actors.mouthAt ? Actors.mouthAt(P, t) : { open: 0, wide: 0, round: 0, talking: false };
     const m = mood, talk = lip.talking ? 1 : 0, mouthKind = P.mouth || (man ? 'none' : 'full');
+    if(anime)animeSpeechMotion(pose.b,lip,mouthKind==='none');
     const skull = new T.Group(); head.add(skull);
     if (man) {
       // the head: a tall pill in head units, the face drawn on its flat sides; hair, if any, over its round top
@@ -838,6 +877,7 @@ const Toon = (() => {
       for(const sx of [1,-1]){const ear=mesh(sphere(24),mSkin,[sx*.86,-.125,-.07],[.13,.21,.16]);ear.rotation.z=deg(-sx*12);skull.add(ear);}
       animeHair(skull,hairStyle,hair,t);
       const beforeT=Math.max(0,t-.075),before=actingAt(P,beforeT,{...c,t:beforeT}).pose;
+      if(typeof Actors!=='undefined'&&Actors.mouthAt)animeSpeechMotion(before.b,Actors.mouthAt(P,beforeT),mouthKind==='none');
       const manual=typeof Pose!=='undefined'?Pose.poseAt(P,t):{},previous=typeof Pose!=='undefined'?Pose.poseAt(P,beforeT):{};
       const delta=(axis)=>['Head','Neck'].reduce((sum,b)=>sum+(pose.b[b]?.[axis]||0)-(before.b[b]?.[axis]||0)+(+manual[b]?.[axis]||0)-(+previous[b]?.[axis]||0),0);
       skull.userData.hairRest=[clamp(-delta(1)/20,-1,1),clamp(-delta(0)/20,-1,1)];
@@ -890,7 +930,7 @@ const Toon = (() => {
     }
     // a little nod while talking; more of one with no mouth to show it
     const nod = man && mouthKind === 'none' ? 3.8 : 2.2;
-    if (talk) pose.b.Head = (pose.b.Head || [0, 0, 0]).map((v, i) => v + [nod * Math.sin(t * 5.3) * (.4 + lip.open), 1.2 * Math.sin(t * 2.1), 0][i]);
+    if (talk && !anime) pose.b.Head = (pose.b.Head || [0, 0, 0]).map((v, i) => v + [nod * Math.sin(t * 5.3) * (.4 + lip.open), 1.2 * Math.sin(t * 2.1), 0][i]);
 
     // the trunk's skin takes the bones as they stand now, at rest, before the pose turns them
     root.updateMatrixWorld(true); const skel = new T.Skeleton([spine, chest]); for (const s of skinned) s.bind(skel);

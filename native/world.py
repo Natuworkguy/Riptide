@@ -127,6 +127,7 @@ class World:
         self.grass_lod = None
         self._mountain_scatters={}
         self._mountain_sources={}
+        self._grass_wind_state=None
         self._mountain_materials=set()
         self._mountain_images=set()
         bpy.ops.wm.read_factory_settings(use_empty=True)
@@ -230,7 +231,7 @@ class World:
         # Leave the user's objects and shared/non-owned materials untouched.
         bpy=self.bpy
         resources.remove_generated_meshes(bpy,[ob for sources in self._mountain_sources.values() for ob in sources])
-        self._mountain_sources.clear()
+        self._mountain_sources.clear();self._grass_wind_state=None
         for mat in list(self._mountain_materials):
             if mat.users==0:bpy.data.materials.remove(mat,do_unlink=False)
         self._mountain_materials.clear()
@@ -960,6 +961,39 @@ class World:
         which=np.minimum(7,(r[:,8]*8).astype(np.int32))+level.astype(np.int32)*8
         self.scatter("grass",kinds,np.stack([x,-z,y-.02],1),rot,size,which)
 
+    def animate_grass(self,t,wind):
+        """Bend the 24 shared tuft meshes, not hundreds of thousands of
+        instances. Roots are fixed, source seed/LOD share a continuous phase,
+        and every scrub samples immutable rest vertices rather than adding
+        displacement to the previous frame."""
+        from .ocean import value
+        sources=self._mountain_sources.get("grass") or ()
+        if not sources:return
+        ids=tuple(ob.data.as_pointer() for ob in sources);state=self._grass_wind_state
+        if state is None or state[0]!=ids:
+            rests=[]
+            for ob in sources:
+                data=np.empty(len(ob.data.vertices)*3,np.float32);ob.data.vertices.foreach_get("co",data)
+                rest=data.reshape(-1,3);rest.flags.writeable=False;rests.append(rest)
+            state=(ids,rests,None);self._grass_wind_state=state
+        t=value(t,0,-1e7,1e7);strength=value(wind,0,0,100);key=(t if strength else None,strength)
+        if state[2]==key:return
+        # First still frame at zero wind already has pristine source meshes.
+        if strength or state[2] is not None:
+            amp=min(.55,.06*strength)
+            for i,(ob,rest) in enumerate(zip(sources,state[1])):
+                if not strength:coords=rest
+                else:
+                    phase=(i%8)*math.tau/8.;z=np.maximum(rest[:,2],0);tip=amp*z*z
+                    dx=tip*(.7*math.sin(t*1.9+phase)+.3*math.sin(t*3.3+phase*1.7))
+                    dy=tip*(.28*math.sin(t*2.1+phase+.9)+.12*math.sin(t*3.7-phase))
+                    coords=rest.copy();coords[:,0]+=dx;coords[:,1]+=dy
+                    # Approximate arc-length preservation: a bending blade
+                    # loses vertical reach rather than stretching upward.
+                    coords[:,2]-=(dx*dx+dy*dy)/(2*np.maximum(z,.05))
+                ob.data.vertices.foreach_set("co",coords.ravel());ob.data.update()
+        self._grass_wind_state=(ids,state[1],key)
+
     # ----- sky and sun -----
     def _release_hdri(self):
         image = getattr(self, "_hdri_image", None)
@@ -1453,6 +1487,7 @@ class World:
             self.land_mesh(o, (pos[0], pos[2], -pos[1]), math.atan2(-fwd[1], fwd[0]), job.get("quality") or "good")
             lap("land")
             self.grass(o,rp,(fwd[0],fwd[2],-fwd[1]),W,job["camera"].get("fov") or 50.)
+            self.animate_grass(job.get("worldTime",job.get("t",0)),o.get("wind"))
             lap("grass")
         self.import_props(job.get("glb"), job.get("props") or {}, job)
         from . import anime

@@ -4953,6 +4953,7 @@ function applyWorld(L, name, announce = true) {
 }
 
 function refresh(full = true, record = true) {
+  reconcileDirectVideoLayers(); // stop an old sequence/layer before drawing a new one
   if (typeof Rates !== 'undefined') Rates.sync();           // the project's frame rate (rates.js)
   if (typeof Split !== 'undefined') Split.follow();         // sounds split off a clip move with it (split.js)
   if (typeof Blend !== 'undefined') Blend.sync();           // a blend's steps kept to its count (blend.js)
@@ -5784,20 +5785,41 @@ const readURL = f => new Promise((res, rej) => { const r = new FileReader(); r.o
 // Each video asset keeps its file as a Blob (VBLOB) with an object URL (VURL); each video layer gets its own
 // <video> element so two layers can show different moments of the same clip.
 const VBLOB = {}, VURL = {}, VEL = {}, VLOAD = {};
+// Only direct timeline playback owns these elements. Nested pages start and
+// stop theirs in Nest.frame, so retiring a direct decoder must happen once,
+// not every frame that the old layer is absent from the current page.
+const directVideoOwners = new Map();
+function disposeVideoElement(v) {
+  v.pause(); v.muted = true;
+  if (typeof AudioFX !== 'undefined') AudioFX.unbind(v);
+  v.removeAttribute('src'); v.load(); directVideoOwners.delete(v);
+  for (const [key, cached] of Object.entries(VEL)) if (cached === v) delete VEL[key];
+}
+const matchesVideoOwner = (L, ref) => L.type === 'video' && L.id === ref.id && L.p.asset === ref.asset;
+function retireDirectVideo(v, ref) {
+  v.pause(); v.muted = true; directVideoOwners.delete(v);
+  // Keep a decoder paused for a quick return to a different sequence. If
+  // the layer itself was deleted, drop its decoder but retain source footage
+  // (Undo can then recreate it). Do not remove a nested page's live media.
+  const stillUsed = S.layers.some(L => matchesVideoOwner(L, ref)) ||
+    (S.pages || []).some(pg => pg.data?.layers?.some(L => matchesVideoOwner(L, ref)));
+  if (!stillUsed) disposeVideoElement(v);
+}
+function reconcileDirectVideoLayers() {
+  if (!directVideoOwners.size) return;
+  for (const [v, ref] of directVideoOwners) if (!S.layers.some(L => matchesVideoOwner(L, ref))) retireDirectVideo(v, ref);
+}
 // An embedded movie can take a while to become a Blob. Keep the source available
 // to Save/Keep during that time, and do not let an older document's fetch win.
 function releaseVideoElements(url) {
-  for (const [key, v] of Object.entries(VEL)) if (url == null || v._url === url) {
-    v.pause(); if (typeof AudioFX !== 'undefined') AudioFX.unbind(v);
-    v.removeAttribute('src'); v.load(); delete VEL[key];
-  }
+  for (const v of Object.values(VEL)) if (url == null || v._url === url) disposeVideoElement(v);
 }
 function dropVideoCache(id) {
   delete VLOAD[id]; delete VBLOB[id];
   if (VURL[id]) { releaseVideoElements(VURL[id]); URL.revokeObjectURL(VURL[id]); delete VURL[id]; }
 }
 function clearProjectVideos(except = null) {
-  releaseVideoElements(null);
+  releaseVideoElements(null); directVideoOwners.clear();
   for (const id of new Set([...Object.keys(VBLOB), ...Object.keys(VLOAD), ...Object.keys(VURL)])) if (id !== except) dropVideoCache(id);
 }
 function retainedVideoIds(steps) {
@@ -5900,6 +5922,7 @@ function videoEl(L) {
   if (other && !other.paused) { other.pause(); other.muted = true; }
   let v = VEL[key];
   if (!v || v._url !== url) {
+    if (v) disposeVideoElement(v);
     v = document.createElement('video'); v.muted = true; v.playsInline = true; v.preload = 'auto'; v._url = url; v.src = url;
     v.addEventListener('seeked', () => { if (!playing) render(); }); v.addEventListener('loadeddata', () => render());
     VEL[key] = v;
@@ -5920,8 +5943,10 @@ function videoFrame(L, t) {
 // While playing, each video plays at its speed with its sound; backwards, frozen or too fast or slow for the
 // browser, it is stepped frame by frame instead, silent, as its sound is in the export only.
 function syncVideos() {
+  const next = new Map();
   for (const L of S.layers) {
     if (L.type !== 'video') continue; const v = videoEl(L); if (!v) continue;
+    next.set(v, { id: L.id, asset: L.p.asset });
     const on = playing && visibleAt(L, time), ct = clipT(L, time);
     if (!on) { if (!v.paused) v.pause(); v.muted = true; continue; }
     const o = state(L, time), gr = L.parent != null ? groupRate(groupOf(L), time) : 1, sp = Math.max(0, o.speed ?? 100) / 100 * Math.abs(gr);
@@ -5937,6 +5962,9 @@ function syncVideos() {
     if (v.paused) { v.currentTime = ct; v.play().catch(() => {}); }
     else if (Math.abs(v.currentTime - ct) > .25) v.currentTime = ct;
   }
+  for (const [v, ref] of directVideoOwners) if (!next.has(v)) retireDirectVideo(v, ref);
+  directVideoOwners.clear();
+  for (const [v, ref] of next) directVideoOwners.set(v, ref);
 }
 let exporting = false;
 // from a frame's seek until the frame has been drawn (every export draws right after its seek), footage is read at

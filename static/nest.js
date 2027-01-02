@@ -67,7 +67,12 @@ const Nest = (() => {
     return cv;
   }
   // a placed page's clips stop when the playing does or when they are no longer shown
-  setInterval(() => { const now = performance.now(); for (const [v, at] of NV) if (!playing || now - at > 400) { if (!v.paused) v.pause(); NV.delete(v); } }, 250);
+  setInterval(() => { const now = performance.now(); for (const [v, at] of NV) if (!playing || now - at > 400) {
+    // The source sequence can now be the open one. Its direct playback owner
+    // supersedes this former nested placement, so don't pause it here.
+    if ((!playing || !directVideoOwners.has(v)) && !v.paused) v.pause();
+    NV.delete(v);
+  } }, 250);
   // for exports: every placed page's clips on the frame for time t, then waited for
   async function seek(t) {
     const jobs = [];

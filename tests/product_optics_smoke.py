@@ -8,12 +8,15 @@ import json
 import os
 from pathlib import Path
 import struct
+from io import BytesIO
+from PIL import Image
 
 from playwright.sync_api import sync_playwright
 
 URL = os.getenv("RIPTIDE_URL", "http://127.0.0.1:5173")
 OUT = os.getenv("OPTICS_OUTPUT")
 BASELINE = os.getenv("OPTICS_BASELINE") == "1"
+MACRO = os.getenv("OPTICS_MACRO") == "1"
 
 def output(name, data):
     if OUT:
@@ -44,6 +47,8 @@ with sync_playwright() as p:
         {id:'fill',type:'softbox',at:[.005,.30,-.14],aim:[0,.12,0],size:[.16,.06],power:45,body:false,panelVisible:false,color:'#ffffff'}
       ],shots:[{t:0,cam:'camera'}]});World.ensureIds(L.p.objects);refresh();
     }""")
+    if MACRO:
+        page.evaluate("""()=>{const c=S.layers[0].p.objects.find(p=>p.id==='camera');Object.assign(c,{at:[-.013,.125,-.13],lookAt:'',turn:[0,180,0],lens:95});World.version++;refresh()}""")
     print("Scene prepared", flush=True)
     preview = page.evaluate("""()=>{const c=document.createElement('canvas');c.width=S.w;c.height=S.h;renderScene(c.getContext('2d'),0,1);return c.toDataURL('image/png')}""")
     output("preview.png",preview)
@@ -69,6 +74,37 @@ with sync_playwright() as p:
             assert material["extensions"]["KHR_materials_ior"]["ior"] == 1.52
         for name in ("Machined barrel","Recessed inner collar","Aperture stop","Inner coated optic"):
             assert len([n for n in model["nodes"] if n.get("name","").startswith(name)])==3
+        # Native-compatible texture maps, not unsupported bump-only shaders.
+        materials=model["materials"]
+        barrels=[n for n in model["nodes"] if n.get("name","").startswith("Machined barrel")]
+        material_indices={model["meshes"][n["mesh"]]["primitives"][0]["material"] for n in barrels}
+        assert len(material_indices)==1, "same finish must share its material"
+        metal=materials[material_indices.pop()]
+        assert "normalTexture" in metal and "metallicRoughnessTexture" in metal["pbrMetallicRoughness"]
+        diffuser=nodes["Moulded flash diffuser"]
+        dp=model["meshes"][diffuser["mesh"]]["primitives"][0]
+        assert model["accessors"][dp["attributes"]["POSITION"]]["max"][2]-model["accessors"][dp["attributes"]["POSITION"]]["min"][2] > .0002
+        assert "normalTexture" in materials[dp["material"]]
+        normal_idx=metal["normalTexture"]["index"]
+        normal_image=model["images"][model["textures"][normal_idx]["source"]]
+        bv=model["bufferViews"][normal_image["bufferView"]]
+        bin_offset=20+length+8
+        off=bin_offset+bv.get("byteOffset",0)
+        image=Image.open(BytesIO(raw[off:off+bv["byteLength"]])).convert("RGB")
+        assert image.size==(192,192) and image.getextrema()[0][1]-image.getextrema()[0][0]>8
+        for n in barrels:
+            prim=model["meshes"][n["mesh"]]["primitives"][0]
+            uv=model["accessors"][prim["attributes"]["TEXCOORD_0"]]
+            assert uv["max"][0]-uv["min"][0]>10 and uv["max"][1]-uv["min"][1]>1
+        # Polished chrome stays smooth and doesn't inherit the shared satin maps.
+        polished=page.evaluate("""async()=>{const L=S.layers[0],p=L.p.objects.find(p=>p.id==='phone');p.capFinish='chrome';World.version++;return Native.describe(L,state(L,0),0,S.w,S.h,'final')}""")
+        pb=base64.b64decode(polished["glb"]); pl=struct.unpack_from("<I",pb,12)[0]
+        pm=json.loads(pb[20:20+pl])
+        for n in pm["nodes"]:
+            if n.get("name","").startswith("Machined barrel"):
+                m=pm["materials"][pm["meshes"][n["mesh"]]["primitives"][0]["material"]]
+                assert "normalTexture" not in m
+        page.evaluate("""()=>{S.layers[0].p.objects.find(p=>p.id==='phone').capFinish='satin';World.version++;refresh()}""")
         saved=page.evaluate("()=>serialize()")
         page.evaluate("s=>loadText(s,'Optics test.rip')",saved)
         assert page.evaluate("S.layers[0].p.objects.find(p=>p.id==='phone').cap==='#7b818d'")

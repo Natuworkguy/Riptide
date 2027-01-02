@@ -88,3 +88,15 @@ glTF nodes, non-flat cover geometry, material extensions and reopening
 the editable project. An optional `OPTICS_OUTPUT` directory saves the image,
 GLB and native job for comparison. This is an artistic optical model,
 not a calibrated camera simulation or a claim of complete photorealism.
+
+### Camera-module macro detail
+
+Phone and folding-phone camera assemblies use micrometre-scale periodic normal and roughness textures on satin and other compatible untextured metal rings. The longitudinal coordinate follows the revolved profile's arc length; circumference uses an integral number of approximately 2 mm repeats to close the seam. The maps share a small cached 192×192 tile and are standard glTF PBR textures, so the final native renderer receives the same surface data as the preview. They add no base-colour noise or tessellation. Polished and custom mapped materials retain their own surface properties and UVs.
+
+The flash now has a shallow rounded dielectric diffuser with its own fine mould texture rather than a flat frosted circle. It is not an active light source. Changing the existing metal finish to polished chrome leaves the exterior barrels smooth.
+
+Use a macro camera and a large strip light grazing the rim to see the material detail. At a distant shot, texture filtering naturally averages the detail. This is a surface and optical-material improvement, not a claim of photographic equivalence or a measured GPU speed increase.
+
+Run `tests/product_optics_smoke.py` against a disposable real editor for GLB normal/roughness data, shared material reuse, metric UVs, diffuser thickness, polished finish and save/reopen checks. Set `OPTICS_MACRO=1` for a close-up shot, and `OPTICS_OUTPUT` for actual frames and native render inputs.
+
+For the corresponding native material graph and real Cycles frame test, run `tests/product_surface_native_smoke.py /path/to/optics-output` with Riptide's native Python environment. It checks all six metal optical parts and the diffuser have connected glTF normal and roughness maps treated as non-colour data.

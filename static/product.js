@@ -414,6 +414,81 @@ const Product = (() => {
     const tex = wallpaper(screenAt(P, t), val(P, 'ink'), val(P, 'paper'), aspect, where), key = `pscreen|${tex.uuid}|${lit}`;
     return once(key, () => new T.MeshBasicMaterial({ map: tex, color: new T.Color(lit, lit, lit), toneMapped: false }));
   }
+  // Finish microstructure in real-size product UVs, rather than screen-space noise.
+  // One repeat covers 2 mm. The tile is periodic and generated once, independent
+  // of camera, frame, colour and product size. Standard glTF normal/roughness
+  // textures preserve it in native Cycles and in exported models.
+  const MICRO_TILE = .002, MICRO_SIZE = 192;
+  function microMaps(kind) {
+    return once('micro-textures-v1|' + kind, () => {
+      const n = MICRO_SIZE, rand = World.rng(kind === 'diffuser' ? 87 : 43);
+      const noise = (w, h) => {
+        const cells = Array.from({length:w*h}, () => rand() * 2 - 1);
+        return (x,y) => {
+          const u=x*w/n, v=y*h/n, ix=Math.floor(u), iy=Math.floor(v);
+          const q=(a,b)=>cells[((b%h+h)%h)*w+(a%w+w)%w];
+          const smooth=t=>t*t*(3-2*t), a=smooth(u-ix), b=smooth(v-iy);
+          return (q(ix,iy)*(1-a)+q(ix+1,iy)*a)*(1-b)+(q(ix,iy+1)*(1-a)+q(ix+1,iy+1)*a)*b;
+        };
+      };
+      const broad=noise(7,7), fine=noise(41,41), tool=noise(12,49);
+      const heights=new Float32Array(n*n);
+      // Micrometre-scale height. The directional term represents machining,
+      // not scratches painted into albedo. Diffuser has isotropic mould texture.
+      const f = kind === 'diffuser' ? 1.2 : .8;
+      for(let y=0;y<n;y++) for(let x=0;x<n;x++) {
+        heights[y*n+x] = 1e-6*f*(.7*broad(x,y)+.9*fine(x,y)+(kind==='diffuser'?0:.55*tool(x,y)));
+      }
+      const make = () => { const c=document.createElement('canvas'); c.width=c.height=n;
+        const ctx=c.getContext('2d'); return {c,ctx,im:ctx.createImageData(n,n)}; };
+      const normal=make(), rough=make(), step=MICRO_TILE/n;
+      const h=(x,y)=>heights[((y+n)%n)*n+(x+n)%n];
+      for(let y=0;y<n;y++) for(let x=0;x<n;x++) {
+        const dx=(h(x+1,y)-h(x-1,y))/(2*step), dy=(h(x,y+1)-h(x,y-1))/(2*step);
+        const k=1/Math.hypot(dx,dy,1), i=(y*n+x)*4;
+        normal.im.data.set([Math.round(127.5*(1-dx*k)),Math.round(127.5*(1+dy*k)),Math.round(127.5*(1+k)),255],i);
+        const r=Math.round(255*clamp(.86+.055*broad(x,y)+.045*fine(x,y),.7,1));
+        rough.im.data.set([r,r,r,255],i);
+      }
+      const texture=({c,ctx,im},label)=>{
+        ctx.putImageData(im,0,0);
+        const t=new T.CanvasTexture(c); t.name=label; t.wrapS=t.wrapT=T.RepeatWrapping;
+        t.anisotropy=8; return t;
+      };
+      return {normal:texture(normal, kind+' micrometre normal'),rough:texture(rough,kind+' roughness')};
+    });
+  }
+  function microFinish(base, kind) {
+    return once('micro-finish-v1|'+base.uuid+'|'+kind, () => {
+      const m=base.clone(), maps=microMaps(kind);
+      m.name=kind==='diffuser'?'Moulded optical diffuser':'Fine machined metal';
+      m.normalMap=maps.normal; m.roughnessMap=maps.rough;
+      m.roughness=clamp(base.roughness/.86,0,1);
+      return m;
+    });
+  }
+  // Lathe UVs use a whole number of repeats around the circumference
+  // (no discontinuity at the closing meridian), and profile arc length
+  // rather than the vertex-row index for the second axis.
+  function metricLathe(profile, r, segments) {
+    const geo=new T.LatheGeometry(profile.map(([rad,height])=>new T.Vector2(rad*r,height)),segments);
+    const uv=geo.attributes.uv, rows=profile.length, lengths=[0];
+    for(let j=1;j<rows;j++) lengths.push(lengths[j-1]+Math.hypot((profile[j][0]-profile[j-1][0])*r,profile[j][1]-profile[j-1][1]));
+    const wraps=Math.max(1,Math.round(2*Math.PI*r*.86/MICRO_TILE));
+    for(let i=0;i<=segments;i++) for(let j=0;j<rows;j++) uv.setXY(i*rows+j, wraps*i/segments, lengths[j]/MICRO_TILE);
+    return geo.rotateX(-Math.PI/2);
+  }
+  const acceptsGrain = m => m.metalness > .8 && m.roughness >= .18 && !m.map && !m.normalMap && !m.roughnessMap && !m.bumpMap;
+  // A shallow, rounded light guide with a real rim, not a flat decal.
+  function diffuserGeometry(r) {
+    const geo = new T.LatheGeometry([
+      [0,0],[r*.94,0],[r,.00008],[r,.00018],[r*.96,.00023],
+      [r*.72,.00026],[r*.48,.00028],[r*.24,.00029],[0,.00030]
+    ].map(([x,y])=>new T.Vector2(x,y)),48).rotateX(-Math.PI/2);
+    const p=geo.attributes.position, uv=geo.attributes.uv;
+    for(let i=0;i<p.count;i++) uv.setXY(i,p.getX(i)/MICRO_TILE,-p.getY(i)/MICRO_TILE);
+    return geo;
+  }
   // A miniature optical assembly, in metres. The barrel is an annulus,
   // not a solid cylinder painted with a black circle. Revolved profiles
   // retain their shape at macro distances with a low, fixed mesh budget.
@@ -421,10 +496,11 @@ const Product = (() => {
     const optical = new T.Group(); optical.name = 'Camera ' + number;
     optical.position.set(x, y, z); parent.add(optical);
     const piece = (name, profile, mat) => {
-      const geo = once(`optical|${name}|${r}`, () => new T.LatheGeometry(
+      const textured = (name === 'Machined barrel' || name === 'Recessed inner collar') && acceptsGrain(mat);
+      const geo = once(`optical|${name}|${r}|${textured}`, () => textured ? metricLathe(profile,r,72) : new T.LatheGeometry(
         profile.map(([rad, height]) => new T.Vector2(rad * r, height)), 72
       ).rotateX(-Math.PI / 2));
-      const m = mesh(geo, mat); m.name = name; optical.add(m); return m;
+      const m = mesh(geo, textured ? microFinish(mat,'metal') : mat); m.name = name; optical.add(m); return m;
     };
     const dark = World.finish('soft-touch', '#090a0d');
     const inner = World.finish('satin', '#26282b');
@@ -465,7 +541,12 @@ const Product = (() => {
     for (const [i, [dx, dy, k]] of [[-1, 1, 1], [-1, -1, 1], [1, 1, .82]].entries()) {
       cameraLens(g, lr * k, cx + dx * bw * .24, cy + dy * bh * .24, z, ring, i + 1);
     }
-    const fl = mesh(once(`pflash|${lr}`, () => new T.CircleGeometry(lr * .36, 32).rotateY(Math.PI)), World.finish('frosted', '#fff6e8'), false); fl.position.set(cx + bw * .24, cy - bh * .24, -th - dep * 1.12); g.add(fl);
+    const flashMat = once('camera-diffuser-base', () => new T.MeshPhysicalMaterial({
+      color: lin('#e4dcca'), metalness:0, roughness:.48, clearcoat:.16,
+      clearcoatRoughness:.3, transmission:.12, thickness:.0003, ior:1.46
+    }));
+    const fl = mesh(once(`pflash|${lr}`, () => diffuserGeometry(lr*.36)), microFinish(flashMat,'diffuser'), false);
+    fl.name='Moulded flash diffuser'; fl.position.set(cx + bw*.24, cy-bh*.24,-th-dep*1.12); g.add(fl);
     const mic = mesh(once('pmic', () => new T.CircleGeometry(.0006, 16).rotateY(Math.PI)), World.finish('rubber', '#050505'), false); mic.position.set(cx + bw * .07, cy - bh * .24, -th - dep * 1.12); g.add(mic);
   }
   // where on a folding phone a point is, in metres from the middle of its base, shut by F (as its halves move): for a

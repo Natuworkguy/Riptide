@@ -208,6 +208,13 @@ def _studio_key(world, enabled, settings):
 
 
 def apply(world, settings):
+    # The editor marks its surface-following anime pigment meshes explicitly.
+    # They remain in the GLB, render and receive lighting, but are analogous
+    # to paint on a face, so must not cast a detached millimetre-scale shadow.
+    # Never apply this to ordinary imported geometry.
+    for ob in world.props:
+        if ob.type == "MESH" and ob.get("animePigment"):
+            ob.visible_shadow = False
     enabled = settings.get("style") == "toon"
     ink = settings.get("ink", 100)
     try:

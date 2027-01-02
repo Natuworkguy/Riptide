@@ -21,6 +21,15 @@ const Toon = (() => {
     round: { h: 1.65, head: .16, skull: [1, .98, 1], eye: .23, leg: .58, legR: [.078, .056], foot: [.26, .09, .115], hips: [.5, .4], waist: [.62, .52], chest: [.5, .38], torso: .58, neck: .03, arm: [.26, .25], armR: [.058, .046], hand: .082, sleeves: 'long', legs: 'trousers', hairStyle: 'bald' },
     tall: { h: 1.9, head: .15, skull: [.9, 1.08, .96], eye: .22, leg: .9, legR: [.056, .041], foot: [.27, .08, .095], hips: [.28, .18], waist: [.26, .17], chest: [.34, .2], torso: .58, neck: .06, arm: [.33, .31], armR: [.039, .032], hand: .072, sleeves: 'long', legs: 'trousers', hairStyle: 'bun' },
   };
+  // More human, 6–7-head proportions for the authored Anime adults.
+  // Rest dimensions are passed through the same bone layout and acting clock.
+  // Other styles keep exactly their previous skeleton and geometry caches.
+  function characterBuild(P){
+    const B=BUILDS[P.build]||BUILDS.kid;if(P.style!=='anime')return B;
+    const child=['kid','tiny'].includes(P.build)||!BUILDS[P.build], f=child?.91:.755;
+    return {...B,head:B.head*f,skull:[B.skull[0]*.955,B.skull[1]*1.025,B.skull[2]*.98],
+      chest:[B.chest[0]*(child?1.02:1.045),B.chest[1]*.98],waist:[B.waist[0]*.97,B.waist[1]*.98]};
+  }
   const BUILD_LIST = [['kid', 'Kid'], ['tiny', 'Toddler'], ['adult', 'Grown-up'], ['strong', 'Strong'], ['round', 'Round'], ['tall', 'Tall and thin']];
   const HAIR_LIST = [['short', 'Short'], ['spiky', 'Spiky'], ['swoop', 'Swept fringe'], ['bob', 'Bob'], ['bun', 'Bun'], ['ponytail', 'Ponytail'], ['curly', 'Curly'], ['bald', 'None']];
   // where the joints are, worked out from a build; a mannequin's head is a tall pill, so it sits higher and reaches
@@ -102,6 +111,17 @@ const Toon = (() => {
   // up), with a soft blend between them where the body bends
   const trunkGeo = (key, rings, Lt) => once(key + '|skin', () => {
     const g = blob(key, rings).clone(), y = g.attributes.position, n = y.count, si = new Uint16Array(n * 4), sw = new Float32Array(n * 4);
+    if(key.startsWith('anime|')){
+      for(let i=0;i<n;i++){
+        const x=y.getX(i),v=y.getY(i),z=y.getZ(i),u=v/Lt+.3,a=Math.atan2(x,z),r=Math.hypot(x,z);
+        // Loose fabric gathers at the hem and under both arms, rather than
+        // covering the whole chest with arbitrary corrugations.
+        const hem=Math.exp(-(((u-.24)/.10)**2))*(.0038*Math.sin(a*6+.8)+.0018*Math.cos(a*9-.4));
+        const arm=Math.exp(-(((u-.68)/.16)**2))*Math.pow(Math.abs(Math.sin(a)),5)*(.004*Math.sin(u*34+Math.cos(a)*2));
+        if(r>1e-5)y.setXYZ(i,x+(x/r)*(hem+arm),v,z+(z/r)*(hem+arm));
+      }
+      g.computeVertexNormals();
+    }
     for (let i = 0; i < n; i++) { const u = y.getY(i) / Lt + .3, w = smooth((u - .45) / .3); si[i * 4 + 1] = 1; sw[i * 4] = 1 - w; sw[i * 4 + 1] = w; }
     g.setAttribute('skinIndex', new T.Uint16BufferAttribute(si, 4)); g.setAttribute('skinWeight', new T.Float32BufferAttribute(sw, 4)); return g;
   });
@@ -403,13 +423,39 @@ const Toon = (() => {
     return { pose, mood };
   }
 
+  // A sewn ribbon in the same skinned coordinate system as the shirt.
+  // It follows both spine and chest; the original pose/rig is unchanged.
+  const seamRayMaterial=new T.MeshBasicMaterial({side:T.DoubleSide});
+  function animeSeamGeo(key,garment,Lt,points,width){
+    return once('anime-seam|'+key,()=>{
+      const count=28,pos=[],idx=[],si=[],sw=[],valid=[],surface=new T.Mesh(garment,seamRayMaterial),ray=new T.Raycaster();
+      surface.updateMatrixWorld(true);
+      const curve=new T.CatmullRomCurve3(points.map(([x,u])=>new T.Vector3(x,(u-.3)*Lt,0)));
+      for(let i=0;i<=count;i++){
+        const f=i/count,p=curve.getPoint(f),tan=curve.getTangent(f),n=new T.Vector2(-tan.y,tan.x).normalize();
+        for(const side of [-1,1]){
+          const x=p.x+n.x*width*side/2,y=p.y+n.y*width*side/2,u=y/Lt+.3;
+          // Project on the already sculpted rest cloth itself, not a nominal
+          // ellipse. This keeps stitches above gathered cloth and prevents
+          // intersecting/flickering seam triangles when the sleeve turns.
+          ray.set(new T.Vector3(x,y,2),new T.Vector3(0,0,-1));const hit=ray.intersectObject(surface,false)[0];
+          valid.push(!!hit);pos.push(x,y,hit?hit.point.z+.0022:0);si.push(0,1,0,0);const wt=smooth((u-.45)/.3);sw.push(1-wt,wt,0,0);
+        }
+      }
+      for(let i=0;i<count;i++){const a=i*2;if(valid[a]&&valid[a+1]&&valid[a+2]&&valid[a+3])idx.push(a,a+2,a+3,a,a+3,a+1);}
+      const g=animeGeometry(pos,idx);g.setAttribute('skinIndex',new T.Uint16BufferAttribute(si,4));g.setAttribute('skinWeight',new T.Float32BufferAttribute(sw,4));return g;
+    });
+  }
+  function animeCollar(r){
+    return once('anime-collar|'+q3(r),()=>{const g=new T.TorusGeometry(r,r*.15,10,40);g.rotateX(Math.PI/2);return g;});
+  }
   // ----- original anime anatomy: a sculpted head rather than a face on
   // two oversized globes. The eyes, lashes and mouth are real curved surfaces,
   // built in head-local coordinates and clipped to the eyelid opening. There
   // are no textures, photos, camera-facing sprites or painted eye backgrounds.
   const animeRings = [
-    [-1,0,0,.13],[-.91,.29,.32,.12],[-.76,.48,.52,.055],[-.58,.66,.66,.015],
-    [-.35,.78,.79,0],[-.10,.88,.87,-.015],[.15,.91,.9,-.035],[.39,.88,.87,-.05],
+    [-1,0,0,.13],[-.91,.29,.32,.12],[-.76,.42,.49,.055],[-.58,.61,.64,.015],
+    [-.35,.765,.79,0],[-.10,.865,.88,-.015],[.15,.905,.9,-.035],[.39,.88,.87,-.05],
     [.63,.75,.73,-.055],[.83,.55,.55,-.065],[.96,.25,.27,-.08],[1,0,0,-.08],
   ];
   function animeProfile(y) {
@@ -419,7 +465,7 @@ const Toon = (() => {
     const val=j=>{const p=b[j],q=c[j],m=(c[j]-a[j])/(c[0]-a[0])*(c[0]-b[0]),n=(d[j]-b[j])/(d[0]-b[0])*(c[0]-b[0]);return (2*f*f*f-3*f*f+1)*p+(f*f*f-2*f*f+f)*m+(-2*f*f*f+3*f*f)*q+(f*f*f-f*f)*n;};
     return [Math.max(0,val(1)),Math.max(0,val(2)),val(3)];
   }
-  const noseBulge=(x,y)=>.145*Math.exp(-((x/.115)**2+((y+.205)/.115)**2))+.058*Math.exp(-((x/.105)**2+((y+.045)/.24)**2));
+  const noseBulge=(x,y)=>.151*Math.exp(-((x/.091)**2+((y+.225)/.105)**2))+.069*Math.exp(-((x/.085)**2+((y-.005)/.24)**2));
   function animeFaceZ(x,y) {
     const [w,d,z]=animeProfile(clamp(y,-1,1));return z+d*Math.sqrt(Math.max(0,1-(x/Math.max(w,.001))**2))+noseBulge(x,y);
   }
@@ -444,56 +490,84 @@ const Toon = (() => {
     }
     const g=new T.BufferGeometry();g.setAttribute('position',new T.Float32BufferAttribute(pos,3));g.setIndex(idx);g.computeVertexNormals();return g;
   }
-  const animePatches=new Map(), animeEmpty=new T.BufferGeometry();
-  function animePatch(key,x0,x1,low,high,offset=.008){
+  const animePatches=new Map(), animeEmpty=new T.BufferGeometry(),animePatchCost=new WeakMap(),ANIME_PATCH_BUDGET=12*1024*1024;let animePatchBytes=0;
+  function animePatch(key,x0,x1,low,high,offset=.008,detail=false){
     let hit=animePatches.get(key);if(hit){animePatches.delete(key);animePatches.set(key,hit);return hit;}
-    const N=28,R=6,pos=[],idx=[];
+    const N=detail?48:28,R=detail?14:6,pos=[],idx=[];
     for(let i=0;i<=N;i++){const x=mix(x0,x1,i/N),l=low(x),h=Math.max(l,high(x));
       for(let j=0;j<=R;j++){const y=mix(l,h,j/R);pos.push(x,y,animeFaceZ(x,y)+offset);}}
     for(let i=0;i<N;i++)for(let j=0;j<R;j++){const a=i*(R+1)+j,b=a+R+1;idx.push(a,b,b+1,a,b+1,a+1);}
     const g=animeGeometry(pos,idx);
-    if(animePatches.size>=1152){const old=animePatches.entries().next().value;animePatches.delete(old[0]);old[1].dispose();}
-    animePatches.set(key,g);return g;
+    const bytes=Object.values(g.attributes).reduce((n,a)=>n+a.array.byteLength,0)+g.index.array.byteLength+
+      (detail?g.attributes.position.array.byteLength:0); // detailed iris receives a colour attribute after lookup
+    while(animePatches.size&&(animePatches.size>=1152||animePatchBytes+bytes>ANIME_PATCH_BUDGET)){
+      const old=animePatches.entries().next().value;animePatches.delete(old[0]);animePatchBytes-=animePatchCost.get(old[1])||0;old[1].dispose();
+    }
+    animePatchCost.set(g,bytes);animePatchBytes+=bytes;animePatches.set(key,g);return g;
   }
   function animeFaceMat(color) {
     const key='anime-face|'+color; if(mats.has(key))return mats.get(key);
     const m=new T.MeshStandardMaterial({color:World.lin(color),roughness:.58,side:T.DoubleSide});
     m.userData.toon='face';m.userData.noInk=true;mats.set(key,m);return m;
   }
+  // Coloured iris fibrous arc on the actual curved eye mesh. A broad
+  // lower highlight and fine radial tonal variation replace a flat solid disk.
+  function animeIrisColour(g,cx,cy,rx,ry){
+    if(g.attributes.color)return;
+    const p=g.attributes.position,rows=new Float32Array(p.count*3);
+    for(let i=0;i<p.count;i++){
+      const x=(p.getX(i)-cx)/rx,y=(p.getY(i)-cy)/ry,r=Math.min(1,Math.hypot(x,y)),a=Math.atan2(y,x);
+      const fibers=.055*Math.cos(a*32+2.1*Math.sin(a*5)+r*5)+.024*Math.cos(a*59-r*11);
+      const lower=.30*smooth((-y+.22)/.96),rim=.30*smooth((r-.72)/.28),inner=.11*smooth((.50-r)/.36);
+      const v=clamp(.55+lower+fibers-rim-inner,.18,.96);
+      rows.set([v,clamp(v*.96,0,1),clamp(v*1.045,0,1)],i*3);
+    }
+    g.setAttribute('color',new T.Float32BufferAttribute(rows,3));
+  }
+  function animeIrisMat(color){
+    const k='anime-iris-material|'+color;if(mats.has(k))return mats.get(k);
+    const m=new T.MeshStandardMaterial({color:World.lin(shade(color,1.75)),vertexColors:true,roughness:.44,side:T.DoubleSide});
+    m.userData.toon='face';m.userData.noInk=true;mats.set(k,m);return m;
+  }
   const aq=v=>Math.round(v*500)/500;
   function animeFace(skull,P,pose,m,blink,lip,talk,mouthKind) {
     const iris=P.eyes||'#5b3a22', dark=P.lashes||shade(P.hair||'#25202c',.17), eyes=[];
-    const add=(k,x0,x1,lo,hi,off,material)=>{const n=mesh(animePatch(k,x0,x1,lo,hi,off),material);skull.add(n);return n;};
+    const add=(k,x0,x1,lo,hi,off,material)=>{const n=mesh(animePatch(k,x0,x1,lo,hi,off),material);n.userData.animePigment=true;skull.add(n);return n;};
     for(const sx of [1,-1]){
-      const cx=sx*.385,cy=-.025,w=.299,h=aq(clamp((m.lidU-m.lidL)/84,.10,1.35)*(1-.985*blink)),tilt=aq(.032+sx*0+m.lidTilt*.002),shift=aq((m.lidU+m.lidL)*.0008);
+      const cx=sx*.372,cy=-.023,w=.283,h=aq(clamp((m.lidU-m.lidL)/84,.10,1.35)*(1-.985*blink)),tilt=aq(.041+m.lidTilt*.002),shift=aq((m.lidU+m.lidL)*.0008);
       const u=x=>clamp((x-cx)/w,-1,1),arc=x=>Math.pow(Math.max(0,1-u(x)**2),.72);
       const mid=x=>cy+shift+sx*u(x)*tilt;
-      const lo=x=>mid(x)-.09*h*arc(x),hi=x=>mid(x)+.17*h*arc(x);
+      const lo=x=>mid(x)-.086*h*arc(x)*(1-.09*sx*u(x)),hi=x=>mid(x)+.185*h*arc(x)*(1+.15*sx*u(x));
       const key=['anime-eye',sx,h,tilt,shift].join('|');
       const white=animeFaceMat(P.eyeWhite||'#f5eee6');
       if(h>.035)add(key+'white',cx-w,cx+w,lo,hi,.010,white);
-      const lashW=x=>.006+.022*Math.pow(Math.max(0,1-u(x)**2),.4)+.012*Math.max(0,u(x)*sx);
+      const lashW=x=>.004+.018*Math.pow(Math.max(0,1-u(x)**2),.45)+.020*Math.max(0,u(x)*sx)**1.5;
       add(key+'lash',cx-w,cx+w,x=>hi(x)-lashW(x)*.25,x=>hi(x)+lashW(x),.017,inkMat(dark,1));
-      if(h>.09)add(key+'lower',cx-w*.9,cx+w*.9,x=>lo(x)-.004,x=>lo(x)+.004+.004*Math.max(0,u(x)*sx),.015,inkMat(shade(dark,1.7),1));
+      if(h>.09){
+        const x0=sx>0?cx-w*.32:cx-w*.9,x1=sx>0?cx+w*.9:cx+w*.32;
+        add(key+'lower',x0,x1,x=>lo(x)-.003,x=>lo(x)+.003+.004*Math.max(0,u(x)*sx),.015,inkMat(shade(dark,1.7),1));
+        // The subtle upper-lid crease is skin-coloured, not a second black
+        // outline. It follows expression and disappears in a tight blink.
+        if(h>.32)add(key+'crease',cx-w*.74,cx+w*.82,x=>hi(x)+.037+.017*arc(x),x=>hi(x)+.045+.020*arc(x),.013,animeFaceMat(shade(P.skin||'#e0a98a',.65)));
+      }
       const browY=aq(cy+.285+.065*h+m.brow*.53+sx*m.arch*.45),bt=aq(sx*m.tilt*.0025),bw=.236;
       const browFn=x=>browY+bt*((x-cx)/bw)+.041*(1-((x-cx)/bw)**2),browThickness=x=>.022*Math.pow(Math.max(0,1-((x-cx)/bw)**2),.6)+.006;
       add(['anime-brow',sx,browY,bt].join('|'),cx-bw,cx+bw,x=>browFn(x)-browThickness(x),x=>browFn(x)+browThickness(x),.009,inkMat(P.brows||shade(P.hair||'#25202c',.4),1));
       const pieces=[
         {id:'rim',r:.124,z:.020,material:inkMat(shade(iris,.17),1)},
-        {id:'iris',r:.108,z:.024,material:animeFaceMat(iris)},
-        {id:'irisLight',r:.075,z:.027,dy:-.043,material:animeFaceMat(shade(iris,1.9))},
-        {id:'pupil',r:.056*clamp(m.pupil,.7,1.35),z:.030,material:inkMat('#17101a',1)},
+        {id:'iris',r:.108,z:.024,material:animeIrisMat(iris),fibers:true},
+        {id:'pupil',r:.051*clamp(m.pupil,.7,1.35),z:.030,material:inkMat('#17101a',1)},
         {id:'catch',r:.032,z:.033,dx:-.047,dy:.071,material:inkMat('#fff9ec',1)},
         {id:'catch2',r:.014,z:.035,dx:.048,dy:-.065,material:inkMat('#fff9ec',1)},
       ];
-      for(const piece of pieces){piece.node=new T.Mesh(animeEmpty,piece.material);skull.add(piece.node);}
+      for(const piece of pieces){piece.node=new T.Mesh(animeEmpty,piece.material);piece.node.userData.animePigment=true;skull.add(piece.node);}
       const place=(nx,ny)=>{
         const px=aq(cx+clamp(nx,-1,1)*.104),py=aq(cy+shift+.028+clamp(ny,-1,1)*.064);
         for(const q of pieces){
           const xx=px+(q.dx||0), yy=py+(q.dy||0), rx=q.r,ry=q.r*1.23, x0=Math.max(cx-w,xx-rx),x1=Math.min(cx+w,xx+rx);
           q.node.visible=h>.105 && x1>x0;if(!q.node.visible)continue;
           const e=x=>ry*Math.sqrt(Math.max(0,1-((x-xx)/rx)**2));
-          q.node.geometry=animePatch([key,q.id,px,py,aq(rx)].join('|'),x0,x1,x=>Math.max(lo(x),Math.min(hi(x),yy-e(x))),x=>Math.max(lo(x),Math.min(hi(x),yy+e(x))),q.z);q.node.visible=q.node.geometry.index.count>0;
+          q.node.geometry=animePatch([key,q.id,px,py,aq(rx)].join('|'),x0,x1,x=>Math.max(lo(x),Math.min(hi(x),yy-e(x))),x=>Math.max(lo(x),Math.min(hi(x),yy+e(x))),q.z,!!q.fibers);if(q.fibers)animeIrisColour(q.node.geometry,xx,yy,rx,ry);q.node.visible=q.node.geometry.index.count>0;
         }
       };
       const n0=[clamp((pose.eyes?.[1]||0)/40,-1,1),clamp((pose.eyes?.[0]||0)/35,-1,1)];
@@ -508,6 +582,7 @@ const Toon = (() => {
       add(k,-w,w,lo,hi,.015,inkMat(P.mouthColor||'#562b35',1));
       if(op>.28)add(k+'upper',-w*.67,w*.67,x=>Math.max(lo(x),hi(x)-.032),hi,.019,animeFaceMat('#f5eae1'));
       if(op>.43)add(k+'lower',-w*.48,w*.48,lo,x=>Math.min(hi(x),lo(x)+.024),.017,animeFaceMat('#b76d74'));
+      if(op<.12)add(k+'lip',-w*.6,w*.6,x=>lo(x)-.026*shape(x),x=>lo(x)-.014*shape(x),.009,animeFaceMat(shade(P.skin||'#e0a98a',.84)));
     }
     // The nose itself is sculpted; a restrained short under-plane makes the
     // profile readable under a flat cel key instead of adding a round button.
@@ -518,10 +593,12 @@ const Toon = (() => {
     return once('anime-cap|'+style,()=>{
       const pos=[],idx=[],N=72,R=32;
       for(let j=0;j<=R;j++)for(let i=0;i<N;i++){
-        const a=i/N*TAU,front=Math.cos(a),side=Math.sin(a), fringe=style==='bob'?.39:.48;
-        const bottom=front>=0?mix(style==='bob'?-.54:-.18,fringe,Math.pow(front,1.7)):mix(style==='bob'?-.54:-.18,style==='bob'?-.71:-.61,Math.pow(-front,.8));
-        const v=j/R,y=mix(bottom,1,v),[rx,rz,cz]=animeProfile(y),bulk=1.07+.065*Math.sin(Math.PI*v);
-        pos.push(side*rx*bulk,y+.10*smooth(v),front*rz*bulk+cz);
+        const a=i/N*TAU,front=Math.cos(a),side=Math.sin(a), fringe=style==='bob'?.53:.55;
+        const sideY=style==='bob'?(side>0?-.68:-.32):-.14;
+        const bottom=front>=0?mix(sideY,fringe+.055*side,Math.pow(front,1.5)):mix(sideY,style==='bob'?-.77:-.61,Math.pow(-front,.8));
+        const v=j/R,y=mix(bottom,1,v),[rx,rz,cz]=animeProfile(y),bulk=1.07+.085*Math.sin(Math.PI*v)+.025*Math.cos(a*3+.8)*Math.sin(Math.PI*v);
+        const part=-.065*smooth(v),crown=.11*smooth(v)+.035*Math.sin(a*2+.3)*Math.sin(Math.PI*v);
+        pos.push(side*rx*bulk+part,y+crown,front*rz*bulk+cz-.035*smooth(v));
       }
       for(let j=0;j<R;j++)for(let i=0;i<N;i++){const a=j*N+i,b=j*N+(i+1)%N;idx.push(a,b,b+N,a,b+N,a+N);}
       return animeGeometry(pos,idx);
@@ -531,26 +608,43 @@ const Toon = (() => {
   // cast a shadow across a forehead and remain legible in profile.
   function animeLock(key,A,B,C,width,lift){
     return once('anime-lock|'+key,()=>{
-      const pos=[],idx=[],R=24,N=16;
+      const pos=[],idx=[],cols=[],R=32,N=18;
       for(let j=0;j<=R;j++){
         const f=j/R,q=1-f,x=q*q*A[0]+2*q*f*B[0]+f*f*C[0],y=q*q*A[1]+2*q*f*B[1]+f*f*C[1];
         const dx=2*q*(B[0]-A[0])+2*f*(C[0]-B[0]),dy=2*q*(B[1]-A[1])+2*f*(C[1]-B[1]),len=Math.max(.001,Math.hypot(dx,dy)),nx=-dy/len,ny=dx/len;
         const w=Math.max(.002,width*Math.pow(Math.sin(Math.PI*(.12+.88*f)),.76)),z=animeFaceZ(x,clamp(y,-.97,.99))+.023+lift*Math.sin(Math.PI*(.14+.86*f));
-        for(let i=0;i<N;i++){const a=i/N*TAU;pos.push(x+nx*w*Math.cos(a),y+ny*w*Math.cos(a),z+Math.sin(a)*w*.43);}
+        for(let i=0;i<N;i++){const a=i/N*TAU;pos.push(x+nx*w*Math.cos(a),y+ny*w*Math.cos(a),z+Math.sin(a)*w*.39);
+          const ridge=Math.pow(Math.max(0,Math.sin(a)),4),shine=.22*ridge*Math.exp(-(((f-.46)/.31)**2)),k=clamp(.66+.17*Math.max(0,Math.sin(a))+shine,.54,1);
+          cols.push(k,k*.99,k);}
+
       }
       for(let j=0;j<R;j++)for(let i=0;i<N;i++){const a=j*N+i,b=j*N+(i+1)%N;idx.push(a,b,b+N,a,b+N,a+N);}
-      return animeGeometry(pos,idx);
+      const g=animeGeometry(pos,idx);g.setAttribute('color',new T.Float32BufferAttribute(cols,3));return g;
     });
   }
+  function animeLockMat(col){const key='anime-lock-mat|'+col;if(mats.has(key))return mats.get(key);
+    const m=new T.MeshPhysicalMaterial({color:World.lin(shade(col,1.45)),vertexColors:true,roughness:.44,sheen:.35,sheenColor:World.lin(shade(col,1.25)),sheenRoughness:.4});m.userData.toon='hair';withRim(m);mats.set(key,m);return m;}
   function animeHair(skull,style,col,t) {
     if(style==='bald')return;
     const base=mat('hair',col);
     skull.add(mesh(animeHairCap(style),base));
+    // Individual sweeping locks with a visible side part, unequal lengths,
+    // a tucked temple and a longer opposite cheek-framing ribbon. The broad
+    // cap is only the underlying scalp volume, not the visible haircut.
     const bangs=style==='bob'?
-      [[[-.26,.98],[-.74,.72],[-.7,.18],.17,.10],[[-.22,.98],[-.37,.7],[-.36,.33],.19,.12],[[-.19,.96],[.02,.65],[.11,.24],.20,.12],[[.03,.96],[.44,.72],[.53,.28],.20,.12],[[.35,.92],[.72,.67],[.70,.11],.16,.09]]:
-      [[[-.32,.98],[-.62,.75],[-.64,.24],.15,.10],[[-.31,1],[.02,.76],[.43,.33],.19,.12],[[-.2,.98],[.24,.82],[.60,.44],.19,.12],[[.12,.97],[.57,.79],[.77,.25],.17,.10]];
-    bangs.forEach(([a,b,c,w,l],i)=>skull.add(mesh(animeLock(style+i,a,b,c,w,l),mat('hair',shade(col,i%2?1.17:1.03)))));
-    if(style==='bob')for(const sx of [1,-1])skull.add(mesh(animeLock('bob-side'+sx,[sx*.67,.66],[sx*.96,.0],[sx*.59,-.64],.18,.09),base));
+      [[[-.36,1.03],[-.70,.73],[-.72,.30],.146,.11],[[-.30,1.02],[-.47,.76],[-.46,.40],.145,.125],
+       [[-.24,1.01],[-.06,.76],[.05,.42],.132,.13],[[-.21,1.02],[.19,.76],[.44,.33],.164,.16],
+       [[-.06,1.00],[.37,.83],[.64,.45],.157,.14],[[.22,.96],[.71,.62],[.77,.11],.14,.12],
+       [[.45,.82],[.87,.38],[.76,-.25],.105,.10]]:
+      [[[-.38,1.02],[-.63,.78],[-.65,.33],.13,.11],[[-.33,1.04],[.00,.82],[.38,.35],.18,.17],
+       [[-.20,1.06],[.21,.87],[.61,.43],.16,.17],[[.02,1.02],[.57,.78],[.72,.32],.155,.13],
+       [[.34,.91],[.76,.65],[.78,.18],.13,.10]];
+    bangs.forEach(([a,b,c,w,l],i)=>skull.add(mesh(animeLock(style+i,a,b,c,w,l),animeLockMat(shade(col,i%2?1.15:1.02)))));
+    if(style==='bob'){
+      skull.add(mesh(animeLock('bob-side-tucked',[-.65,.76],[-.89,.13],[-.69,-.38],.125,.08),animeLockMat(col)));
+      skull.add(mesh(animeLock('bob-side-long',[.66,.74],[.98,.02],[.55,-.76],.188,.105),animeLockMat(col)));
+      skull.add(mesh(animeLock('bob-side-tip',[.76,.40],[.92,-.20],[.64,-.69],.085,.09),animeLockMat(shade(col,1.12))));
+    }
     if(style==='bun')skull.add(mesh(sphere(32),base,[0,1,-.40],[.36,.34,.38]));
     if(style==='ponytail'){const tail=mesh(limb(.77,.19,.06,.3),base,[0,.57,-.89]);tail.rotation.x=deg(-28-8*Math.sin(t*2.6));skull.add(tail);}
   }
@@ -563,7 +657,7 @@ const Toon = (() => {
     try { return build(P, t); } finally { LOW = false; }
   }
   function build(P, t) {
-    const man = LOW, B = BUILDS[P.build] || BUILDS.kid, L = layoutOf(B, man), height = clamp(+P.height || B.h, .3, 6), k = height / L.top;
+    const man = LOW, B = characterBuild(P), anime=P.style==='anime', buildKey=anime?'anime|'+P.build:P.build,L = layoutOf(B, man), height = clamp(+P.height || B.h, .3, 6), k = height / L.top;
     const seed = [...String(P.id || P.name || 'toon')].reduce((h, ch) => Math.imul(h ^ ch.charCodeAt(0), 16777619), 2166136261) >>> 0;
     const moving = P._plan ? !!P._plan.moving : P.keys?.at?.length >= 2, dist = P._plan ? P._plan.dist / k : moving && typeof Actors !== 'undefined' ? Actors.travelled(P, t) / k : 0;
     const c = { P, t, legLen: B.leg, moving, dist, seed: seed % 1000 };
@@ -586,7 +680,7 @@ const Toon = (() => {
     const neck = bone('Neck', [0, B.torso * .35, 0], chest), head = bone('Head', [0, B.neck, 0], neck);
     // the trunk: hips and seat in the trousers' colour, then the top over it
     const [hw, hd] = B.hips, [ww, wd] = B.waist, [cw, cd] = B.chest, Lt = B.torso, belly = P.build === 'round' ? wd * .18 : 0;
-    hips.add(mesh(blob(`pelvis|${P.build}`, [[-B.legR[0] * 1.2, hw * .9, hd * .9, 0], [0, hw, hd, 0], [Lt * .2, mix(hw, ww, .6) * .96, mix(hd, wd, .6) * .92, belly * .5], [Lt * .3, ww * .88, wd * .85, belly]]), mBottom));
+    hips.add(mesh(blob(`pelvis|${buildKey}`, [[-B.legR[0] * 1.2, hw * .9, hd * .9, 0], [0, hw, hd, 0], [Lt * .2, mix(hw, ww, .6) * .96, mix(hd, wd, .6) * .92, belly * .5], [Lt * .3, ww * .88, wd * .85, belly]]), mBottom));
     // the top's outline from the waist (u .3 of the way from the hips to the shoulders) up
     const trunk = u => { const f = smooth((u - .3) / .5), g = smooth((u - .88) / .14);
       return [mix(ww, cw, f) * (1 - .15 * g), mix(wd, cd, f) * (1 - .1 * g), belly * (1 - smooth((u - .3) / .45))]; };
@@ -595,21 +689,33 @@ const Toon = (() => {
     const hem = ringsAt([.17], .3, 1.08); hem[0][2] = Math.max(hem[0][2], hd * 1.04);
     // one piece from the hem to the shoulders, skinned to both bones: it bends smoothly where the spine bends, with
     // no seam between belly and chest
-    const shirt = new T.SkinnedMesh(trunkGeo(`trunk|${P.build}`, [...hem, ...ringsAt(RING_US, .3)], Lt), mTop);
+    const shirt = new T.SkinnedMesh(trunkGeo(anime?`anime|trunk|${P.build}`:`trunk|${P.build}`, [...hem, ...ringsAt(RING_US, .3)], Lt), mTop);
     shirt.frustumCulled = false; spine.add(shirt);
     const skinned = [shirt];
+    if(anime&&!suit&&!office){
+      const details=[
+        ['neckline',[[-cw*.137,.998],[-cw*.09,.978],[0,.963],[cw*.09,.978],[cw*.137,.998]],.006,shade(top,.59)],
+        ['hem',[[-ww*.42,.225],[-ww*.23,.197],[0,.192],[ww*.23,.197],[ww*.42,.225]],.008,shade(top,.76)],
+        ...[1,-1].map(sx=>['shoulder'+sx,[[sx*cw*.39,.965],[sx*cw*.39,.893],[sx*cw*.32,.82]],.0035,shade(top,.78)])
+      ];
+      for(const [name,curve,width,color] of details){
+        const geo=animeSeamGeo(buildKey+'|'+name,shirt.geometry,Lt,curve,width);if(!geo.index.count)continue;
+        const piece=new T.SkinnedMesh(geo,mat('cloth',color));piece.frustumCulled=false;spine.add(piece);skinned.push(piece);
+      }
+    }
     // a suit's shirt and tie: laid down the front of the top, just clear of it, and bent with it
     if (office) {
-      const front = frontPieces(P.build, trunk, Lt, RING_US);
+      const front = frontPieces(buildKey, trunk, Lt, RING_US);
       for (const [geo, m] of [[front.vee(cw), mShirt], [front.tie(cw), tieMat(P.tie || '#b3261e', P.tie2 || '#5c0f0b')]]) {
         const piece = new T.SkinnedMesh(geo, m); piece.frustumCulled = false; spine.add(piece); skinned.push(piece);
       }
     }
-    if (suit) spine.add(mesh(blob(`belt|${P.build}`, [[-Lt * .02, ww * 1.06, wd * 1.06, belly], [Lt * .06, ww * 1.06, wd * 1.06, belly]], 32), mat('gloss', P.belt || shade(accent, .5))));
-    else if (legs === 'skirt') hips.add(mesh(blob(`skirt|${P.build}`, [[-B.leg * .42, hw * 1.7, hd * 1.6, 0], [-B.leg * .1, hw * 1.25, hd * 1.2, 0], [Lt * .3, ww * 1.02, wd * 1.02, belly]], 36), mBottom));
+    if (suit) spine.add(mesh(blob(`belt|${buildKey}`, [[-Lt * .02, ww * 1.06, wd * 1.06, belly], [Lt * .06, ww * 1.06, wd * 1.06, belly]], 32), mat('gloss', P.belt || shade(accent, .5))));
+    else if (legs === 'skirt') hips.add(mesh(blob(`skirt|${buildKey}`, [[-B.leg * .42, hw * 1.7, hd * 1.6, 0], [-B.leg * .1, hw * 1.25, hd * 1.2, 0], [Lt * .3, ww * 1.02, wd * 1.02, belly]], 36), mBottom));
     neck.add(mesh(limb(B.neck + B.head * .25, B.head * .36, B.head * .4), mSkin, [0, B.neck + B.head * .25, 0]));
     // a shirt collar round the bottom of the neck
     if (office) neck.add(mesh(limb(B.neck * .75, B.head * .45, B.head * .47, 0), mShirt, [0, B.neck * .55, 0]));
+    if(anime&&!suit&&!office)neck.add(mesh(animeCollar(B.head*.49),mat('cloth',shade(top,.68)),[0,B.neck*.13,0],[1,1,1.05]));
 
     // arms: from the shoulders, sleeves as asked; mitten hands with a thumb
     for (const [side, sx] of [['Left', 1], ['Right', -1]]) {
@@ -621,6 +727,7 @@ const Toon = (() => {
       if (suit) fore.add(mesh(limb(a2 * .35, r2 * 1.25, r2 * 1.15, 0), mHand, [0, -a2 * .65, 0]));
       // the shirt's cuffs just showing past the jacket's sleeves
       if (office) fore.add(mesh(limb(a2 * .09, r2 * 1.1, r2 * 1.08, 0), mShirt, [0, -a2 * .9, 0]));
+      else if(anime&&!suit&&sleeves==='long')fore.add(mesh(limb(a2*.12,r2*1.12,r2*1.09,0),mat('cloth',shade(top,.72)),[0,-a2*.87,0]));
       const hs = B.hand;
       hand.add(mesh(sphere(24), mHand, [0, -hs * .5, hs * .05], [hs * .3, hs * .6, hs * .5]));
       const thumb = mesh(limb(hs * .32, hs * .14, hs * .11, 0), mHand, [-sx * hs * .14, -hs * .25, hs * .34]); thumb.rotation.set(deg(-50), 0, deg(-sx * 25)); hand.add(thumb);
@@ -854,7 +961,7 @@ const Toon = (() => {
   const aimWas = World.aimHeight;
   World.aimHeight = (Q, a) => {
     if (Q?.type !== 'toon') return aimWas ? aimWas(Q, a) : null;
-    const B = BUILDS[Q.build] || BUILDS.kid, L = layoutOf(B, Q.style === 'mannequin'), k = clamp(+Q.height || B.h, .3, 6) / L.top;
+    const B = characterBuild(Q), L = layoutOf(B, Q.style === 'mannequin'), k = clamp(+Q.height || B.h, .3, 6) / L.top;
     return (a === 'feet' ? .1 : a === 'body' ? L.hip * 1.15 : L.headC) * k;
   };
 
@@ -1180,5 +1287,5 @@ const Toon = (() => {
     },
   });
 
-  return { BUILDS, MOODS, ACTIONS, figure, moods: MOOD_LIST, acts: ACT_LIST, builds: BUILD_LIST, hairStyles: HAIR_LIST, scenery: SCENERY_LIST, styles: STYLE_LIST, outfits: OUTFIT_LIST, mouths: MOUTH_LIST };
+  return { BUILDS, MOODS, ACTIONS, figure, animeCacheUsage:()=>({bytes:animePatchBytes,limit:ANIME_PATCH_BUDGET,entries:animePatches.size}), moods: MOOD_LIST, acts: ACT_LIST, builds: BUILD_LIST, hairStyles: HAIR_LIST, scenery: SCENERY_LIST, styles: STYLE_LIST, outfits: OUTFIT_LIST, mouths: MOUTH_LIST };
 })();

@@ -114,17 +114,73 @@ const FilmLook = (() => {
   const plain = m => m && m.isMeshStandardMaterial && (m.userData?.toon || m.onBeforeCompile === T.Material.prototype.onBeforeCompile) && !m.userData?.noToon;
   function toonOf(m) {
     let x = toonMats.get(m); if (x) return x;
-    x = new T.MeshToonMaterial({ color: m.color.clone(), map: m.map, gradientMap: bands, flatShading: !!m.flatShading, emissive: m.emissive?.clone(), emissiveMap: m.emissiveMap, emissiveIntensity: m.emissiveIntensity,
+    x = new T.MeshToonMaterial({ color: m.color.clone(), map: m.map, gradientMap: bands, emissive: m.emissive?.clone(), emissiveMap: m.emissiveMap, emissiveIntensity: m.emissiveIntensity,
       alphaMap: m.alphaMap, transparent: m.transparent, opacity: m.opacity, side: m.side, vertexColors: m.vertexColors, alphaTest: m.alphaTest, depthWrite: m.depthWrite, normalMap: m.normalMap });
     // the glossy bits keep a spark of shine: an eye's glint is drawn on its own
+    if('flatShading' in x)x.flatShading=!!m.flatShading;
     x.userData={...m.userData};x.polygonOffset=m.polygonOffset;x.polygonOffsetFactor=m.polygonOffsetFactor;x.polygonOffsetUnits=m.polygonOffsetUnits;
     toonMats.set(m, x); return x;
   }
+  // The ordinary outdoor shadow volume spans fifty metres. A head in a
+  // close anime shot may otherwise cover only a handful of shadow texels.
+  // Keep the same map dimensions/memory but devote its spatial coverage to a
+  // nearby character and surrounding indoor/studio set. Restore the original
+  // map outside the Cel look or in landscape shots. Quantized bounds and a
+  // texel-aligned light target avoid continuously scaling/sliding its grid.
+  function fitAnimeShadow(B,o,cam,mode){
+    const sh=B.sun?.shadow,sc=sh?.camera;if(!sc)return;
+    const original=B.celShadowBase||={bounds:[sc.left,sc.right,sc.bottom,sc.top],bias:sh.bias,normalBias:sh.normalBias,radius:sh.radius};
+    let half=0;
+    if(mode===2 && o.render!=='native' && o.render!=='path' && (o.ground==='none'||o.ground==='floor') && B.sun.intensity>0 && B.props){
+      const fov=2*Math.tan(cam.fov*Math.PI/360);
+      const fit=distance=>{
+        const need=Math.max(245,distance*1.3,distance*fov*Math.max(cam.aspect,1)*1.35);
+        half=Math.max(half,[300,480,760,1200].find(x=>x>=need)||1200);
+      };
+      // A user-imported/modelled character can use the same bounded detail
+      // when a real close camera explicitly focuses on its model. No need
+      // to replace the imported rig or opt into a special character type.
+      const camera=cam.userData.prop?World.findPart(o.objects,cam.userData.prop)?.P:null;
+      const focusId=camera?.focusOn||camera?.lookAt,target=focusId?World.findPart(o.objects,focusId)?.P:null;
+      const distance=+cam.userData.focusAxial||0;
+      if(target&&(target.type==='model'||(target.type==='mesh'&&target.armature))&&distance>0&&distance<=550)fit(distance);
+      B.props.traverse(n=>{
+        if(!n.userData.toon||n.userData.toonOf==null)return;
+        const found=World.findPart(o.objects,n.userData.toonOf),P=found?.P;
+        if(P?.style!=='anime')return;
+        const h=n.userData.toon,p=h.skull.getWorldPosition(new T.Vector3()), projected=p.clone().project(cam),
+          distance=p.distanceTo(cam.position),head=2*h.B.head*h.k*World.M;
+        if(projected.z>=1||Math.abs(projected.x)>1.15||Math.abs(projected.y)>1.15||distance>550||head/(Math.max(1,distance)*fov)<.12)return;
+        // The camera's nearby frustum and a generous several-metre casing for
+        // local static shadow casters. Never zoom a wide, distant actor shot.
+        fit(distance);
+      });
+    }
+    const bounds=half?[-half,half,-half,half]:original.bounds;
+    if([sc.left,sc.right,sc.bottom,sc.top].some((v,i)=>v!==bounds[i])){
+      [sc.left,sc.right,sc.bottom,sc.top]=bounds;sc.updateProjectionMatrix();sh.needsUpdate=true;
+    }
+    if(!half){sh.bias=original.bias;sh.normalBias=original.normalBias;sh.radius=original.radius;return;}
+    // A bias tuned for a fifty-metre map pushes a centimetre-wide nose
+    // shadow away from the face. Express both slope/constant offsets in the
+    // new texel scale while leaving the original settings on other shots.
+    const texel=2*half/Math.max(1,sh.mapSize.x);
+    sh.bias=-Math.max(.00018,3*texel/(sc.far-sc.near));sh.normalBias=Math.max(1.4,texel*1.7);sh.radius=3;
+    sh.updateMatrices(B.sun);
+    const right=new T.Vector3().setFromMatrixColumn(sc.matrixWorld,0).normalize(), up=new T.Vector3().setFromMatrixColumn(sc.matrixWorld,1).normalize(), target=B.sun.target.position,
+      step=2*half/Math.max(1,sh.mapSize.x),x=target.dot(right),y=target.dot(up);
+    const delta=right.multiplyScalar(Math.round(x/step)*step-x).add(up.multiplyScalar(Math.round(y/step)*step-y));
+    B.sun.position.add(delta);target.add(delta);B.sun.target.updateMatrixWorld(true);B.sun.updateMatrixWorld(true);sh.updateMatrices(B.sun);
+  }
   World.stageHooks.push(({ B, o, cam }) => {
     const mode = modeOf(o), scene = B.scene;
+    fitAnimeShadow(B,o,cam,mode);
     // cel shading: every plain surface drawn in bands; put back as it was when the look changes
     scene.traverse(n => {
       if (!n.isMesh) return;
+      // Curved pigment patches are drawn detail on a continuous face, not
+      // floating objects that should cast millimetre-scale shadow-map acne.
+      if(n.userData.animePigment)n.castShadow=false;
       if (mode === 2 && o.render !== 'native') {
         const was = n.userData.preToon || n.material, ms = Array.isArray(was) ? was : [was];
         if (!ms.some(plain)) return;

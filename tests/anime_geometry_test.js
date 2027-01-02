@@ -45,4 +45,57 @@ const round=Toon.figure({...P,style:'round'},.6).userData.toon.skull;
 assert(!round.userData.drawnEyes);
 const again=Toon.figure(P,.6).userData.toon.skull;
 assert.deepEqual(summary(again),A);
-console.log('PASS: actual sculpted anime topology, gaze, expression, blink, original style isolation.');
+// Proportion, actual textured iris vertex data, satin lock colour, and skinned
+// garment detail are bounded mesh work, not painted full-screen surfaces.
+const headHeights=P.height/(2*a.userData.toon.B.head*a.userData.toon.B.skull[1]*a.userData.toon.k);
+assert(headHeights>6&&headHeights<8.5,headHeights);
+let iris=0,locks=0,skinned=0,totalVertices=0;
+a.traverse(n=>{
+  if(!n.isMesh||!n.geometry.attributes.position)return;
+  totalVertices+=n.geometry.attributes.position.count;
+  if(n.material.vertexColors&&n.material.userData.toon==='face'){
+    iris++;
+    const colours=n.geometry.attributes.color;assert(colours&&colours.count===n.geometry.attributes.position.count);
+    assert(Array.from(colours.array).every(v=>Number.isFinite(v)&&v>=0&&v<=1));
+  }
+  if(n.material.vertexColors&&n.material.userData.toon==='hair')locks++;
+  if(n.isSkinnedMesh){skinned++;assert(n.geometry.attributes.skinWeight&&n.geometry.index.count>0);}
+});
+assert.equal(iris,2);assert(locks>=5);assert(skinned>=3);assert(totalVertices<250000);
+// Scrub hundreds of distinct gaze positions in the same actor. Dynamic
+// surface-patch memory (including reserved iris vertex colours) is bounded.
+for(let i=0;i<320;i++){const x=Math.sin(i*.81),y=Math.cos(i*.33);for(const e of skull.userData.drawnEyes)e.place(x,y);}
+const cache=Toon.animeCacheUsage();assert(cache.bytes<=cache.limit&&cache.entries<=1152,cache);
+console.log('Dynamic facial cache budget',cache);
+console.log('Authored adult proportions and bounded geometry',{headHeights,iris,locks,skinned,totalVertices});
+// Exercise the production FilmLook shadow fitting using real Three objects,
+// before the separate actual Chromium portrait verifies the rendered pixels.
+World.findPart=(arr,id)=>({P:arr.find(p=>p.id===id)});
+vm.runInThisContext(fs.readFileSync('static/filmlook.js','utf8'));
+const look=World.stageHooks[World.stageHooks.length-1], scene=new T.Scene(),props=new T.Group();
+props.add(World.custom.toon(P,.6));scene.add(props);props.traverse(n=>{if(n.isMesh)n.castShadow=true;});
+const sun=new T.DirectionalLight(0xffffff,3),hemi=new T.HemisphereLight(0xffffff,0x444444,1);
+sun.shadow.mapSize.set(2048,2048);sun.shadow.bias=-.0004;sun.shadow.normalBias=2;sun.shadow.radius=4;
+Object.assign(sun.shadow.camera,{left:-2500,right:2500,bottom:-2500,top:2500,near:10,far:40000});
+sun.shadow.camera.updateProjectionMatrix();sun.position.set(10000,12000,15000);sun.target.position.set(0,0,0);scene.add(sun,sun.target,hemi);scene.updateMatrixWorld(true);
+const B={scene,props,sun,hemi},cam=new T.PerspectiveCamera(25,1.3,5,4e6);
+const stage=(dist,style='toon',render='preview',ground='none')=>{
+  cam.position.set(0,155,dist);cam.lookAt(0,145,0);cam.updateMatrixWorld(true);
+  look({B,o:{style,render,ground,objects:[P]},cam});
+  return sun.shadow.camera.right-sun.shadow.camera.left;
+};
+assert.equal(stage(195),600);assert.equal(sun.shadow.mapSize.x,2048);
+let pigments=0;props.traverse(n=>{if(n.userData.animePigment){pigments++;assert(!n.castShadow);}});assert(pigments>=15);
+assert(sun.shadow.normalBias<2&&Math.abs(sun.shadow.bias)<.0004);
+assert.equal(stage(750),5000);assert.equal(sun.shadow.normalBias,2);assert.equal(sun.shadow.bias,-.0004);assert.equal(sun.shadow.radius,4);
+assert.equal(stage(195,'natural'),5000);
+assert.equal(stage(195,'toon','native'),5000);
+assert.equal(stage(195,'toon','preview','field'),5000);
+assert.equal(stage(195),600);assert.equal(stage(195),600);
+cam.userData.prop='custom-camera';cam.userData.focusAxial=210;
+look({B,o:{style:'toon',render:'preview',ground:'none',objects:[{id:'custom-camera',type:'camera',focusOn:'custom-model'},{id:'custom-model',type:'model'}]},cam});
+assert.equal(sun.shadow.camera.right-sun.shadow.camera.left,600);
+cam.userData.focusAxial=800;
+look({B,o:{style:'toon',render:'preview',ground:'none',objects:[{id:'custom-camera',type:'camera',focusOn:'custom-model'},{id:'custom-model',type:'model'}]},cam});
+assert.equal(sun.shadow.camera.right-sun.shadow.camera.left,5000);
+console.log('PASS: actual sculpted anime anatomy, gaze, expression, blink, material/garment detail, bounded close shadow map and legacy isolation.');

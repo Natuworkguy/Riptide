@@ -43,13 +43,23 @@ const Pose = (() => {
       ownership=aa*(1-e)+ba*e;
     return ownership>1e-9?[(av*aa*(1-e)+bv*ba*e)/ownership,ownership,0]:[0,0,0];
   }
+  // Pose keys use the same outgoing Hold/Linear terminology as the
+  // editor timeline. Legacy keys retain their exact smoothstep response.
+  // Custom mesh armatures keep their existing independent clip exporter.
+  const timedPose=P=>['model','person','toon','blocky'].includes(P?.type);
+  const timingAt=k=>k?.ease==='step'||k?.ease==='linear'?k.ease:'smooth';
   // the pose at T: P.pose, or eased between the keys either side of T
   function poseAt(P, t) {
     const keys = (P.poseKeys || []).filter(k => k && k.pose).sort((a, b) => a.t - b.t);
     if (!keys.length) return P.pose || {};
     if (t <= keys[0].t) return keys[0].pose;
     if (t >= keys.at(-1).t) return keys.at(-1).pose;
-    const i = keys.findIndex(k => k.t > t), a = keys[i - 1], b = keys[i], f = (t - a.t) / (b.t - a.t), e = f * f * (3 - 2 * f), out = {};
+    const i = keys.findIndex(k => k.t > t), a = keys[i - 1], b = keys[i], f = (t - a.t) / (b.t - a.t),
+      timing=timedPose(P)?timingAt(a):'smooth';
+    // The next key takes effect right at its authored frame. A held pose
+    // is returned exactly, including release/ownership of scalar shapes.
+    if(timing==='step')return a.pose;
+    const e=timing==='linear'?f:f*f*(3-2*f),out={};
     for (const name of new Set([...Object.keys(a.pose), ...Object.keys(b.pose)])) {
       if(name.startsWith(SHAPE)){out[name]=shapeBetween(a.pose[name],b.pose[name],e);continue;}
       const q = qOf(a.pose[name] || [0, 0, 0]).slerp(qOf(b.pose[name] || [0, 0, 0]), e), r = new T.Euler().setFromQuaternion(q, 'XYZ');
@@ -244,7 +254,12 @@ const Pose = (() => {
       const b = (act, label, title = '', on = false) => `<button class="tb small${on ? ' on' : ''}" data-pose="${act}" title="${title}">${label}</button>`;
       const pose = current(P), node = nodeOf(P), bones = []; node?.traverse(n => { if (n.isBone) bones.push(n.name); });
       let h = `<div class="hd">Pose</div><div class="acts">${customRig(P)||!bones.length?'':Object.entries(PRESETS).map(([k,p])=>b('preset:'+k,p.label,p.hint)).join('')}${b('reset', 'Rest', 'Back to the pose it came in')}</div>`;
-      h += `<div class="acts">${bones.length?b('bones', st.on ? 'Done posing' : 'Pose joints', 'Show the joints: click one and turn it', st.on):''}${b('key', keyed(P) ? 'Key pose here' : 'Key this pose', 'Keep this pose at the playhead; between keys it eases from one to the next')}${keyed(P) ? b('unkey', 'Remove key', 'The key at the playhead') : ''}</div>`;
+      h += `<div class="acts">${bones.length?b('bones', st.on ? 'Done posing' : 'Pose joints', 'Show the joints: click one and turn it', st.on):''}${b('key', keyed(P) ? 'Key pose here' : 'Key this pose', 'Keep this pose at the playhead; choose how it moves to the next key')}${keyed(P) ? b('unkey', 'Remove key', 'The key at the playhead') : ''}</div>`;
+      const here=timedPose(P)&&P.poseKeys?.find(k=>Math.abs(k.t-SceneEd.time)<.005);
+      if(here){
+        const how=timingAt(here);
+        h+=`<label class="f"><span>To next pose</span><select data-poseease title="How this pose moves to the next key. The model’s own clip still plays.">${[['smooth','Smooth'],['linear','Linear'],['step','Hold']].map(([v,label])=>`<option value="${v}"${v===how?' selected':''}>${label}</option>`).join('')}</select></label>`;
+      }
       if (st.on && bones.length) {
         h += `<label class="f"><span>Joint</span><select data-posebone><option value="">Pick one</option>${bones.map(n => `<option${n === st.bone ? ' selected' : ''}>${n.replace(/[&<>"]/g, '')}</option>`).join('')}</select></label>`;
         if (st.bone && node && !customRig(P) && roleOf(node, st.bone)) h += `<div class="acts">${b('reach', 'Move it', 'Move the hand or foot; the arm or leg follows', !st.turnEnd)}${b('turnend', 'Turn it', 'Turn the joint itself', st.turnEnd)}</div>`;
@@ -276,7 +291,7 @@ const Pose = (() => {
           <p class="note">${ownership>=1?'Manual shape.':owned?`Blending with source (${Math.round(100*ownership)}% manual).`:'Using the model’s own animation.'} Key the pose to animate this weight.</p>`;
         }
       }
-      if (keyed(P)) h += `<p class="note">${P.poseKeys.length} pose key${P.poseKeys.length > 1 ? 's' : ''}: ${P.poseKeys.map(k => k.t.toFixed(2) + 's').join(', ')}</p>`;
+      if (keyed(P)) h += `<p class="note">${P.poseKeys.length} pose key${P.poseKeys.length > 1 ? 's' : ''}: ${P.poseKeys.map(k => k.t.toFixed(2) + 's' + (timedPose(P)&&timingAt(k)!=='smooth'?' ('+(timingAt(k)==='step'?'Hold':'Linear')+')':'')).join(', ')}</p>`;
       return h;
     },
     click(btn) {
@@ -293,7 +308,8 @@ const Pose = (() => {
       else if (a === 'bones') { st.on = !st.on; st.bone = ''; ed().gizmo.detach(); }
       else if (a === 'key') { const pose = current(P), t = Math.round(SceneEd.time * 1000) / 1000;
         if(customRig(P)&&(P.poseKeys||[]).length>=512&&!P.poseKeys.some(k=>Math.abs(k.t-t)<.005)){status('At most 512 custom rig pose keys');return true;}
-        P.poseKeys = (P.poseKeys || []).filter(k => Math.abs(k.t - t) >= .005); P.poseKeys.push({ t, pose }); P.poseKeys.sort((x, y) => x.t - y.t);
+        const old=P.poseKeys?.find(k=>Math.abs(k.t-t)<.005);
+        P.poseKeys = (P.poseKeys || []).filter(k => Math.abs(k.t - t) >= .005); P.poseKeys.push({...old,t,pose}); P.poseKeys.sort((x, y) => x.t - y.t);
         delete P.pose; SceneEd.record(); }
       else if (a === 'unkey') { const t = SceneEd.time; P.poseKeys = P.poseKeys.filter(k => Math.abs(k.t - t) >= .005); if (!P.poseKeys.length) { P.pose = current(P); delete P.poseKeys; } SceneEd.record(); }
       else if (a === 'reach' || a === 'turnend') { st.turnEnd = a === 'turnend'; ed().gizmo.detach(); }
@@ -306,6 +322,10 @@ const Pose = (() => {
     if (!e.target.closest?.('.sced')) return;
     const P = P_(); if (!P) return;
     if (e.target.matches('[data-posebone]')) { st.bone = e.target.value; SceneEd.refreshUI(); }
+    else if(e.target.matches('[data-poseease]')&&timedPose(P)){
+      const k=P.poseKeys?.find(k=>Math.abs(k.t-SceneEd.time)<.005);
+      if(k){const v=e.target.value;if(v==='step'||v==='linear')k.ease=v;else if(v==='smooth')delete k.ease;else return;SceneEd.record();}
+    }
     else if(e.target.matches('[data-poseshape]')&&P.type==='model'){
       st.shape=World.modelInfo(P.asset)?.shapes?.includes(e.target.value)?e.target.value:'';SceneEd.refreshUI();
     }

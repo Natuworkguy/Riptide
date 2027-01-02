@@ -6065,23 +6065,62 @@ async function openSwf(f, quiet = false) {
   L.in = 0; L.out = S.dur;
   refresh(true, false); resetHistory(); if (typeof HistoryPanel !== 'undefined') HistoryPanel.unpack(null); setDirty(true); status(`Opened ${f.name}: ${got.w}×${got.h}, ${fmtTime(a.dur)}`);
 }
+// Some valid WebM recordings (including MediaRecorder and streamed renders) have no duration
+// in their header. Seeking to the end lets the browser discover it without converting the source.
+function videoMetadata(v, url) {
+  return new Promise(resolve => {
+    let endProbe = false, timer;
+    const finish = (metadata = null) => {
+      clearTimeout(timer);
+      v.removeEventListener('loadedmetadata', ready);
+      v.removeEventListener('durationchange', ready);
+      v.removeEventListener('seeked', ready);
+      v.removeEventListener('error', fail);
+      resolve(metadata);
+    };
+    const fail = () => finish();
+    const ready = () => {
+      if (v.readyState < 1 || !v.videoWidth || !v.videoHeight) return;
+      if (Number.isFinite(v.duration) && v.duration > 0)
+        return finish({ w: v.videoWidth, h: v.videoHeight, dur: v.duration });
+      if (endProbe) return;
+      endProbe = true; clearTimeout(timer); timer = setTimeout(fail, 5000);
+      try { v.currentTime = 1e10; } catch { fail(); }
+    };
+    timer = setTimeout(fail, 15000);
+    v.addEventListener('loadedmetadata', ready);
+    v.addEventListener('durationchange', ready);
+    v.addEventListener('seeked', ready);
+    v.addEventListener('error', fail);
+    v.src = url;
+  });
+}
 async function addVideoAsset(f) {
   if (f.size > 500e6) { status(`${f.name} is over 500 MB`); return null; }
-  const url = URL.createObjectURL(f), v = document.createElement('video'); v.muted = true; v.preload = 'metadata'; v.src = url;
-  const ok = await new Promise(r => { v.onloadedmetadata = () => r(true); v.onerror = () => r(false); setTimeout(() => r(false), 15000); });
-  if (!ok || !v.videoWidth) {
+  const project = S, url = URL.createObjectURL(f), v = document.createElement('video');
+  v.muted = true; v.preload = 'metadata';
+  const meta = await videoMetadata(v, url);
+  v.removeAttribute('src'); v.load();
+  // An import started on a different project must never attach media to the new one.
+  if (S !== project) { URL.revokeObjectURL(url); return null; }
+  if (!meta) {
     URL.revokeObjectURL(url);
-    // footage the browser can't play (ProRes, DNxHD, AVI...): a full-size copy it can, made on this computer
+    // Unplayable or unbounded footage: try a full-size copy with known timing.
     if (typeof Proxies !== 'undefined' && !f._copy) {
-      status(`This browser can't play ${f.name}: making a copy it can…`);
-      try { const c = await Proxies.playable(f); c._copy = true; const id = await addVideoAsset(c); if (id) { S.assets[id].name = f.name; S.assets[id].converted = true; status(`Made a playable copy of ${f.name}`); } return id; }
-      catch (e) { status(`This browser cannot play ${f.name}, and ${e.message}`); return null; }
+      status(`Could not read ${f.name}'s footage or duration: making a playable copy…`);
+      try {
+        const c = await Proxies.playable(f);
+        if (S !== project) return null;
+        c._copy = true; const id = await addVideoAsset(c);
+        if (id && S === project) { S.assets[id].name = f.name; S.assets[id].converted = true; status(`Made a playable copy of ${f.name}`); }
+        return S === project ? id : null;
+      } catch (e) { if (S === project) status(`Could not read ${f.name}'s footage or duration, and ${e.message}`); return null; }
     }
-    status(`This browser cannot play ${f.name} (try MP4/H.264 or WebM)`); return null;
+    status(`Could not read ${f.name}'s footage or duration (try MP4/H.264 or WebM)`); return null;
   }
   const id = 'v' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
   VBLOB[id] = f; VURL[id] = url;
-  S.assets[id] = { kind: 'video', name: f.name, w: v.videoWidth, h: v.videoHeight, dur: v.duration };
+  S.assets[id] = { kind: 'video', name: f.name, ...meta };
   return id;
 }
 // How far into its source a video layer has played by t: its speed, summed from its start (a ramp is keyframed
@@ -6213,6 +6252,7 @@ async function addAssets(files) {
   // render's numbered frames as one clip; the rest come in one by one
   for (const G of window.ASSET_GROUPERS || []) { const r = await G(files); ids.push(...r.ids); files = r.rest; }
   for (const f of files) {
+    if (S !== project) return [];
     if (f.type.startsWith('audio/')) { if (f.size > 40e6) status(`${f.name} is over 40 MB`); else await addSound(f.name, await readURL(f)); continue; }
     if (Swf.isSwf(f)) { const got = await swfAsset(f); if (got) ids.push(got.id); continue; }
     if (isVideoFile(f)) { const id = await addVideoAsset(f); if (id) ids.push(id); continue; }
@@ -6229,6 +6269,7 @@ async function addAssets(files) {
     S.assets[id] = { name: f.name, src, w: im.naturalWidth || 512, h: im.naturalHeight || 512 };
     im._src = src; IMG[id] = im; ids.push(id);
   }
+  if (S !== project) return [];
   if (ids.length) { refresh(); const note = ids.length === 1 ? (typeof Raw !== 'undefined' && Raw.note(ids[0])) || (window.ASSET_READERS || []).map(R => R.note?.(ids[0])).find(Boolean) || null : null;
     status(note || (ids.length === 1 ? `Imported ${S.assets[ids[0]].name}` : `Imported ${ids.length} files`)); }
   return ids;

@@ -32,6 +32,17 @@ const Pose = (() => {
 
   // ----- applying a pose -----
   const qOf = a => new T.Quaternion().setFromEuler(new T.Euler(deg(a[0] || 0), deg(a[1] || 0), deg(a[2] || 0), 'XYZ'));
+  const SHAPE='@shape:',shapeKey=name=>SHAPE+name,
+    clampShape=v=>Math.max(-1,Math.min(2,Number.isFinite(+v)?+v:0)),
+    shapeAmount=v=>Math.max(0,Math.min(1,Number.isFinite(+v)?+v:0));
+  // The influence is not an Euler angle. Interpolate premultiplied
+  // value/ownership, so a released endpoint eases toward the evaluated
+  // source clip at this frame, not toward a guessed zero weight.
+  function shapeBetween(a,b,e){
+    const av=clampShape(a?.[0]),bv=clampShape(b?.[0]),aa=shapeAmount(a?.[1]),ba=shapeAmount(b?.[1]),
+      ownership=aa*(1-e)+ba*e;
+    return ownership>1e-9?[(av*aa*(1-e)+bv*ba*e)/ownership,ownership,0]:[0,0,0];
+  }
   // the pose at T: P.pose, or eased between the keys either side of T
   function poseAt(P, t) {
     const keys = (P.poseKeys || []).filter(k => k && k.pose).sort((a, b) => a.t - b.t);
@@ -40,6 +51,7 @@ const Pose = (() => {
     if (t >= keys.at(-1).t) return keys.at(-1).pose;
     const i = keys.findIndex(k => k.t > t), a = keys[i - 1], b = keys[i], f = (t - a.t) / (b.t - a.t), e = f * f * (3 - 2 * f), out = {};
     for (const name of new Set([...Object.keys(a.pose), ...Object.keys(b.pose)])) {
+      if(name.startsWith(SHAPE)){out[name]=shapeBetween(a.pose[name],b.pose[name],e);continue;}
       const q = qOf(a.pose[name] || [0, 0, 0]).slerp(qOf(b.pose[name] || [0, 0, 0]), e), r = new T.Euler().setFromQuaternion(q, 'XYZ');
       out[name] = [rad(r.x), rad(r.y), rad(r.z)];
     }
@@ -138,13 +150,13 @@ const Pose = (() => {
   }
 
   // ----- in the scene editor -----
-  const st = { on: false, bone: '', start: null, turnEnd: false };
+  const st = { on: false, bone: '', start: null, turnEnd: false, shape:'' };
   // the handle a hand or foot is moved by: a point of its own in the scene, the move gizmo on it
   const target = new T.Object3D(); target.name = 'reach target';
   const ed = () => SceneEd.api, P_ = () => SceneEd.layer ? SceneEd.selected : null;
   const nodeOf = P => P ? ed().findNode(P.id) : null;
   const customRig = P => P?.type === 'mesh' && !!P.armature?.weights;
-  const posable = P => (customRig(P) && Mesh.state.editing !== P.id || P?.type === 'model' || P?.type === 'blocky' || P?.type === 'toon' || (P?.type === 'person' && P.body !== 'mannequin')) && (() => { let y = false; nodeOf(P)?.traverse(n => { if (n.isBone) y = true; }); return y||(P.type==='model'&&!!nodeOf(P)&&!!(World.modelInfo(P.asset)?.face?.blink||World.modelInfo(P.asset)?.face?.gaze)); })();
+  const posable = P => (customRig(P) && Mesh.state.editing !== P.id || P?.type === 'model' || P?.type === 'blocky' || P?.type === 'toon' || (P?.type === 'person' && P.body !== 'mannequin')) && (() => { let y = false; nodeOf(P)?.traverse(n => { if (n.isBone) y = true; }); return y||(P.type==='model'&&!!nodeOf(P)&&!!(World.modelInfo(P.asset)?.face?.blink||World.modelInfo(P.asset)?.face?.gaze||World.modelInfo(P.asset)?.shapes?.length)); })();
   const boneIn = (node, name) => { let b = null; node?.traverse(n => { if (!b && n.isBone && n.name === name) b = n; }); return b; };
   const keyed = P => (P.poseKeys || []).length > 0;
   function write(P, pose, record = true) {
@@ -251,13 +263,29 @@ const Pose = (() => {
           ${blink ? `<div class="acts">${b('blink:100', 'Shut the eyes')}${b('blink:0', 'Open them')}</div>` : ''}
           <p class="note">Where the eyes look, over the rest of the pose. Key the pose to move them over time; ${bones.some(isEye)?'Each eye can also be turned as a joint.':''}</p>`;
       }
+      const shapes=P.type==='model'?World.modelInfo(P.asset)?.shapes||[]:[];
+      if(shapes.length){
+        const esc=v=>String(v).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+        if(!shapes.includes(st.shape))st.shape='';
+        h+=`<div class="hd">Shape keys</div><label class="f"><span>Shape</span><select data-poseshape><option value="">Choose a shape</option>${shapes.map(n=>`<option value="${esc(n)}"${n===st.shape?' selected':''}>${esc(n)}</option>`).join('')}</select></label>`;
+        if(st.shape){
+          const manual=pose[shapeKey(st.shape)],ownership=shapeAmount(manual?.[1]),owned=ownership>0;let value=null;
+          node?.traverse(n=>{const i=n.morphTargetDictionary?.[st.shape];if(value===null&&Number.isInteger(i)&&Number.isFinite(n.morphTargetInfluences?.[i]))value=n.morphTargetInfluences[i];});
+          h+=`<label class="f"><span>Weight %</span><input type="number" step="1" min="-100" max="200" data-shapeweight value="${r1((ownership>=1?clampShape(manual[0]):value??(owned?clampShape(manual[0]):0))*100)}"></label>
+          <div class="acts">${b('shape-release','Use source','Release the manual shape to its original animation or dialogue',!owned)}</div>
+          <p class="note">${ownership>=1?'Manual shape.':owned?`Blending with source (${Math.round(100*ownership)}% manual).`:'Using the model’s own animation.'} Key the pose to animate this weight.</p>`;
+        }
+      }
       if (keyed(P)) h += `<p class="note">${P.poseKeys.length} pose key${P.poseKeys.length > 1 ? 's' : ''}: ${P.poseKeys.map(k => k.t.toFixed(2) + 's').join(', ')}</p>`;
       return h;
     },
     click(btn) {
       const a = btn.dataset.pose, P = P_(); if (!a || !P) return false;
       if (a.startsWith('preset:') && customRig(P)) return true;
-      if (a.startsWith('preset:')) { const keep = current(P)[LOOK], pose = presetPose(nodeOf(P), P, a.slice(7)); if (keep) pose[LOOK] = keep; write(P, pose); status(`Posed: ${PRESETS[a.slice(7)].label}`); }
+      if (a.startsWith('preset:')) { const keep=current(P),pose=presetPose(nodeOf(P),P,a.slice(7));for(const [k,v] of Object.entries(keep))if(k===LOOK||k==='@blink'||k.startsWith(SHAPE))pose[k]=v; write(P, pose); status(`Posed: ${PRESETS[a.slice(7)].label}`); }
+      else if(a==='shape-release'&&P.type==='model'&&World.modelInfo(P.asset)?.shapes?.includes(st.shape)){
+        const pose=current(P);delete pose[shapeKey(st.shape)];write(P,pose);
+      }
       else if (a === 'lookcentre') { const pose = current(P); delete pose[LOOK]; write(P, pose); }
       else if (a.startsWith('blink:')) { const pose = current(P), v = +a.slice(6); if (v) pose['@blink'] = [v, 0, 0]; else if (keyed(P)) pose['@blink'] = [0, 0, 0]; else delete pose['@blink']; write(P, pose); }
       else if (a.startsWith('look:')) { const [up, across] = a.slice(5).split(',').map(Number), pose = current(P); pose[LOOK] = [up, across, 0]; write(P, pose); }
@@ -278,6 +306,12 @@ const Pose = (() => {
     if (!e.target.closest?.('.sced')) return;
     const P = P_(); if (!P) return;
     if (e.target.matches('[data-posebone]')) { st.bone = e.target.value; SceneEd.refreshUI(); }
+    else if(e.target.matches('[data-poseshape]')&&P.type==='model'){
+      st.shape=World.modelInfo(P.asset)?.shapes?.includes(e.target.value)?e.target.value:'';SceneEd.refreshUI();
+    }
+    else if(e.target.matches('[data-shapeweight]')&&P.type==='model'&&World.modelInfo(P.asset)?.shapes?.includes(st.shape)){
+      const pose=current(P);pose[shapeKey(st.shape)]=[clampShape(+e.target.value/100),1,0];write(P,pose);
+    }
     else if (e.target.matches('[data-look]')) { const pose = current(P), a = pose[LOOK] || [0, 0, 0]; a[+e.target.dataset.look] = clampLook(e.target.value, +e.target.dataset.look ? 40 : 30); pose[LOOK] = a; write(P, pose); }
     else if (e.target.matches('[data-poseaxis]') && st.bone) { const pose = current(P), a = pose[st.bone] || [0, 0, 0]; a[+e.target.dataset.poseaxis]=customRig(P)?Math.max(-3600,Math.min(3600,Number.isFinite(+e.target.value)?+e.target.value:0)):(+e.target.value||0); pose[st.bone] = a; write(P, pose); }
   }, true);

@@ -48,6 +48,8 @@ for profile in ('arkit','vrm'):
         for k,side in [('L','Left'),('R','Right')]:key('blink'+side,['eye'+k,'iris'+k],sz=.08)
         for n,x,z in [('lookLeft',-.012,0),('lookRight',.012,0),('lookUp',0,.009),('lookDown',0,-.009)]:key(n,['irisL','irisR'],dx=x,dz=z)
     unknown=key('customAccent',['accent'],sx=1.8);jaw.value=.15;unknown.value=.27
+    key('Smile "soft" <take>',['mouth'],sx=1.65,sz=.6,dz=.012)
+    key('Brow up',['eyeL','irisL','eyeR','irisR'],dz=.012)
     for f,a,b in [(1,.15,.27),(25,.4,.61)]:
         jaw.value=a;jaw.keyframe_insert('value',frame=f);unknown.value=b;unknown.keyframe_insert('value',frame=f)
     face.data.shape_keys.animation_data.action.name='Base expression'

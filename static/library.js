@@ -290,6 +290,40 @@ const Library = (() => {
         if(f.gazeUp||f.gazeDown)axis(gy,'gazeUp','gazeDown');else{axis(gy,'upL','downL');axis(gy,'upR','downR');}}
     });
   }
+  // Artist-authored morph targets are editable by their exact glTF/FBX
+  // names. Multiple primitives carrying the same named shape are treated
+  // as a group, so split face materials stay in sync. Unknown names never
+  // redirect to a different or approximately matching target.
+  function modelShapes(root){
+    const names=new Set();root.traverse(n=>{
+      if(!n.morphTargetInfluences||!n.morphTargetDictionary)return;
+      for(const [name,i] of Object.entries(n.morphTargetDictionary)){
+        if(name&&Number.isInteger(i)&&i>=0&&i<n.morphTargetInfluences.length)names.add(name);
+      }
+    });
+    return [...names].sort((a,b)=>a.localeCompare(b));
+  }
+  function applyModelShapes(root,P,t,shapes){
+    if(!shapes?.length||typeof Pose==='undefined')return;
+    const pose=Pose.poseAt(P,t),active=new Map();
+    for(const name of shapes){
+      const k=pose?.['@shape:'+name];if(!Array.isArray(k))continue;
+      const value=Number(k[0]),amount=facialClamp(k[1]);if(!Number.isFinite(value)||!amount)continue;
+      active.set(name,[Math.max(-1,Math.min(2,value)),amount]);
+    }
+    if(!active.size)return;
+    // This explicit manual expression is the final layer, over the current
+    // source clip and speech. Released/untouched shapes keep their exact
+    // source or automatically evaluated value, even if it is outside 0..1.
+    root.traverse(n=>{
+      const m=n.morphTargetInfluences,d=n.morphTargetDictionary;if(!m||!d)return;
+      for(const [name,[value,amount]] of active){
+        if(!Object.prototype.hasOwnProperty.call(d,name))continue;
+        const i=d[name];if(!Number.isInteger(i)||i<0||i>=m.length)continue;
+        m[i]+=(value-m[i])*amount;
+      }
+    });
+  }
   // a model prop: the model at its own size (glTF is in metres), standing on the ground where it is put
   World.custom.model = (P, t = 0) => {
     const a = S.assets?.[P.asset]; if (!a?.src) return null;
@@ -311,7 +345,7 @@ const Library = (() => {
         let bones = false; g.traverse(n => { if (n.isBone) bones = true; });
         if (!bones && a.rig === 'auto' && World.autoRig) { try { c.autoRigged = World.autoRig(g, { mirror: !!a.rigMirror }); } catch (e) { console.warn('Could not rig the model', e); } }
         g.traverse(n => { if (n.isBone) c.bones = true; });
-        c.face=faceCapability(g);
+        c.face=faceCapability(g);c.shapes=modelShapes(g);
         const b = new T.Box3().setFromObject(g), ctr = b.getCenter(new T.Vector3());
         // a scan says where its own middle and floor are, and keeps them when it is scanned again (static/links.js)
         if (!c.scan) g.position.set(-ctr.x, -b.min.y, -ctr.z);
@@ -329,6 +363,7 @@ const Library = (() => {
     // then the pose it was given, bone by bone, over its rest pose or its clip (static/pose.js)
     World.poseHook?.(g, P, t);
     applyRigFace(g,P,t,c.face);
+    applyModelShapes(g,P,t,c.shapes);
     return g;
   };
   // read a model again from its asset, for one whose file changed; and what a loaded one is made of
@@ -336,7 +371,7 @@ const Library = (() => {
   World.modelGroup = id => modelCache.get(id)?.group || null;
   World.clipsOf = id => modelCache.get(id)?.clips?.map(x => x.name) || [];
   // whether a model has loaded, and has a skeleton of its own or one given it
-  World.modelInfo = id => { const c = modelCache.get(id); return c ? { loaded: !!c.group, bones: !!c.bones, autoRigged: !!c.autoRigged, scan: c.scan || null, face:c.face||null, failed: !!c.failed } : null; };
+  World.modelInfo = id => { const c = modelCache.get(id); return c ? { loaded: !!c.group, bones: !!c.bones, autoRigged: !!c.autoRigged, scan: c.scan || null, face:c.face||null, shapes:c.shapes||[], failed: !!c.failed } : null; };
   // give a model a skeleton (or take it away, or turn it round): it is loaded again with it
   function rigModel(id, how) {
     const a = S.assets?.[id]; if (!a) return;

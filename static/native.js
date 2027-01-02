@@ -17,6 +17,7 @@ const Native = (() => {
   const views = new Map();            // actual layer object -> active preview (IDs can repeat across projects)
   const finals = new Map();           // actual layer object -> prepared export frame
   let owner = null, touched = null, finalRun = 0;
+  let terrainBytes=null; // one immutable dry landscape GLB, only binary native frames
   let skyBytes = null;                 // only the most recently used asset; not one per frame
   const HDR_BYTES = 64 * 1024 * 1024;
   function skyPayload(o) {
@@ -48,7 +49,7 @@ const Native = (() => {
   function scope() {
     if (owner === S) return;
     for (const [L, v] of views) discard(L, v);
-    finals.clear(); skyBytes = null; owner = S; finalRun++;
+    finals.clear();skyBytes=null;terrainBytes=null;owner=S; finalRun++;
   }
   // Called once per outer canvas pass, not for pages temporarily nested inside it.
   // Off-screen/deleted worlds cannot retain decoded frames or queued work.
@@ -111,10 +112,11 @@ const Native = (() => {
     const optical = World.optics(cam,o);
     if (optical) Object.assign(job.camera,{fStop:optical.fStop,sensorHeight:optical.sensorHeight,focus:optical.focus});
     if (quality === 'final' && +o.samples > 0) job.samples = +o.samples;
-    // Capture page-local duration, timing and camera before awaiting the image:
-    // describeIn restores the editor's page at the first asynchronous boundary.
+    const cameraIds=new Set();
+    (function walk(parts){for(const P of Array.isArray(parts)?parts:[]){if(P?.type==='camera'&&P.id!=null)cameraIds.add(String(P.id));if(P?.children)walk(P.children);}})(o.objects);
+    // Capture page-local duration, timing and camera before awaiting the image.
     if(surfaceReady){await surfaceReady;if(B.shapedLand!==terrain)throw Error('Terrain changed while its surface image was loading');}
-    Object.assign(job,await propsGlb(B,eye,binary,shaped));
+    Object.assign(job,await propsGlb(B,eye,binary,shaped,cameraIds));
     if (hdr) {
       const bytes = await hdr;
       job.hdriData = binary ? bytes : b64(new Uint8Array(bytes));
@@ -123,9 +125,26 @@ const Native = (() => {
     if (!optical && job.eyes?.length && job.camera.dof) { let best = .45; const f = job.camera.focus, p = new T.Vector3(); for (const e of job.eyes) { const d = p.fromArray(e).sub(pos).dot(dir) - .01; if (Math.abs(d - f) < best) { best = Math.abs(d - f); job.camera.focus = d; job.camera.near = true; } } }
     return job;
   }
+  function releaseTerrainTransport(group){
+    if(!group||terrainBytes?.group===group)terrainBytes=null;
+  }
+  function dryTerrainSignature(group){
+    let ok=true;const keys=[];group.updateMatrixWorld(true);
+    group.traverseVisible(n=>{
+      if(n.userData.water||n.userData.nativeBuild||n.isSkinnedMesh||n.isBone||n.morphTargetInfluences?.length){ok=false;return;}
+      keys.push(n.uuid,...n.matrixWorld.elements);
+      if(!n.isMesh)return;
+      const g=n.geometry;keys.push(g.uuid,g.index?.version??0,...Object.entries(g.attributes).map(([name,a])=>name+':'+a.version),n.instanceMatrix?.version??0,n.instanceColor?.version??0);
+      for(const m of Array.isArray(n.material)?n.material:[n.material]){
+        if(!m||m.isShaderMaterial){ok=false;continue;}
+        keys.push(m.uuid,m.version,m.color?.getHex(),m.roughness,m.metalness,m.opacity);
+        for(const v of Object.values(m))if(v?.isTexture){if(v.isVideoTexture||v.isRenderTargetTexture){ok=false;continue;}keys.push(v.uuid,v.version,v.source?.version,v.offset.x,v.offset.y,v.repeat.x,v.repeat.y,v.rotation);}
+      }
+    });return ok?keys.join('|'):null;
+  }
   // the props and 3D layers as a glTF: what is only for the editor (camera guides, light beams drawn as cones,
   // dust drawn as points) is left out, as the renderer makes its own light and air
-  async function propsGlb(B, eye, binary = false,shaped=false) {
+  async function propsGlb(B,eye,binary=false,shaped=false,cameraIds=new Set()) {
     const roots = [shaped?B.shapedLand:null,B.props,...(B.members||[])].filter(Boolean);
     if (!roots.length || !T.GLTFExporter) return {};
     const hidden = [], more = { hair: [], tiles: {}, eyes: [] };
@@ -134,11 +153,25 @@ const Native = (() => {
     const lights = lightsOf(roots, eye), out = { particles: typeof Particle3D !== 'undefined' ? Particle3D.nativeRows(roots,eye) : [], lights, eyes: more.eyes.map(e => [e.x / M, e.y / M + eye, e.z / M]), tiles: more.tiles, hair: more.hair.map(h => packed(h)) };
     for (const r of roots) r.traverse(n => {
       if (n.visible && (n.userData.guide || n.userData.bulb || n.isLight || n.isPoints || n.material?.isShaderMaterial)) { n.visible = false; hidden.push(n); } });
-    let count = 0; for (const r of roots) r.traverse(n => { if (n.isMesh && n.visible) count++; });
-    try {
-      if (!count) return out;
-      const bin = await (World.mtoonExporter?.()||new T.GLTFExporter()).parseAsync(roots, { binary: true, onlyVisible: true });
-      return { ...out, glb: binary ? bin : b64(new Uint8Array(bin)) };
+    // Camera transforms travel in the camera descriptor, never as empty
+    // rendered glTF props. Otherwise a camera-only cut reimports unchanged
+    // large terrain and every material on every frame. Real geometry attached
+    // to a camera, bones and native rebuild markers must remain.
+    function meaningful(n){return n.visible&&(n.isMesh||n.isBone||n.userData.nativeBuild||n.children.some(meaningful));}
+    B.props?.traverse(n=>{if(n.visible&&cameraIds.has(String(n.userData.partId))&&!meaningful(n)){n.visible=false;hidden.push(n);}});
+    let count=0;for(const r of roots)r.traverseVisible(n=>{if(n.isMesh)count++;});
+    try{
+      if(!count)return out;
+      const transport=roots.filter(meaningful);
+      const group=binary&&shaped&&transport.length===1&&transport[0]===B.shapedLand?B.shapedLand:null;
+      const sig=group?dryTerrainSignature(group):null;
+      if(sig&&terrainBytes?.group===group&&terrainBytes.sig===sig)return {...out,glb:terrainBytes.bin};
+      terrainBytes=null;
+      const bin=await (World.mtoonExporter?.()||new T.GLTFExporter()).parseAsync(transport,{binary:true,onlyVisible:true});
+      // Bounded one-buffer cache. No retained base64 copy, no water animation,
+      // no moving props; live geometry edits and texture versions invalidate it.
+      if(sig&&bin.byteLength<=24*1024*1024&&B.shapedLand===group&&dryTerrainSignature(group)===sig)terrainBytes={group,sig,bin};
+      return { ...out,glb:binary?bin:b64(new Uint8Array(bin)) };
     } finally { for (const n of hidden) n.visible = true; for (const f of back) f?.(); }
   }
   // the lamps among them, in metres, watts for a lamp shining every way alike (4 pi times what it sends one way):
@@ -294,5 +327,5 @@ const Native = (() => {
     return prev.prepareFrame(t);
   };
 
-  return { describe, ask, askStatus, get status() { return server; }, beginScene, endScene, views, finals };
+  return { describe,ask,askStatus,releaseTerrainTransport, get status() { return server; }, beginScene, endScene, views, finals };
 })();

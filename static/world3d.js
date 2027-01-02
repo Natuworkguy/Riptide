@@ -1320,7 +1320,7 @@ const World = (() => {
   // swap a part when what it is built from changed
   function rebuild(B, name, key, make) {
     if (B.keys[name] === key) return B[name];
-    if (B[name]) { const old=B[name];B.scene.remove(old);if(B.solid)B.solid=B.solid.filter(x=>x!==old);const disposed=new Set();old.traverse?.(x => {
+    if (B[name]) { const old=B[name];if(name==='shapedLand'&&typeof Native!=='undefined')Native.releaseTerrainTransport?.(old);B.scene.remove(old);if(B.solid)B.solid=B.solid.filter(x=>x!==old);const disposed=new Set();old.traverse?.(x => {
       if(!(x.isMesh||x.isPoints)||x.userData.keep)return;
       // Instance transform/color buffers belong to the instance object,
       // not its shared source geometry. Three releases them on dispose.

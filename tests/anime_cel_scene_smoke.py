@@ -11,6 +11,7 @@ from PIL import Image
 
 out=Path(os.getenv("RIPTIDE_CEL_SCENE_OUT","/tmp/riptide-cel-interior"))
 out.mkdir(parents=True,exist_ok=True)
+textured=os.getenv("RIPTIDE_CEL_TEXTURED","")=="1"
 with sync_playwright() as pw:
     binary=os.getenv("RIPTIDE_CHROMIUM")
     browser=pw.chromium.launch(**({"executable_path":binary} if binary else {}),args=[
@@ -21,7 +22,7 @@ with sync_playwright() as pw:
     page.add_init_script("sessionStorage.setItem('riptide.open','1')")
     page.goto(os.getenv("RIPTIDE_URL","http://127.0.0.1:5198")+"/?window=cel-room-"+uuid4().hex)
     page.wait_for_function("typeof World!=='undefined' && typeof Native!=='undefined' && !document.body.classList.contains('booting')")
-    page.evaluate("""()=>{
+    page.evaluate("""textured=>{
       resizeComp(480,270);S.layers=[];S.dur=3;time=0;
       const L=addWorld('studio');L.name='The rain kept falling';
       const box=(name,at,size,color,finish='paint',round=.006)=>({type:'box',name,at,size,color,finish,round});
@@ -104,10 +105,21 @@ with sync_playwright() as pw:
         {id:'camera',type:'camera',name:'Arrival reaction',at:[.38,1.48,2.02],lens:68,lookAt:'camera-target',aim:0,focusOn:'focuspoint',aperture:9.0,
           keys:{at:[{t:0,v:[.38,1.48,2.02],ease:'sineInOut'},{t:3,v:[.18,1.52,1.80]}]}},
       ];
+      if(textured){
+        // The exact originally failing geometry and lens: derivative-bump
+        // singularities on slim vertical window seams were spread by DOF.
+        for(const O of objects){
+          if(/^(Oiled floor|Wood wainscot|Wainscot cap|Wall picture trim|Carved panel edge|Bay window base|Carved window stool|Window header|Timber jamb|Upper transom|Sash cross-mullion|Shelf top|Shelf bottom|Shelf cheek|Table|Chair)/.test(O.name))O.finish='wood';
+          if(/^(Warm plaster wall|Muted inset print|Distant building|Page block)/.test(O.name))O.finish='concrete';
+          if(/^Bound book/.test(O.name))O.finish='leatherette';
+          if(O.id==='camera-target')O.at=[.10,1.42,-.04];
+          if(O.id==='camera'){O.lens=61;O.aperture=4.8;}
+        }
+      }
       Object.assign(L.p,{sky:'studio',ground:'none',sunEl:28,sunAz:137,sunPower:65,style:'toon',ink:76,
         bloom:0,grain:0,fringe:0,ao:0,dof:0,filmResponse:'agx',exposure:-.22,objects,shots:[{t:0,cam:'camera'}]});
       World.version++;refresh();
-    }""")
+    }""",textured)
     (out/"The rain kept falling.rip").write_text(page.evaluate("serialize()"))
     records=[]
     for t,name,export in [(.55,"waiting",False),(1.47,"recognition",True),(2.55,"relief",False)]:
@@ -116,27 +128,40 @@ with sync_playwright() as pw:
           const now=performance.now();renderScene(c.getContext('2d'),t,1);const png=c.toDataURL('image/png').split(',')[1],elapsed=performance.now()-now;
           const {B,cam}=World.stage(L,o,t),data=c.getContext('2d').getImageData(0,0,S.w,S.h).data,colors=new Set();
           for(let i=0;i<data.length;i+=32)colors.add(data[i]+','+data[i+1]+','+data[i+2]);
-          let mesh=0,materials=new Set(),lathe=0;B.props.traverse(n=>{if(n.isMesh&&n.visible){mesh++;for(const m of [n.material].flat())materials.add(m.uuid);}});
+          let mesh=0,materials=new Set(),lathe=0,bump=0,roughness=0,preserved=0;
+          B.props.traverse(n=>{if(n.isMesh&&n.visible){mesh++;const source=[n.userData.preToon||n.material].flat(),active=[n.material].flat();
+            for(let i=0;i<active.length;i++){const m=active[i],a=source[i];materials.add(m.uuid);if(a.bumpMap){bump++;if(m.bumpMap===a.bumpMap)preserved++;}if(a.roughnessMap&&m.roughnessMap===a.roughnessMap)roughness++;}}});
           for(const P of L.p.objects)if(P.type==='mesh')lathe++;
           const camera=cam.position.toArray(),focus=cam.userData.focusAxial,shadowSpan=B.sun.shadow.camera.right-B.sun.shadow.camera.left;
           const job=exp?await Native.describe(L,{...o,render:'native'},t,S.w,S.h,'final'):null;
-          return {png,job,elapsed,mesh,materials:materials.size,lathe,camera,focus,shadowSpan,colors:colors.size};
+          return {png,job,elapsed,mesh,materials:materials.size,lathe,camera,focus,shadowSpan,colors:colors.size,bump,roughness,preserved};
         }""",{"t":t,"export":export})
         d=out/name;d.mkdir(exist_ok=True)
         (d/"preview.png").write_bytes(base64.b64decode(r.pop("png")))
         with Image.open(d/"preview.png") as im:
             pixels=list(im.convert("RGB").getdata());white=sum(min(px)>242 for px in pixels)
-            assert white<len(pixels)*.035, (name,white,len(pixels))
+            assert white<(12 if textured else len(pixels)*.035), (name,white,len(pixels))
             assert len(set(pixels))>500, name
         job=r.pop("job")
         if job:
             (d/"scene.glb").write_bytes(base64.b64decode(job.pop("glb")))
             (d/"job.json").write_text(json.dumps(job))
         assert r["mesh"]>90 and r["lathe"]>=3 and r["colors"]>100 and r["shadowSpan"]<=2400
+        if textured: assert r["bump"]>20 and r["roughness"]>20 and r["preserved"]==r["bump"],r
         print(name,r,flush=True);records.append(r)
     assert records[0]["camera"]!=records[-1]["camera"]
     assert records[0]["focus"]!=records[-1]["focus"]
     assert (out/"waiting/preview.png").read_bytes()!=(out/"relief/preview.png").read_bytes()
+    if textured:
+        # The bug is shared by Three Natural and Cel, independent of ink;
+        # physical lens and bloom must stay enabled and textures must remain.
+        for style,bloom in [("natural",0),("toon",5)]:
+            data=page.evaluate("""({style,bloom})=>{const L=S.layers.find(l=>l.type==='world');L.p.style=style;L.p.bloom=bloom;
+              const c=document.createElement('canvas');c.width=S.w;c.height=S.h;renderScene(c.getContext('2d'),1.47,1);return c.toDataURL('image/png').split(',')[1];}""",{"style":style,"bloom":bloom})
+            f=out/(style+"-bloom-"+str(bloom)+".png");f.write_bytes(base64.b64decode(data))
+            with Image.open(f) as im:
+                white=sum(min(px)>242 for px in im.convert("RGB").getdata());assert white<12,(style,bloom,white)
+            print("Textured lens regression",style,bloom,white,flush=True)
     assert not errors,errors
     (out/"preview-stats.json").write_text(json.dumps(records,indent=2))
     browser.close()

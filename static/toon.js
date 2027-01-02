@@ -546,16 +546,25 @@ const Toon = (() => {
   }
   const aq=v=>Math.round(v*500)/500;
   function animeFace(skull,P,pose,m,blink,lip,talk,mouthKind) {
-    const iris=P.eyes||'#5b3a22', dark=P.lashes||shade(P.hair||'#25202c',.17), eyes=[];
+    const iris=P.eyes||'#5b3a22', dark=P.lashes||shade(P.hair||'#25202c',.17), eyes=[], mature=!!BUILDS[P.build]&&!['kid','tiny'].includes(P.build);
     const add=(k,x0,x1,lo,hi,off,material)=>{const n=mesh(animePatch(k,x0,x1,lo,hi,off),material);n.userData.animePigment=true;skull.add(n);return n;};
     for(const sx of [1,-1]){
-      const cx=sx*.372,cy=-.023,w=.283,h=aq(clamp((m.lidU-m.lidL)/84,.10,1.35)*(1-.985*blink)*(1+sx*clamp(m.arch,-.14,.14)*.9)),tilt=aq(.041+m.lidTilt*.002),shift=aq((m.lidU+m.lidL)*.0008),happyCurve=aq(Math.max(0,m.smile)*.038*(1-Math.min(h,1))+.012*blink);
+      const cx=sx*(mature?.361:.372),cy=-.023,w=mature?.267:.283,h=aq((mature?.91:1)*clamp((m.lidU-m.lidL)/84,.10,1.35)*(1-.985*blink)*(1+sx*clamp(m.arch,-.14,.14)*.9)),tilt=aq(.041+m.lidTilt*.002),shift=aq((m.lidU+m.lidL)*.0008),happyCurve=aq(Math.max(0,m.smile)*.038*(1-Math.min(h,1))+.012*blink);
       const u=x=>clamp((x-cx)/w,-1,1),arc=x=>Math.pow(Math.max(0,1-u(x)**2),.72);
       const mid=x=>cy+shift+sx*u(x)*tilt+happyCurve*arc(x);
-      const lo=x=>mid(x)-.086*h*arc(x)*(1-.09*sx*u(x)),hi=x=>mid(x)+.185*h*arc(x)*(1+.15*sx*u(x));
-      const key=['anime-eye',sx,h,tilt,shift,happyCurve].join('|');
+      const lo=x=>mid(x)-(mature?.072:.086)*h*arc(x)*(1-.16*sx*u(x)),hi=x=>mid(x)+(mature?.161:.185)*h*arc(x)*(1+.18*sx*u(x));
+      const key=['anime-eye',mature?'adult':'child',sx,h,tilt,shift,happyCurve].join('|');
       const white=animeFaceMat(P.eyeWhite||'#f5eee6');
       if(h>.035)add(key+'white',cx-w,cx+w,lo,hi,.010,white);
+      // The upper lid casts a graphic cool-beige band into the sclera; its
+      // width follows the opening and tapered corners, not a camera-facing
+      // eye image. Irises remain clipped to the same actual curved aperture.
+      if(mature&&h>.25){
+        const soft=x=>Math.max(lo(x),hi(x)-.028*arc(x)*Math.min(1,h));
+        add(key+'sclera-shade',cx-w,cx+w,soft,hi,.012,animeFaceMat(shade(P.eyeWhite||'#f5eee6',.80)));
+        const x0=sx>0?cx-w*.65:cx-w*.87,x1=sx>0?cx+w*.87:cx+w*.65;
+        add(key+'waterline',x0,x1,x=>lo(x)-.012*arc(x),x=>lo(x),.012,animeFaceMat(shade(P.skin||'#e0a98a',1.06)));
+      }
       const lashW=x=>.004+.018*Math.pow(Math.max(0,1-u(x)**2),.45)+.020*Math.max(0,u(x)*sx)**1.5;
       add(key+'lash',cx-w,cx+w,x=>hi(x)-lashW(x)*.25,x=>hi(x)+lashW(x),.017,inkMat(dark,1));
       if(h>.22){
@@ -577,17 +586,17 @@ const Toon = (() => {
       const browFn=x=>browY+bt*((x-cx)/bw)+.041*(1-((x-cx)/bw)**2),browThickness=x=>.022*Math.pow(Math.max(0,1-((x-cx)/bw)**2),.6)+.006;
       add(['anime-brow',sx,browY,bt].join('|'),cx-bw,cx+bw,x=>browFn(x)-browThickness(x),x=>browFn(x)+browThickness(x),.009,inkMat(P.brows||shade(P.hair||'#25202c',.4),1));
       const pieces=[
-        {id:'rim',r:.124,z:.020,material:inkMat(shade(iris,.17),1)},
-        {id:'iris',r:.108,z:.024,material:animeIrisMat(iris),fibers:true},
-        {id:'pupil',r:.051*clamp(m.pupil,.7,1.35),z:.030,material:inkMat('#17101a',1)},
-        {id:'catch',r:.032,z:.033,dx:-.047,dy:.071,material:inkMat('#fff9ec',1)},
-        {id:'catch2',r:.014,z:.035,dx:.048,dy:-.065,material:inkMat('#fff9ec',1)},
+        {id:'rim',r:mature?.112:.124,z:.020,material:inkMat(shade(iris,.17),1)},
+        {id:'iris',r:mature?.100:.108,z:.024,material:animeIrisMat(iris),fibers:true},
+        {id:'pupil',r:(mature?.045:.051)*clamp(m.pupil,.7,1.35),z:.030,material:inkMat('#17101a',1)},
+        {id:'catch',r:mature?.026:.032,z:.033,dx:-.044,dy:mature?.057:.071,material:inkMat('#fff9ec',1)},
+        {id:'catch2',r:mature?.011:.014,z:.035,dx:.043,dy:mature?-.053:-.065,material:inkMat('#fff9ec',1)},
       ];
       for(const piece of pieces){piece.node=new T.Mesh(animeEmpty,piece.material);piece.node.userData.animePigment=true;skull.add(piece.node);}
       const place=(nx,ny)=>{
         const px=aq(cx+clamp(nx,-1,1)*.104),py=aq(cy+shift+.028+clamp(ny,-1,1)*.064);
         for(const q of pieces){
-          const xx=px+(q.dx||0), yy=py+(q.dy||0), rx=q.r,ry=q.r*1.23, x0=Math.max(cx-w,xx-rx),x1=Math.min(cx+w,xx+rx);
+          const xx=px+(q.dx||0), yy=py+(q.dy||0), rx=q.r,ry=q.r*(mature?1.14:1.23), x0=Math.max(cx-w,xx-rx),x1=Math.min(cx+w,xx+rx);
           q.node.visible=h>.105 && x1>x0;if(!q.node.visible)continue;
           const e=x=>ry*Math.sqrt(Math.max(0,1-((x-xx)/rx)**2));
           q.node.geometry=animePatch([key,q.id,px,py,aq(rx)].join('|'),x0,x1,x=>Math.max(lo(x),Math.min(hi(x),yy-e(x))),x=>Math.max(lo(x),Math.min(hi(x),yy+e(x))),q.z,!!q.fibers);if(q.fibers)animeIrisColour(q.node.geometry,xx,yy,rx,ry);q.node.visible=q.node.geometry.index.count>0;

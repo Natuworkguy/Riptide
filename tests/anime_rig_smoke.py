@@ -41,9 +41,9 @@ with sync_playwright() as pw:
           const c=document.createElement('canvas');c.width=S.w;c.height=S.h;renderScene(c.getContext('2d'),t,1);
           const {B}=World.stage(L,state(L,t),t);const source=World.modelGroup('celRig'),original=[];
           source.traverse(n=>{if(n.isSkinnedMesh)original.push(n.material);});
-          let skin=0,tex=0,norm=0,metal=0,converted=0,preserved=0,bone=null,unchanged=true;
+          let skin=0,tex=0,norm=0,rough=0,metal=0,converted=0,preserved=0,bone=null,unchanged=true;
           B.props.traverse(n=>{if(!n.isSkinnedMesh)return;skin++;const m=n.material,pre=n.userData.preToon;
-            if(m.isMeshToonMaterial){converted++;if(pre?.map&&m.map===pre.map)tex++;if(pre?.normalMap&&m.normalMap===pre.normalMap)norm++;}
+            if(m.isMeshToonMaterial){converted++;if(pre?.map&&m.map===pre.map)tex++;if(pre?.normalMap&&m.normalMap===pre.normalMap)norm++;if(pre?.roughnessMap&&m.roughnessMap===pre.roughnessMap)rough++;}
             else if(m.metalness>.7)metal++;
             if(original.includes(pre||m))preserved++;
             if(n.skeleton){const tip=n.skeleton.bones.find(b=>b.name==='Tip');if(tip)bone=tip.quaternion.toArray();}
@@ -52,7 +52,7 @@ with sync_playwright() as pw:
           const job=style==='toon'&&t>.5?await Native.describe(L,{...state(L,t),render:'native'},t,S.w,S.h,'final'):null;
           const data=c.getContext('2d').getImageData(0,0,S.w,S.h).data,colors=new Set();
           for(let i=0;i<data.length;i+=32)colors.add(data[i]+','+data[i+1]+','+data[i+2]);
-          return {png:c.toDataURL('image/png').split(',')[1],job,skin,tex,norm,metal,converted,preserved,bone,unchanged,colours:colors.size};
+          return {png:c.toDataURL('image/png').split(',')[1],job,skin,tex,norm,rough,metal,converted,preserved,bone,unchanged,colours:colors.size};
         }""",{"style":style,"t":t})
         path=out/name;path.mkdir(exist_ok=True)
         (path/"preview.png").write_bytes(base64.b64decode(r.pop("png")))
@@ -63,7 +63,7 @@ with sync_playwright() as pw:
         print(name,r,flush=True)
         assert r["skin"]>=2 and r["bone"] and r["unchanged"] and r["metal"]>=1 and r["preserved"]==r["skin"]
         assert r["colours"]>100
-        if style=="toon":assert r["converted"]>=1 and r["tex"]>=1 and r["norm"]>=1
+        if style=="toon":assert r["converted"]>=1 and r["tex"]>=1 and r["norm"]>=1 and r["rough"]>=1
         else:assert r["converted"]==0
         results.append(r)
     assert results[0]["bone"]!=results[1]["bone"]

@@ -8,6 +8,29 @@
 // Everything moves with time alone, so a frame looks the same however it is reached, in the preview or an export.
 const World = (() => {
   const T = window.RiptideThree, M = 100;
+  // Three's derivative bump perturbation is undefined at projected
+  // seams/grazing silhouettes where dFdx or dFdy has zero length, or the
+  // tangent determinant vanishes. In the HDR composer those invalid
+  // normals become white pinpricks that the physical lens/bloom spreads.
+  // Fall back ONLY for singular samples; retain the actual authored bump
+  // gradient and the original HDR lighting on every regular surface.
+  if (T?.ShaderChunk?.bumpmap_pars_fragment) {
+    const chunk = T.ShaderChunk.bumpmap_pars_fragment;
+    const start = 'vec3 vSigmaX = normalize( dFdx( surf_pos.xyz ) );', end = 'return normalize( abs( fDet ) * surf_norm - vGrad );';
+    if (chunk.includes(start) && chunk.includes(end)) {
+      T.ShaderChunk.bumpmap_pars_fragment = chunk.replace(start, `vec3 dx = dFdx( surf_pos.xyz ), dy = dFdy( surf_pos.xyz );
+        float dx2 = dot(dx, dx), dy2 = dot(dy, dy);
+        if (!(dx2 > 1e-16 && dx2 < 1e30 && dy2 > 1e-16 && dy2 < 1e30)) return surf_norm;
+        vec3 vSigmaX = dx * inversesqrt(dx2);`)
+        .replace('vec3 vSigmaY = normalize( dFdy( surf_pos.xyz ) );', 'vec3 vSigmaY = dy * inversesqrt(dy2);')
+        .replace('vec3 vGrad = sign( fDet ) * ( dHdxy.x * R1 + dHdxy.y * R2 );', `if (!(abs(fDet) > 1e-6 && abs(fDet) < 1.001)) return surf_norm;
+        vec3 vGrad = sign( fDet ) * ( dHdxy.x * R1 + dHdxy.y * R2 );`)
+        .replace(end, `vec3 perturbed = abs(fDet) * surf_norm - vGrad;
+        float n2 = dot(perturbed, perturbed);
+        if (!(n2 > 1e-16 && n2 < 1e30)) return surf_norm;
+        return perturbed * inversesqrt(n2);`);
+    }
+  }
   const R = () => R3D._;
   // how a world is laid out on the frame: through a lens, or all round for 360 video and VR, on a planetarium's dome, or
   // as a little planet (pano.js)

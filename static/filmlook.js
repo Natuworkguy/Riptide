@@ -169,8 +169,10 @@ const FilmLook = (() => {
   const CEL_LIGHT=`uniform vec4 uCelBands,uCelAcc;
 uniform vec3 uCelShadow,uCelKey;
 uniform float uCelAccentMix;
+uniform vec3 uCelSurface;
+#include <roughnessmap_pars_fragment>
 varying vec3 vViewPosition;
-struct ToonMaterial { vec3 diffuseColor; };
+struct ToonMaterial { vec3 diffuseColor; float roughness; };
 void RE_Direct_Toon(const in IncidentLight directLight,const in vec3 geometryPosition,const in vec3 geometryNormal,const in vec3 geometryViewDir,const in vec3 geometryClearcoatNormal,const in ToonMaterial material,inout ReflectedLight reflectedLight){
   vec3 N=normalize(geometryNormal),L=normalize(directLight.direction),V=normalize(geometryViewDir);
   float nl=dot(N,L), aa=max(uCelAcc.w,min(.07,.70*fwidth(nl)));
@@ -179,34 +181,50 @@ void RE_Direct_Toon(const in IncidentLight directLight,const in vec3 geometryPos
   ramp=mix(ramp,uCelKey,lit);
   reflectedLight.directDiffuse+=ramp*directLight.color*BRDF_Lambert(material.diffuseColor);
   vec3 hv=L+V;float nh=dot(N,hv/max(length(hv),1e-5));
-  float spec=smoothstep(uCelAcc.y-.025,uCelAcc.y+.025,nh)*smoothstep(.05,.24,nl);
+  // A polished dielectric highlights tightly and strongly; rough cloth
+  // spreads the reflection and has a lower peak. The source roughness map
+  // is sampled once when the material is assembled, not per light.
+  float rough=clamp(material.roughness,.055,1.);
+  float threshold=clamp(uCelAcc.y+(.45-rough)*.11,.72,.97),width=mix(.012,.058,rough);
+  float spec=smoothstep(threshold-width,threshold+width,nh)*smoothstep(.05,.24,nl);
+  float peak=mix(1.25,.19,rough)/.78;
+  float coatRough=clamp(uCelSurface.z,.035,1.);
+  float coat=smoothstep(.97-.12*coatRough,.99-.08*coatRough,nh)*uCelSurface.y*(1.-coatRough)*.025*max(nl,0.);
   float rim=smoothstep(.73,.985,1.-abs(dot(N,V)))*max(0.,nl);
   vec3 tint=mix(material.diffuseColor,vec3(.86,.91,1.),uCelAccentMix);
-  reflectedLight.directSpecular+=directLight.color*tint*(uCelAcc.x*spec+uCelAcc.z*rim);
+  reflectedLight.directSpecular+=directLight.color*(tint*(uCelAcc.x*spec*peak+uCelAcc.z*rim)+vec3(coat));
 }
 void RE_IndirectDiffuse_Toon(const in vec3 irradiance,const in vec3 geometryPosition,const in vec3 geometryNormal,const in vec3 geometryViewDir,const in vec3 geometryClearcoatNormal,const in ToonMaterial material,inout ReflectedLight reflectedLight){
   reflectedLight.indirectDiffuse+=irradiance*mix(vec3(1.),uCelShadow,.68)*BRDF_Lambert(material.diffuseColor);
 }
 #define RE_Direct RE_Direct_Toon
 #define RE_IndirectDiffuse RE_IndirectDiffuse_Toon`;
-  const toonMats = new WeakMap();
+  const toonMats = new WeakMap(), celSurfaces=new WeakMap();
   const plain = m => m && m.isMeshStandardMaterial && (m.userData?.toon || m.onBeforeCompile === T.Material.prototype.onBeforeCompile) && !m.userData?.noToon &&
     (m.userData?.toon || (!(m.transmission>.02)&&!(m.metalness>.35)&&!(m.transparent&&m.opacity<.995)));
   const profileOf=m=>CEL_PROFILES[m.userData?.toon]||CEL_PROFILES.base;
   function shadeCel(x,m){
-    const p=profileOf(m);
+    const p=profileOf(m),surface={value:new T.Vector3(m.roughness??.6,m.clearcoat??0,m.clearcoatRoughness??.1)};
+    celSurfaces.set(x,surface);
     x.onBeforeCompile=sh=>{
       Object.assign(sh.uniforms,{uCelBands:{value:new T.Vector4(...p.band)},uCelAcc:{value:new T.Vector4(...p.acc)},
-        uCelShadow:{value:new T.Vector3(...p.shadow)},uCelKey:{value:new T.Vector3(...p.key)},uCelAccentMix:{value:p.accentMix??.27}});
+        uCelShadow:{value:new T.Vector3(...p.shadow)},uCelKey:{value:new T.Vector3(...p.key)},uCelAccentMix:{value:p.accentMix??.27},uCelSurface:surface});
+      if(x.roughnessMap){const map=x.roughnessMap;if(map.matrixAutoUpdate)map.updateMatrix();
+        sh.uniforms.roughnessMap={value:map};sh.uniforms.roughnessMapTransform={value:map.matrix};}
       sh.fragmentShader=sh.fragmentShader.replace('#include <lights_toon_pars_fragment>',CEL_LIGHT)
+        .replace('#include <lights_toon_fragment>',`ToonMaterial material;
+          material.diffuseColor=diffuseColor.rgb;material.roughness=uCelSurface.x;
+          #ifdef USE_ROUGHNESSMAP
+            material.roughness*=texture2D(roughnessMap,vRoughnessMapUv).g;
+          #endif`)
         .replace('reflectedLight.directDiffuse + reflectedLight.indirectDiffuse + totalEmissiveRadiance',
           'reflectedLight.directDiffuse + reflectedLight.indirectDiffuse + reflectedLight.directSpecular + totalEmissiveRadiance');
     };
-    x.customProgramCacheKey=()=> 'riptide-cel-light-v2';
+    x.customProgramCacheKey=()=> 'riptide-cel-light-v3';
   }
   function syncCel(x,m){
     let changed=false;
-    for(const k of ['map','normalMap','bumpMap','aoMap','lightMap','alphaMap','emissiveMap','transparent','side','vertexColors','alphaTest','depthWrite']){
+    for(const k of ['map','normalMap','normalMapType','bumpMap','roughnessMap','aoMap','lightMap','alphaMap','emissiveMap','transparent','side','vertexColors','alphaTest','alphaHash','depthWrite','flatShading']){
       if(x[k]!==m[k]){x[k]=m[k];changed=true;}
     }
     x.color.copy(m.color);if(m.emissive)x.emissive.copy(m.emissive);
@@ -214,6 +232,8 @@ void RE_IndirectDiffuse_Toon(const in vec3 irradiance,const in vec3 geometryPosi
     if(m.normalScale)x.normalScale.copy(m.normalScale);
     x.bumpScale=m.bumpScale;x.aoMapIntensity=m.aoMapIntensity;x.lightMapIntensity=m.lightMapIntensity;
     x.userData={...m.userData};
+    celSurfaces.get(x)?.value.set(m.roughness??.6,m.clearcoat??0,m.clearcoatRoughness??.1);
+    if(x.roughnessMap?.matrixAutoUpdate)x.roughnessMap.updateMatrix();
     if(changed)x.needsUpdate=true;
   }
   function toonOf(m) {
@@ -225,7 +245,7 @@ void RE_IndirectDiffuse_Toon(const in vec3 irradiance,const in vec3 geometryPosi
     x.userData={...m.userData};x.polygonOffset=m.polygonOffset;x.polygonOffsetFactor=m.polygonOffsetFactor;x.polygonOffsetUnits=m.polygonOffsetUnits;
     // Preserve ordinary source material texture/normal/alpha sampling. The
     // geometry, joints, morph weights, skinning, and material slots are untouched.
-    x.normalScale.copy(m.normalScale||new T.Vector2(1,1));x.bumpMap=m.bumpMap;x.bumpScale=m.bumpScale;x.aoMap=m.aoMap;x.aoMapIntensity=m.aoMapIntensity;x.lightMap=m.lightMap;x.lightMapIntensity=m.lightMapIntensity;
+    x.normalScale.copy(m.normalScale||new T.Vector2(1,1));x.normalMapType=m.normalMapType;x.alphaHash=m.alphaHash;x.roughnessMap=m.roughnessMap;x.bumpMap=m.bumpMap;x.bumpScale=m.bumpScale;x.aoMap=m.aoMap;x.aoMapIntensity=m.aoMapIntensity;x.lightMap=m.lightMap;x.lightMapIntensity=m.lightMapIntensity;
     shadeCel(x,m);
     toonMats.set(m, x); return x;
   }

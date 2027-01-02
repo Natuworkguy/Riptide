@@ -39,19 +39,21 @@ for p,slot in zip(data.polygons,slots):
         if seam and i<rings*n and i%n==0:u=1.
         uv.data[k].uv=(u,(v[i][2]/1.2))
 # Original fabric palette and a shallow geometric woven normal map.
-im=Image.new("RGB",(64,64));normal=Image.new("RGB",(64,64))
+im=Image.new("RGB",(64,64));normal=Image.new("RGB",(64,64));roughness=Image.new("RGB",(64,64))
 for y in range(64):
     for x in range(64):
         stripe=((x//16+y//16)%2)==0
         im.putpixel((x,y),(147,81,55) if stripe else (57,103,126))
         normal.putpixel((x,y),(128+round(12*math.sin(x/64*math.tau*4)),128+round(10*math.cos(y/64*math.tau*4)),252))
-for a,name in [(im,"fabric.png"),(normal,"fabric-normal.png")]:a.save(out/name)
+        r=round(42+178*y/63);roughness.putpixel((x,y),(r,r,r))
+for a,name in [(im,"fabric.png"),(normal,"fabric-normal.png"),(roughness,"fabric-roughness.png")]:a.save(out/name)
 m=bpy.data.materials.new("Art-directed cloth texture")
 m.use_nodes=True;t=m.node_tree.nodes;l=m.node_tree.links
 bs=t.get("Principled BSDF");bs.inputs["Roughness"].default_value=.78
 tex=t.new("ShaderNodeTexImage");tex.image=bpy.data.images.load(str((out/"fabric.png").resolve()));tex.image.pack();l.new(tex.outputs["Color"],bs.inputs["Base Color"])
 nt=t.new("ShaderNodeTexImage");nt.image=bpy.data.images.load(str((out/"fabric-normal.png").resolve()));nt.image.colorspace_settings.name="Non-Color";nt.image.pack()
 nn=t.new("ShaderNodeNormalMap");nn.inputs["Strength"].default_value=.3;l.new(nt.outputs["Color"],nn.inputs["Color"]);l.new(nn.outputs["Normal"],bs.inputs["Normal"])
+rt=t.new("ShaderNodeTexImage");rt.image=bpy.data.images.load(str((out/"fabric-roughness.png").resolve()));rt.image.colorspace_settings.name="Non-Color";rt.image.pack();l.new(rt.outputs["Color"],bs.inputs["Roughness"])
 metal=bpy.data.materials.new("Original metal cuff");metal.use_nodes=True;mb=metal.node_tree.nodes.get("Principled BSDF")
 mb.inputs["Base Color"].default_value=(.25,.20,.10,1);mb.inputs["Metallic"].default_value=.92;mb.inputs["Roughness"].default_value=.26
 data.materials.append(m);data.materials.append(metal)

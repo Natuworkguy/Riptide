@@ -106,17 +106,17 @@ assert.equal(stage(195,'toon','preview','field'),5000);
 assert.equal(stage(195),600);assert.equal(stage(195),600);
 // Same renderer hook translates a mapped, editable matte source but leaves
 // untagged high-metal PBR surfaces alone and restores exact sources.
-const sourceMap=new T.Texture(),sourceNormal=new T.Texture();
-const source=new T.MeshStandardMaterial({color:'#748b9a',map:sourceMap,normalMap:sourceNormal});
+const sourceMap=new T.Texture(),sourceNormal=new T.Texture(),sourceRoughness=new T.Texture();
+const source=new T.MeshStandardMaterial({color:'#748b9a',map:sourceMap,normalMap:sourceNormal,roughnessMap:sourceRoughness,roughness:.74});
 const metal=new T.MeshStandardMaterial({metalness:.9,roughness:.2});
 const matteMesh=new T.Mesh(new T.BoxGeometry(10,10,10),source),metalMesh=new T.Mesh(new T.BoxGeometry(10,10,10),metal);
 props.add(matteMesh,metalMesh);stage(195);
 assert(matteMesh.material.isMeshToonMaterial);assert.equal(matteMesh.material.map,sourceMap);
-assert.equal(matteMesh.material.normalMap,sourceNormal);assert.equal(metalMesh.material,metal);
-const shader={uniforms:{},fragmentShader:'#include <lights_toon_pars_fragment> reflectedLight.directDiffuse + reflectedLight.indirectDiffuse + totalEmissiveRadiance'};
+assert.equal(matteMesh.material.normalMap,sourceNormal);assert.equal(matteMesh.material.roughnessMap,sourceRoughness);assert.equal(metalMesh.material,metal);
+const shader={uniforms:{},fragmentShader:'#include <lights_toon_pars_fragment> #include <lights_toon_fragment> reflectedLight.directDiffuse + reflectedLight.indirectDiffuse + totalEmissiveRadiance'};
 matteMesh.material.onBeforeCompile(shader);
-assert(shader.uniforms.uCelBands&&shader.uniforms.uCelAccentMix);assert(shader.fragmentShader.includes('reflectedLight.directSpecular'));
-const editColor=new T.Color('#bd6a90');source.color.copy(editColor);stage(195);
+assert(shader.uniforms.uCelBands&&shader.uniforms.uCelAccentMix);assert.equal(shader.uniforms.uCelSurface.value.x,.74);assert.equal(shader.uniforms.roughnessMap.value,sourceRoughness);assert(shader.fragmentShader.includes('texture2D(roughnessMap,vRoughnessMapUv).g'));assert(shader.fragmentShader.includes('reflectedLight.directSpecular'));
+const editColor=new T.Color('#bd6a90');source.color.copy(editColor);source.roughness=.23;stage(195);assert.equal(shader.uniforms.uCelSurface.value.x,.23);
 assert(matteMesh.material.color.equals(editColor));stage(195,'natural');
 assert.equal(matteMesh.material,source);assert.equal(metalMesh.material,metal);
 

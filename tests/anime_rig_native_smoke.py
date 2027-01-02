@@ -13,6 +13,10 @@ mats=anime.materials(w.props);converted=[m for m in mats if m.get(anime._FLAG)]
 assert len(converted)==1 and len(mats)>=2
 m=converted[0];toon=m.node_tree.nodes.get(anime._PREFIX+"diffuse")
 assert toon.inputs["Color"].is_linked and toon.inputs["Normal"].is_linked
+rough=m.node_tree.nodes.get(anime._PREFIX+"reflection-width");peak=m.node_tree.nodes.get(anime._PREFIX+"reflection-strength")
+assert rough.inputs["Value"].is_linked and peak.inputs["Value"].is_linked
+source=m.node_tree.nodes.get(m.get(anime._FLAG)).inputs["Roughness"]
+assert source.is_linked and rough.inputs["Value"].links[0].from_socket==source.links[0].from_socket
 assert any(not x.get(anime._FLAG) and next(n for n in x.node_tree.nodes if n.type=="BSDF_PRINCIPLED").inputs["Metallic"].default_value>.7 for x in mats)
 line=w.sc.view_layers[0].freestyle_settings.linesets[0].linestyle
 assert line.thickness_modifiers.get(anime._TAPER)

@@ -17,9 +17,9 @@ _TAPER = "Riptide authored stroke tips"
 # pixels. Size/smooth, tinted shadow floor and a restrained band reflection
 # distinguish skin, matte cloth, hair and gloss without rewriting base maps.
 _PROFILES = {
-    "base": (.62,.045,(.88,.92,1.0),.30,0.0),
-    "skin": (.64,.065,(1.0,.83,.93),.30,.0),
-    "face": (.65,.065,(.97,.91,.97),.35,.0),
+    "base": (.62,.045,(.88,.92,1.0),.30,.025),
+    "skin": (.64,.065,(1.0,.83,.93),.30,.012),
+    "face": (.65,.065,(.97,.91,.97),.35,.005),
     "hair": (.58,.028,(.77,.86,1.0),.28,.085),
     "cloth": (.62,.05,(.85,.91,1.0),.29,.015),
     "gloss": (.58,.028,(.88,.92,1.0),.28,.16),
@@ -69,6 +69,31 @@ def _copy_input(tree, source, dest):
         dest.default_value = source.default_value
 
 
+def _metallic_active(socket):
+    """Recognise the exact packed glTF roughness-map/zero-metal factor.
+
+    Blender imports the RGB packed image as Separate Color.B → Multiply(0)
+    even though the declared metallicFactor is zero. It is safe to shade
+    that dielectric; linked or genuinely metallic materials stay untouched.
+    Do not try to evaluate arbitrary user procedural node graphs.
+    """
+    if not socket:
+        return False
+    if not socket.is_linked:
+        return socket.default_value > .35
+    n = socket.links[0].from_node
+    if n.type == "MATH" and n.operation == "MULTIPLY":
+        for flat, mapped in [(n.inputs[0], n.inputs[1]), (n.inputs[1], n.inputs[0])]:
+            if flat.is_linked or flat.default_value != 0.0 or not mapped.is_linked:
+                continue
+            link = mapped.links[0]; separate = link.from_node
+            if separate.type == "SEPARATE_COLOR" and link.from_socket.name == "Blue":
+                image = separate.inputs[0]
+                if image.is_linked and image.links[0].from_node.type == "TEX_IMAGE":
+                    return False
+    return True
+
+
 def _convert(mat):
     if mat.get(_FLAG):
         return False
@@ -85,7 +110,7 @@ def _convert(mat):
     metal = original.inputs.get("Metallic")
     emission = original.inputs.get("Emission Strength")
     if any(s and (s.is_linked or s.default_value > threshold)
-           for s, threshold in ((tr, .02), (metal, .35), (emission, .05))):
+           for s, threshold in ((tr, .02), (emission, .05))) or _metallic_active(metal):
         return False
     if a and (a.is_linked or a.default_value < .995):
         return False
@@ -124,8 +149,22 @@ def _convert(mat):
         # for cloth. This uses the actual incoming light and surface normal.
         glossy = node("ShaderNodeBsdfToon", "graphic-reflection")
         glossy.component = "GLOSSY"
-        glossy.inputs["Size"].default_value = .24 if kind == "hair" else .15
-        glossy.inputs["Smooth"].default_value = .045
+        # Link the original roughness (including the actual imported map)
+        # to the reflection lobe size and peak. A rough dielectric broadens
+        # the band and lowers its peak; a polished one does the inverse.
+        # The same map is still connected to the untouched PBR material.
+        rough = original.inputs["Roughness"]
+        def rough_range(name, low, high, dest):
+            remap = node("ShaderNodeMapRange", name)
+            remap.clamp = True
+            remap.inputs["From Min"].default_value = 0.0
+            remap.inputs["From Max"].default_value = 1.0
+            remap.inputs["To Min"].default_value = low
+            remap.inputs["To Max"].default_value = high
+            _copy_input(tree, rough, remap.inputs["Value"])
+            tree.links.new(remap.outputs["Result"], dest)
+        rough_range("reflection-width", .12, .34, glossy.inputs["Size"])
+        rough_range("reflection-edge", .026, .068, glossy.inputs["Smooth"])
         accent_color = node("ShaderNodeMixRGB", "reflection-palette")
         accent_color.blend_type = "MIX"
         accent_color.inputs[0].default_value = .12 if kind == "hair" else .27
@@ -135,7 +174,7 @@ def _convert(mat):
         if original.inputs["Normal"].is_linked:
             _copy_input(tree, original.inputs["Normal"], glossy.inputs["Normal"])
         accent = node("ShaderNodeMixShader", "highlight-combine")
-        accent.inputs[0].default_value = highlight
+        rough_range("reflection-strength", highlight*1.28, highlight*.18, accent.inputs[0])
         tree.links.new(lit, accent.inputs[1])
         tree.links.new(glossy.outputs["BSDF"], accent.inputs[2])
         lit = accent.outputs[0]

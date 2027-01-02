@@ -15,7 +15,7 @@ const TimeNR = (() => {
   const on = L => L.type === 'video' && +L.p.tnr > 0 && !(L.p.tween && L.p.tween !== 'none');
 
   // ----- the footage's own frames, read without moving the clip -----
-  const readers=derivedFootageReaders(),cache=new Map(),busy=new Set(),FRAMES=new Map();
+  const readers=derivedFootageReaders(),cache=new Map(),busy=new Set(),FRAMES=new Map(),jobs=new Map();
   const urlOf = id => (!exporting && !fullFrames && typeof Proxies !== 'undefined' && Proxies.url(id)) || VURL[id];
   const sourceKey=id=>{const url=urlOf(id);return url?readers.key(id,url):null;};
   const ready = v => v.readyState >= 2 ? Promise.resolve() : new Promise(r => { const go=()=>{v.removeEventListener('loadeddata',go);clearTimeout(to);r();},to=setTimeout(go,6000);v.addEventListener('loadeddata',go); });
@@ -92,7 +92,12 @@ const TimeNR = (() => {
     return o; }
 
   // ----- one frame cleaned -----
-  async function make(L, t) {
+  function make(L,t){const source=sourceKey(L.p.asset);if(!source)return Promise.resolve(null);const i=quickAt(L,t),cached=i==null?null:keyOf(L,i);
+    if(cached&&cache.has(cached))return Promise.resolve(cache.get(cached)||null);
+    const k=cached||`${source}|t${clipT(L,t).toFixed(4)}|${span(L.p)}|${Math.round(+L.p.tnr)}|${Math.round(+(L.p.tnrMotion??50))}`;
+    let job=jobs.get(k);if(!job){job=makeFrame(L,t).finally(()=>{if(jobs.get(k)===job)jobs.delete(k);});jobs.set(k,job);}return job;}
+  function prepareLayer(L,t){return on(L)&&visibleAt(L,t)?make(L,t):Promise.resolve();}
+  async function makeFrame(L, t) {
     const id=L.p.asset,o=readers.capture(id,urlOf(id));if(!o)return null;const a=o.a,v=o.v,n=span(L.p),amt=Math.max(0,Math.min(1,+L.p.tnr/100)),care=Math.max(0,Math.min(1,(+(L.p.tnrMotion??50))/100));
     const settings=`${n}|${Math.round(+L.p.tnr)}|${Math.round(+(L.p.tnrMotion??50))}`;
     const {g,i}=await at(L,t),k=`${o.key}|${i}|${settings}`;if(!readers.current(o))return null;
@@ -135,7 +140,7 @@ const TimeNR = (() => {
       return { ok: true, layer: L.id, amount: L.p.tnr, frames_each_side: span(L.p), care: +L.p.tnrMotion, message: amt > 0 ? `${L.name}: noise over time ${amt}%, ${span(L.p)} frames each side` : `${L.name}: noise over time off` };
     },
   });
-  function releaseAsset(id){readers.release(id);const pre=JSON.stringify(id)+'|';for(const map of [cache,FRAMES])for(const [k,c] of map)if(k.startsWith(pre)){readers.canvasFree(c);map.delete(k);}}
-  function clear(){readers.clear();for(const map of [cache,FRAMES]){for(const c of map.values())readers.canvasFree(c);map.clear();}busy.clear();}
-  return {frame,prepare,make,field,warp,noiseOf,on,releaseAsset,clear};
+  function releaseAsset(id){readers.release(id);const pre=JSON.stringify(id)+'|';for(const map of [cache,FRAMES])for(const [k,c] of map)if(k.startsWith(pre)){readers.canvasFree(c);map.delete(k);}for(const k of jobs.keys())if(k.startsWith(pre))jobs.delete(k);}
+  function clear(){readers.clear();for(const map of [cache,FRAMES]){for(const c of map.values())readers.canvasFree(c);map.clear();}busy.clear();jobs.clear();}
+  return {frame,prepare,prepareLayer,make,field,warp,noiseOf,on,releaseAsset,clear};
 })();

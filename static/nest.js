@@ -116,11 +116,15 @@ const Nest = (() => {
   } }, 250);
   // for exports: every placed page's clips on the frame for time t, then waited for
   async function seek(t) {
-    const jobs = [];
+    const jobs = [], effects = [];
     const walk = (Ls, t, d) => { if (d >= MAX_DEPTH) return; for (const L of Ls) {
       if (L.type !== 'page' || L.hidden || !visibleAt(L, t)) continue; const pg = pageOf(L); if (!pg || visiting.includes(pg.id)) continue; const u = localTime(L, t, pg); if (u == null) continue;
       visiting.push(pg.id); videoPath.push([L.id, pg.id]);
-      try { within(pg, () => { for (const V of S.layers) if (V.type === 'video' && visibleAt(V, u)) { const v = videoEl(V); if (v) jobs.push([v, clipT(V, u)]); }
+      try { within(pg, () => { for (const V of S.layers) if (V.type === 'video' && visibleAt(V, u)) { const v = videoEl(V); if (v) jobs.push([v, clipT(V, u)]);
+        // Effects use this sequence's local clip time and edit context, not
+        // the outer timeline. Capture plans now, then await outside within().
+        if(typeof Tween!=='undefined')effects.push(Tween.prepareLayer(V,u).catch(()=>{}));
+        if(typeof TimeNR!=='undefined')effects.push(TimeNR.prepareLayer(V,u).catch(()=>{})); }
         walk(S.layers.filter(X => X.type === 'page'), u, d + 1); }); }
       finally { videoPath.pop(); visiting.pop(); } } };
     walk(S.layers, t, 0);
@@ -131,6 +135,7 @@ const Nest = (() => {
       const go = () => { v.removeEventListener('loadedmetadata', go); v.addEventListener('seeked', done); try { v.currentTime = ct; } catch { done(); } };
       if (v.readyState < 1) v.addEventListener('loadedmetadata', go); else go();
     })));
+    await Promise.all(effects);
   }
 
   // ----- the sound: the placed page's whole mix, made once and kept until its sound changes -----

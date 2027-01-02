@@ -6,7 +6,7 @@
 // playing, the editor shows the clip's own (making them takes a moment each). The clip's frame rate is read from the
 // footage itself, the first time.
 const Tween = (() => {
-  const cache = new Map(), busy = new Set(), RATES = [12, 15, 23.976, 24, 25, 29.97, 30, 48, 50, 59.94, 60, 100, 120];
+  const cache = new Map(), busy = new Set(), jobs=new Map(), RATES = [12, 15, 23.976, 24, 25, 29.97, 30, 48, 50, 59.94, 60, 100, 120];
   const readers=derivedFootageReaders(), grids=new Map();
   const urlOf = id => (!exporting && !fullFrames && typeof Proxies !== 'undefined' && Proxies.url(id)) || VURL[id];
   const sourceKey=id=>{const url=urlOf(id);return url?readers.key(id,url):null;};
@@ -53,7 +53,11 @@ const Tween = (() => {
   async function prepare(t) {
     const doc=S;for(const L of S.layers){if(S!==doc)return;if(L.type==='video'&&L.p.tween&&L.p.tween!=='none'&&visibleAt(L,t)&&!cache.has(keyOf(L,t)))await make(L,t).catch(()=>{});}
   }
-  async function make(L, t) {
+  function make(L,t) {
+    const k=keyOf(L,t);if(!k)return Promise.resolve(null);if(cache.has(k))return Promise.resolve(cache.get(k)||null);
+    let job=jobs.get(k);if(!job){job=makeFrame(L,t).finally(()=>{if(jobs.get(k)===job)jobs.delete(k);});jobs.set(k,job);}return job;
+  }
+  async function makeFrame(L, t) {
     const id=L.p.asset,o=readers.capture(id,urlOf(id));if(!o)return null;const a=o.a,v=o.v,k=keyOf(L,t),ct=clipT(L,t),mode=L.p.tween,g=await grid(id);
     if(!readers.current(o)||!k)return null;
     const fa=g.b+Math.floor((ct-g.b)/g.dur+1e-6)*g.dur,u=(ct-fa)/g.dur;
@@ -132,7 +136,7 @@ const Tween = (() => {
   // starts to the first frame of the clip that starts there. The two ends match the frames either side exactly, so
   // nothing jumps; the picture moves from one to the other while the sound plays on. Made for cuts in one shot: the
   // other clip's frame is taken in this clip's own framing.
-  const cuts = new Map(), cutBusy = new Set();
+  const cuts = new Map(), cutBusy = new Set(), cutJobs=new Map();
   const half = () => .5 / (typeof FPS !== 'undefined' ? FPS : 30);
   function partner(L, out) {
     const at = out ? lout(L) : lin(L);
@@ -149,7 +153,8 @@ const Tween = (() => {
     const B = tr.out ? [P, clipT(P, lin(P))] : [L, clipT(L, lin(L) + (L.tin.dur || 0))];
     const ak=sourceKey(A[0].p.asset),bk=sourceKey(B[0].p.asset);if(!ak||!bk)return null;return {A,B,u,ak,bk,key:`${ak}@${A[1].toFixed(4)}>${bk}@${B[1].toFixed(4)}|${u.toFixed(3)}`};
   }
-  async function makeCut(L,c){
+  function makeCut(L,c){if(cuts.has(c.key))return Promise.resolve(cuts.get(c.key));let job=cutJobs.get(c.key);if(!job){job=makeCutFrame(L,c).finally(()=>{if(cutJobs.get(c.key)===job)cutJobs.delete(c.key);});cutJobs.set(c.key,job);}return job;}
+  async function makeCutFrame(L,c){
     const a=S.assets[L.p.asset];if(!a)return null;const W=Math.min(a.w||1280,1920),H=Math.round(W*(a.h||720)/(a.w||1280));
     const owner=([X],key)=>{const o=readers.capture(X.p.asset,urlOf(X.p.asset));return o?.key===key?o:null;},oa=owner(c.A,c.ak),ob=owner(c.B,c.bk);if(!oa||!ob)return null;
     const grab=(o,at)=>readers.read(o,async v=>{await seek(v,at);if(!readers.current(o)||v.readyState<2)return null;const k=document.createElement('canvas');k.width=W;k.height=H;k.getContext('2d').drawImage(v,0,0,W,H);return k;});
@@ -167,7 +172,11 @@ const Tween = (() => {
     const doc=S;for(const L of S.layers){if(S!==doc)return;if(L.type!=='video'||!visibleAt(L,t))continue;const c=cutAt(L,t); if (c && !cuts.has(c.key)) await makeCut(L, c).catch(() => {}); }
   }
   async function prepareAll(t) { const doc=S;await prepare(t);if(S===doc)await prepareCuts(t); }
-  function releaseAsset(id){readers.release(id);const pre=JSON.stringify(id)+'|';for(const map of [cache,cuts])for(const [k,c] of map)if(k.startsWith(pre)||k.includes('>'+pre)){readers.canvasFree(c);map.delete(k);}for(const k of grids.keys())if(k.startsWith(pre))grids.delete(k);}
-  function clear(){readers.clear();for(const map of [cache,cuts]){for(const c of map.values())readers.canvasFree(c);map.clear();}grids.clear();busy.clear();cutBusy.clear();}
-  return { frame, prepare: prepareAll, grid, make, cut, cutAt, partner, releaseAsset, clear };
+  // Called synchronously while the source sequence is in context, so clip
+  // mapping and smooth-cut partners are captured before any decoder awaits.
+  function prepareLayer(L,t){const work=[];if(L.type!=='video'||!visibleAt(L,t))return Promise.resolve();
+    if(L.p.tween&&L.p.tween!=='none')work.push(make(L,t));const c=cutAt(L,t);if(c)work.push(makeCut(L,c));return Promise.all(work);}
+  function releaseAsset(id){readers.release(id);const pre=JSON.stringify(id)+'|';for(const map of [cache,cuts])for(const [k,c] of map)if(k.startsWith(pre)||k.includes('>'+pre)){readers.canvasFree(c);map.delete(k);}for(const map of [grids,jobs,cutJobs])for(const k of map.keys())if(k.startsWith(pre)||k.includes('>'+pre))map.delete(k);}
+  function clear(){readers.clear();for(const map of [cache,cuts]){for(const c of map.values())readers.canvasFree(c);map.clear();}grids.clear();jobs.clear();cutJobs.clear();busy.clear();cutBusy.clear();}
+  return { frame, prepare: prepareAll, prepareLayer, grid, make, cut, cutAt, partner, releaseAsset, clear };
 })();

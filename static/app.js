@@ -6241,11 +6241,13 @@ function releaseVideoElements(url) {
   for (const v of Object.values(VEL)) if (url == null || v._url === url) disposeVideoElement(v);
 }
 function dropVideoCache(id) {
+  if (typeof Cutout !== 'undefined') Cutout.releaseAsset?.(id);
   if(typeof Tween!=='undefined')Tween.releaseAsset?.(id);if(typeof TimeNR!=='undefined')TimeNR.releaseAsset?.(id);
   delete VLOAD[id]; delete VBLOB[id];
   if (VURL[id]) { releaseVideoElements(VURL[id]); URL.revokeObjectURL(VURL[id]); delete VURL[id]; }
 }
 function clearProjectVideos(except = null) {
+  if (typeof Cutout !== 'undefined') Cutout.clear?.();
   if(typeof Tween!=='undefined')Tween.clear?.();if(typeof TimeNR!=='undefined')TimeNR.clear?.();
   releaseVideoElements(null); directVideoOwners.clear();
   for (const id of new Set([...Object.keys(VBLOB), ...Object.keys(VLOAD), ...Object.keys(VURL)])) if (id !== except) dropVideoCache(id);
@@ -6663,7 +6665,7 @@ $('#assetGrid').addEventListener('click', async e => {
       }
     }
     if(typeof World!=='undefined'){World.version++;for(const id of removed)World.releaseShapedSurface?.(id);}
-    for (const id of removed) { delete S.assets[id]; delete IMG[id]; }
+    for (const id of removed) { if (typeof Cutout !== 'undefined') Cutout.releaseAsset?.(id); delete S.assets[id]; delete IMG[id]; }
     // A removed clip's original media is still needed by Undo and named
     // versions. Stop its decoder now; the bounded history owns the Blob.
     if (VURL[rm]) releaseVideoElements(VURL[rm]);

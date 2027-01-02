@@ -42,17 +42,8 @@ const Liquid = (() => {
   const deg = v => v * Math.PI / 180;
   const smooth = (x, a, b) => { const t = clamp((x - a) / (b - a), 0, 1); return t * t * (3 - 2 * t); };
 
-  // ----- the ground: the desert's own dunes (as its coarse ground draws them), and the patch's own shape -----
-  const ph = (() => { const r = World.rng(11); return [r() * 9, r() * 9, r() * 9]; })();
-  const duneAt = (x, z) => (Math.sin(x * .021 + ph[0] + Math.sin(z * .013) * 2) * 6 + Math.sin(z * .037 + ph[1] + x * .01) * 3
-    + Math.sin((x + z) * .09 + ph[2]) * .8) * smooth(Math.hypot(x, z), 25, 140);
-  // the desert ground is a grid 20 m apart, drawn in triangles: the patch meets it exactly as it is drawn
-  function landAt(x, z) {
-    const gx = (x + 4000) / 20, gz = (z + 4000) / 20, ix = Math.floor(gx), iz = Math.floor(gz), u = gx - ix, v = gz - iz;
-    const at = (i, j) => duneAt(i * 20 - 4000, j * 20 - 4000);
-    const a = at(ix, iz), b = at(ix, iz + 1), c = at(ix + 1, iz + 1), d = at(ix + 1, iz);
-    return u + v <= 1 ? a + u * (d - a) + v * (b - a) : c + (1 - u) * (b - c) + (1 - v) * (d - c);
-  }
+  // The exact same radial dune triangles that the world draws.
+  // No separate coarse heightfield or artificial patch terrain.
   function bumps(x, z) {
     let s = 0, a = .22, f = .11;
     for (let i = 0; i < 5; i++) { s += a * Math.sin(x * f + i * 1.7 + Math.sin(z * f * .7 + i) * 1.3) * Math.cos(z * f * 1.13 - i * 2.1 + Math.sin(x * f * .5) * .9); a *= .5; f *= 2.03; }
@@ -80,7 +71,7 @@ const Liquid = (() => {
   // ----- the patch: where it is, its cells, and the walls the props make -----
   function setup(o, first) {
     const surf = SURFACES[o.ground] || SURFACES.desert;
-    const land = o.ground === 'desert' ? landAt : o.ground === 'mountains' && World.heights?.mountains ? (x, z) => World.heights.mountains(x, z, o) : () => 0;
+    const land = o.ground === 'desert' ? Dunes.surfaceSampler(...Dunes.center(first.x,first.z),M) : o.ground === 'mountains' && World.heights?.mountains ? (x, z) => World.heights.mountains(x, z, o) : () => 0;
     const sx = first.x, sz = first.z, X0 = sx - SIZE / 2, Z0 = sz - 18;
     const n = N * N, base = new Float32Array(n), wall = new Uint8Array(n), edge = new Float32Array(n);
     const feet = [];
@@ -98,15 +89,16 @@ const Liquid = (() => {
       const fade = smooth(Math.min(i, j, N - 1 - i, N - 1 - j) * CELL, 1, 8);
       // its shape: falling gently away from where the liquid lands, a low rise behind, a hollow to fill on the way
       // and bumps to find a way round; sand may drift up against a prop, never fall away from under it
-      const dz = z - sz, dx = x - sx;
-      let clear = 1;
-      for (const F of feet) { const d2 = (x - F.x) ** 2 + (z - F.z) ** 2; clear = Math.min(clear, 1 - Math.exp(-d2 / 9)); }
-      const fall = -.07 * clamp(dz, -20, 8) + .09 * Math.abs(dx) / (1 + Math.abs(dx) * .08);
-      const shape = 1.1 * Math.exp(-(dx * dx) / 160 - (dz + 4) ** 2 / 90) - .9 * Math.exp(-((dx + 3) ** 2 + (dz - 11) ** 2) / 26) + bumps(x, z) * .6;
-      const sh = fall + shape;
-      base[k] = land(x, z) + (sh * clear + Math.max(0, sh) * (1 - clear)) * fade * surf.relief
-        // a floor or a street is never quite flat: a few centimetres of dips for water to find
-        + (surf.relief === 0 && o.ground === 'floor' ? bumps(x * 1.7, z * 1.7) * .07 * fade : 0);
+      base[k]=land(x,z);
+      if(o.ground!=='desert'){
+        const dz=z-sz,dx=x-sx;let clear=1;
+        for(const F of feet){const d2=(x-F.x)**2+(z-F.z)**2;clear=Math.min(clear,1-Math.exp(-d2/9));}
+        const fall=-.07*clamp(dz,-20,8)+.09*Math.abs(dx)/(1+Math.abs(dx)*.08);
+        const shape=1.1*Math.exp(-(dx*dx)/160-(dz+4)**2/90)-.9*Math.exp(-((dx+3)**2+(dz-11)**2)/26)+bumps(x,z)*.6;
+        const sh=fall+shape;
+        base[k]+=(sh*clear+Math.max(0,sh)*(1-clear))*fade*surf.relief
+          +(surf.relief===0&&o.ground==='floor'?bumps(x*1.7,z*1.7)*.07*fade:0);
+      }
       edge[k] = fade;
       for (const F of feet) {
         const lx = (x - F.x) * F.c - (z - F.z) * F.s, lz = (x - F.x) * F.s + (z - F.z) * F.c;
@@ -338,15 +330,16 @@ const Liquid = (() => {
     g.setAttribute('aWet', new T.BufferAttribute(new Float32Array(nv), 1));
     g.setAttribute('aBed', new T.BufferAttribute(new Float32Array(nv * 4), 4));      // depth, ripple strength, rock, flow-x
     g.setAttribute('aDir', new T.BufferAttribute(new Float32Array(nv), 1));          // flow-z
-    const grass = geo.surf.tex === 'grass', tile = grass ? 14 : 8000 / 3000, pos = g.attributes.position, uv = g.attributes.uv;
-    for (let i = 0; i < pos.count; i++) { const x = pos.getX(i) / M, z = pos.getZ(i) / M; uv.setXY(i, x / tile, grass ? z / tile : -z / tile); }
+    const grass = geo.surf.tex === 'grass', dune=o.ground==='desert', tile = grass ? 14 : 8000 / 3000, pos = g.attributes.position, uv = g.attributes.uv;
+    for (let i = 0; i < pos.count; i++) { const x = pos.getX(i) / M, z = pos.getZ(i) / M; if(dune)uv.setXY(i,(.925*x+.38*z)/2.4,(-.38*x+.925*z)/2.4);else uv.setXY(i, x / tile, grass ? z / tile : -z / tile); }
     const own = t => { const c = t.clone(); c.needsUpdate = true; c.repeat.set(1, 1); c.offset.set(0, 0); return c; };
     const soil = o.ground === 'field' ? '#' + World.lin(o.groundColor).lerp(World.lin(o.plants || '#c09a48'), .45).getHexString(T.SRGBColorSpace) : o.groundColor;
-    const look = grass ? { map: World.grassTex() } : { map: own(World.tex(geo.surf.tex, 3000, true)), bumpMap: own(World.tex(geo.surf.tex, 3000)), bumpScale: 1.2 };
-    const mat = new T.MeshStandardMaterial({ color: World.lin(grass ? o.groundColor || '#4f6b2f' : soil), roughness: .95, metalness: 0, ...look,
-      polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -1 });
+    const look = dune?{}:grass ? { map: World.grassTex() } : { map: own(World.tex(geo.surf.tex, 3000, true)), bumpMap: own(World.tex(geo.surf.tex, 3000)), bumpScale: 1.2 };
+    const mat = dune?World.duneMaterial(soil,o.floorFinish):new T.MeshStandardMaterial({color:World.lin(grass?o.groundColor||'#4f6b2f':soil),roughness:.95,metalness:0,...look});
+    mat.polygonOffset=true;mat.polygonOffsetFactor=-1;mat.polygonOffsetUnits=-1;
+    const prior=mat.onBeforeCompile?.bind(mat),priorKey=mat.customProgramCacheKey?.()||'';
     const u = { uTime: { value: 0 }, uNoise: { value: noise() }, uSunUp: { value: 1 } };
-    mat.onBeforeCompile = sh => {
+    mat.onBeforeCompile = (sh,r) => {
       Object.assign(sh.uniforms, u);
       sh.vertexShader = 'attribute float aWet, aDir; attribute vec4 aBed; varying float vWet; varying vec4 vBed; varying vec2 vFlowDir; varying vec3 vWP;\n'
         + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\n vWet = aWet; vBed = aBed; vFlowDir = vec2(aBed.w, aDir); vWP = (modelMatrix * vec4(position, 1.)).xyz / 100.;');
@@ -393,12 +386,13 @@ const Liquid = (() => {
                 gw += dir * slope * .1 * rb;
               }
               // fine grains up close
-              gw += ngrad(p * 3.1, 3) * .05 * (1. - wetK * .6);
+              gw += ngrad(p * 3.1, 3) * .05 * (1. - wetK * .6) * ${dune?"max(wetK,rb)":"1."};
               vec3 nW = vec3(-gw.x, 0., -gw.y);
               normal = normalize(normal + (viewMatrix * vec4(nW, 0.)).xyz);
             }`);
+      prior?.(sh,r);
     };
-    mat.customProgramCacheKey = () => 'liquid-sand-2';
+    mat.customProgramCacheKey = () => priorKey+'|liquid-sand-3';
     const m = new T.Mesh(g, mat); m.receiveShadow = true; m.frustumCulled = false; m.userData.u = u;
     return m;
   }
@@ -677,5 +671,10 @@ const Liquid = (() => {
     },
   });
 
-  return { KINDS, RATE, SURFACES, simulate, N, SIZE, CELL, runs };
+  function groundAnchor(L,o){
+    if(o.ground!=='desert')return null;
+    const first=partsOf(o,L)[0];if(!first)return null;
+    const source=spoutOf(first);return Dunes.center(source.x,source.z);
+  }
+  return { KINDS, RATE, SURFACES, simulate, N, SIZE, CELL, runs, groundAnchor };
 })();

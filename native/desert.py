@@ -17,7 +17,7 @@ def smooth(a,b,x):
 def center(x,z):
     return math.floor(x/16+.5)*16, math.floor(z/16+.5)*16
 
-def height(x,z,far):
+def legacy_height(x,z,far):
     a=.925*x+.38*z
     b=-.38*x+.925*z
     warp=14*np.sin(b*.016)+5*np.sin(b*.048+np.sin(a*.009)*1.1)+2.2*np.sin(b*.103+a*.016)
@@ -31,6 +31,38 @@ def height(x,z,far):
     h+=.8*np.sin(a*.005)+.45*np.sin(b*.008)
     h+=(3.2*np.sin(a*.013+1.6*np.sin(b*.008))+.9*np.sin(b*.017+a*.009))*smooth(180,650,far)
     return h*smooth(3,35,np.hypot(x,z))
+
+def dune_profile(phase,height,spacing,windward=1.35,angle=27):
+    # Reserve slope for overlapping scales; dry sand repose is ~32 degrees.
+    crest=1-np.clip(height/(spacing*math.tan(math.radians(angle))),.14,.55)
+    p=np.mod(phase,1)
+    return np.where(p<crest,(p/crest)**windward,(1-p)/(1-crest))
+
+
+def height(x,z,far):
+    a=.925*x+.38*z;b=-.38*x+.925*z
+    # Wind direction and ridge spacing change slowly across a connected
+    # dune field. Compound dunes keep their large silhouettes at distance.
+    warp=25*np.sin(b*.009)+9*np.sin(b*.027+np.sin(a*.005)*1.3)+3*np.sin(b*.066+a*.009)
+    phase=(a+warp+14*np.sin(a*.004+b*.006))/112
+    amp=12.5+5.5*np.sin(b*.005+a*.002)+3*np.sin(b*.013-a*.005)
+    amp*=.77+.23*np.sin(a*.007+np.sin(b*.004)*1.6)
+    primary=amp*(dune_profile(phase,amp,112)-.41)
+    secondary_amp=.85+.35*np.sin(b*.045+a*.015)
+    secondary=secondary_amp*(dune_profile((a+5*np.sin(b*.07)+.17*b-14)/31,secondary_amp,31,1.2,20)-.43)
+    crest=1-np.clip(amp/(112*math.tan(math.radians(27))),.14,.55)
+    p=np.mod(phase,1)
+    lee=smooth(crest-.06,crest+.035,p)*(1-smooth(.92,1.,p))
+    secondary*=1-.72*lee
+    broad_amp=13+5*np.sin(b*.0024+a*.0013)
+    broad_phase=(a+70*np.sin(b*.0028)+18*np.sin(b*.009))/530
+    broad=broad_amp*(.5*np.sin(math.tau*broad_phase)+.16*np.sin(b*.012+a*.006))
+    raw=primary*(1-smooth(350,1050,far))+secondary*(1-smooth(105,330,far))+broad
+    # Maintain the existing close origin (where many saved camera/prop
+    # layouts begin); larger terrain rolls into the surrounding scene.
+    blend=smooth(18,145,np.hypot(x,z))
+    return legacy_height(x,z,far)*(1-blend)+raw*blend
+
 
 @lru_cache(maxsize=1)
 def grid():
@@ -57,7 +89,7 @@ def material(world):
     m=world.bpy.data.materials.new("Aeolian sand")
     m.use_nodes=True
     k=Nodes(m.node_tree)
-    pos=k.n("ShaderNodeNewGeometry").outputs["Position"]
+    geo=k.n("ShaderNodeNewGeometry");pos=geo.outputs["Position"]
     base=k.n("ShaderNodeRGB");base.name="Sand tint";base.outputs[0].default_value=srgb("#c69b6a")
     macro=k.noise(pos,.08,4,.6)
     grain=k.noise(pos,430,2,.65)
@@ -70,6 +102,11 @@ def material(world):
     wave=k.math("POWER",k.math("ADD",k.math("MULTIPLY",k.math("SINE",phase),.5),.5),2.)
     ripple=k.math("MULTIPLY",wave,k.ramp(k.noise(pos,1.65,4,.62),.29,.72))
     ripple=k.math("ADD",ripple,k.math("MULTIPLY",k.noise(pos,17,3,.62),.18))
+    # Avalanche-smoothed lee faces carry fewer wind ripples than the
+    # windward approach. Keep the grain normal at millimetre scale.
+    face=k.n("ShaderNodeVectorMath",operation="DOT_PRODUCT",inputs={0:geo.outputs["Normal"],1:(.925,-.38,0)})
+    lee=k.ramp(face.outputs["Value"],.10,.55)
+    ripple=k.math("MULTIPLY",ripple,k.math("SUBTRACT",1,k.math("MULTIPLY",lee,.82)))
     micro=k.n("ShaderNodeBump",inputs={"Strength":.5,"Distance":.00045,"Height":grain})
     bump=k.n("ShaderNodeBump",inputs={"Strength":.72,"Distance":.0032,"Height":ripple,"Normal":micro.outputs["Normal"]})
     sand=k.n("ShaderNodeBsdfPrincipled",inputs={"Base Color":color.outputs[0],"Roughness":.86,"IOR":1.46,"Specular IOR Level":.25,"Normal":bump.outputs["Normal"]})
@@ -88,17 +125,24 @@ def clear(world):
 
 def build(world,o,camera):
     from .world import srgb
-    cx,cz=center(float(camera[0]),float(camera[2]))
+    anchor=o.get("duneCenter")
+    if isinstance(anchor,(tuple,list)) and len(anchor)==2:
+        try:
+            ax,az=map(float,anchor)
+            if not math.isfinite(ax) or not math.isfinite(az) or max(abs(ax),abs(az))>1e7:raise ValueError()
+            cx,cz=center(ax,az)
+        except (TypeError,ValueError,OverflowError):
+            cx,cz=center(float(camera[0]),float(camera[2]))
+    else:
+        cx,cz=center(float(camera[0]),float(camera[2]))
     ob=getattr(world,"_desert_object",None)
     if world.changed("desert-grid",[cx,cz]) or ob is None:
         coords=surface(cx,cz)
         if ob is None:
-            me=world.bpy.data.meshes.new("Aeolian dunes")
-            me.from_pydata(coords.tolist(),[],grid()[3]);me.update()
-            ob=world.bpy.data.objects.new("Aeolian dunes",me);world.col.objects.link(ob)
+            from .flora import mesh_object
+            ob=mesh_object(world.bpy,"Aeolian dunes",coords,grid()[3],collection=world.col,smooth=True)
             world._desert_object=ob
-            for p in me.polygons:p.use_smooth=True
-            me.materials.append(material(world))
+            ob.data.materials.append(material(world))
         else:
             ob.data.vertices.foreach_set("co",coords.ravel());ob.data.update();ob.update_tag(refresh={"DATA"})
     ob.data.materials[0].node_tree.nodes["Sand tint"].outputs[0].default_value=srgb(o.get("groundColor") or "#c69b6a")

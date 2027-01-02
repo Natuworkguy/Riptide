@@ -37,3 +37,47 @@ plane. A separate GPU measurement is necessary on M4 or RTX 5060 Ti before
 making a performance or memory claim. More convincing large dune fields,
 aerial atmosphere, cloud lighting and erosion remain work, not features this
 change claims to have completed.
+
+
+## Compound dune fields and exact liquid contact
+
+The existing Desert ground uses compound, slowly wandering aeolian ridges
+and physically scaled asymmetric slip faces, with the original close origin
+blended into the surrounding field. Primary dunes, small secondary crests
+and a broader sand mass retain more varied silhouettes without adding
+vertices or controls. The numerical slope test measured a maximum 36.57°
+over its sampled grid, with unchanged 25,345 vertices / 50,496 triangles.
+A steep lee avalanche face retains fine sand grains but fewer wind-driven
+ripples than the windward approach. Native mesh creation uses bulk writes;
+the field renderer avoids evaluating dune heights when it only needs
+the radial layout for crops.
+
+The old liquid patch still sampled the obsolete 20 m sinusoidal ground,
+which no longer matched the visible dune mesh. The replacement uses exact
+barycentric interpolation of the current radial mesh, anchored to the first
+liquid source so camera movement cannot recenter the terrain underneath a
+running simulation. No artificial hills are inserted into the desert patch
+to force the liquid to flow. Dry patch and surrounding dune share the
+same material/UV projection and bounded cached textures. Wetness modifies
+that surface only where the simulation actually wets or erodes it.
+
+A real normal-editor spring test measured maximum simulation-cell to
+anchored-mesh height error 2.27e-7 m; two cameras retained exact same
+ground and patch geometry, water reached 0.0508 m and rewind reproduced
+its previous depth. Dry-patch versus unpatched actual render mean channel
+difference was 0.038/255. The native job now carries the matching terrain
+anchor. This does not yet mean the native worker renders every liquid
+effect; the real liquid-surface test is WebGL. No independent fluid
+workspace, new UI or preset is involved.
+
+A 640 × 360 / 24-sample matched local test before the material refinement
+showed larger overlapping ridges but remained recognizably procedural;
+the CPU sample also took more work with the revised relief (79.65 →
+97.44 process CPU seconds, concurrent host load), not a speed claim.
+
+
+The existing cloudy 96 × 60 software-WebGL path trace did not complete
+within the local test window and was stopped; no path-tracer performance
+or full native-liquid parity is claimed. The complete actual editor
+preview and save/reopen regression, exact fluid terrain contact and dry
+seam comparison, and native Cycles desert/anchor/ownership regressions passed.

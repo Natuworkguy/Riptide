@@ -946,10 +946,7 @@ const World = (() => {
   }
 
   // ----- the ground under everything but the ocean -----
-  function duneMesh(color, libFinish, center) {
-    const {position,uv,indices}=Dunes.grid(...center,M),g=new T.BufferGeometry();
-    g.setAttribute('position',new T.BufferAttribute(position,3));
-    g.setAttribute('uv',new T.BufferAttribute(uv,2));g.setIndex(new T.BufferAttribute(indices,1));g.computeVertexNormals();
+  function duneMaterial(color,libFinish) {
     const normal=canvasTex('dune-ripple-normal',512,(ctx,s)=>{
       const image=ctx.createImageData(s,s),data=image.data,step=1/s;
       for(let y=0;y<s;y++)for(let x=0;x<s;x++){
@@ -969,14 +966,28 @@ const World = (() => {
       ctx.putImageData(image,0,0);
     },1,true);
     const mat=new T.MeshStandardMaterial({color:lin(color),roughness:.86,metalness:0,map,normalMap:normal,normalScale:new T.Vector2(.72,.72)});
+    // The slow windward climb retains ripples; the lee avalanche
+    // face has a smoother surface. One varying, no extra texture.
+    mat.onBeforeCompile=sh=>{
+      sh.vertexShader='varying float vDuneLee;\n'+sh.vertexShader.replace('#include <beginnormal_vertex>','#include <beginnormal_vertex>\n vDuneLee=smoothstep(.10,.55,dot(normalize(normal),vec3(.925,0.,.38)));');
+      const maps=T.ShaderChunk.normal_fragment_maps;
+      sh.fragmentShader='varying float vDuneLee;\n'+sh.fragmentShader.replace('#include <normal_fragment_maps>',maps.replace('mapN.xy *= normalScale;','mapN.xy *= normalScale * (1. - .82 * vDuneLee);'));
+    };
+    mat.customProgramCacheKey=()=> 'dune-ripple-lee-v1';
     const lib=libFinish&&World.finishHook?World.finishHook(libFinish.replace(/^lib:/,''),null,{size:[2.4,1,2.4],tile:2,ground:true}):null;
-    const m=new T.Mesh(g,lib||mat);if(lib)mat.dispose();m.receiveShadow=true;m.frustumCulled=false;return m;
+    if(lib){mat.dispose();return lib}
+    return mat;
+  }
+  function duneMesh(color,libFinish,center) {
+    const {position,uv,indices}=Dunes.grid(...center,M),g=new T.BufferGeometry();
+    g.setAttribute('position',new T.BufferAttribute(position,3));g.setAttribute('uv',new T.BufferAttribute(uv,2));g.setIndex(new T.BufferAttribute(indices,1));g.computeVertexNormals();
+    const m=new T.Mesh(g,duneMaterial(color,libFinish));m.receiveShadow=true;m.frustumCulled=false;return m;
   }
   function groundMesh(kind, color, libFinish, center=null, cropShare=0, cropHeight=.9) {
     const size=8000*M;
     let g;
     if(kind==='field'&&center){
-      const data=Dunes.grid(...center,M),v=data.position,uv=data.uv;
+      const data=Dunes.grid(...center,M,true),v=data.position,uv=data.uv;
       for(let i=0;i<v.length/3;i++){const x=v[i*3]/M,z=v[i*3+2]/M;v[i*3+1]=FieldData.canopy(x,z,Math.hypot(x-center[0],z-center[1]),cropShare,cropHeight)*M;uv[i*2]=x/8000+.5;uv[i*2+1]=z/8000+.5}
       g=new T.BufferGeometry();g.setAttribute('position',new T.BufferAttribute(v,3));g.setAttribute('uv',new T.BufferAttribute(uv,2));g.setIndex(new T.BufferAttribute(data.indices,1));g.computeVertexNormals();
     }else{g=new T.PlaneGeometry(size,size,2,2);g.rotateX(-Math.PI/2)}
@@ -1394,7 +1405,8 @@ const World = (() => {
     rebuild(B, 'ocean', o.ground === 'ocean' ? 'ocean' : null, () => oceanMesh(U));
     // a field far off is the colour of what grows in it
     const soil = o.ground === 'field' ? '#' + lin(o.groundColor).lerp(lin(o.plants), .45).getHexString(T.SRGBColorSpace) : o.groundColor;
-    const duneCenter=o.ground==='desert'?Dunes.center(cam.position.x/M,cam.position.z/M):null;
+    const duneCenter=o.ground==='desert'?((typeof Liquid!=='undefined'&&Liquid.groundAnchor(L,o))||Dunes.center(cam.position.x/M,cam.position.z/M)):null;
+    B.duneCenter=duneCenter;
     const cropCenter=o.ground==='field'?FieldData.center(cam.position.x/M,cam.position.z/M):null;
     const cropShare=cropCenter?clamp(+o.grass,0,100)/100:0,cropHeight=Math.max(.05,+o.grassH||.9);
     rebuild(B,'land',['field','desert','floor'].includes(o.ground)?o.ground+soil+(o.floorFinish||'')+(duneCenter?.join(',')||cropCenter?.join(',')||'')+(cropCenter?cropShare+'|'+cropHeight:''):null,
@@ -1703,7 +1715,7 @@ const World = (() => {
       keys: d => ({ heading: [[0, -3, 'sineInOut'], [d, 3]] }) },
   };
 
-  const World = { LETTERBOXES, RENDERS, SKIES, GROUNDS, tex, stateKey, applyFilmResponse,
+  const World = { LETTERBOXES, RENDERS, SKIES, GROUNDS, tex, duneMaterial, stateKey, applyFilmResponse,
     CHOICES: { sky: SKIES, ground: GROUNDS, glacierRelief: [['surveyed','Surveyed mountain relief'],['procedural','Procedural valley']], render: RENDERS, filmResponse: [['legacy', 'Original look'], ['agx', 'Neutral film (AgX)']], proj: PROJS, stereo: [['none', 'Off'], ['anaglyph', 'Red and cyan glasses'], ['sbs', 'Side by side'], ['tb', 'Top and bottom']], style: LOOKS, letterbox: LETTERBOXES, hands: HANDS, pov: [['false', 'Off'], ['true', 'On']], boxed: [['false', 'Cropped to it'], ['true', 'Fitted in it']] }, FIELDS, DEFAULTS, LABELS, COLORS, NUMBERS, GROUPS, STEP, PRESETS, PARTS, FINISHES: Object.keys(FINISHES), FINISH_LOOKS: FINISHES,
     GLSL: { NOISE, SKY }, airFor, look, sunDir,
     shows, draw, stage, shoot, worldOf, camera, optics, gl, ensureIds, findPart, finish, custom, M, lin, deg, partGeometry, materialProps, materialValue, MATERIAL_FIELDS, keyed, heading, placeOf, standing, rng, rebuild,

@@ -20,4 +20,17 @@ for(let i=0;i<100;i++){
   assert(Math.abs(D.ripple(u,v)-D.ripple(u+1,v))<1e-9);
   assert(Math.abs(D.ripple(u,v)-D.ripple(u,v-1))<1e-9);
 }
+const gm=D.grid(32,-16,100),surface=D.surfaceSampler(32,-16,100);
+const posOnly=D.grid(32,-16,100,false,true),flat=D.grid(32,-16,100,true);
+assert.deepEqual(posOnly.position,gm.position);assert.equal(posOnly.uv,null);assert.equal(posOnly.indices,null);
+assert(flat.position.every((v,i)=>i%3===1?v===0:v===gm.position[i]));
+assert.deepEqual(flat.indices,gm.indices);
+let maxError=0;
+for(let i=0;i<gm.indices.length;i+=73*3){
+  const [a,b,c]=gm.indices.slice(i,i+3);
+  const q=[0,1,2].map(k=>(gm.position[a*3+k]*.24+gm.position[b*3+k]*.37+gm.position[c*3+k]*.39)/100);
+  maxError=Math.max(maxError,Math.abs(surface(q[0],q[2])-q[1]));
+}
+assert(maxError<.002, maxError);
+console.log('Exact radial mesh sampling max error',maxError);
 console.log('PASS: bounded dune geometry, real relief, slope, smooth seamless ripple texture',min,max,slope*180/Math.PI);

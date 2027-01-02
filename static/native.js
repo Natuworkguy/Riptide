@@ -88,6 +88,7 @@ const Native = (() => {
     const dir = new T.Vector3(0, 0, -1).applyQuaternion(cam.quaternion), up = new T.Vector3(0, 1, 0).applyQuaternion(cam.quaternion);
     const world = {};
     for (const k of World.FIELDS) if (k !== 'objects' && k !== 'shots') world[k] = o[k];
+    if(o.ground==='desert'&&Array.isArray(B.duneCenter))world.duneCenter=B.duneCenter.slice();
     // (a backdrop all round gives its own colour back to what stands in it)
     const cyc = (Array.isArray(o.objects) ? o.objects : []).find(P => P?.type === 'cyc' && !P.hidden); if (cyc) world.backdrop = typeof cyc.color === 'string' ? cyc.color : '#efede8';
     const job = { world, width: W, height: H, quality, t,

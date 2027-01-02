@@ -37,8 +37,8 @@ with sync_playwright() as p:
     assert page.evaluate("S.layers[0].p.ground==='desert' && S.layers[0].p.groundColor==='#c69b6a'")
     assert page.evaluate("Guides.GUIDES.some(g=>g.id==='desert-light' && g.demo)")
     if os.getenv("DESERT_TRACE")=="1":
-        png=page.evaluate("""async()=>{const L=S.layers[0],o=state(L,0);o.render='path';const {B,cam}=World.stage(L,o,0);
-        await World.traceFrame(L,o,0,B,cam,96,60,2);return World.renderer.domElement.toDataURL('image/png')}""")
+        png=page.evaluate("""async clear=>{const L=S.layers[0],o=state(L,0);o.render='path';if(clear)o.clouds=0;const {B,cam}=World.stage(L,o,0);
+        await World.traceFrame(L,o,0,B,cam,clear?48:96,clear?30:60,clear?1:2);return World.renderer.domElement.toDataURL('image/png')}""",os.getenv("DESERT_TRACE_CLEAR")=="1")
         (out/"path.png").write_bytes(base64.b64decode(png.split(",")[1]))
     assert not errors,errors
     b.close()

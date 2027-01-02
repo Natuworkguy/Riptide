@@ -27,6 +27,14 @@ def run():
         assert np.mean(np.abs(a.astype(float)-b.astype(float)))>2
         c=frame("return")
         assert np.max(np.abs(a.astype(float)-c.astype(float)))<=1
+        # An actual fluid source may anchor the editor terrain. Native
+        # must honor that same radial center across camera moves.
+        aa=frame("anchor",{"duneCenter":[80,-32]}, {"pos":[72,3.2,-16]})
+        anchored=np.array([v.co[:] for v in w._desert_object.data.vertices])
+        np.testing.assert_allclose(anchored, desert.surface(80,-32),atol=1e-5)
+        frame("anchor-travel",{"duneCenter":[80,-32]}, {"pos":[120,3.2,0]})
+        np.testing.assert_array_equal(anchored,np.array([v.co[:] for v in w._desert_object.data.vertices]))
+        assert w._desert_object.data.as_pointer()==ptr
         # Owned resources clean up without touching user assets.
         foreign=w.bpy.data.objects.new("Aeolian dunes",w.bpy.data.meshes.new("Aeolian dunes"))
         w.col.objects.link(foreign)

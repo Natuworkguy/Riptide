@@ -1232,6 +1232,8 @@ const World = (() => {
 
   // ----- what stays between frames: a world's sky, ground, props, by what they were built from -----
   const built = new Map();      // world layer id -> { scene, parts, keys }
+  let worldUse=0;
+  const warmWorldLimit=4;
   function worldFor(L) {
     let B = built.get(L.id);
     if (!B) { const uniforms = { ...skyUniforms(), uWaves: { value: .6 }, uChop: { value: .5 }, uWaveQ: { value: .6 }, uGround: { value: 0 }, uWater: { value: new T.Color() }, uLight: { value: 1 } };
@@ -1241,6 +1243,8 @@ const World = (() => {
       scene.add(sun, sun.target, hemi);
       const sky = skyMesh(uniforms); scene.add(sky);
       B = { scene, uniforms, sun, hemi, sky, keys: {} }; built.set(L.id, B); }
+    if(!B.sky){B.sky=skyMesh(B.uniforms);B.scene.add(B.sky);}
+    B.lastUse=++worldUse;B.cold=false;
     return B;
   }
   // swap a part when what it is built from changed
@@ -1250,6 +1254,34 @@ const World = (() => {
     B.keys[name] = key; B[name] = key == null ? null : make();
     if (B[name]) B.scene.add(B[name]);
     return B[name];
+  }
+  // PMREM owns a render target (texture plus framebuffer), not only
+  // its texture. Dispose the actual target when the sky changes or is cold.
+  function releaseEnvironment(B) {
+    if(B.scene.environment===B.env)B.scene.environment=null;
+    if(B.envTarget)B.envTarget.dispose();else B.env?.dispose?.();
+    B.envTarget=null;B.env=null;B.envKey=null;
+  }
+  // Keep costly procedural environment parts warm for the most recent
+  // worlds and all worlds visible in the frame. User props/models,
+  // project assets, their textures, and held editing states are not purged.
+  function trimWorldEnvironment(current,t) {
+    const active=new Set([current.id]);
+    if(typeof S!=='undefined')for(const L of S.layers||[])if(L.type==='world'&&!L.hidden&&visibleAt(L,t))active.add(L.id);
+    const warm=[...built.entries()].filter(([,B])=>!B.cold);
+    const limit=Math.max(warmWorldLimit,active.size+1),cold=warm.filter(([id,B])=>!active.has(id)&&!B.hold).sort((a,b)=>a[1].lastUse-b[1].lastUse);
+    let n=warm.length;
+    for(const [,B] of cold){
+      if(n<=limit)break;
+      for(const key of ['land','wheat','ocean','breaker','dust','mountainLand','mountainRoad','mountainPines','mountainMeadow','glacierGround']){
+        if(B[key]){delete B.keys[key];rebuild(B,key,null,()=>null);}
+      }
+      if(typeof FieldPath!=='undefined')FieldPath.release(B);
+      if(B.sky){B.scene.remove(B.sky);B.sky.geometry.dispose();B.sky.material.dispose();B.sky=null;}
+      releaseEnvironment(B);
+      for(const k of ['map','mapPass'])if(B.sun.shadow[k]){B.sun.shadow[k].dispose();B.sun.shadow[k]=null;}
+      B.sun.shadow.needsUpdate=true;B.stageRevision=(B.stageRevision||0)+1;B.cold=true;n--;
+    }
   }
   const sunDir = o => { if (o._night > 0 && o._moon) o = { sunEl: o._moon.el, sunAz: o._moon.az }; const e = deg(clamp(+o.sunEl, -10, 90)), a = deg(o.sunAz); return new T.Vector3(Math.sin(a) * Math.cos(e), Math.sin(e), -Math.cos(a) * Math.cos(e)).normalize(); };
 
@@ -1263,7 +1295,7 @@ const World = (() => {
     if (!pmrem) return null;     // staged to be drawn elsewhere (the server): no light from the sky needed here
     const s = new T.Scene(), m = skyMesh(B.uniforms); m.scale.setScalar(100); s.add(m);
     for (const x of extra) x.add(s, m);
-    const target = pmrem.fromScene(s, 0, .1, 1000); B.env?.dispose?.(); B.env = target.texture; B.envKey = key;
+    const target=pmrem.fromScene(s,0,.1,1000);releaseEnvironment(B);B.envTarget=target;B.env=target.texture;B.envKey=key;
     s.traverse(n => { if (n.isMesh) { n.geometry.dispose(); n.material.dispose(); } });
     return B.env;
   }
@@ -1365,6 +1397,7 @@ const World = (() => {
     }
     applyFilmResponse(Rr, o);
     for (const h of World.stageHooks) h({ L, B, o, t, ground, cam, k, Rr });
+    trimWorldEnvironment(L,tl);
     return { B, cam, ground };
   }
   function draw(c, L, o, t) {
@@ -1413,6 +1446,8 @@ const World = (() => {
     }
   }
   async function prepareFrame(t) {
+    const active=new Set(S.layers.filter(L=>L.type==='world'&&!L.hidden&&visibleAt(L,t)).map(L=>L.id));
+    for(const [id,done] of finished)if(!active.has(id)){done.canvas.width=1;done.canvas.height=1;finished.delete(id);}
     await loaded(t);
     for (const L of S.layers) {
       if (L.type !== 'world' || L.hidden || !visibleAt(L, t)) continue;
@@ -1611,6 +1646,10 @@ const World = (() => {
     GLSL: { NOISE, SKY }, airFor, look, sunDir,
     shows, draw, stage, shoot, worldOf, camera, optics, gl, ensureIds, findPart, finish, custom, M, lin, deg, partGeometry, materialProps, materialValue, MATERIAL_FIELDS, keyed, heading, placeOf, standing, rng, rebuild,
     get renderer() { return renderer; }, get available() { return !!T; }, prepareFrame, loaded, bars, worldTime, propCamera, shotAt, partMatrix,
+    // Read-only counts for renderer diagnostics; pixel bytes are a lower-
+    // bound estimate of the RGBA backing stores, not a GPU-memory reading.
+    cacheStats:()=>({warm:[...built.values()].filter(B=>!B.cold).length,total:built.size,prepared:finished.size,
+      preparedPixelBytes:[...finished.values()].reduce((n,x)=>n+x.canvas.width*x.canvas.height*4,0)}),
     // bumped when something props are built from finishes loading (a model, a texture), so they are built again
     version: 0, stageHooks: [], envHooks: [], dayNight };
   return World;

@@ -258,6 +258,7 @@ const Liquid = (() => {
 
   // ----- the run for a world layer: stepped to the time asked, kept every three seconds -----
   const runs = new Map();
+  const SNAP_LIMIT=8; // ~19.5 MiB of exact Float32 state per warm run
   const flowAt = (P, t) => clamp(num(World.keyed(P, 'flow', t, P.flow), 60), 0, 400) / 100;
   function simulate(L, o, t) {
     const parts = partsOf(o, L); if (!parts.length) return null;
@@ -273,7 +274,8 @@ const Liquid = (() => {
       sim = { key, kind, erosion, geo, srcs, s: fresh(), step: 0, snaps: [], version: 0 }; runs.set(L.id, sim);
     }
     const want = Math.max(0, Math.floor(t / DT + 1e-6));
-    if (want < sim.step) {
+    const rewound=want<sim.step;
+    if (rewound) {
       let best = null; for (const sn of sim.snaps) if (sn.step <= want && (!best || sn.step > best.step)) best = sn;
       sim.s = best ? copy(best.s) : fresh(); sim.step = best ? best.step : 0;
     }
@@ -282,10 +284,10 @@ const Liquid = (() => {
       step(sim, sim.srcs.map(s => flowAt(s.P, sim.step * DT)));
       if (sim.step % SNAP === 0 && !sim.snaps.some(sn => sn.step === sim.step)) {
         sim.snaps.push({ step: sim.step, s: copy(sim.s) });
-        if (sim.snaps.length > 24) sim.snaps = sim.snaps.filter((sn, i) => i % 2 === 0 || i === sim.snaps.length - 1);
+        if (sim.snaps.length > SNAP_LIMIT) sim.snaps = sim.snaps.filter((sn, i) => i % 2 === 0 || i === sim.snaps.length - 1);
       }
     }
-    if (sim.step !== was || !sim.drawn) sim.version++;
+    if (rewound || sim.step !== was || !sim.drawn) sim.version++;
     return sim;
   }
 
@@ -608,6 +610,7 @@ const Liquid = (() => {
     const on = !!SURFACES[o.ground] && partsOf(o, L).length > 0;
     const lands = [B.land, B.mountainLand].filter(Boolean);
     if (!on) {
+      runs.delete(L.id);
       World.rebuild(B, 'liquidSand', null); World.rebuild(B, 'liquidTop', null); World.rebuild(B, 'liquidStream', null);
       for (const l of lands) l.material?.userData.hole?.value.set(1e9, 1e9, -1e9, -1e9);
       return;
@@ -676,5 +679,35 @@ const Liquid = (() => {
     const first=partsOf(o,L)[0];if(!first)return null;
     const source=spoutOf(first);return Dunes.center(source.x,source.z);
   }
-  return { KINDS, RATE, SURFACES, simulate, N, SIZE, CELL, runs, groundAnchor };
+  async function nativePatch(L,o,t){
+    // Native consumes the actual simulation state, not an independent
+    // procedural water preset. First supported physical surfaces are sand
+    // and floor; unsupported surfaces retain their existing editor route.
+    if(o.ground!=='desert'&&o.ground!=='floor')return null;
+    const sim=simulate(L,o,t);if(!sim)return null;
+    const s=sim.s,geo=sim.geo,n=N*N,bed=new Float32Array(n),depth=new Float32Array(n),extra=new Uint8Array(n*4);
+    for(let i=0;i<n;i++){
+      bed[i]=geo.base[i]+s.dug[i]+s.rock[i];depth[i]=geo.wall[i]?0:s.d[i];
+      extra[i*4]=Math.round(clamp(s.wet[i],0,1)*255);
+      extra[i*4+1]=Math.round(clamp(s.foam[i],0,1)*255);
+      extra[i*4+2]=Math.round(clamp(sim.kind==='lava'?s.heat[i]:(depth[i]>.0006?s.sed[i]/depth[i]*25+(sim.kind==='mud'?.8:0):0),0,1)*255);
+      extra[i*4+3]=Math.round(clamp(s.rock[i]/.04,0,1)*255);
+    }
+    const encode=a=>{const bytes=new Uint8Array(a.buffer,a.byteOffset,a.byteLength);let str='';for(let i=0;i<bytes.length;i+=0x8000)str+=String.fromCharCode.apply(null,bytes.subarray(i,i+0x8000));return btoa(str)};
+    const streams=sim.srcs.filter(src=>src.from==='pour'&&src.cells?.length).map(src=>({
+      sx:src.sx,sz:src.sz,x:src.x,z:src.z,h:src.h,flow:flowAt(src.P,t),
+      width:src.w
+    }));
+    const header={version:1,n:N,cell:CELL,x0:geo.X0,z0:geo.Z0,kind:sim.kind,streams};
+    // Preserve the exact Float32 simulation and packed attributes, but
+    // avoid megabytes of sparse JSON data for a mostly dry patch.
+    if(typeof CompressionStream!=='undefined'){
+      const stream=new Blob([bed.buffer,depth.buffer,extra.buffer]).stream().pipeThrough(new CompressionStream('deflate'));
+      const packed=new Uint8Array(await new Response(stream).arrayBuffer());
+      if(packed.byteLength<bed.byteLength+depth.byteLength+extra.byteLength)
+        return {...header,encoding:'deflate-f32-u8',data:encode(packed)};
+    }
+    return {...header,bed:encode(bed),depth:encode(depth),extra:encode(extra)};
+  }
+  return { KINDS, RATE, SURFACES, simulate, N, SIZE, CELL, runs, groundAnchor, nativePatch, release:id=>runs.delete(id) };
 })();

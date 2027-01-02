@@ -1281,6 +1281,8 @@ class World:
         ground = o.get("ground")
         # A worker may render successive worlds with different ground types.
         if self.changed("ground-kind", ground):
+            from . import liquid
+            liquid.clear(self)
             for name in ("floor", "land", "road", "forest", "rocks", "grass"):
                 self.clear(name)
             from . import ocean
@@ -1319,6 +1321,9 @@ class World:
             from . import field
             field.build(self,o,job["camera"]["pos"],job.get("worldTime",job.get("t",0)),job.get("worldDuration",0))
             lap("wheat")
+        from . import liquid
+        liquid.build(self,job.get("liquidPatch"),o,job.get("worldTime",job.get("t",0)))
+        if job.get("liquidPatch"):lap("liquid")
         if self.participating_air(o, pos):
             sc.cycles.volume_bounces = 2
         if ground == "mountains":

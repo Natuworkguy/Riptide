@@ -97,6 +97,10 @@ const Native = (() => {
       camera: { pos: pos.toArray(), dir: dir.toArray(), up: up.toArray(), fov: cam.fov, aspect: W / H,
         focus: (cam.userData.focus || cam.userData.d || 1000) / M, dof: +(cam.userData.dof ?? o.dof) || 0 },
       props: { scale: 1 / M, lift: eye } };
+    if(typeof Liquid!=='undefined'&&Liquid.nativePatch){
+      const liquid=await Liquid.nativePatch(L,o,World.worldTime?World.worldTime(L,t):t);
+      if(liquid)job.liquidPatch=liquid;
+    }
     const optical = World.optics(cam,o);
     if (optical) Object.assign(job.camera,{fStop:optical.fStop,sensorHeight:optical.sensorHeight,focus:optical.focus});
     if (quality === 'final' && +o.samples > 0) job.samples = +o.samples;
@@ -152,6 +156,8 @@ const Native = (() => {
     let request;
     const binaryModel = job.glb instanceof ArrayBuffer;
     const binarySky = job.hdriData instanceof ArrayBuffer;
+    if(job.liquidPatch&&!server?.liquid_patch)await askStatus();
+    if(job.liquidPatch&&!server?.liquid_patch)throw new Error("Update the render server to render simulated liquid in Photoreal");
     if (job.hdriData && !server) await askStatus();
     if (job.hdriData && !server?.binary_hdri)
       throw new Error('Update the render server to use HDR skies in Photoreal');

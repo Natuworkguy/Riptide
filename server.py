@@ -647,7 +647,7 @@ def native_status():
     # asked with ?setup=1 when a world is set to Photoreal: installs the renderer the first time (about 250 MB)
     if request.args.get("setup"):
         native.start_setup()
-    return jsonify({**native_renderer.status(), "binary_glb": True, "binary_hdri": True})
+    return jsonify({**native_renderer.status(), "binary_glb": True, "binary_hdri": True, "liquid_patch": True})
 
 
 @app.post("/api/native/frame")

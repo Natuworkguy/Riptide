@@ -1329,12 +1329,13 @@ const World = (() => {
     const warm=[...built.entries()].filter(([,B])=>!B.cold);
     const limit=Math.max(warmWorldLimit,active.size+1),cold=warm.filter(([id,B])=>!active.has(id)&&!B.hold).sort((a,b)=>a[1].lastUse-b[1].lastUse);
     let n=warm.length;
-    for(const [,B] of cold){
+    for(const [id,B] of cold){
       if(n<=limit)break;
-      for(const key of ['land','wheat','ocean','breaker','dust','mountainLand','mountainRoad','mountainPines','mountainMeadow','glacierGround']){
+      for(const key of ['land','wheat','ocean','breaker','dust','mountainLand','mountainRoad','mountainPines','mountainMeadow','glacierGround','liquidSand','liquidTop','liquidStream']){
         if(B[key]){delete B.keys[key];rebuild(B,key,null,()=>null);}
       }
       if(typeof FieldPath!=='undefined')FieldPath.release(B);
+      if(typeof Liquid!=='undefined')Liquid.release(id);
       if(B.sky){B.scene.remove(B.sky);B.sky.geometry.dispose();B.sky.material.dispose();B.sky=null;}
       releaseEnvironment(B);
       for(const k of ['map','mapPass'])if(B.sun.shadow[k]){B.sun.shadow[k].dispose();B.sun.shadow[k]=null;}

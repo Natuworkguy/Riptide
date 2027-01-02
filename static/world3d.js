@@ -171,7 +171,9 @@ const World = (() => {
   const SKY = `
     uniform vec3 uSunDir, uZen, uHor, uSun, uLit, uShade;
     uniform float uClouds, uTime, uWind, uStars, uDisk, uFog, uPhys;
-    uniform sampler2D uAir;
+    uniform sampler2D uAir, uCloudAtlas;
+    uniform float uCloudAtlasReady;
+    float cloudField(vec2 p,int layer){vec4 v=texture2D(uCloudAtlas,p/64.);if(layer==0)return v.r;if(layer==1)return v.g;if(layer==2)return v.b;return v.a;}
     vec3 skyAir(vec3 d) {
       // the air worked out for where the sun is (airSky): round the sky across, from the horizon up
       vec2 uv = vec2(atan(d.x, -d.z) / 6.2831853 + .5, sqrt(asin(clamp(d.y, 0., 1.)) / 1.5707963));
@@ -192,11 +194,30 @@ const World = (() => {
       float mu = dot(d, uSunDir);
       c += uSun * smoothstep(.99982, .99994, mu) * uDisk * solarDisc * (uPhys > .5 ? 9. * step(0., d.y) : 40.);
       if (uClouds > .001 && d.y > .002) {
-        // Approximate a finite cloud deck by integrating three horizontal
+        // Approximate a finite cloud deck by integrating horizontal
         // slices back-to-front. Each altitude samples a different part of
         // the world-anchored density field; low sunlight lights the rims.
-        float up=max(d.y,.012),horizon=smoothstep(.014,.12,d.y);
+        float up=max(d.y,.012),horizon=smoothstep(.025,.18,d.y);
         vec2 wind=vec2(1.,.4)*uTime*uWind*.001;
+        if(uCloudAtlasReady>.5){
+          float threshold=.78-uClouds*.25;
+          // Atlas Y is Blender world +Y = editor world -Z. Four altitude
+          // samples are continuous in wind and identical field coordinates.
+          vec2 direction=vec2(d.x,-d.z),sunPlane=vec2(uSunDir.x,-uSunDir.z);
+          float solarUp=max(.16,uSunDir.y);
+          for(int layer=0;layer<4;layer++){
+            float h=3.15-float(layer)*.55,altitude=(h-1.5)/1.65;
+            float weight=layer==0?.65:layer==1?.95:layer==2?1.:.8;
+            vec2 q=direction/up*h+wind;
+            float low=threshold+altitude*altitude*.035-(1.-weight)*.01;
+            float density=smoothstep(low-.021,low+.031,cloudField(q,layer))*weight;
+            float alpha=(1.-exp(-density*.89/max(up,.065)))*horizon;
+            float distance=layer==0?.22:.55/solarUp;
+            float shade=smoothstep(low-.07,low+.10,cloudField(q+sunPlane*distance,max(0,layer-1)));
+            float lit=clamp(exp(-shade*(.9+.65/solarUp))*(.66+.12*altitude)+.16+pow(max(mu,0.),14.)*(1.-density)*.27,0.,1.);
+            c=mix(c,mix(uShade*.63,uLit*2.4,lit),alpha);
+          }
+        }else{
         float threshold=.675-uClouds*.265;
         for(int layer=0;layer<3;layer++){
           float h=3.15-float(layer)*.825,altitude=(h-1.5)/1.65;
@@ -216,6 +237,7 @@ const World = (() => {
           float lit=clamp(light*(.66+.2*altitude)+.095+pow(max(mu,0.),14.)*(1.-density)*.27,0.,1.);
           vec3 cc=mix(uShade*.63,uLit*2.4,lit);
           c=mix(c,cc,alpha);
+          }
         }
       }
       // stars: cells on the sky's sphere itself (not a plane projected to the horizon, which stretched them into
@@ -355,7 +377,7 @@ const World = (() => {
     return { uSunDir: { value: new T.Vector3(0, .2, -1).normalize() }, uZen: { value: new T.Color() }, uHor: { value: new T.Color() },
       uSun: { value: new T.Color() }, uLit: { value: new T.Color() }, uShade: { value: new T.Color() }, uClouds: { value: .4 },
       uTime: { value: 0 }, uWind: { value: 4 }, uStars: { value: 0 }, uDisk: { value: 1 }, uFog: { value: 0 },
-      uPhys: { value: 0 }, uAir: { value: null } };
+      uPhys: { value: 0 }, uAir: { value: null },uCloudAtlas:{value:null},uCloudAtlasReady:{value:0} };
   }
 
   // ----- the sky dome -----
@@ -1337,12 +1359,18 @@ const World = (() => {
     // the sky
     U.uSunDir.value.copy(sun); U.uZen.value.copy(lk.zen); U.uHor.value.copy(lk.hor); U.uSun.value.copy(lk.skySun).multiplyScalar((o.sunPower ?? 100) / 100);
     U.uLit.value.copy(lk.lit); U.uShade.value.copy(lk.shade); U.uPhys.value = lk.air ? lk.airMix ?? 1 : 0; U.uAir.value = lk.air?.tex || null; U.uClouds.value = o.sky === 'studio' || o.sky === 'space' ? 0 : clamp((o.sky === 'overcast' ? Math.max(80, o.clouds) : +o.clouds) / 100, 0, 1);
+    if(U.uClouds.value>0&&!o.hdri&&window.RiptideCloudAtlas){U.uCloudAtlas.value=window.RiptideCloudAtlas.texture(T);U.uCloudAtlasReady.value=1;}else{U.uCloudAtlasReady.value=0;U.uCloudAtlas.value=null;}
     U.uTime.value = t; U.uWind.value = +o.wind || 0; U.uStars.value = o._stars != null ? o._stars : o.sky === 'night' ? 1 : o.sky === 'space' ? 2 : 0; U.uDisk.value = lk.disk; U.uFog.value = Math.max(0, +o.fog || 0) / 100 * .02;
     U.uGround.value = ground; U.uWaves.value = Math.max(0, +o.waves || 0); U.uChop.value = clamp((+o.chop || 0) / 100, 0, 1.5); U.uWaveQ.value = OceanSpectrum.waveQ(U.uWaves.value,U.uChop.value);
     U.uWater.value.copy(lin(o.water)); U.uLight.value = lk.uLight ?? (lk.air ? .2 + .9 * lk.light : .35 + .9 * elev * lk.power);
     B.sky.position.copy(cam.position);
     // the light: the sun, and the sky all round
-    B.sun.color.copy(lk.sunTint); B.sun.intensity = 3.2 * lk.light * (o.sunPower ?? 100) / 100;
+    B.sun.color.copy(lk.sunTint);
+    // The same cloud field that obscures the visible solar disc also reduces
+    // direct preview light, without multiplying the soft reflected sky.
+    const cloudData=U.uCloudAtlasReady.value?U.uCloudAtlas.value?.image?.data:null;
+    const cloudTransmission=cloudData?window.RiptideCloudAtlas.transmission(cloudData,U.uCloudAtlas.value.image.width,sun,t,U.uWind.value,U.uClouds.value):1;
+    B.sun.intensity = 3.2 * lk.light * (o.sunPower ?? 100) / 100 * cloudTransmission;
     B.sun.castShadow = B.sun.intensity > .0001;
     const stage = new T.Vector3(cam.userData.target.x, ground, cam.userData.target.z);
     B.sun.position.copy(stage).addScaledVector(sun, 20000); B.sun.target.position.copy(stage); B.sun.target.updateMatrixWorld();

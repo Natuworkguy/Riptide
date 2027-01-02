@@ -37,3 +37,48 @@ The rendered cloud forms remain procedural and can still be recognized as
 CGI. In CPU comparison, layered lighting takes more shading work than the
 old flat plane, while retaining bounded shader memory. M4 and RTX 5060 Ti
 speed/VRAM need measurements on those actual devices.
+
+## Shared density field
+
+The native and editor cloud decks sample the same deterministic, periodic
+64 km square weather field, with four scalar altitude slices packed into a
+single RGBA texture. It is a procedural density atlas, not a baked sky image:
+the camera, physical sky and solar disc, cloud coverage, altitude integration,
+directional self-shadow estimate and continuous wind displacement are still
+evaluated at render time. Large coherent weather clusters and smaller
+erosion lobes produce more connected banks instead of a layer of similarly
+sized dots. Both renderers use the same world-coordinate orientation and
+cloud threshold; the preview samples 512 × 512, while native samples
+1024 × 1024. Exposure, sky radiance and display pipelines still differ.
+
+The field is generated once per process (4 MiB native packed bytes, 1 MiB
+browser packed bytes plus mipmaps). It does not regenerate for cloud
+coverage, sunlight angle, camera motion, or timeline scrubbing. Native
+releases only its own unused Blender image when a non-cloud sky replaces it;
+the packed bytes remain a bounded single cache. The browser shares one
+texture across every world rather than retaining one per scene. Preview
+direct sunlight is attenuated by the same cloud transmission as the visible
+solar disc. A photographic HDRI still uses its own original illumination.
+No new controls or project types are needed.
+
+The four-slice extinction and directional shadow estimate is not a full
+volumetric atmospheric simulation. Repeated tiles, undersampled cloud detail
+and procedural cloud contours remain possible, especially close to the
+cloud deck. These changes improve consistency and reduce repeated shader
+noise work, not a claim that the render is indistinguishable from reality.
+
+Validation includes periodic seams, cross-renderer field sampling (actual 48 × 48 four-channel atlas:
+9,216/9,216 identical bytes), exact
+native image ownership and repeat-frame checks, actual browser wind/sky
+and environment tests, and matched camera-size/sample-count CPU renders.
+
+A matched local CPU sample (fixed camera, resolution, samples and three
+render threads, while other tests were running) measured a repeated 320 ×
+200 sky frame at 19.37 → 9.21 process CPU seconds, and a 320 × 180 sea
+frame at 34.84 → 29.77 process CPU seconds. Cold sky total elapsed time
+was 23.95 → 20.36 seconds including atlas construction. Scene peak RSS
+increased from 432.09 → 442.76 MiB for the warm sky sample and
+473.69 → 494.93 MiB for the sea sample. The sky field and lighting are
+deliberately improved rather than pixel-identical, so this is an
+observed workload sample, not an isolated shader microbenchmark or a
+claim of M4/RTX 5060 Ti performance.

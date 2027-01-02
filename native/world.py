@@ -901,6 +901,9 @@ class World:
             return
         k = Nodes(self.world.node_tree)
         out = k.n("ShaderNodeOutputWorld")
+        if source or kind in ("studio","space","city") or (kind!="overcast" and not float(o.get("clouds") or 0)>0):
+            from . import clouds
+            clouds.release(self)
         # A worker carries its scene between frames and even between shots.
         # Never let the previous outdoor sun tint a non-solar environment.
         self.sun_dir = None
@@ -975,7 +978,7 @@ class World:
             cover = max(cover, .85)
         if cover > 0:
             from . import clouds
-            k.l(clouds.attach(k,sky.outputs[0],cover,kind,el,az,power),bg.inputs["Color"])
+            k.l(clouds.attach(self,k,sky.outputs[0],cover,kind,el,az,power),bg.inputs["Color"])
         else:
             k.l(sky.outputs[0], bg.inputs["Color"])
         k.l(bg.outputs[0], out.inputs["Surface"])

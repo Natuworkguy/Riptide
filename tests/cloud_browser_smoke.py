@@ -21,13 +21,16 @@ with sync_playwright() as p:
         val=page.evaluate("""async ([t,clouds])=>{
           const L=S.layers[0];L.p.clouds=clouds;const o=state(L,t),{B}=World.stage(L,o,t);
           const canvas=document.createElement('canvas');canvas.width=S.w;canvas.height=S.h;renderScene(canvas.getContext('2d'),t,1);
-          return {img:canvas.toDataURL('image/png'),env:B.envKey,job:await Native.describe(L,o,t,S.w,S.h,'final')};
+          return {img:canvas.toDataURL('image/png'),env:B.envKey,atlas:B.uniforms.uCloudAtlas.value?.uuid,atlasReady:B.uniforms.uCloudAtlasReady.value,sun:B.sun.intensity,job:await Native.describe(L,o,t,S.w,S.h,'final')};
         }""",[t,clouds])
         (out/(name+".png")).write_bytes(base64.b64decode(val["img"].split(",")[1]));(out/(name+".json")).write_text(json.dumps(val["job"]))
         return val
     a=frame("clouds",0,45);b2=frame("advanced",75,45);c=frame("return",0,45);clear=frame("clear",0,0)
     assert a["img"]!=b2["img"] and a["img"]==c["img"] and a["img"]!=clear["img"]
     assert a["env"]!=b2["env"] and a["env"]==c["env"]
+    assert a["atlasReady"]==b2["atlasReady"]==c["atlasReady"]==1 and clear["atlasReady"]==0
+    assert a["atlas"]==b2["atlas"]==c["atlas"] and a["atlas"]
+    assert 0<=a["sun"]<=clear["sun"]+1e-6 and a["sun"]==c["sun"]
     assert b2["job"]["worldTime"]==75
     assert not errors,errors
     b.close()

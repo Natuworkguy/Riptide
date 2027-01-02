@@ -2613,7 +2613,7 @@ function commit() {
   const s = snapshot();
   if (hist[hi] === s) return;
   hist = hist.slice(0, hi + 1); hist.push(s); if (hist.length > 150) hist.shift(); hi = hist.length - 1;
-  if (++commits % 25 === 0) { tidyBig(); tidyVideoCaches(); }
+  if (++commits % 25 === 0) { tidyBig(); tidyVideoCaches(); tidySoundCaches(); }
   if (typeof Keep !== 'undefined') Keep.later();
   if (hist.length > 1) setDirty(true);
   updateHistoryButtons();
@@ -4201,9 +4201,15 @@ function adoptAudio(P, cache = SND) {
 }
 // add a sound (a data: URL) as a clip: on a new track unless `trackId` names one, starting at `at`, trimmed to the timeline
 async function addSound(name, src, at = time, trackId = null) {
-  const a = new Audio(); a.src = src;
-  const dur = await new Promise(r => { a.onloadedmetadata = () => r(a.duration); a.onerror = () => r(0); });
-  if (!dur || !isFinite(dur)) { status(`Could not read ${name}`); return null; }
+  const project = S, page = S.page, a = new Audio(); a.preload = 'metadata';
+  const dur = await new Promise(resolve => {
+    const done = n => { clearTimeout(timer); a.onloadedmetadata = a.onerror = null; resolve(n); };
+    const timer = setTimeout(() => done(0), 15000);
+    a.onloadedmetadata = () => done(a.duration); a.onerror = () => done(0); a.src = src;
+  });
+  a.removeAttribute('src'); a.load();
+  if (S !== project || S.page !== page) return null;
+  if (!Number.isFinite(dur) || dur <= 0) { status(`Could not read ${name}`); return null; }
   const sid = newId('s'); (S.sounds ||= {})[sid] = { name, dur }; SND[sid] = src;
   return addClip(sid, at, trackId);
 }
@@ -4975,9 +4981,14 @@ async function serialize() {
   // turn. Large footage is encoded later, while the editor can keep accepting edits.
   const P = JSON.parse(JSON.stringify(S));
   const videos = Object.entries(P.assets || {}).filter(([, a]) => a.kind === 'video').map(([id, a]) => [a, VLOAD[id]?.src || VBLOB[id] || a.src]);
-  const used = new Set([...(P.audioTracks || []), ...(P.pages || []).flatMap(pg => pg.data?.audioTracks || [])].flatMap(T => T.clips.map(c => c.sound)));
-  for (const sid of Object.keys(P.sounds || {})) if (used.has(sid) && P.sounds[sid].video && P.assets?.[P.sounds[sid].video]) continue;
-    else if (used.has(sid) && SND[sid]) P.sounds[sid].src = SND[sid]; else delete P.sounds[sid];
+  // The library is part of the project even if a source has no timeline clips.
+  // Split-off footage sound keeps its video reference instead of a duplicate.
+  for (const [sid, snd] of Object.entries(P.sounds || {})) {
+    if (snd.video && P.assets?.[snd.video]) continue;
+    const source = SND[sid] || snd.src;
+    if (!source || source.startsWith('blob:')) throw new Error(`The sound “${snd.name || 'Audio'}” is unavailable. Bring it back into the project before saving.`);
+    snd.src = source;
+  }
   const capturedVersions = typeof HistoryPanel !== 'undefined' ? HistoryPanel.capture(true) : null;
   for (const [a, source] of videos) {
     if (!source) throw new Error(`The footage “${a.name || 'Video'}” is unavailable. Bring it back into the project before saving.`);
@@ -5124,7 +5135,26 @@ function prepareDocument(text) {
   for (const layers of [p.layers, ...(p.pages || []).map(pg => pg.data?.layers || [])]) for (const L of layers) highId = Math.max(highId, +L.id || 0);
   return { project: { ...p, dur:p.dur ?? 5, bg:p.bg ?? '#0b1026' }, videos, sounds, nextId:highId + 1, versions:d?.versions };
 }
+function retainedSoundIds(steps) {
+  return new Set(Object.keys(SND).filter(id => S.sounds?.[id] ||
+    steps.some(h => h.includes(JSON.stringify(id)))));
+}
+function tidySoundCaches() {
+  if (typeof Guides !== 'undefined' && Guides.inDemo) return;
+  const versions = typeof HistoryPanel !== 'undefined' ? HistoryPanel.versions().map(v => v.snap) : [];
+  const keep = retainedSoundIds([...hist, ...versions]);
+  for (const id of Object.keys(SND)) if (!keep.has(id)) {
+    const src = SND[id]; delete SND[id]; DECODED.delete(id);
+    if (!Object.values(SND).includes(src)) peaksCache.delete(src);
+  }
+}
 function clearDocumentAudio() {
+  for (const el of CLIPEL.values()) {
+    el.pause(); el.muted = true;
+    if (typeof AudioFX !== 'undefined') AudioFX.unbind(el);
+    el.removeAttribute('src'); el.load();
+  }
+  CLIPEL.clear();
   for (const k of Object.keys(SND)) delete SND[k];
   DECODED.clear(); CLIPSOUND.clear(); DUCKENV.clear(); peaksCache.clear(); SPEEDTAB.clear();
 }
@@ -5188,7 +5218,7 @@ async function openFile() {
 }
 async function newFile() {
   if (!await confirmDiscard()) return;
-  clearProjectVideos();
+  clearDocumentMedia();
   S = { ...defaultSize(), bg: '#ffffff', dur: 5, layers: [], assets: {}, sounds: {}, audioTracks: [] }; selClip = null; projectName = 'Untitled'; fileHandle = null;
   sel = null; selKey = null; selKeys = []; time = 0; refresh(true, false); resetHistory(); if (typeof HistoryPanel !== 'undefined') HistoryPanel.unpack(null); setDirty(false); setMode('video');
 }
@@ -6253,7 +6283,11 @@ async function addAssets(files) {
   for (const G of window.ASSET_GROUPERS || []) { const r = await G(files); ids.push(...r.ids); files = r.rest; }
   for (const f of files) {
     if (S !== project) return [];
-    if (f.type.startsWith('audio/')) { if (f.size > 40e6) status(`${f.name} is over 40 MB`); else await addSound(f.name, await readURL(f)); continue; }
+    if (f.type.startsWith('audio/')) {
+      if (f.size > 40e6) status(`${f.name} is over 40 MB`);
+      else { const pg = S.page, src = await readURL(f); if (S !== project || S.page !== pg) return []; await addSound(f.name, src); }
+      continue;
+    }
     if (Swf.isSwf(f)) { const got = await swfAsset(f); if (got) ids.push(got.id); continue; }
     if (isVideoFile(f)) { const id = await addVideoAsset(f); if (id) ids.push(id); continue; }
     if (R3D.modelFormat(f.name)) { const id = await addModelAsset(f); if (id) ids.push(id); continue; }
@@ -7386,7 +7420,10 @@ const Keep = (() => {
     t.onabort = () => no(t.error || new Error('IndexedDB transaction aborted')); }); };
   async function save() {
     if (!on || !ready) return;
-    const sounds = {}; for (const sid of Object.keys(S.sounds || {})) if (SND[sid]) sounds[sid] = SND[sid];
+    const sounds = {};
+    for (const sid of retainedSoundIds(hist.slice(Math.max(0, hi - 50), hi + 11))) {
+      if (SND[sid] && !SND[sid].startsWith('blob:')) sounds[sid] = SND[sid];
+    }
     const kept = retainedVideoIds(hist.slice(Math.max(0, hi - 50), hi + 11));
     const videos = {}; for (const [vid, b] of Object.entries(VBLOB)) if (kept.has(vid)) videos[vid] = b;
     // Capture the real project before any asynchronous storage work. A guide
@@ -7460,6 +7497,7 @@ const Keep = (() => {
       for (const [sid, src] of Object.entries(rec.sounds || {})) if (p.sounds?.[sid]) p.sounds[sid].src = src;
       loadText(JSON.stringify({ format: 'riptide', version: 3, project: p }), (rec.name || 'Untitled') + '.rip');
       if (rec.versions && typeof HistoryPanel !== 'undefined') HistoryPanel.unpack(rec.versions);
+      for (const [sid, src] of Object.entries(rec.sounds || {})) if (!SND[sid] && typeof src === 'string' && !src.startsWith('blob:')) SND[sid] = src;
       if (quiet) { const st = $('#status'); st.textContent = ''; st.classList.remove('show'); }   // a reload says nothing
       for (const [vid, b] of Object.entries(rec.videos || {})) { dropVideoCache(vid); VBLOB[vid] = b; VURL[vid] = URL.createObjectURL(b); }
       for (const [vid, src] of Object.entries(rec.pendingVideos || {})) if (!VBLOB[vid] && !VLOAD[vid]) loadVideoSource(vid, src);

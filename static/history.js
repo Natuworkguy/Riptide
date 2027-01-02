@@ -134,8 +134,6 @@ const HistoryPanel = (() => {
   function capture(forFile) {
     if (!VERS.length) return null;
     const now = snapshot(), have = marks(now), files = {}, sounds = {}, captured = new Map();
-    const clips = P => [...(P.audioTracks || []), ...(P.pages || []).flatMap(pg => pg.data?.audioTracks || [])].flatMap(T => T.clips || []);
-    const used = new Set(clips(S).map(c => c.sound));
     // Snapshot version metadata and the Blob references before encoding a single
     // file. The user can continue editing or remove a version without altering
     // the set that this save is writing.
@@ -143,7 +141,12 @@ const HistoryPanel = (() => {
     for (const v of list) {
       for (const k of marks(v.snap)) if (!have.has(k) && BIG.has(k)) files[k] = BIG.get(k);
       let P; try { P = JSON.parse(v.snap); } catch { continue; }
-      for (const c of clips(P)) if ((forFile ? !used.has(c.sound) : !S.sounds?.[c.sound]) && SND[c.sound]) sounds[c.sound] = SND[c.sound];
+      for (const [sid, snd] of Object.entries(P.sounds || {})) if (!S.sounds?.[sid]) {
+        if (snd.video && P.assets?.[snd.video]) continue;
+        const source = SND[sid];
+        if (source && !source.startsWith('blob:')) sounds[sid] = source;
+        else if (forFile) throw new Error(`The sound “${snd.name || 'Audio'}” in version “${v.name}” is unavailable. Recover the sound or remove that version before saving.`);
+      }
       for (const [id, a] of Object.entries(P.assets || {})) if (a.kind === 'video' && !S.assets?.[id]) {
         const source = VLOAD[id]?.src || VBLOB[id];
         if (source) captured.set(id, source);

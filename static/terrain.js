@@ -80,7 +80,7 @@
   const spread = u => Math.sign(u) * SPAN * (FINE * Math.abs(u) + (1 - FINE) * Math.abs(u) ** 2);
   function landMesh(o) {
     const g = new T.PlaneGeometry(1, 1, N, N); g.rotateX(-Math.PI / 2);
-    const p = g.attributes.position, cols = new Float32Array(p.count * 3);
+    const p = g.attributes.position, cols = new Float32Array(p.count * 3),rockMasks=new Float32Array(p.count);
     for (let i = 0; i < p.count; i++) { const x = spread(p.getX(i) * 2), z = CZ + spread(p.getZ(i) * 2);
       p.setXYZ(i, x * M, height(x, z, o) * M, z * M); }
     g.computeVertexNormals();
@@ -92,23 +92,46 @@
       c.copy(meadow).lerp(dry, smooth(.5, .75, fbm(x * .013 + 2, z * .013 - 4, 3)) * .55);
       c.lerp(forest, smooth(.45, .62, fbm(x * .006 + 7, z * .006, 3)) * smooth(15, 60, alt) * .85);
       const steep = smooth(.86, .7, up), high = smooth(snowAt * .55, snowAt * .8, alt + (n - .5) * 80);
-      c.lerp(rk.copy(rock).lerp(rock2, smooth(.35, .65, n)), clamp(Math.max(steep, high), 0, 1));
+      const rockness=clamp(Math.max(steep,high),0,1);
+      c.lerp(rk.copy(rock).lerp(rock2, smooth(.35, .65, n)),rockness);
       const white = smooth(snowAt - 30, snowAt + 30, alt + (n - .5) * 120) * smooth(.55, .75, up);
-      c.lerp(snow, white);
+      c.lerp(snow, white);rockMasks[i]=rockness*(1-white);
       c.multiplyScalar(.92 + n * .16);
       cols[i * 3] = c.r; cols[i * 3 + 1] = c.g; cols[i * 3 + 2] = c.b;
     }
-    g.setAttribute('color', new T.BufferAttribute(cols, 3));
+    g.setAttribute('color', new T.BufferAttribute(cols, 3));g.setAttribute('terrainRockMask',new T.BufferAttribute(rockMasks,1));
     // the detail of grass and soil, laid by place (a tile every 6 m), not by the grid, which is coarse far off
     const uv = g.attributes.uv; for (let i = 0; i < p.count; i++) uv.setXY(i, p.getX(i) / M / 14, p.getZ(i) / M / 14);
     const mat = new T.MeshStandardMaterial({ vertexColors: true, roughness: .96, metalness: 0, map: grassTex() });
-    // laid from above, the detail would streak down a cliff: it fades out where the ground is steep
+    // Existing meadow remains planar; real exposed rock uses a compact
+    // physically scaled, three-axis photo microstructure on steep faces.
     mat.onBeforeCompile = sh => {
-      sh.vertexShader = 'varying float vUp;\n' + sh.vertexShader.replace('#include <beginnormal_vertex>', '#include <beginnormal_vertex>\n  vUp = objectNormal.y;');
-      sh.fragmentShader = 'varying float vUp;\n' + sh.fragmentShader.replace('#include <map_fragment>',
-        '#ifdef USE_MAP\n  vec4 sampledDiffuseColor = texture2D( map, vMapUv );\n  diffuseColor *= mix( vec4( 1. ), sampledDiffuseColor, smoothstep( .62, .9, vUp ) );\n#endif');
+      sh.uniforms.mountainRockTile={value:rockTex()};
+      sh.vertexShader='attribute float terrainRockMask; varying float vUp,vRockMask; varying vec3 vRockP,vRockN;\n'+sh.vertexShader
+        .replace('#include <beginnormal_vertex>','#include <beginnormal_vertex>\n vUp=objectNormal.y; vRockN=vec3(objectNormal.x,-objectNormal.z,objectNormal.y);')
+        .replace('#include <begin_vertex>','#include <begin_vertex>\n vRockP=vec3(position.x,-position.z,position.y)/'+M+'.; vRockMask=terrainRockMask;');
+      sh.fragmentShader='uniform sampler2D mountainRockTile; varying float vUp,vRockMask; varying vec3 vRockP,vRockN;\n'+sh.fragmentShader.replace('#include <map_fragment>',`
+        vec3 rw=pow(abs(normalize(vRockN)),vec3(4.));rw/=max(dot(rw,vec3(1.)),1e-5);
+        vec2 a=vRockP.yz/1.5,b=vRockP.xz/1.5,c=vRockP.xy/1.5;
+        vec4 rockMicro=texture2D(mountainRockTile,a)*rw.x+texture2D(mountainRockTile,b)*rw.y+texture2D(mountainRockTile,c)*rw.z;
+        #ifdef USE_MAP
+          vec4 sampledDiffuseColor=texture2D(map,vMapUv);
+          diffuseColor*=mix(vec4(1.),sampledDiffuseColor,smoothstep(.62,.9,vUp)*(1.-vRockMask));
+        #endif
+        diffuseColor.rgb*=mix(1.,.45+1.10*rockMicro.r,vRockMask);
+      `).replace('#include <roughnessmap_fragment>','#include <roughnessmap_fragment>\n roughnessFactor=mix(roughnessFactor,rockMicro.g,vRockMask);');
     };
     const m = new T.Mesh(g, mat); m.receiveShadow = true; m.castShadow = false; m.frustumCulled = false; return m;
+  }
+
+  let rockTile=null;
+  function rockTex(){
+    if(rockTile)return rockTile;
+    const raw=window.RiptideMountainRock;
+    if(!raw||raw.n!==256||raw.span!==1.5)throw Error('Mountain rock microstructure missing');
+    const binary=atob(raw.base64);if(binary.length!==256*256*4)throw Error('Malformed mountain rock microstructure');
+    const bytes=new Uint8Array(binary.length);for(let i=0;i<bytes.length;i++)bytes[i]=binary.charCodeAt(i);
+    const t=new T.DataTexture(bytes,256,256,T.RGBAFormat,T.UnsignedByteType);t.name='Mountain rock microstructure';t.colorSpace=T.NoColorSpace;t.wrapS=t.wrapT=T.RepeatWrapping;t.minFilter=T.LinearMipmapLinearFilter;t.magFilter=T.LinearFilter;t.generateMipmaps=true;t.needsUpdate=true;rockTile=t;return t;
   }
 
   // grass and soil up close: tufts light and dark, bare patches, tiling every 6 m

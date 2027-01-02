@@ -398,7 +398,7 @@ class World:
         at=me.attributes.new("flow","FLOAT","POINT");at.data.foreach_set("value",flow_values);del flow_values
         ob = bpy.data.objects.new("land", me)
         self.col.objects.link(ob)
-        mat = bpy.data.materials.get("land") or self.land_material(o)
+        mat=getattr(self,"_mountain_land_material",None) or self.land_material(o)
         me.materials.append(mat)
         self.log(f"land: {count+1} points round the camera in {time.time() - t0:.1f}s")
 
@@ -408,9 +408,7 @@ class World:
         for name in ("land", "road", "forest", "rocks", "grass"):
             self.clear(name)
         self.grass_at=self.grass_look=self.grass_lod=None
-        old = self.bpy.data.materials.get("land")
-        if old:
-            self.bpy.data.materials.remove(old)
+        self.release_land_material(release_tile=False)
         self.keys.pop("land-mesh", None)
         t0 = time.time()
         self.land(o)
@@ -420,9 +418,17 @@ class World:
         self.rocks(o)
         self.log(f"mountain world built in {time.time() - t0:.1f}s")
 
+    def release_land_material(self,release_tile=True):
+        old=getattr(self,"_mountain_land_material",None)
+        if old is not None and old.users==0:self.bpy.data.materials.remove(old,do_unlink=False)
+        self._mountain_land_material=None
+        if release_tile:
+            from . import mountain_rock
+            mountain_rock.release(self)
+
     def land_material(self, o):
         bpy = self.bpy
-        m = bpy.data.materials.new("land")
+        m = bpy.data.materials.new("land");self._mountain_land_material=m
         m.use_nodes = True
         k = Nodes(m.node_tree)
         geo = k.n("ShaderNodeNewGeometry")
@@ -470,6 +476,15 @@ class World:
         rock = k.mix(k.math("MULTIPLY", k.ramp(k.noise(pos, .004, 4), .6, .75), .35), rock, srgb("#6b5444"))
         rock = k.mix(k.math("MULTIPLY", k.ramp(flow, .25, .7), .6), rock, srgb("#2e2b28"))
         rock = k.mix(k.math("MULTIPLY", k.ramp(flow, .1, .3), k.ramp(up, .68, .82)), rock, srgb("#8f8a82"))
+        # Real photo-scanned rock microstructure at its physical captured
+        # scale (1.5m per tile), projected on all three axes to prevent
+        # stretched cliffs. The existing geology/altitude palette remains.
+        from . import mountain_rock
+        rock_uv=k.n("ShaderNodeVectorMath",operation="SCALE",inputs={0:pos,"Scale":1/1.5}).outputs[0]
+        scan=k.n("ShaderNodeTexImage",image=mountain_rock.image(self),projection="BOX",projection_blend=.22,extension="REPEAT",interpolation="Linear",inputs={"Vector":rock_uv});scan.name="Rock 06 scanned microstructure"
+        scanned=k.n("ShaderNodeSeparateColor",mode="RGB",inputs={"Color":scan.outputs["Color"]})
+        modulation=k.math("ADD",.45,k.math("MULTIPLY",scanned.outputs["Red"],1.10))
+        rock=k.n("ShaderNodeMixRGB",blend_type="MULTIPLY",inputs={0:1.,1:rock,2:modulation}).outputs[0]
         jitter = k.math("MULTIPLY", k.math("SUBTRACT", big, .5), 160)
         alt_j = k.math("ADD", alt, jitter)
         steep = k.ramp(up, .84, .66)
@@ -488,6 +503,8 @@ class World:
         snow_mask = k.math("MAXIMUM", snow_mask, k.math("MULTIPLY", k.ramp(alt_j, snow_at + 300, snow_at + 600), k.ramp(up, .5, .66)))
         col = k.mix(snow_mask, col, srgb("#f3f6fa"))
         rough = k.math("ADD", k.math("MULTIPLY", snow_mask, -.45), .95)
+        exposed=k.math("MULTIPLY",rock_mask,k.math("SUBTRACT",1.,snow_mask))
+        rough=k.math("ADD",rough,k.math("MULTIPLY",exposed,k.math("SUBTRACT",scanned.outputs["Green"],.95)))
         bsdf = k.n("ShaderNodeBsdfPrincipled", inputs={"Roughness": .9, "Specular IOR Level": .35})
         k.l(col, bsdf.inputs["Base Color"])
         k.l(rough, bsdf.inputs["Roughness"])
@@ -500,9 +517,13 @@ class World:
         relief = k.math("ADD", relief, k.math("MULTIPLY", fine, .15))
         # buttresses and ledges tens of metres across, in the light on the rock faces
         relief = k.math("ADD", relief, k.math("MULTIPLY", k.noise(pos, .018, 8, .6), k.math("MULTIPLY", rock_mask, 14)))
-        bump = k.n("ShaderNodeBump", inputs={"Strength": .6, "Distance": 1.2})
-        k.l(relief, bump.inputs["Height"])
-        k.l(bump.outputs["Normal"], bsdf.inputs["Normal"])
+        # Combine metre-scale strata and centimetre-scale measured relief
+        # in one derivative stack. Nested Bump nodes repeat expensive
+        # evaluations of the entire rock/noise shader for every ray.
+        scan_relief=k.math("MULTIPLY",scanned.outputs["Blue"],k.math("MULTIPLY",exposed,.035/1.2*.65/.6))
+        relief=k.math("ADD",relief,scan_relief)
+        bump=k.n("ShaderNodeBump",inputs={"Strength":.6,"Distance":1.2});bump.name="Terrain and rock scan combined relief"
+        k.l(relief,bump.inputs["Height"]);k.l(bump.outputs["Normal"],bsdf.inputs["Normal"])
         out = k.n("ShaderNodeOutputMaterial")
         k.l(bsdf.outputs[0], out.inputs["Surface"])
         return m
@@ -1384,7 +1405,8 @@ class World:
             liquid.clear(self)
             for name in ("floor", "land", "road", "forest", "rocks", "grass"):
                 self.clear(name)
-            if ground!="mountains":self.release_mountain_sources()
+            if ground!="mountains":
+                self.release_mountain_sources();self.release_land_material()
             from . import ocean
             ocean.clear(self)
             from . import desert

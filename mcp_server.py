@@ -2113,10 +2113,16 @@ async def film_build(script: dict | str) -> dict:
     The script has title, voice ("none" for captions only, or an installed voice name), cast and shots.
     Cast: [{id, name, body (from the editor's Body list, e.g. "woman", "man"), height (metres)}].
     Optional prop: {name, color ("#d97757"), asset (an existing imported 3D model id, if desired)}.
-    Each shot: {title, actor (cast id), set ("studio", "park", "room", "lab"), shot ("wide", "medium",
+    Each shot: {title, actor (cast id), set ("studio", "park", "room", "lab", "station"), shot ("wide", "medium",
     "close", "side", "back", "low", "high"), action ("stand", "wave", "talk", "point", "nod", "shrug",
     "phone", "walk", "stroll", "run"), say (narration text), duration (minimum seconds, 1..60),
     sound (optional existing project recording id), at and to ([x,z] in metres within the set), mood}.
+    For editable cel-shaded anime shots, cast entries set kind="toon", body from film_anime_options
+    (e.g. adult, tall), hairStyle and optional hex skin, hair, eyes, top, bottom, shoes.
+    Anime shots accept timing: {exposure: 1|2|3, camera: "locked"|"push",
+    cues: [{frame: nonnegative integer, action, mood}]}. Cues must lie exactly on that
+    exposure grid and within the shot; 24 frames/second. Camera remains continuously keyed.
+    Use film_anime_options for the available stationary acting directions, moods and a complete example.
     Actual narration audio, if supplied, is prepared before the project changes; captions remain editable.
     Returns linked identities, layer IDs and scene part IDs. Each shot is an ordinary world clip with its
     own camera and rig directions. Maximum 40 shots, five minutes per film. Does not export a flat video.
@@ -2136,18 +2142,30 @@ async def film_list(film: str | None = None) -> dict:
 
 
 @mcp.tool()
+async def film_anime_options() -> dict:
+    """Get the exact available anime cast builds, cue actions, expressions, pose exposures and an
+    original editable Film desk example. Does not mutate the project."""
+    return await acall("film_anime_options", {})
+
+
+@mcp.tool()
 async def film_update_cast(identity: str, body: str | None = None,
-                           height: float | None = None, name: str | None = None) -> dict:
+                           height: float | None = None, name: str | None = None,
+                           hair_style: str | None = None, skin: str | None = None,
+                           hair: str | None = None, eyes: str | None = None,
+                           top: str | None = None, bottom: str | None = None,
+                           shoes: str | None = None) -> dict:
     """Update a reusable actor's validated appearance in every linked shot, in one undo step.
     Pass the identity returned by film_list. Placement, shot-specific animation and camera targets stay intact.
+    Anime cast accepts hair_style and the named six-digit hex appearance colours. Other actor types
+    retain their existing name/body/height controls.
     """
     a: dict = {"identity": identity}
-    if body is not None:
-        a["body"] = body
-    if height is not None:
-        a["height"] = height
-    if name is not None:
-        a["name"] = name
+    for key, value in (("body", body), ("height", height), ("name", name),
+                       ("hairStyle", hair_style), ("skin", skin), ("hair", hair),
+                       ("eyes", eyes), ("top", top), ("bottom", bottom), ("shoes", shoes)):
+        if value is not None:
+            a[key] = value
     return await acall("film_update_cast", a)
 
 

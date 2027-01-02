@@ -1507,5 +1507,15 @@ const GUIDEBOOK = (() => {
   );
   PATHS.push({id:'film-desk',t:'Make a narrated film',d:'Build a storyboard, direct one cast, keep visual continuity and finish the audio.',
     g:['film-desk','film-continuity','directions','shots','film-voice-edit','export']});
+  GUIDES.push(G('anime-desk', 'people', 'Direct an anime sequence', 'Stage real characters, time acting exposures and cut between editable cel-shaded 3D shots.', 8, 1, 'anime cel animation film storyboard exposure ones twos threes acting pose camera dolly',
+    [['In Video mode, pause playback and choose <b>Film → New anime</b>. Or choose Anime example for an original eight-second silent sequence you can edit before building.', '#filmDeskBtn', () => !!document.querySelector('.fd-modal'), () => FilmDesk.open()],
+     ['Choose the character’s build, height, hair and palette. Every shot uses this linked cast identity. Adjust the look without redesigning the character between cuts.', q('.fd-modal [data-f="hairStyle"]')],
+     ['Give each cut a story purpose: an establishing shot, a reaction close-up, then an answering gesture. Choose Wide, Close, Medium, or another camera angle.', q('.fd-modal [data-s="shot"]')],
+     ['Choose <b>On twos</b> for 12 held poses per 24-film-frame second, on threes for a longer hold, or on ones for faster action. The camera continues smoothly on all these settings.', q('.fd-modal [data-s="exposure"]')],
+     ['Add an <b>Acting cue</b> at the frame where the performance changes. Frames start at zero; frame 24 is one second. On twos use even frames, on threes multiples of three. Choose the gesture and emotion separately.', q('.fd-modal [data-fd="cueAdd"]')],
+     ['Build the sequence. The ordinary world clips, cast objects, cameras and their actual keyframes appear in the timeline. Use the Scene Editor to refine staging, lighting, model and pose keys. Direction cues become normal Toon acts.', q('.fd-modal [data-fd="build"]'), () => FilmDesk.list().shots.some(x=>x.timing)],
+     ['Reopen Film desk to adjust linked cast body, hair or palette together. In the Scene Editor, the character’s Pose exposure control changes independent cadence; it does not step the entire shot.', '#filmDeskBtn'],
+     ['Save the .rip project and use the world preview/cel render route for the intended look. Review the actual export; other render engines need separate look-matching validation.', '#export']]));
+  PATHS.push({id:'anime-desk',t:'Make a 3D anime',d:'Storyboard, link the cast, direct held poses and cut smoothly.',g:['anime-desk','film-continuity','directions','shots','export']});
   return { GUIDES, PATHS, TIPS, CATS };
 })();

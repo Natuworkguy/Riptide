@@ -41,8 +41,13 @@ async def mcp_film_list(window):
                 picked = await session.call_tool("use_window", {"window": window})
                 assert not picked.model_dump(by_alias=True).get("isError"), picked
                 listed = await session.list_tools()
-                assert {"film_build", "film_list", "film_update_cast", "film_update_prop"} <= {
+                assert {"film_build", "film_list", "film_update_cast", "film_update_prop", "film_anime_options"} <= {
                     t.name for t in listed.tools}
+                anime = await session.call_tool("film_anime_options", {})
+                assert not anime.model_dump(by_alias=True).get("isError"), anime
+                options = anime.model_dump(by_alias=True).get("structuredContent") or json.loads(anime.content[0].text)
+                assert options["example"]["cast"][0]["kind"] == "toon", options
+                assert [n for n, _ in options["exposures"]] == [1, 2, 3], options
                 result = await session.call_tool("film_list", {})
                 assert not result.model_dump(by_alias=True).get("isError"), result
                 return result.model_dump(by_alias=True).get("structuredContent") or json.loads(result.content[0].text)

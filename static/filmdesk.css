@@ -10,3 +10,6 @@
 .fd-modal footer{border-top:1px solid #454545;border-bottom:0;flex-shrink:0}.fd-status{color:#e7bb72;font-size:12px;max-width:60%}
 .fd-jump{display:flex;justify-content:space-between;width:100%;padding:10px;border:1px solid #454545;margin:5px 0;background:#292929;color:inherit;border-radius:7px;text-align:left;cursor:pointer}.fd-jump:hover{background:#363636}.fd-warn{color:#e7bb72!important}
 @media(max-width:620px){.fd-grid{grid-template-columns:1fr 1fr}.fd-modal{max-height:94vh}.fd-head,.fd-modal footer,.fd-content{padding:12px}.fd-head p{display:none}}
+.fd-cue {align-items:end;border-top:1px solid #454545;padding-top:5px;margin-top:5px}
+.fd-cue>.tb {justify-self:start;margin-bottom:8px}
+@media(max-width:620px){.fd-section>header{flex-wrap:wrap}.fd-section>header>div{flex-basis:100%}}

@@ -156,6 +156,7 @@ class World:
         sc.collection.objects.link(cam)
         sc.camera = cam
         self.cam = cam
+        self.legacy_sensor_height = cam.data.sensor_height
         w = bpy.data.worlds.new("sky")
         sc.world = w
         self.world = w
@@ -1037,11 +1038,24 @@ class World:
         cam.matrix_world = M
         cd = cam.data
         cd.sensor_fit = "VERTICAL"
+        # Explicit aperture uses the same vertical full-frame sensor and
+        # field of view as the editor. Reset all properties every shot so a
+        # persistent native worker cannot affect old, legacy DOF projects.
+        try:
+            explicit = float(c.get("fStop", 0))
+        except (TypeError, ValueError):
+            explicit = 0
+        physical = math.isfinite(explicit) and explicit > 0
+        cd.sensor_height = 24 if physical else self.legacy_sensor_height
         cd.angle_y = math.radians(float(c["fov"]))
         cd.clip_start, cd.clip_end = .05, 60000
         dof = float(c.get("dof") or 0)
-        cd.dof.use_dof = dof > 0
-        if dof > 0:
+        cd.dof.use_dof = physical or dof > 0
+        if physical:
+            cd.dof.focus_distance = max(.05, cd.lens / 1000 + .001, float(c.get("focus") or 10))
+            cd.dof.aperture_fstop = max(.7, min(64, explicit))
+            cd.dof.aperture_blades = 0
+        elif dof > 0:
             cd.dof.focus_distance = float(c.get("focus") or 10)
             stop = max(.7, 16 / (1 + dof / 6))
             if c.get("near"):

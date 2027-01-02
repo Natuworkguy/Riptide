@@ -107,6 +107,7 @@ const ContextHelp = (() => {
     if (e.id === 'save') description='Saves the editable .rip project, not a flattened picture or video.';
     if (prop === 'opacity') description='Changes how strongly the layer shows. Zero is invisible and 100% is fully visible.';
     if (prop === 'filmResponse') description='Controls how bright scene values become display colours. Original look keeps Riptide’s earlier curve; Neutral film (AgX) rolls bright highlights off more gradually.';
+    if (prop === 'aperture') description='Enter a photographic f-number such as 2.8, 8 or 16. A larger number keeps more of the shot sharp. Zero retains the legacy depth-of-field controls.';
     if (prop === 'dof') description='Controls how strongly objects outside the focus distance blur. Use the focus distance to choose what stays sharp.';
     if (prop === 'exposure' || prop === 'expo') description='Changes the brightness of the scene or layer. Start with a small adjustment and compare shadow and highlight detail.';
     if (prop === 'roughness' || prop === 'rough') description='Changes how spread out specular reflections are. Low roughness is glossy; high roughness looks matte.';

@@ -45,24 +45,24 @@ const World = (() => {
     'ground', 'groundColor', 'floorFinish', 'water', 'waves', 'chop', 'swell', 'curl', 'waveDist', 'waveAngle', 'plants', 'grass', 'grassH', 'sway', 'swayLoop',
     'peaks', 'snow', 'trees', 'road', 'glacierRelief',
     'pass', 'passProp', 'passNear', 'passFar',
-    'fog', 'haze', 'hazeFall', 'hazeGlow', 'volume', 'volumeReach', 'volumeAnisotropy', 'dust', 'eye', 'pov', 'hands', 'bob', 'sleeve', 'heading', 'pitch', 'travel', 'lens', 'focus', 'dof', 'exposure', 'filmResponse', 'bloom', 'grain', 'fringe', 'ao', 'render', 'proj', 'stereo', 'eyes', 'conv', 'style', 'ink', 'rim', 'samples', 'pace', 'clock', 'shutter', 'letterbox', 'boxed', 'godrays', 'flare', 'star', 'streaks', 'rain', 'rainPools', 'wet', 'snowfall', 'flake', 'aurora', 'auroraHue', 'objects', 'shots'];
+    'fog', 'haze', 'hazeFall', 'hazeGlow', 'volume', 'volumeReach', 'volumeAnisotropy', 'dust', 'eye', 'pov', 'hands', 'bob', 'sleeve', 'heading', 'pitch', 'travel', 'lens', 'focus', 'dof', 'aperture', 'exposure', 'filmResponse', 'bloom', 'grain', 'fringe', 'ao', 'render', 'proj', 'stereo', 'eyes', 'conv', 'style', 'ink', 'rim', 'samples', 'pace', 'clock', 'shutter', 'letterbox', 'boxed', 'godrays', 'flare', 'star', 'streaks', 'rain', 'rainPools', 'wet', 'snowfall', 'flake', 'aurora', 'auroraHue', 'objects', 'shots'];
   const DEFAULTS = { todOn: false, tod: 15, todLat: 40, todMonth: 6, todNorth: 0, pass: '', passProp: '', passNear: 0, passFar: 0, hdri: '', hdriTurn: 0, hdriPower: 100, floorFinish: '', sky: 'sunset', sunEl: 8, sunAz: 10, sunPower: 100, clouds: 45, wind: 4, gravity: 9.81, ground: 'ocean', groundColor: '#8a6a45',
     water: '#0b4a46', waves: .6, chop: 50, swell: 0, curl: .5, waveDist: 45, waveAngle: -20, plants: '#c09a48', grass: 60, grassH: .9, sway: 3, swayLoop: false,
     peaks: 900, snow: 62, trees: 70, road: 7, glacierRelief: 'procedural',
-    fog: 8, haze: 0, hazeFall: 250, hazeGlow: 60, volume: 0, volumeReach: 20, volumeAnisotropy: 40, dust: 0, eye: 1.7, pov: false, hands: 'reach', bob: 0, sleeve: '#1f2833', heading: 0, pitch: 0, travel: 0, lens: 35, focus: 0, dof: 0, exposure: 0, filmResponse: 'legacy', bloom: 30, grain: 15, fringe: 10, ao: 0, render: 'preview', proj: 'flat', stereo: 'none', eyes: 6.4, conv: 0, style: 'natural', ink: 100, rim: 60, samples: 128, pace: 100, clock: '', shutter: 0, letterbox: 'none', boxed: false, godrays: 0, flare: 0, star: 0, streaks: 0, rain: 0, rainPools: false, wet: 0, snowfall: 0, flake: 100, aurora: 0, auroraHue: 0 };
+    fog: 8, haze: 0, hazeFall: 250, hazeGlow: 60, volume: 0, volumeReach: 20, volumeAnisotropy: 40, dust: 0, eye: 1.7, pov: false, hands: 'reach', bob: 0, sleeve: '#1f2833', heading: 0, pitch: 0, travel: 0, lens: 35, focus: 0, dof: 0, aperture: 0, exposure: 0, filmResponse: 'legacy', bloom: 30, grain: 15, fringe: 10, ao: 0, render: 'preview', proj: 'flat', stereo: 'none', eyes: 6.4, conv: 0, style: 'natural', ink: 100, rim: 60, samples: 128, pace: 100, clock: '', shutter: 0, letterbox: 'none', boxed: false, godrays: 0, flare: 0, star: 0, streaks: 0, rain: 0, rainPools: false, wet: 0, snowfall: 0, flake: 100, aurora: 0, auroraHue: 0 };
   const LABELS = { todOn: 'Time of day', tod: 'Hour', todLat: 'Latitude°', todMonth: 'Month', todNorth: 'North at°', pass: 'Pass', passProp: 'Matte of', passNear: 'Nearest m', passFar: 'Farthest m', hdri: 'Sky photo', hdriTurn: 'Photo turn°', hdriPower: 'Photo light %', floorFinish: 'Ground finish', sky: 'Sky', sunEl: 'Sun height°', sunAz: 'Sun around°', sunPower: 'Sun %', clouds: 'Clouds %', wind: 'Wind m/s', gravity: 'Gravity m/s²',
     ground: 'Ground', groundColor: 'Ground colour', water: 'Water', waves: 'Waves m', chop: 'Chop %', swell: 'Breaker m', curl: 'Curl',
     waveDist: 'Breaker at m', waveAngle: 'Breaker turn°', plants: 'Plants', grass: 'Plants %', grassH: 'Plant height m', sway: 'Sway m/s', swayLoop: 'Loop sway',
     peaks: 'Peaks m', snow: 'Snow line %', trees: 'Pines %', road: 'Road width m', glacierRelief: 'Mountain shape',
     pov: 'First person', hands: 'Hands', bob: 'Head bob %', sleeve: 'Sleeves',
     fog: 'Fog', haze: 'Height fog', hazeFall: 'Fog thins over m', hazeGlow: 'Sun in fog %', volume: 'Volumetric mist %', volumeReach: 'Mist reach m', volumeAnisotropy: 'Forward scatter %', dust: 'Dust', eye: 'Eye height m', heading: 'Look around°', pitch: 'Look up°', travel: 'Travel m', lens: 'Lens mm',
-    focus: 'Focus m', dof: 'Depth of field', exposure: 'Exposure', filmResponse: 'Film response', bloom: 'Bloom', grain: 'Grain', fringe: 'Fringe', ao: 'Contact shade', render: 'Render', proj: 'Projection', stereo: 'Stereo 3D', eyes: 'Eyes cm apart', conv: 'Screen at m', style: 'Look', ink: 'Ink lines %', rim: 'Rim light %', samples: 'Samples', pace: 'World speed %', clock: 'Clock starts at s', boxed: 'In its box', shutter: 'Motion blur°', letterbox: 'Letterbox', godrays: 'Light shafts', flare: 'Lens flare', star: 'Sunstar', streaks: 'Light streaks', rain: 'Rain', rainPools: 'Rain pools', wet: 'Wet ground', snowfall: 'Snowfall', flake: 'Flake size %', aurora: 'Northern lights %', auroraHue: 'Lights hue°' };
+    focus: 'Focus m', dof: 'Depth of field (legacy)', aperture: 'Aperture f/ (0: legacy)', exposure: 'Exposure', filmResponse: 'Film response', bloom: 'Bloom', grain: 'Grain', fringe: 'Fringe', ao: 'Contact shade', render: 'Render', proj: 'Projection', stereo: 'Stereo 3D', eyes: 'Eyes cm apart', conv: 'Screen at m', style: 'Look', ink: 'Ink lines %', rim: 'Rim light %', samples: 'Samples', pace: 'World speed %', clock: 'Clock starts at s', boxed: 'In its box', shutter: 'Motion blur°', letterbox: 'Letterbox', godrays: 'Light shafts', flare: 'Lens flare', star: 'Sunstar', streaks: 'Light streaks', rain: 'Rain', rainPools: 'Rain pools', wet: 'Wet ground', snowfall: 'Snowfall', flake: 'Flake size %', aurora: 'Northern lights %', auroraHue: 'Lights hue°' };
   const COLORS = ['groundColor', 'water', 'plants', 'sleeve'];
   const NUMBERS = FIELDS.filter(k => !['todOn', 'pass', 'passProp', 'sky', 'ground', 'glacierRelief', 'objects', 'shots', 'swayLoop', 'rainPools', 'hdri', 'floorFinish', 'render', 'proj', 'stereo', 'style', 'filmResponse', 'letterbox', 'boxed', 'pov', 'hands', ...COLORS].includes(k));
   const GROUPS = [['World', ['todOn', 'tod', 'todLat', 'todMonth', 'todNorth', 'hdri', 'hdriTurn', 'hdriPower', 'sky', 'sunEl', 'sunAz', 'sunPower', 'clouds', 'wind', 'gravity', 'fog', 'haze', 'hazeFall', 'hazeGlow', 'volume', 'volumeReach', 'volumeAnisotropy', 'dust', 'rain', 'rainPools', 'wet', 'snowfall', 'flake', 'aurora', 'auroraHue']],
     ['Ground', ['ground', 'groundColor', 'floorFinish', 'water', 'waves', 'chop', 'swell', 'curl', 'waveDist', 'waveAngle', 'plants', 'grass', 'grassH', 'sway', 'swayLoop', 'peaks', 'snow', 'trees', 'road', 'glacierRelief']],
-    ['Lens', ['render', 'proj', 'stereo', 'eyes', 'conv', 'pass', 'passProp', 'passNear', 'passFar', 'style', 'ink', 'rim', 'samples', 'pace', 'clock', 'shutter', 'letterbox', 'boxed', 'godrays', 'flare', 'star', 'streaks', 'eye', 'pov', 'hands', 'bob', 'sleeve', 'heading', 'pitch', 'travel', 'lens', 'focus', 'dof', 'exposure', 'filmResponse', 'bloom', 'grain', 'fringe', 'ao']]];
-  const STEP = { tod: .25, todMonth: 1, gravity: .1, waves: .05, curl: .01, grassH: .05, eye: .05, exposure: .05 };
+    ['Lens', ['render', 'proj', 'stereo', 'eyes', 'conv', 'pass', 'passProp', 'passNear', 'passFar', 'style', 'ink', 'rim', 'samples', 'pace', 'clock', 'shutter', 'letterbox', 'boxed', 'godrays', 'flare', 'star', 'streaks', 'eye', 'pov', 'hands', 'bob', 'sleeve', 'heading', 'pitch', 'travel', 'lens', 'focus', 'dof', 'aperture', 'exposure', 'filmResponse', 'bloom', 'grain', 'fringe', 'ao']]];
+  const STEP = { tod: .25, todMonth: 1, gravity: .1, waves: .05, curl: .01, grassH: .05, eye: .05, focus: .01, aperture: .1, exposure: .05 };
   const deg = v => (+v || 0) * Math.PI / 180;
   const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
   // Apply on every staged shot: the shared renderer must not inherit the
@@ -95,7 +95,7 @@ const World = (() => {
     if (k === 'gravity') return keyed || +o.gravity !== 9.81 || !!World.simulates?.(o);
     if (k === 'hdriTurn' || k === 'hdriPower') return !!o.hdri;
     if (k === 'floorFinish') return o.ground === 'floor' || o.ground === 'desert' || o.ground === 'field';
-    if (k === 'focus') return o.dof > 0 || keyed;
+    if (k === 'focus') return o.dof > 0 || o.aperture > 0 || keyed;
     // snow and the northern lights (weather.js): their settings once they are on
     if (k === 'flake') return +o.snowfall > 0 || keyed;
     if (k === 'auroraHue') return +o.aurora > 0 || keyed;
@@ -946,6 +946,16 @@ const World = (() => {
     if (focusAt) { const p = new T.Vector3(); focusAt.m.decompose(p, new T.Quaternion(), new T.Vector3()); p.y += aimY(focusAt.P); d = Math.max(10, p.distanceTo(cam.position)); }
     cam.userData.d = d; cam.userData.focus = d; cam.userData.target = cam.position.clone().addScaledVector(fwd, d);
     if (+P.dof > 0) cam.userData.dof = +P.dof;
+    if (+P.aperture > 0) cam.userData.aperture = +P.aperture;
+    // A physical focus plane is perpendicular to the optical axis; the
+    // Euclidean distance to an off-centre prop is not the focus distance.
+    let axial = +P.focus > 0 ? +P.focus * M : d;
+    if (!(+P.focus > 0) && focusAt) {
+      const p = new T.Vector3(); focusAt.m.decompose(p,new T.Quaternion(),new T.Vector3());
+      p.y += aimY(focusAt.P); const depth = p.sub(cam.position).dot(fwd);
+      if (depth > 0) axial = depth;
+    }
+    cam.userData.focusAxial = axial;
     cam.userData.prop = id;
     return cam;
   }
@@ -979,6 +989,11 @@ const World = (() => {
     cam.up.set(0, 1, 0); cam.lookAt(tx, ty, tz); cam.rotateX(deg(o.pitch)); if (C.rotation) cam.rotateZ(-deg(C.rotation));
     cam.updateMatrixWorld(); cam.updateProjectionMatrix(); cam.userData.target = new T.Vector3(tx, ty, tz); cam.userData.d = d;
     return cam;
+  }
+
+  function optics(cam, o) {
+    const focus = cam.userData.focusAxial ?? cam.userData.focus ?? (o.focus > 0 ? o.focus * M : cam.userData.d || 1000);
+    return LensOptics.describe(cam.userData.aperture ?? o.aperture, cam.fov, cam.aspect, focus/M, M);
   }
 
   // ----- which world a layer is in: a 3D shape or model above a world layer, up to the next one -----
@@ -1089,6 +1104,13 @@ const World = (() => {
       const render = new T.RenderPass(scene, cam), ao = new T.GTAOPass(scene, cam, W, H),
         bokeh = new T.BokehPass(scene, cam, { focus: 1000, aperture: 0, maxblur: .01 }),
         bloom = new T.UnrealBloomPass(new T.Vector2(W, H), .3, .6, .82), out = new T.OutputPass(), film = new T.ShaderPass(FILM), rays = new T.ShaderPass(RAYS), drawRays = rays.render.bind(rays);
+      // Retain Three's existing 41-tap fast bokeh blur, but use the physical
+      // depth ratio for explicit f-stops instead of an arbitrary distance
+      // difference. Legacy projects take the exact original shader branch.
+      bokeh.uniforms.uPhysical = {value:0};
+      bokeh.materialBokeh.fragmentShader = bokeh.materialBokeh.fragmentShader
+        .replace('uniform float aperture;', 'uniform float aperture; uniform float uPhysical;')
+        .replace('factor * aperture', '(uPhysical > .5 ? factor / max(-viewZ, .00001) : factor) * aperture');
       rays.render = (rr, w, r, dt, m) => { rays.uniforms.tDepth.value = r.depthTexture; drawRays(rr, w, r, dt, m); };
       // glows (halos, light pools, flares: sprites and see-through, additive things) are not surfaces: the contact
       // shade must not see them, or it draws each one as a dark square
@@ -1366,6 +1388,17 @@ const World = (() => {
     const dof = cam.userData.dof ?? o.dof, focus = cam.userData.focus ?? (o.focus > 0 ? o.focus * M : cam.userData.d);
     P.bokeh.enabled = dof > 0; P.bokeh.uniforms.focus.value = focus; P.bokeh.uniforms.aperture.value = clamp(dof / 100, 0, 2) * 3e-5;
     P.bokeh.uniforms.maxblur.value = .004 + .016 * clamp(dof / 100, 0, 1.5);
+    const optical = optics(cam,o);
+    P.bokeh.uniforms.uPhysical.value = optical ? 1 : 0;
+    P.bokeh.uniforms.aspect.value = cam.aspect;
+    if (optical) {
+      P.bokeh.enabled = true;
+      P.bokeh.uniforms.focus.value = optical.focus * M;
+      P.bokeh.uniforms.aperture.value = optical.previewCoefficient;
+      // Bound the cheap screen-space gather; very large blur uses true
+      // aperture rays in Path traced or Photoreal rather than sparse taps.
+      P.bokeh.uniforms.maxblur.value = .25;
+    }
     // height fog: the sky's horizon colour, lit by how high the sun is; brighter towards the sun
     const hz = P.haze.uniforms, lk = look(o), elev = clamp(sunDir(o).y * 4 + .15, 0, 1);
     P.haze.enabled = +o.haze > 0 && !P.volume.enabled; hz.uOn.value = P.haze.enabled ? 1 : 0; hz.uDensity.value = clamp(+o.haze || 0, 0, 100) * 4e-5;
@@ -1490,7 +1523,7 @@ const World = (() => {
   const World = { LETTERBOXES, RENDERS, SKIES, GROUNDS, tex, stateKey, applyFilmResponse,
     CHOICES: { sky: SKIES, ground: GROUNDS, glacierRelief: [['surveyed','Surveyed mountain relief'],['procedural','Procedural valley']], render: RENDERS, filmResponse: [['legacy', 'Original look'], ['agx', 'Neutral film (AgX)']], proj: PROJS, stereo: [['none', 'Off'], ['anaglyph', 'Red and cyan glasses'], ['sbs', 'Side by side'], ['tb', 'Top and bottom']], style: LOOKS, letterbox: LETTERBOXES, hands: HANDS, pov: [['false', 'Off'], ['true', 'On']], boxed: [['false', 'Cropped to it'], ['true', 'Fitted in it']] }, FIELDS, DEFAULTS, LABELS, COLORS, NUMBERS, GROUPS, STEP, PRESETS, PARTS, FINISHES: Object.keys(FINISHES), FINISH_LOOKS: FINISHES,
     GLSL: { NOISE, SKY }, airFor, look, sunDir,
-    shows, draw, stage, shoot, worldOf, camera, gl, ensureIds, findPart, finish, custom, M, lin, deg, partGeometry, materialProps, materialValue, MATERIAL_FIELDS, keyed, heading, placeOf, standing, rng, rebuild,
+    shows, draw, stage, shoot, worldOf, camera, optics, gl, ensureIds, findPart, finish, custom, M, lin, deg, partGeometry, materialProps, materialValue, MATERIAL_FIELDS, keyed, heading, placeOf, standing, rng, rebuild,
     get renderer() { return renderer; }, get available() { return !!T; }, prepareFrame, loaded, bars, worldTime, propCamera, shotAt, partMatrix,
     // bumped when something props are built from finishes loading (a model, a texture), so they are built again
     version: 0, stageHooks: [], envHooks: [], dayNight };

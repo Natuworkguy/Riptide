@@ -13,6 +13,39 @@ const PathTrace = (() => {
     pt = new T.WebGLPathTracer(World.renderer);
     Object.assign(pt, { renderDelay: 0, fadeDuration: 0, minSamples: 1, dynamicLowRes: false, renderToCanvas: true, rasterizeScene: false, filterGlossyFactor: .5 });
     pt.bounces = 6; pt.transmissiveBounces = 8; pt.tiles.set(2, 2);
+    // The bundled GPU tracer samples a spherical focus surface from its
+    // near plane. Explicit photographic optics instead intersect a plane
+    // at the requested axial distance and sample the physical lens plane.
+    // Keep the bundled legacy ray path byte-for-byte in the other branch.
+    for (const tracer of [pt._pathTracer,pt._lowResPathTracer]) {
+      const mat=tracer.material;
+      const shader=mat.fragmentShader;
+      const anchor='vec3 focalPoint = ray.origin + normalize( ray.direction ) * physicalCamera.focusDistance;';
+      if (!shader.includes(anchor)) throw new Error('Path tracer lens shader changed');
+      mat.uniforms.riptidePlanarFocus={value:0};
+      mat.fragmentShader=shader.replace('Ray getCameraRay() {','uniform float riptidePlanarFocus;\nRay getCameraRay() {')
+        .replace(anchor,anchor+`
+          vec3 lensOrigin = cameraWorldMatrix[3].xyz;
+          vec3 lensForward = normalize( (cameraWorldMatrix * vec4(0.,0.,-1.,0.)).xyz );
+          float nearDepth = dot(ray.origin-lensOrigin,lensForward);
+          #if CAMERA_TYPE == 0
+          if (riptidePlanarFocus > .5) {
+            vec3 pinhole = normalize(ray.direction);
+            focalPoint = lensOrigin + pinhole * physicalCamera.focusDistance / max(.00001,dot(pinhole,lensForward));
+            ray.origin = lensOrigin;
+          }
+          #endif
+        `)
+        .replace('ray.direction = focalPoint - ray.origin;',`ray.direction = focalPoint - ray.origin;
+          #if CAMERA_TYPE == 0
+          if (riptidePlanarFocus > .5) {
+            vec3 lensRay = normalize(ray.direction);
+            ray.origin += lensRay * max(0.,nearDepth) / max(.00001,dot(lensRay,lensForward));
+          }
+          #endif
+        `);
+      mat.needsUpdate=true;
+    }
     return pt;
   }
 
@@ -69,8 +102,16 @@ const PathTrace = (() => {
     const dof = cam.userData.dof ?? o.dof;
     c.focusDistance = cam.userData.focus ?? (o.focus > 0 ? o.focus * M : (cam.userData.d || 1000));
     c.fStop = dof > 0 ? Math.max(1, 22 / (1 + (dof / 100) * 14)) : 64; c.apertureBlades = 7;
+    const optical = World.optics(cam,o);
+    c.userData.planarFocus=!!optical;
+    if (optical) {
+      c.filmGauge=optical.filmGauge; c.fStop=optical.fStop;
+      c.focusDistance=optical.focus*M; c.apertureBlades=0;
+    }
     return c;
   }
+
+  World.pathLens = lensOf;
 
   // Up to SAMPLES samples of the world at T into the renderer's canvas; true once they are all in.
   function trace(L, o, t, B, cam, W, H, samples, budgetMs) {
@@ -79,8 +120,9 @@ const PathTrace = (() => {
     if (R.domElement.width !== W || R.domElement.height !== H) R.setSize(W, H, false);
     const ground = -(+o.eye || 1.7) * M, restore = prepare(B, o, ground), c = lensOf(cam, o);
     try {
+      for (const tracer of [p._pathTracer,p._lowResPathTracer]) tracer.material.uniforms.riptidePlanarFocus.value=c.userData.planarFocus?1:0;
       const sk = JSON.stringify(o) + '|' + World.version + '|' + B.propsKey + '|' + (B.members || []).map(m => m.matrixWorld.elements.join()).join() + '|' + t;
-      const ck = [c.position.toArray(), c.quaternion.toArray(), c.fov, W, H].join();
+      const ck = [c.position.toArray(), c.quaternion.toArray(), c.fov, c.focusDistance, c.bokehSize, c.apertureBlades, c.userData.planarFocus, W, H].join();
       // (made people are drawn by shaders of their own: plain meshes stand in for them here)
       if (sk !== sceneKey) { const back = typeof Human !== 'undefined' && Human?.solid ? Human.solid(B.scene, B.scene, 14000) : null; const plain = fourColours(B.scene); try { p.setScene(B.scene, c); } finally { plain(); back?.(); } sceneKey = sk; camKey = ck; }
       else if (ck !== camKey) { p.setCamera(c); camKey = ck; }

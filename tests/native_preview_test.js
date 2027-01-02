@@ -7,7 +7,7 @@ const camera = { position: {clone: () => ({divideScalar(){return this},y:0,toArr
 class Vector3 { applyQuaternion(){return this} toArray(){return [0,0,-1]} }
 const ctx = {save(){},restore(){},fillRect(){},fillText(){},drawImage(img){paints.push(img.src)}};
 const mock = {window:{RiptideThree:{Vector3}}, World:{M:100,FIELDS:['ground'],version:0,
-  draw(){},prepareFrame:async()=>{},loaded:async()=>{}, stateKey:JSON.stringify,bars(){},
+  draw(){},prepareFrame:async()=>{},loaded:async()=>{}, stateKey:JSON.stringify,bars(){},optics:()=>null,
   stage(L,o,t){ stages.push([L.id,mock.S.w,mock.S.h,mock.S.layers.includes(L)]);return { B:{},cam:camera }; }},
   S:{w:640,h:360,layers:[]}, setTimeout, clearTimeout, AbortController,
   visibleAt:()=>true, state:L=>L.p, Image:class {async decode(){}}, status(){},
@@ -59,5 +59,8 @@ const wait=async(fn)=>{const deadline=Date.now()+5000;while(!fn()){assert(Date.n
   requests[4].reply('stale-final');
   await assert.rejects(final,/page changed/);assert.equal(Native.finals.size,0);
   mock.S.layers=[];current=null;draw(null);
+  World.optics=()=>({fStop:8,sensorHeight:24,focus:.5});
+  const physical=await Native.describe(layer(9),{render:'native'},0,640,360,'final');
+  assert.equal(physical.camera.fStop,8); assert.equal(physical.camera.sensorHeight,24); assert.equal(physical.camera.focus,.5);
   console.log('native preview: duplicate requests, reused IDs, cancellation, nesting and stale exports OK');
 })().catch(e=>{console.error(e);process.exitCode=1});

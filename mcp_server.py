@@ -1129,7 +1129,7 @@ async def add_world(scene: Literal["wave", "bigsun", "afterglow", "goldfield", "
     rooftops, 2000 over the town, 25000 with the land and clouds far below, 90000 at the edge of space, the
     planet's curve and a black sky) and the ground below becomes the Earth seen from that height, a town round the
     world's place, fields, forest, lakes and cloud. Look down with pitch (about -30) to see the ground go.
-    The lens: dof (depth of field, 0 off), focus (m from the camera; 0 is the point it looks at), exposure
+    The lens: aperture (physical f-number, .7 through 64, 0 uses legacy dof), dof (legacy depth of field, 0 off), focus (m from the camera; 0 is the point it looks at), exposure
     (stops), filmResponse 'legacy' (original look) or 'agx' (neutral HDR highlight tone mapping in Preview, Path traced and Photoreal native), bloom, grain, fringe (colour fringing at the edges) and ao (contact shadows), 0 to 100. The layer's
     own grade, vignette and LUT then finish it.
 
@@ -1285,7 +1285,7 @@ async def add_world(scene: Literal["wave", "bigsun", "afterglow", "goldfield", "
     whole lit set round one, and studio_lights puts the lights for a look in a world.
     Cameras and cuts: a "camera" prop films the world when it is cut to: "lens" (mm), "lookAt" (a prop's id: it stays
     turned to it), "aim" ("face" | "body" | "feet" on a character, or metres up; a character's face by default),
-    "focusOn" (a prop's id), "dof", "shake" (hand-held, 0 to 100), and "follow" (a prop's id: it rides along "offset"
+    "focusOn" (a prop's id), "aperture" (physical f-number; 0 inherits world), "dof" (legacy depth of field), "shake" (hand-held, 0 to 100), and "follow" (a prop's id: it rides along "offset"
     [x, y, z] m from it, "lag" seconds behind it, looking at it unless lookAt says otherwise); key its "at" to fly it.
     The world's "shots": [{"t": seconds, "cam": a camera's id}] is the edit: from each t on, that camera films.
     Physics: a world simulates (rigid bodies, joints, cloth, buoyancy, a robot arm) once anything in it falls or it

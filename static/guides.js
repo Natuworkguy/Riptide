@@ -426,11 +426,16 @@ Your project was restored unchanged.`);
   const addedOf = m => { const n = m.layers.length, t = m.audioTracks?.length || 0;
     return [n || !t ? `${n} layer${n === 1 ? '' : 's'}` : '', t ? `${t} sound track${t === 1 ? '' : 's'}` : ''].filter(Boolean).join(' and '); };
   function leave(add = false, quiet = false) {
-    const d = box; if (!d || d.loading) return; box = null;
+    const d = box; if (!d || d.loading) return;
+    // The final playback stop can commit a demo edit. Keep sandbox ownership
+    // until the original document and its undo steps are restored, so that
+    // periodic media/history cache pruning never mistakes the user's original
+    // sources for unused demo media.
     if (playing) togglePlay();
     const made = S;
     S = d.S; hist = d.hist; hi = d.hi; time = d.time; sel = d.sel; selKey = d.selKey; selKeys = d.selKeys;
     multi = d.multi; selClip = d.selClip; tab = d.tab; freshLayer = d.freshLayer; zoom = d.zoom; openRows = d.openRows;
+    box = null;
     if (add) {
       const empty = !S.layers.length;
       S.layers.push(...made.layers); S.dur = Math.max(S.dur, made.dur);

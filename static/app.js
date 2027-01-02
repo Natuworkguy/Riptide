@@ -5217,15 +5217,37 @@ function loadText(text, name, handle = null) {
     throw error;
   }
 }
-async function confirmDiscard() { if (savingProject) { status('Wait for the project save to finish.'); return false; } return !dirty || await UI.dialog({ title: 'Discard unsaved changes?', body: `${projectName}.rip has changes that are not saved.`, ok: 'Discard' }); }
+async function confirmDiscard() {
+  if (savingProject) { status('Wait for the project save to finish.'); return false; }
+  // Guide demos are a sandbox. The real document, its dirty state and its
+  // source media must be back in the editor before any replacement is
+  // considered. A native menu or keyboard shortcut can arrive while the
+  // ordinary editor is inert during asynchronous demo preparation.
+  if (typeof Guides !== 'undefined' && Guides.inDemo) {
+    Guides.leave(false, true);
+    if (Guides.inDemo) { status('Wait for the demo to finish preparing.'); return false; }
+  }
+  return !dirty || await UI.dialog({ title: 'Discard unsaved changes?', body: `${projectName}.rip has changes that are not saved.`, ok: 'Discard' });
+}
+// A picker or file read can complete after a demo starts; check again at
+// adoption, not just at the initial click. Ordinary Open does not ask twice.
+const checkLateGuide = () => typeof Guides === 'undefined' || !Guides.inDemo || confirmDiscard();
 const picker = Object.assign(document.createElement('input'), { type: 'file', accept: '.rip,.wob,.swf,application/json' });
-picker.onchange = async () => { const f = picker.files[0]; picker.value = ''; if (!f) return; if (Swf.isSwf(f)) return openSwf(f);
-  try { loadText(await f.text(), f.name); } catch (e) { UI.alert('Could not open ' + f.name, e.message); } };
+picker.onchange = async () => {
+  const f = picker.files[0]; picker.value = ''; if (!f) return;
+  try {
+    if (Swf.isSwf(f)) { if (await checkLateGuide()) return openSwf(f); return; }
+    const text = await f.text(); if (await checkLateGuide()) loadText(text, f.name);
+  } catch (e) { UI.alert('Could not open ' + f.name, e.message); }
+};
 async function openFile() {
   if (!await confirmDiscard()) return;
   if (!('showOpenFilePicker' in window)) return picker.click();
-  try { const [h] = await showOpenFilePicker({ types: FILE_TYPES }); const f = await h.getFile(); if (Swf.isSwf(f)) return openSwf(f); loadText(await f.text(), f.name, h); }
-  catch (e) { if (e.name !== 'AbortError') UI.alert('Could not open file', e.message); }
+  try {
+    const [h] = await showOpenFilePicker({ types: FILE_TYPES }); const f = await h.getFile();
+    if (Swf.isSwf(f)) { if (await checkLateGuide()) return openSwf(f); return; }
+    const text = await f.text(); if (await checkLateGuide()) loadText(text, f.name, h);
+  } catch (e) { if (e.name !== 'AbortError') UI.alert('Could not open file', e.message); }
 }
 async function newFile() {
   if (!await confirmDiscard()) return;
@@ -5278,7 +5300,7 @@ addEventListener('drop', async e => {
     return SvgIn.open(files[0], inside ? { x: (e.clientX - r.left) * k, y: (e.clientY - r.top) * k } : {}).catch(err => UI.alert('Could not bring in ' + files[0].name, err.message)); }
   if (files.some(isMedia)) return importAt(files, e);
   const f = files[0]; if (!await confirmDiscard()) return;
-  try { loadText(await f.text(), f.name); } catch (err) { UI.alert('Could not open ' + f.name, err.message); }
+  try { const text = await f.text(); if (await checkLateGuide()) loadText(text, f.name); } catch (err) { UI.alert('Could not open ' + f.name, err.message); }
 });
 // paste images or video from the clipboard (⌘V with a copied image)
 addEventListener('paste', e => {
